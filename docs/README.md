@@ -38,7 +38,10 @@
 | [wait-estimate-2026-11.md](plans/wait-estimate-2026-11.md) | 等待时间估算的算法 |
 | [solo-pass-plan-2026-11.md](plans/solo-pass-plan-2026-11.md)、[fixed-pair-pass-plan-2026-11.md](plans/fixed-pair-pass-plan-2026-11.md) | 单人游玩、固定组合允许后方的登记越过 |
 | [ui-redesign-2026-11.md](plans/ui-redesign-2026-11.md) | 现场终端界面重新设计 |
+| [management-redesign-2026-12.md](plans/management-redesign-2026-12.md) | 管理端界面和操作逻辑与移动端对齐（2026-12-13 已定） |
+| [management-additions-2026-12.md](plans/management-additions-2026-12.md) | 管理端新增：命令队列、网页端管理端、扩大控制范围（方案，待审阅） |
 | [remote-player-operations-2026-12.md](plans/remote-player-operations-2026-12.md) | 玩家在移动端和网页端操作现场队列：结束本轮、未到场、移除登记、推进至此位置、撤回至等待顺序，在现场确认，断线通知（方案已定，未实现） |
+| [remembered-profile-2026-12.md](plans/remembered-profile-2026-12.md) | 没有玩家账户的玩家资料：在设备上记住，随时扫码绑定（2026-12-14 已定，未实现） |
 | [test-sync-plan-2026-12.md](plans/test-sync-plan-2026-12.md) | 测试同步改版（随 1.1.3 发布，服务端和网页端已部署） |
 | [notifications-plan-2026-11.md](plans/notifications-plan-2026-11.md) | 排队通知改版：四类、默认值、文字和兼容（已实现，1.1.1） |
 | [recommended-order-2026-11.md](plans/recommended-order-2026-11.md)、[settings-sync-plan-2026-11.md](plans/settings-sync-plan-2026-11.md) | 推荐排序的新算法、设置保存到服务端（已实现，1.1.1） |
