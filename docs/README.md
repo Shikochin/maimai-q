@@ -38,6 +38,7 @@
 | [wait-estimate-2026-11.md](plans/wait-estimate-2026-11.md) | 等待时间估算的算法 |
 | [solo-pass-plan-2026-11.md](plans/solo-pass-plan-2026-11.md)、[fixed-pair-pass-plan-2026-11.md](plans/fixed-pair-pass-plan-2026-11.md) | 单人游玩、固定组合允许后方的登记越过 |
 | [ui-redesign-2026-11.md](plans/ui-redesign-2026-11.md) | 现场终端界面重新设计 |
+| [remote-player-operations-2026-12.md](plans/remote-player-operations-2026-12.md) | 玩家在移动端和网页端操作现场队列：结束本轮、未到场、移除登记、推进至此位置、撤回至等待顺序，在现场确认，断线通知（方案已定，未实现） |
 | [test-sync-plan-2026-12.md](plans/test-sync-plan-2026-12.md) | 测试同步改版（随 1.1.3 发布，服务端和网页端已部署） |
 | [notifications-plan-2026-11.md](plans/notifications-plan-2026-11.md) | 排队通知改版：四类、默认值、文字和兼容（已实现，1.1.1） |
 | [recommended-order-2026-11.md](plans/recommended-order-2026-11.md)、[settings-sync-plan-2026-11.md](plans/settings-sync-plan-2026-11.md) | 推荐排序的新算法、设置保存到服务端（已实现，1.1.1） |
@@ -49,6 +50,7 @@
 | --- | --- |
 | [usability-review-2026-11.md](reviews/usability-review-2026-11.md) | 使用细节：维护者的要求和发现的问题 |
 | [copy-review-2026-11.md](reviews/copy-review-2026-11.md)、[copy-fixes-2026-11-28.md](reviews/copy-fixes-2026-11-28.md) | 文案审查与修改对照 |
+| [tap-verb-2026-12.md](reviews/tap-verb-2026-12.md) | 触屏动词统一为“点按”“长按”的逐句对照（2026-12-14） |
 | [type-radius-review-2026-11.md](reviews/type-radius-review-2026-11.md) | 字号与圆角对照 |
 | [review-2026-11-27.md](reviews/review-2026-11-27.md) | 1.0.0 发布前的整体审查 |
 | [website-review-2026-11.md](reviews/website-review-2026-11.md)、[web-terminal-alignment-2026-11.md](reviews/web-terminal-alignment-2026-11.md) | 网页端审查、网页端与终端的功能对照 |

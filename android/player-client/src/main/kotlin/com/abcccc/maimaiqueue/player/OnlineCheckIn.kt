@@ -41,9 +41,9 @@ object OnlineCheckInCopy {
      * player in their own account, which the scan needs; otherwise to anybody.
      */
     fun how(rule: OnlineCheckInRule, signedIn: Boolean = true): String = when {
-        !rule.scan -> "请到现场扫描终端首页的二维码，或在现场终端点击本人的登记并选择“已到场”。"
+        !rule.scan -> "请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。"
         signedIn -> "请到现场扫描终端首页的二维码完成签到。"
-        else -> "请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点击本人的登记，先绑定玩家账户。"
+        else -> "请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。"
     }
 
     /** 为他人创建线上登记: who checks the registration in. */

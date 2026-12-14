@@ -205,7 +205,7 @@ object AppUpdater {
     private fun install(context: Context, ready: File) {
         try {
             if (!context.packageManager.canRequestPackageInstalls()) {
-                status = "请在系统设置中允许安装应用。返回后点击“安装更新”。"
+                status = "请在系统设置中允许安装应用。返回后点按“安装更新”。"
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                 )

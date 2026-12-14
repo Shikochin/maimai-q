@@ -78,7 +78,7 @@ test('explains the extra on-site step for legacy online-registration profiles', 
   const notice = onlineRegistrationProfileCompletionNotice(0)
 
   assert.match(notice, /先在终端补全资料/)
-  assert.match(notice, /再点击“已到场”完成签到/)
+  assert.match(notice, /再点按“已到场”完成签到/)
   assert.equal(onlineRegistrationProfileCompletionNotice(1), null)
 })
 

@@ -294,7 +294,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
         }
         OnlineJoinStep.PENDING -> WaitingLayout(
             if (state.confirming) CommandDelivery.CONFIRMING_RESULT_TITLE else "正在等待现场终端确认",
-            if (state.confirming) CONFIRMING_REGISTRATION_DETAIL_APP else "终端处理完成后，这里会显示最终结果；重复点击不会创建多份登记。",
+            if (state.confirming) CONFIRMING_REGISTRATION_DETAIL_APP else "终端处理完成后，这里会显示最终结果；重复点按不会创建多份登记。",
             note = if (state.lookup?.profile?.setupComplete == false) "终端确认创建后，到场时须先补全玩家资料，才能签到。" else null,
             onBackground = callbacks.onBackground
         )

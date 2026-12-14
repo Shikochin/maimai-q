@@ -216,7 +216,7 @@ class RemindersTest {
         val reminder = told.reminders.single()
         assertEquals("请在 18:51 前签到", reminder.title)
         assertEquals(
-            "这份线上登记尚未签到，超过时限将自动移除。请到现场扫描终端首页的二维码，或在现场终端点击本人的登记并选择“已到场”。",
+            "这份线上登记尚未签到，超过时限将自动移除。请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。",
             reminder.text
         )
         assertEquals(ReminderButton.SCAN_TO_CHECK_IN, reminder.button)

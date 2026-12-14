@@ -14,7 +14,7 @@ class VersionListTest {
             {"published": {"enabled": true, "checked_at": 1795850000000, "failed": false},
              "components": [
               {"key": "terminal", "name": "现场终端", "available": true, "status": "UPDATE_AVAILABLE",
-               "notice": "可在现场终端的“应用详情”中点击“检查更新”安装。",
+               "notice": "可在现场终端的“应用详情”中点按“检查更新”安装。",
                "current": {"version": "1.0.1", "build": 75, "reported_at": 1795850100000},
                "offered": {"version": "1.0.2", "build": 76},
                "published": {"version": "1.0.2", "build": 76}},

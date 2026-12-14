@@ -1457,7 +1457,7 @@ onBeforeUnmount(() => {
             <h4>已有线上登记</h4>
             <p>已有线上登记的玩家，登录玩家账户后即可完成签到。</p>
             <button class="q-primary" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="18" />登录并签到</button>
-            <p class="q-hint" style="margin-top: 10px">还没有玩家账户时，请在现场终端点击本人的登记。</p>
+            <p class="q-hint" style="margin-top: 10px">还没有玩家账户时，请在现场终端点按本人的登记。</p>
           </div>
         </template>
 

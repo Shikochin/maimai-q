@@ -127,7 +127,7 @@ VERSION_COMPONENT_NAMES = {
     "bot": "QQ Bot",
 }
 BOT_UNAVAILABLE_NOTICE = "QQ Bot 正在重构，将随新版本恢复。"
-TERMINAL_UPDATE_OFFERED_NOTICE = "可在现场终端的“应用详情”中点击“检查更新”安装。"
+TERMINAL_UPDATE_OFFERED_NOTICE = "可在现场终端的“应用详情”中点按“检查更新”安装。"
 TERMINAL_UPDATE_NOT_OFFERED_NOTICE = "机厅部署新版本后，现场终端才能检查到这次更新。"
 MOBILE_NOT_OFFERED_NOTICE = "这个机厅尚未提供移动端安装包。"
 PREFERENCES = {"SOLO", "OPEN_TO_JOIN"}
@@ -13036,7 +13036,7 @@ def create_on_site_check_in_command(
         return {
             "ok": False,
             "code": "TERMINAL_OUTDATED",
-            "error": "现场终端版本过旧，请在终端上点击“已到场”。",
+            "error": "现场终端版本过旧，请在终端上点按“已到场”。",
         }, 409
     registration = context["registration"]
     registration_id = registration["registration_id"]

@@ -1485,6 +1485,28 @@ internal fun RegistrationApp() {
     fun canMarkNoShowNow(machineId: MachineId, registrationKey: Int): Boolean =
         queueFor(machineId).canMarkNoShow(registrationKey, nextEnteringKeys(machineId))
 
+    /**
+     * Opens the no-show choices for the registrations of a position: from the position menu's
+     * 未到场 button and from the same button on its removal confirmation (maintainer, 2026-12-14).
+     */
+    fun openNoShow(selection: PositionSelection) {
+        val currentQueue = queueFor(selection.machineId)
+        val canReportNoShow = selection.registrationKeys.isNotEmpty() &&
+            selection.registrationKeys.all(currentQueue::canMarkNoShow)
+        if (!canReportNoShow) return
+        val wasPlaying = selection.isPlayingPosition &&
+            currentQueue.playing.any { it.key in selection.registrationKeys }
+        if (selection.registrationKeys.size == 1) {
+            noShowTarget = SelectedRegistration(
+                selection.machineId,
+                selection.registrationKeys.first(),
+                fromPlayingPosition = wasPlaying
+            )
+        } else {
+            groupNoShowTarget = selection.copy(fromPlayingPosition = wasPlaying)
+        }
+    }
+
     fun shownQueue(machineId: MachineId): Pair<MachineQueue, Set<Int>> =
         if (queueRuleSettings.pairedMachine(machineId) == null) {
             queueFor(machineId) to emptySet()
@@ -7168,7 +7190,7 @@ internal fun RegistrationApp() {
                                 PlayerProfileContext.JOIN_QUEUE ->
                                     "选择玩家资料后，确认机台和本次游玩偏好即可加入排队。"
                                 PlayerProfileContext.BROWSE ->
-                                    "共 ${playerProfiles.size} 份玩家资料。点击资料可以查看和编辑。"
+                                    "共 ${playerProfiles.size} 份玩家资料。点按资料可以查看和编辑。"
                             },
                             queuedProfilesOpen = playerProfileContext == PlayerProfileContext.BROWSE,
                             columns = if (
@@ -9167,24 +9189,7 @@ internal fun RegistrationApp() {
                                 }
                         },
                         onNoShow = {
-                            val currentQueue = queueFor(selection.machineId)
-                            val canReportNoShow = selection.registrationKeys.isNotEmpty() &&
-                                selection.registrationKeys.all(currentQueue::canMarkNoShow)
-                            if (canReportNoShow) {
-                                val wasPlaying = selection.isPlayingPosition &&
-                                    currentQueue.playing.any { it.key in selection.registrationKeys }
-                                if (selection.registrationKeys.size == 1) {
-                                    noShowTarget = SelectedRegistration(
-                                        selection.machineId,
-                                        selection.registrationKeys.first(),
-                                        fromPlayingPosition = wasPlaying
-                                    )
-                                } else {
-                                    groupNoShowTarget = selection.copy(
-                                        fromPlayingPosition = wasPlaying
-                                    )
-                                }
-                            }
+                            openNoShow(selection)
                             selectedPosition = null
                         },
                         onRemove = {
@@ -9947,7 +9952,7 @@ internal fun RegistrationApp() {
                             } else {
                                 "“${exitRegistration.displayId}”退出后，这份登记将立即失效。如需继续游玩，需要重新加入队尾。"
                             },
-                            notice = "只有玩家本人可以退出排队。即使认为这名玩家已经离开，现场其他玩家也不得代为退出。如果这名玩家轮到时不在现场，现场玩家应点击“这名玩家未到场”，按引导处理这份登记。",
+                            notice = "只有玩家本人可以退出排队。即使认为这名玩家已经离开，现场其他玩家也不得代为退出。如果这名玩家轮到时不在现场，现场玩家应点按“这名玩家未到场”，按引导处理这份登记。",
                             confirmText = "确认退出",
                             icon = OperationIcon.LEAVE_QUEUE,
                             onDismiss = { exitTarget = null },
@@ -9988,6 +9993,20 @@ internal fun RegistrationApp() {
                     if (queue.matchesExactPosition(selection)) {
                         val targetRegistrations = queue.allRegistrations.filter { it.key in targetKeys }
                         val group = targetRegistrations.size > 1
+                        // The position menu's 未到场 button, by the same rule (canReportNoShow there),
+                        // offered here so a player who is only absent is recorded so instead.
+                        val nextKeys = nextEnteringKeys(selection.machineId)
+                        val machineOperational = statusFor(selection.machineId).isOperational
+                        val canReportNoShow = targetRegistrations.isNotEmpty() &&
+                            targetRegistrations.all {
+                                queue.canMarkNoShow(it.key, nextKeys) &&
+                                    (selection.isPlayingPosition || it.key in nextKeys)
+                            }
+                        val noShowReason = noShowUnavailableReason(
+                            machineOperational,
+                            targetRegistrations,
+                            canReportNoShow
+                        )
                         RemoveWithOperatorConfirmation(
                             title = if (group) "移除这组登记？" else "移除登记？",
                             message = if (group) {
@@ -9995,6 +10014,19 @@ internal fun RegistrationApp() {
                             } else {
                                 "确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。"
                             },
+                            reminder = removalReminder(group = group),
+                            noShow = MenuAction(
+                                if (group) "这组玩家未到场" else "这名玩家未到场",
+                                noShowReason.orEmpty(),
+                                {
+                                    removeGroupTarget = null
+                                    openNoShow(selection)
+                                },
+                                destructive = true,
+                                enabled = noShowReason == null,
+                                icon = OperationIcon.NO_SHOW
+                            ),
+                            noShowDescription = noShowReason ?: removalNoShowExplanation(group),
                             registrations = targetRegistrations,
                             confirmText = if (group) "移除这组登记" else "移除登记",
                             onDismiss = { removeGroupTarget = null },
@@ -11325,7 +11357,7 @@ private fun QueueRuleSettingsScreen(
                 Text(
                     when {
                         validationMessage != null && settingsChanged -> validationMessage
-                        settingsChanged -> "有未保存的修改，点击“保存设置”后统一生效。"
+                        settingsChanged -> "有未保存的修改，点按“保存设置”后统一生效。"
                         else -> "所有设置均已保存"
                     },
                     color = when {
@@ -11421,7 +11453,7 @@ private fun QueueRuleSettingsScreen(
                     )
                     append("。机台详情、分组和运行状态会一同移动。")
                 }
-                append("本次修改仍需点击“保存设置”后才会生效。")
+                append("本次修改仍需点按“保存设置”后才会生效。")
             },
             confirmText = "删除机台",
             onDismiss = { machineDeletionTarget = null },
@@ -18052,7 +18084,7 @@ private fun PlayerProfileEditorScreen(
         }
         ProfileSetupStep.NOTIFICATIONS -> "排队通知显示在移动端上；QQ Bot 恢复后，也会以私信发送。"
         ProfileSetupStep.SUMMARY -> if (editingExisting) {
-            "点击左侧各项的“修改”进行更改。已经创建的登记不会因此改变游玩偏好。"
+            "点按左侧各项的“修改”进行更改。已经创建的登记不会因此改变游玩偏好。"
         } else {
             "请核对以下内容。创建后仍可在玩家资料库中编辑。"
         }
@@ -18915,7 +18947,7 @@ private fun BatchAmountScreen(
         // How the players then take their registrations (maintainer, 2026-11-26). A machine for
         // one player gives every registration 单人游玩 (usability U12).
         subtitle = "这些登记将使用“${if (singlePlayerMachine) "单人游玩" else "允许他人加入"}”，并按创建先后排列在队尾。" +
-            "创建后，玩家可以在各自登记的菜单中点击“认领”。",
+            "创建后，玩家可以在各自登记的菜单中点按“认领”。",
         onBack = onBack
     ) {
         val shape = RoundedCornerShape(CardRadius)
@@ -21186,7 +21218,7 @@ private fun PositionActions(
             when {
                 registrations.isEmpty() -> "这个位置当前没有登记。"
                 !selection.isPlayingPosition && !isWaitingGroup ->
-                    "这是按当前轮换结果合并显示的预计位置。登记仍保留真实等待顺序；请点开单份登记进行操作。"
+                    "这是按当前轮换结果合并显示的预计位置。登记仍保留真实等待顺序；请点按单份登记进行操作。"
                 registrations.size == 1 -> "这个位置包含 1 份登记。"
                 else -> "这是一个由 ${registrations.size} 份登记组成的共同游玩位置。以下操作会作用于整组登记。"
             },
@@ -21368,17 +21400,8 @@ private fun PositionActions(
                 listOf(
                     MenuAction(
                         if (registrations.size > 1) "这组玩家未到场" else "这名玩家未到场",
-                        when {
-                            !machineOperational -> stoppedActionReason
-                            registrations.any {
-                                it.absenceStatus != QueueAbsenceStatus.NONE
-                            } -> unavailableNoShowExplanation(registrations)
-                            !canReportNoShow && registrations.size > 1 ->
-                                "现在还未轮到这个位置中的玩家游玩，不能记录为未到场。"
-                            !canReportNoShow ->
-                                "现在还未轮到这名玩家游玩，不能记录为未到场。"
-                            else -> ""
-                        },
+                        noShowUnavailableReason(machineOperational, registrations, canReportNoShow)
+                            .orEmpty(),
                         onNoShow,
                         destructive = true,
                         enabled = machineOperational && canReportNoShow,
@@ -21708,6 +21731,7 @@ private fun NoShowDialog(
                     Spacer(Modifier.height(QueueSpacing.L))
                     NoShowResolutionCards(
                         group = false,
+                        repeated = occurrence > 1,
                         removalOnly = removalOnly,
                         deferUsed = deferUsed,
                         allowDeferOneRound = allowDeferOneRound,
@@ -21830,6 +21854,7 @@ private fun GroupNoShowDialog(
                     Spacer(Modifier.height(QueueSpacing.L))
                     NoShowResolutionCards(
                         group = true,
+                        repeated = anyPreviousNoShow,
                         removalOnly = removalOnly,
                         deferUsed = deferUsed,
                         allowDeferOneRound = allowDeferOneRound,
@@ -21868,6 +21893,55 @@ private fun GroupNoShowDialog(
     }
 }
 
+/** When 移至队尾 fits a no-show: the first time, also when it is not known whether the player comes back. */
+internal fun noShowMoveToTailFits(players: String, repeated: Boolean): String =
+    if (repeated) "${players}会回来，但需要一些时间。" else "${players}会稍晚回来，或无法确认是否回来。"
+
+/**
+ * When removing fits a no-show: the first time only a player surely gone ([broad] false); from
+ * the second time on (and when removing is the only choice), also one not known to come back.
+ */
+internal fun noShowRemoveFits(players: String, broad: Boolean): String =
+    if (broad) "${players}不会回来，或无法确认是否回来。" else "已确认${players}不会回来。"
+
+/**
+ * The reminder on removing other players' registrations (maintainer, 2026-12-13/14): only once it
+ * is confirmed the player will not come back, or the venue asks for it. A player who is only absent
+ * is recorded with 未到场, whose button sits right under this reminder on the confirmation (grey with
+ * [noShowUnavailableReason] when it cannot be used).
+ */
+internal fun removalReminder(group: Boolean): String =
+    "除非已确认${if (group) "这组玩家" else "这名玩家"}不会回来，或现场有明确要求，否则不应移除他人的登记。"
+
+/**
+ * The line under the 未到场 button on a removal confirmation, when the button can be used; modelled
+ * on the position menu's panel (现场玩家应将其记录为未到场，并选择如何处理这份登记).
+ */
+internal fun removalNoShowExplanation(group: Boolean): String =
+    if (group) {
+        "这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。"
+    } else {
+        "这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。"
+    }
+
+/**
+ * Why the 未到场 button of a position (its menu, its removal confirmation) cannot be used, or
+ * null when it can: the machine is stopped, a registration is postponed or still to check in, or
+ * it is not their turn yet ([canReportNoShow], the position menu's rule).
+ */
+internal fun noShowUnavailableReason(
+    machineOperational: Boolean,
+    registrations: List<Registration>,
+    canReportNoShow: Boolean
+): String? = when {
+    !machineOperational -> "当前机台已停止使用，恢复正常使用前只能移除登记或转至其他机台。"
+    registrations.any { it.requiresOnSiteCheckIn || it.absenceStatus != QueueAbsenceStatus.NONE } ->
+        unavailableNoShowExplanation(registrations)
+    !canReportNoShow && registrations.size > 1 -> "现在还未轮到这个位置中的玩家游玩，不能记录为未到场。"
+    !canReportNoShow -> "现在还未轮到这名玩家游玩，不能记录为未到场。"
+    else -> null
+}
+
 /**
  * The three ways to settle a no-show, as cards side by side like the choice under 延后游玩:
  * each says when it fits, what happens now and what follows. A card that does not apply is grey
@@ -21876,6 +21950,12 @@ private fun GroupNoShowDialog(
 @Composable
 private fun NoShowResolutionCards(
     group: Boolean,
+    /**
+     * Whether the player (or someone in the group) has missed a turn before. The first time, a
+     * player who may still come back is moved to the end and only one surely gone is removed;
+     * from the second time on, a player not sure to come back is removed (maintainer, 2026-12-13).
+     */
+    repeated: Boolean,
     removalOnly: Boolean,
     deferUsed: Boolean,
     allowDeferOneRound: Boolean,
@@ -21923,7 +22003,7 @@ private fun NoShowResolutionCards(
             title = if (group) "整组移至队尾" else "移至队尾",
             summary = "保留登记，${whole}移至队尾",
             facts = listOf(
-                "适用" to "${players}会回来，但需要一些时间。",
+                "适用" to noShowMoveToTailFits(players, repeated),
                 "处理后" to if (fromPlayingPosition) {
                     "${whole}离开$playingPositionLabel 并移至当前队尾。"
                 } else {
@@ -21940,7 +22020,7 @@ private fun NoShowResolutionCards(
             title = if (group) "移除整组" else "移除登记",
             summary = "${whole}退出本次排队",
             facts = listOf(
-                "适用" to "${players}不会回来，或无法确认是否回来。",
+                "适用" to noShowRemoveFits(players, repeated || removalOnly),
                 "处理后" to "从队列中移除${registrations}。",
                 "之后" to "继续游玩时需要重新加入排队。"
             ),
@@ -22299,6 +22379,15 @@ private fun AutomaticAdvanceNotice(notice: String?) {
 private fun RemoveWithOperatorConfirmation(
     title: String,
     message: String,
+    /** [removalReminder], in a warning box under the message, as 退出排队's notice. */
+    reminder: String,
+    /**
+     * The position menu's 未到场 button, right under [reminder] on the same panel as in the menu
+     * (玩家不在现场时, without its title): grey when it cannot be used, [noShowDescription] then
+     * giving the reason.
+     */
+    noShow: MenuAction,
+    noShowDescription: String,
     registrations: List<Registration>,
     confirmText: String,
     onDismiss: () -> Unit,
@@ -22312,6 +22401,16 @@ private fun RemoveWithOperatorConfirmation(
         OperationDialogTitle(title, OperationIcon.REMOVE_REGISTRATION)
         Spacer(Modifier.height(QueueSpacing.S))
         Text(message, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            reminder,
+            color = WarningText,
+            fontSize = 12.sp,
+            lineHeight = 19.sp,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(WarningBackground).padding(horizontal = 13.dp, vertical = 11.dp)
+        )
+        SeparateMenuSection(null, noShowDescription, listOf(noShow))
         Spacer(Modifier.height(QueueSpacing.L))
         MenuSectionHeader("由谁操作")
         Text("请选择正在操作的人，日志会记录操作者。", color = SecondaryText, fontSize = QueueTextSize.Caption)
@@ -22862,7 +22961,7 @@ private fun IncompleteCheckInProfileDialog(
             if (profile == null) {
                 "这份线上登记关联的玩家资料暂时不可用，因此不能完成签到。请等待资料同步后重试，或联系管理员。"
             } else {
-                "“${profile.nickname}”还需要确认 QQ 显示范围和排队通知设置。补全资料期间，签到时限照常计算；超过时限仍未签到的登记会自动移除，轮到进入游玩位置时仍未签到也会轮空或移除。保存资料后，请再次点击这份登记并选择“$checkInAction”完成签到。"
+                "“${profile.nickname}”还需要确认 QQ 显示范围和排队通知设置。补全资料期间，签到时限照常计算；超过时限仍未签到的登记会自动移除，轮到进入游玩位置时仍未签到也会轮空或移除。保存资料后，请再次点按这份登记并选择“$checkInAction”完成签到。"
             },
             color = SecondaryText,
             fontSize = 14.sp,
@@ -23724,7 +23823,7 @@ private fun TerminalInstallationDetailsDialog(
 private fun VersionHistoryDialog(onDismiss: () -> Unit) {
     val releases = listOfNotNull(
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.1.5", "加入排队的修复",
-            "在“加入排队”第一页轻点“创建玩家资料”时，二维码窗口不再一闪就消失。从第一页进入本机创建资料的页面，返回时回到第一页；确认页上的玩家资料被管理端删除时，也回到第一页。")
+            "在“加入排队”第一页点按“创建玩家资料”时，二维码窗口不再一闪就消失。从第一页进入本机创建资料的页面，返回时回到第一页；确认页上的玩家资料被管理端删除时，也回到第一页。")
         else Triple("1.1.5", "加入排队的修复",
             "从“加入排队”第一页进入创建玩家资料的页面，返回时回到第一页，不再跳到玩家资料库。"),
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.1.4", "加入排队重新设计",
@@ -23739,9 +23838,9 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
         else Triple("1.1.2", "设置页的修复",
             "应用设置的机台备注清空后不再自动填回默认内容，保存时才填充，没有填写时也可以保存。服务器或游戏类型选择“其他”后可以填写自定义名称，不再自动改回。"),
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.1.1", "排队通知与设置保存",
-            "排队通知改为四类：轮到游玩、线上登记签到、登记变动、机台和登记排队，默认全部开启。应用设置保存到服务端，重装或更换终端后可以取回，替换服务端的设置之前需要确认。玩家资料库的推荐排序改为按接下来一小时内来登记的可能排列。应用设置和应用详情重新排版。“延后这份登记”改名为“延后游玩”。更换 logo。切换界面大小时不再询问是否继续使用上次的队列，点击分组栏时不再闪烁。")
+            "排队通知改为四类：轮到游玩、线上登记签到、登记变动、机台和登记排队，默认全部开启。应用设置保存到服务端，重装或更换终端后可以取回，替换服务端的设置之前需要确认。玩家资料库的推荐排序改为按接下来一小时内来登记的可能排列。应用设置和应用详情重新排版。“延后这份登记”改名为“延后游玩”。更换 logo。切换界面大小时不再询问是否继续使用上次的队列，点按分组栏时不再闪烁。")
         else Triple("1.1.1", "推荐排序与页面排版",
-            "玩家资料库的推荐排序改为按接下来一小时内来登记的可能排列。应用设置和应用详情重新排版。“延后这份登记”改名为“延后游玩”。更换 logo。切换界面大小时不再询问是否继续使用上次的队列，点击分组栏时不再闪烁。"),
+            "玩家资料库的推荐排序改为按接下来一小时内来登记的可能排列。应用设置和应用详情重新排版。“延后这份登记”改名为“延后游玩”。更换 logo。切换界面大小时不再询问是否继续使用上次的队列，点按分组栏时不再闪烁。"),
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.1.0", "现场二维码与扫码签到",
             "首页和“使用移动设备”卡片显示每分钟更换的二维码，使用移动设备扫描即可加入排队或签到。线上登记须在 45 分钟内扫码签到，轮到时仍未签到的登记，第一次轮空一次并移至队尾，第二次自动移除。结束本轮时可以立即为线上登记签到。首页不再每秒重新绘制，减少卡顿。应用详情列出各部分的版本。“网页账户”改名为“玩家账户”，“管理后台”改名为“管理端”。")
         else Triple("1.1.0", "减少卡顿",
@@ -23776,7 +23875,7 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
         Triple(
             "0.13.2",
             "自定义头像与管理端收尾",
-            "已绑定网页账户的玩家可以在网页个人资料顶部点击头像，从系统图库上传自定义头像；现场终端只在原有玩家头像位置显示，加载失败时继续使用昵称首字。管理后台补齐登记开关、营业时间、机台配置与状态、终端策略和日志管理。"
+            "已绑定网页账户的玩家可以在网页个人资料顶部点按头像，从系统图库上传自定义头像；现场终端只在原有玩家头像位置显示，加载失败时继续使用昵称首字。管理后台补齐登记开关、营业时间、机台配置与状态、终端策略和日志管理。"
         ),
         Triple(
             "0.13.1",
@@ -25115,7 +25214,8 @@ internal fun ModalSurface(
  */
 @Composable
 private fun SeparateMenuSection(
-    title: String,
+    /** Null on a confirmation, where the panel only offers the menu's action instead (移除登记). */
+    title: String?,
     description: String,
     actions: List<MenuAction>,
     /** With only one action, the line under the title says what that action does instead. */
@@ -25129,13 +25229,15 @@ private fun SeparateMenuSection(
             .padding(QueueSpacing.M)
     ) {
         val heading: @Composable () -> Unit = {
-            Text(
-                title,
-                color = PrimaryText,
-                fontSize = QueueTextSize.Body,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(QueueSpacing.XS))
+            if (title != null) {
+                Text(
+                    title,
+                    color = PrimaryText,
+                    fontSize = QueueTextSize.Body,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(QueueSpacing.XS))
+            }
             Text(
                 singleActionDescription?.takeIf { actions.size == 1 } ?: description,
                 color = SecondaryText,
@@ -26200,7 +26302,7 @@ private fun machineTransferAbsenceNotice(
     return null
 }
 
-private fun unavailableNoShowExplanation(registrations: List<Registration>): String {
+internal fun unavailableNoShowExplanation(registrations: List<Registration>): String {
     val hasPendingCheckIn = registrations.any { it.requiresOnSiteCheckIn }
     val hasTemporaryLeave = registrations.any {
         it.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY

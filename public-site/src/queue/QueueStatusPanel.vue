@@ -4702,7 +4702,7 @@ onBeforeUnmount(() => {
               <h2>{{ onlineJoinTerminalApplied ? '终端已保存，正在同步队列' : onlineJoinConfirming ? CONFIRMING_RESULT_TITLE : '正在等待现场终端确认' }}</h2>
               <p>{{ onlineJoinTerminalApplied ? '终端已确认创建，正在刷新最新队列位置。'
                 : onlineJoinConfirming ? CONFIRMING_REGISTRATION_DETAIL
-                  : '请保持页面打开。终端处理完成后，这里会显示最终结果；重复点击不会创建多份登记。' }}</p>
+                  : '请保持页面打开。终端处理完成后，这里会显示最终结果；重复点按不会创建多份登记。' }}</p>
               <div class="q-spinner" style="margin-top: 0"></div>
             </div>
           </template>

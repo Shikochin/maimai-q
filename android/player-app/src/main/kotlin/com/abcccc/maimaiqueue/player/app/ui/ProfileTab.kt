@@ -92,7 +92,7 @@ fun ProfileTab(
     ) {
         Box(Modifier.clip(CircleShape).clickable(onClick = callbacks.onAvatar)) {
             // The picture once one is set (it was never shown before 2026-11-30); the letter
-            // circle until then, as something to tap for 点击头像修改头像.
+            // circle until then, as something to tap for 点按头像修改头像.
             val avatarUrl = profile.avatarUrl
             if (avatarUrl != null) PlayerAvatarPicture(avatarUrl, 72) else PlayerAvatarCircle(profile.profileId, profile.nickname, 72)
         }
@@ -109,7 +109,7 @@ fun ProfileTab(
             fontSize = 13.sp,
             lineHeight = 18.sp
         )
-        Text("点击头像修改头像", color = SystemBlue, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp).clickable(onClick = callbacks.onAvatar))
+        Text("点按头像修改头像", color = SystemBlue, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp).clickable(onClick = callbacks.onAvatar))
     }
     SectionLabel("资料")
     RowGroup {

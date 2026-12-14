@@ -41,7 +41,7 @@ object OnlineCheckInCopy {
     const val ON_TERMINAL = "已到场"
 
     /** Under the time limit while the phone cannot check in. */
-    const val ON_TERMINAL_NOTE = "当前不能扫码签到。本人到场后，请点击“已到场”。"
+    const val ON_TERMINAL_NOTE = "当前不能扫码签到。本人到场后，请点按“已到场”。"
 
     internal fun actionLabel(way: OnlineCheckInWay): String = if (way == OnlineCheckInWay.ON_TERMINAL) ON_TERMINAL else SCAN
 

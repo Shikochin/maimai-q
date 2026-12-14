@@ -123,10 +123,10 @@ export function onlineCheckInTurnNotice(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, ski
 // Where and how to check in, for a player who is not at the venue. [signedIn]: said to the player
 // in their own account, which the scan needs; otherwise to anybody.
 export function onlineCheckInHow(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, signedIn = true) {
-  if (!rule.scan) return '请到现场扫描终端首页的二维码，或在现场终端点击本人的登记并选择“已到场”。'
+  if (!rule.scan) return '请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。'
   return signedIn
     ? '请到现场扫描终端首页的二维码完成签到。'
-    : '请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点击本人的登记，先绑定玩家账户。'
+    : '请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。'
 }
 
 // 为他人创建线上登记: who checks the registration in.

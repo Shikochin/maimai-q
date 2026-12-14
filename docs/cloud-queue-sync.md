@@ -1030,7 +1030,7 @@ Vary: Origin
 
 登记的 `own_estimated_wait_minutes` 是这份登记自己的等待分钟数，与终端登记菜单显示的一致；`own_estimated_wait_uncertain` 表示它是否可能不准确。从 1.0.1 起，两份登记共用一个等待位置时，位置按所在机台估时。单份登记可在另一机台更早游玩时，个人估时继续计入这一情况。终端在个人的分钟数、不确定标记或另一个条件下的时间与位置不同时发送个人估时。服务端的校验：必须是 0 至 100000 的整数，否则拒绝整份上传；缺少分钟数时不保留 `own_estimated_wait_uncertain`。`GET /api/player-account/queue` 的 `registrations` 和 Bot 的玩家列表在有这个字段时，用它作为这份登记的 `estimated_wait_minutes` 和 `estimated_wait_uncertain`；公开快照里位置的等待时间不变。`GET /api/player-account/queue` 的登记另有布尔值 `estimated_wait_is_own`，表示这个时间是登记自己的：网站账户对话框平时按队列页（含另一机台预览的编号）显示位置的时间，遇到它为 `true` 时保留登记自己的时间。较早版本的服务端忽略这两个字段。
 
-登记的 `estimated_wait_here_minutes` 是这份登记留在所在机台时的等待分钟数（终端 `WaitEstimator.Result.hereEstimate`，按所在机台的位置取整并限制，与终端预览弹窗“目前排队”卡片的时间一致），`estimated_wait_here_uncertain` 表示它是否可能不准确（1.0.1）。只有允许系统在两台机台之间安排的登记（`also_queues_at_paired_machine` 为 `true`）、且所在机台正常使用时才会有；终端只在它与这份登记自己的时间（分钟数或不确定标记）不同时发送。网页端点击另一机台的预览时，把它与这份登记自己的时间并排显示；两者取整后看不出另一机台更早，或缺少其中一个时，只写位置，不写时间。服务端的校验：必须是 0 至 100000 的整数，否则拒绝整份上传；`also_queues_at_paired_machine` 不为 `true` 或缺少分钟数时，两个字段都不保留（返回 `null` 和 `false`）。较早版本的终端不发送，较早版本的服务端和网页端忽略这两个字段。
+登记的 `estimated_wait_here_minutes` 是这份登记留在所在机台时的等待分钟数（终端 `WaitEstimator.Result.hereEstimate`，按所在机台的位置取整并限制，与终端预览弹窗“目前排队”卡片的时间一致），`estimated_wait_here_uncertain` 表示它是否可能不准确（1.0.1）。只有允许系统在两台机台之间安排的登记（`also_queues_at_paired_machine` 为 `true`）、且所在机台正常使用时才会有；终端只在它与这份登记自己的时间（分钟数或不确定标记）不同时发送。网页端点按另一机台的预览时，把它与这份登记自己的时间并排显示；两者取整后看不出另一机台更早，或缺少其中一个时，只写位置，不写时间。服务端的校验：必须是 0 至 100000 的整数，否则拒绝整份上传；`also_queues_at_paired_machine` 不为 `true` 或缺少分钟数时，两个字段都不保留（返回 `null` 和 `false`）。较早版本的终端不发送，较早版本的服务端和网页端忽略这两个字段。
 
 登记的 `allows_passing` 为 `true` 表示这份单人游玩的登记允许后方的登记越过它，与前方的登记共同游玩：前方一份允许他人加入的登记本来要独自占用一个等待位置时，它后方第一份允许他人加入的登记可以越过它，与前方那一份组成一个等待位置。真实的等待顺序不变，只是位置的分组不同。终端只对单人游玩、不属于固定组合的登记在为 `true` 时发送。登记的 `passing_over` 是这份登记越过的登记编号，按真实顺序排列：等待中的登记是终端推演出的、画面上已经排定的越过；游玩位置里的登记是这一轮实际发生的越过，本轮结束后不再发送。被越过的一方由此反查：出现在某份等待中登记的 `passing_over` 里，就是“将越过”；出现在游玩位置里某份登记的 `passing_over` 里，就是“正在”。服务端的校验：`allows_passing` 必须是布尔值；`passing_over` 必须是最多 `20` 项、不重复的登记编号数组，不能包含这份登记本身，否则拒绝整份上传。不在同一份快照中的登记编号会被服务端丢弃而不是拒绝（2026-11-27 起：被越过的登记在那一轮期间退出时，旧做法会让整份上传被拒绝直到该轮结束）。两者都可以省略，省略或为 `null` 时分别按 `false` 和空数组处理，旧版终端不发送。`preference` 不是 `SOLO` 或属于固定组合的登记，服务端把 `allows_passing` 保存为 `false`。保存后的快照中每份登记都带有这两个键；它们随公开快照、`GET /api/player-account/queue` 的 `registrations`、私有 Bot 接口“查询玩家”和管理总览中的每份登记原样提供。它们只用于显示，不参与任何操作的确认。
 
@@ -1183,7 +1183,7 @@ Vary: Origin
   "published": {"enabled": true, "release": "v1.0.2", "checked_at": 1795840000000, "failed": false},
   "components": [
     {"key": "terminal", "name": "现场终端", "available": true, "status": "UPDATE_AVAILABLE",
-     "notice": "可在现场终端的“应用详情”中点击“检查更新”安装。",
+     "notice": "可在现场终端的“应用详情”中点按“检查更新”安装。",
      "current": {"version": "1.0.1", "build": 75, "reported_at": 1795849900000},
      "offered": {"version": "1.0.2", "build": 76},
      "published": {"version": "1.0.2", "build": 76}},
@@ -3683,7 +3683,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 
 - 签名不是当前终端在接受范围内的分钟生成的：`410` `CODE_STALE`，`这张二维码已经更换，请扫描终端上正在显示的二维码。`
 - 还没有快照（`404`）、终端离线（`503` `TERMINAL_OFFLINE`）。
-- 请求带有本机厅的玩家账户会话（网页的 Cookie 或移动端的 `Authorization: Bearer`），并且这名玩家有一份处于等待位置、待签到的线上登记：网页需通过 CSRF 检查（移动端不需要）；终端的快照没有 `on_site_code_supported` 时返回 `409` `TERMINAL_OUTDATED`，`现场终端版本过旧，请在终端上点击“已到场”。`；这份登记已有待处理的命令时返回 `409` `PLAYER_OPERATION_PENDING`。否则服务端创建一条 `QUEUE_OPERATION` 命令并返回 `202`：
+- 请求带有本机厅的玩家账户会话（网页的 Cookie 或移动端的 `Authorization: Bearer`），并且这名玩家有一份处于等待位置、待签到的线上登记：网页需通过 CSRF 检查（移动端不需要）；终端的快照没有 `on_site_code_supported` 时返回 `409` `TERMINAL_OUTDATED`，`现场终端版本过旧，请在终端上点按“已到场”。`；这份登记已有待处理的命令时返回 `409` `PLAYER_OPERATION_PENDING`。否则服务端创建一条 `QUEUE_OPERATION` 命令并返回 `202`：
 
 ```json
 {

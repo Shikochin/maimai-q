@@ -392,7 +392,7 @@ class AppState(private val context: Context) {
         }
     }
 
-    /** 点击头像修改头像: uploads the picked picture (at most 8 MB; the server crops it). */
+    /** 点按头像修改头像: uploads the picked picture (at most 8 MB; the server crops it). */
     fun uploadAvatar(bytes: ByteArray, contentType: String) {
         val api = api() ?: return
         val account = repository?.state?.value?.account ?: return
