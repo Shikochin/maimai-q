@@ -85,6 +85,9 @@ class QueueStatusApiTest(unittest.TestCase):
                 "PUBLIC_SITE_URL": "https://queue.example.test/queue-status",
                 "ONLINE_TIMEOUT_SECONDS": 90,
                 "EVENT_RECIPIENT_RETENTION_SECONDS": 30 * 24 * 60 * 60,
+                # The fixtures' events are dated 1970: logs are kept for ever unless a test
+                # of the 30 days sets them.
+                "LOG_RETENTION_SECONDS": 0,
                 # Never the real site directory, update manifest or GitHub in tests.
                 "SITE_ROOT": str(Path(self.temporary_directory.name) / "site"),
                 "TERMINAL_UPDATE_MANIFEST": str(
@@ -4123,6 +4126,14 @@ class QueueStatusApiTest(unittest.TestCase):
             {"registration_id": "b" * 24, "display_id": "机台乙玩家"},
             positions[1]["common_play_preview"],
         )
+        # The management app numbers positions as the terminal does (可能转至 B3), 2026-12-13.
+        overview = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()
+        managed = next(
+            machine for machine in overview["queue"]["machines"] if machine["id"] == "B"
+        )
+        self.assertEqual(positions, managed["paired_waiting_positions"])
 
     def test_wait_estimate_uncertain_flag_is_optional(self):
         missing = object()
@@ -5849,6 +5860,85 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertIs(True, machine_a["waiting_positions"][0]["estimated_wait_uncertain"])
         self.assertEqual([], machine_b["waiting_positions"])
 
+    def test_handled_command_ids_reach_only_the_management_overview(self):
+        # The management app turns green once the queue it reads shows its operation: the
+        # terminal says which commands it had handled when it built the upload. Not public.
+        snapshot, terminal_headers = self.management_control_snapshot()
+        handled = "00000000-0000-0000-0000-0000000009a1"
+        snapshot["handled_command_ids"] = [handled, "not-a-uuid", 5]
+        response = self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+        self.assertEqual(204, response.status_code, response.get_json())
+
+        overview = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()
+        self.assertEqual([handled], overview["queue"]["handled_command_ids"])
+        public = self.client.get("/api/queue-status").get_json()
+        self.assertNotIn("handled_command_ids", json.dumps(public))
+
+        # A terminal that does not send them: null, and the app goes by the time.
+        snapshot.pop("handled_command_ids")
+        snapshot["revision"] += 1
+        snapshot["captured_at"] += 1000
+        self.assertEqual(
+            204,
+            self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers).status_code,
+        )
+        overview = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()
+        self.assertIsNone(overview["queue"]["handled_command_ids"])
+
+    def test_management_overview_forwards_no_shows_and_new_registration_wait(self):
+        snapshot, terminal_headers = self.management_control_snapshot(
+            with_registration=True
+        )
+        snapshot["machines"]["A"]["new_registration_estimated_wait_minutes"] = 17
+        registration = snapshot["machines"]["A"]["waiting_positions"][0]["registrations"][0]
+        registration["no_show_count"] = 1
+        registration["next_group"] = True
+        response = self.client.post(
+            "/api/queue-status", json=snapshot, headers=terminal_headers
+        )
+        self.assertEqual(204, response.status_code, response.get_json())
+
+        overview = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()
+        machine_a = next(
+            machine for machine in overview["queue"]["machines"] if machine["id"] == "A"
+        )
+
+        self.assertEqual(17, machine_a["new_registration_estimated_wait_minutes"])
+        self.assertEqual(
+            1, machine_a["waiting_positions"][0]["registrations"][0]["no_show_count"]
+        )
+        self.assertIs(True, machine_a["waiting_positions"][0]["registrations"][0]["next_group"])
+
+    def test_management_overview_says_whether_the_terminal_lets_registrations_pass(self):
+        snapshot, terminal_headers = self.management_control_snapshot(
+            with_registration=True
+        )
+        snapshot["supported_queue_operations"] = [
+            operation
+            for operation in CURRENT_TERMINAL_QUEUE_OPERATIONS
+            if operation != "SET_ALLOWS_PASSING"
+        ]
+        self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+        without = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()["capabilities"]
+
+        snapshot["supported_queue_operations"] = CURRENT_TERMINAL_QUEUE_OPERATIONS
+        self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+        with_passing = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()["capabilities"]
+
+        self.assertIs(False, without["ALLOWS_PASSING_EDIT"])
+        self.assertIs(False, without["FIXED_PAIR_PASSING_EDIT"])
+        self.assertIs(True, with_passing["ALLOWS_PASSING_EDIT"])
+
     def test_management_turning_the_tick_box_on_records_nothing(self):
         # Staff act for a player without showing that player anything.
         snapshot, _ = self.management_paired_snapshot()
@@ -6460,7 +6550,12 @@ class QueueStatusApiTest(unittest.TestCase):
         shared["registration_ids"] = ["b" * 24, "a" * 24]
         other = self.event("00000000-0000-0000-0000-000000000113", "REGISTRATION_ADDED", 1_000_300)
         other["registration_ids"] = ["b" * 24]
-        snapshot["recent_events"] = [other, shared, mine]
+        # 上次队列已恢复 names every registration; like the terminal's own registration log, a
+        # registration's log leaves the whole-queue restore out.
+        restored = self.event("00000000-0000-0000-0000-000000000114", "QUEUE_RESTORED", 1_000_400)
+        restored["machine_id"] = None
+        restored["registration_ids"] = ["b" * 24, "a" * 24]
+        snapshot["recent_events"] = [restored, other, shared, mine]
         self.assertEqual(
             204,
             self.client.post("/api/queue-status", json=snapshot, headers=self.headers).status_code,
@@ -6475,7 +6570,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(["a" * 24], older["logs"][0]["registration_ids"])
         self.assertIsNone(older["next_cursor"])
         # Without the parameter every entry is listed, as before.
-        self.assertEqual(3, len(self.client.get("/api/queue-logs").get_json()["logs"]))
+        self.assertEqual(4, len(self.client.get("/api/queue-logs").get_json()["logs"]))
         self.assertEqual(
             400, self.client.get("/api/queue-logs?registration_id=not-an-id").status_code
         )
@@ -10328,6 +10423,40 @@ class QueueStatusApiTest(unittest.TestCase):
             created.get_json()["command_id"], repeated.get_json()["command_id"]
         )
 
+    def test_management_terminal_settings_forward_a_kept_hidden_game_version(self):
+        # The terminal keeps a version it does not show; a settings command must not erase it.
+        snapshot, terminal_headers = self.management_control_snapshot()
+        self.assertEqual(
+            204,
+            self.client.post(
+                "/api/queue-status", json=snapshot, headers=terminal_headers
+            ).status_code,
+        )
+        body = self.management_terminal_settings_body(
+            snapshot, "00000000-0000-0000-0000-000000000986"
+        )
+        configuration = body["machines"]["A"]["configuration"]
+        configuration["game_version"] = "PRiSM PLUS"
+        configuration["game_version_visible"] = False
+        response = self.client.patch(
+            "/api/queue-management/terminal-settings",
+            json=body,
+            headers=self.management_headers,
+        )
+        self.assertEqual(202, response.status_code, response.get_json())
+        connection = sqlite3.connect(self.database_path)
+        try:
+            payload = json.loads(
+                connection.execute(
+                    "SELECT payload FROM terminal_command ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()[0]
+            )
+        finally:
+            connection.close()
+        sent = payload["machines"]["A"]["configuration"]
+        self.assertEqual("PRiSM PLUS", sent["game_version"])
+        self.assertIs(False, sent["game_version_visible"])
+
     def test_management_terminal_settings_validate_layout_revision_and_risk(self):
         snapshot, terminal_headers = self.management_control_snapshot()
         self.assertEqual(
@@ -10728,6 +10857,73 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.assertEqual(200, password.status_code)
         self.assertIn("已修改", password.get_json()["detail"])
+
+    def test_management_account_settings_are_kept_once_the_terminal_applies_them(self):
+        # The server keeps its own values of these two for a bound profile over the terminal's,
+        # so they are written when the terminal answers APPLIED (they snapped back before).
+        snapshot, terminal_headers = self.management_schema_eight_snapshot()
+        self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+
+        def apply_update(request_id, **fields):
+            update = self.client.patch(
+                f"/api/queue-management/profiles/{self.profile_id}",
+                json={"request_id": request_id, **fields},
+                headers=self.management_headers,
+            )
+            self.assertEqual(202, update.status_code, update.get_json())
+            commands = self.client.get(
+                "/api/queue-terminal/commands", headers=terminal_headers
+            ).get_json()["commands"]
+            self.assertEqual([request_id], [command["command_id"] for command in commands])
+            completed = self.client.post(
+                f"/api/queue-terminal/commands/{request_id}/result",
+                json={"status": "APPLIED", "detail": "玩家资料已由终端更新。"},
+                headers=terminal_headers,
+            )
+            self.assertEqual(200, completed.status_code)
+
+        def stored():
+            connection = sqlite3.connect(self.database_path)
+            try:
+                return connection.execute(
+                    """
+                    SELECT terminal_editing_allowed, visited_venues_public
+                    FROM player_profile WHERE profile_id = ?
+                    """,
+                    (self.profile_id,),
+                ).fetchone()
+            finally:
+                connection.close()
+
+        # Without a player account both stay on.
+        apply_update("00000000-0000-0000-0000-000000000981", visited_venues_public=False)
+        self.assertEqual((1, 1), stored())
+
+        binding = self.client.post(
+            "/api/queue-terminal/player-bindings",
+            json={"profile_id": self.profile_id},
+            headers=terminal_headers,
+        )
+        self.assertEqual(201, binding.status_code)
+        self.assertEqual(
+            201,
+            self.client.post(
+                f"/api/player-account/bindings/{binding.get_json()['binding_token']}/complete",
+                json={"password": "initial-password"},
+            ).status_code,
+        )
+        apply_update("00000000-0000-0000-0000-000000000982", terminal_editing_allowed=False)
+        self.assertEqual((0, 1), stored())
+        apply_update("00000000-0000-0000-0000-000000000983", visited_venues_public=False)
+        self.assertEqual((0, 0), stored())
+        # An older management app sends every field each time: unchanged ones change nothing.
+        apply_update(
+            "00000000-0000-0000-0000-000000000984",
+            nickname="管理昵称",
+            terminal_editing_allowed=False,
+            visited_venues_public=True,
+        )
+        self.assertEqual((0, 1), stored())
 
     def test_management_profile_delete_waits_for_terminal_and_cleans_private_rows(self):
         snapshot, terminal_headers = self.management_control_snapshot()
@@ -16081,6 +16277,1829 @@ class QueueStatusApiTest(unittest.TestCase):
             "updated_at": 950_000,
         }
 
+
+    # ---- 管理端新增 (docs/plans/management-additions-api-2026-12.md) ----------------------------
+
+    terminal_status_report = {
+        "battery_percent": 76,
+        "charging": True,
+        "app_version": "1.3.0",
+        "app_build": 90,
+        "device_model": "iPlay_20",
+        "android_version": "12",
+        "last_sync_error": None,
+        "size_level": 1,
+        "size_level_count": 7,
+        "terminal_name": "收银台旁",
+        "captured_at": 1_000_000,
+    }
+
+    def additions_snapshot(self, *, with_status=True, with_registration=True, **fields):
+        snapshot, terminal_headers = self.management_control_snapshot(
+            with_registration=with_registration
+        )
+        if with_status:
+            snapshot["terminal_status"] = dict(self.terminal_status_report)
+        snapshot.update(fields)
+        return snapshot, terminal_headers
+
+    def publish_additions(self, snapshot, terminal_headers):
+        response = self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+        self.assertEqual(204, response.status_code, response.get_json())
+
+    def sql(self, query, parameters=()):
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        try:
+            rows = connection.execute(query, parameters).fetchall()
+            connection.commit()
+            return rows
+        finally:
+            connection.close()
+
+    def web_login(self, *, remember=False, client=None, address="198.51.100.7"):
+        """A browser signed in to 网页端管理端; its page token."""
+        client = client or self.app.test_client()
+        answer = client.post(
+            "/api/queue-management/session",
+            json={"token": self.management_token, "remember": remember},
+            headers={"X-Real-IP": address},
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        return client, answer.get_json()["csrf_token"]
+
+    def management_action(self, snapshot, number, client=None, headers=None, **fields):
+        return (client or self.client).post(
+            "/api/queue-management/terminal-actions",
+            json=self.management_terminal_action_body(snapshot, number, **fields),
+            headers=self.management_headers if headers is None else headers,
+        )
+
+    def command_list(self, client=None, headers=None):
+        answer = (client or self.client).get(
+            "/api/queue-management/commands",
+            headers=self.management_headers if headers is None else headers,
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        return answer.get_json()
+
+    def overview(self):
+        answer = self.client.get("/api/queue-management/overview", headers=self.management_headers)
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        return answer.get_json()
+
+    def test_commands_from_the_web_console_carry_their_origin(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        browser, csrf = self.web_login()
+
+        from_web = self.management_action(
+            snapshot, "01", client=browser, headers={"X-CSRF-Token": csrf}, action="FINISH_ROUND"
+        )
+        self.assertEqual(202, from_web.status_code, from_web.get_json())
+        self.assertEqual("WEB", from_web.get_json()["payload"]["operation_client"])
+        self.assertNotIn("management_session_id", from_web.get_json())
+        stored = self.sql(
+            "SELECT management_session_id FROM terminal_command WHERE command_id = ?",
+            (from_web.get_json()["command_id"],),
+        )[0]
+        self.assertEqual(
+            self.sql("SELECT id_hash FROM management_web_session")[0]["id_hash"],
+            stored["management_session_id"],
+        )
+        fetched = self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()
+        self.assertEqual("WEB", fetched["commands"][0]["payload"]["operation_client"])
+        self.client.post(
+            f"/api/queue-terminal/commands/{from_web.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+
+        # The management app's token: as before, no client and no sign-in.
+        from_app = self.management_action(snapshot, "02", action="FINISH_ROUND")
+        self.assertEqual(202, from_app.status_code, from_app.get_json())
+        self.assertNotIn("operation_client", from_app.get_json()["payload"])
+        self.assertIsNone(
+            self.sql(
+                "SELECT management_session_id FROM terminal_command WHERE command_id = ?",
+                (from_app.get_json()["command_id"],),
+            )[0]["management_session_id"]
+        )
+
+        # The terminal logs it as MANAGEMENT_WEB, which uploads and the source filter take.
+        logged = self.event("00000000-0000-0000-0000-00000000a001", "PLAYING_CHANGED", 1_000_100)
+        logged["operation_source"] = "MANAGEMENT_WEB"
+        snapshot["revision"] += 1
+        snapshot["recent_events"] = [logged]
+        self.publish_additions(snapshot, terminal_headers)
+        for path, headers in (
+            ("/api/queue-logs", {}),
+            ("/api/queue-management/logs", self.management_headers),
+        ):
+            logs = self.client.get(f"{path}?source=MANAGEMENT_WEB", headers=headers)
+            self.assertEqual(200, logs.status_code, logs.get_json())
+            self.assertEqual(
+                [logged["event_id"]], [log["event_id"] for log in logs.get_json()["logs"]]
+            )
+
+    def test_the_command_list_names_states_and_senders(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        self.assertEqual(
+            {"waiting": [], "recent": []},
+            {key: value for key, value in self.command_list().items() if key != "server_time"},
+        )
+        finish = self.management_action(snapshot, "01", action="FINISH_ROUND").get_json()
+        defer = self.management_action(
+            snapshot, "02", action="DEFER_ONE_ROUND", registration_ids=["a" * 24]
+        )
+        # One management operation waits for each machine at a time.
+        self.assertEqual(409, defer.status_code)
+
+        listed = self.command_list()
+        self.assertEqual(1, self.overview()["pending_command_count"])
+        self.assertEqual(
+            {
+                "command_id": finish["command_id"],
+                "type": "MANAGEMENT_QUEUE_ACTION",
+                "state": "WAITING",
+                "status": "PENDING",
+                "title": "结束本轮",
+                "subject": "左侧·机台 A",
+                "source_label": "管理端",
+                "created_at": finish["created_at"],
+                "completed_at": None,
+                "result_detail": None,
+                "cancellable": True,
+                "sent_here": True,
+            },
+            listed["waiting"][0],
+        )
+        self.assertGreater(listed["server_time"], 0)
+        # A browser of 网页端管理端 did not send it.
+        browser, _ = self.web_login()
+        self.assertFalse(self.command_list(client=browser, headers={})["waiting"][0]["sent_here"])
+
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        claimed = self.command_list()["waiting"][0]
+        self.assertEqual(("CLAIMED", False), (claimed["state"], claimed["cancellable"]))
+        self.client.post(
+            f"/api/queue-terminal/commands/{finish['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        listed = self.command_list()
+        self.assertEqual([], listed["waiting"])
+        self.assertEqual(["APPLIED"], [command["state"] for command in listed["recent"]])
+        self.assertEqual(0, self.overview()["pending_command_count"])
+
+        deferred = self.management_action(
+            snapshot, "03", action="DEFER_ONE_ROUND", registration_ids=["a" * 24]
+        ).get_json()
+        waiting = self.command_list()["waiting"][0]
+        self.assertEqual(("暂缓一次", "公开昵称·位置 A1"), (waiting["title"], waiting["subject"]))
+        # Refused and timed out read apart; recent lists the newest first.
+        self.sql(
+            "UPDATE terminal_command SET created_at = created_at - 3600 WHERE command_id = ?",
+            (deferred["command_id"],),
+        )
+        listed = self.command_list()
+        self.assertEqual(["TIMED_OUT", "APPLIED"], [command["state"] for command in listed["recent"]])
+        self.assertEqual(
+            [deferred["command_id"], finish["command_id"]],
+            [command["command_id"] for command in listed["recent"]],
+        )
+        self.sql("UPDATE terminal_command SET completed_at = completed_at - 900")
+        self.assertEqual([], self.command_list()["recent"])
+        wider = self.client.get(
+            "/api/queue-management/commands?recent_seconds=3600", headers=self.management_headers
+        ).get_json()
+        self.assertEqual(2, len(wider["recent"]))
+        for value in ("0", "3601", "soon"):
+            refused = self.client.get(
+                f"/api/queue-management/commands?recent_seconds={value}",
+                headers=self.management_headers,
+            )
+            self.assertEqual(400, refused.status_code)
+
+    def test_a_command_is_cancelled_only_before_the_terminal_takes_it(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        first = self.management_action(snapshot, "01", action="FINISH_ROUND").get_json()
+
+        cancelled = self.client.post(
+            f"/api/queue-management/commands/{first['command_id']}/cancel",
+            headers=self.management_headers,
+        )
+        self.assertEqual(200, cancelled.status_code, cancelled.get_json())
+        self.assertEqual(
+            ("CANCELLED", "已由管理端撤销。", False),
+            (
+                cancelled.get_json()["state"],
+                cancelled.get_json()["result_detail"],
+                cancelled.get_json()["cancellable"],
+            ),
+        )
+        self.assertEqual(0, self.overview()["pending_command_count"])
+        # Never handed to the terminal, and its late answer changes nothing.
+        fetched = self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()
+        self.assertEqual([], fetched["commands"])
+        late = self.client.post(
+            f"/api/queue-terminal/commands/{first['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        self.assertEqual("CANCELLED", late.get_json()["status"])
+        read = self.client.get(
+            f"/api/queue-management/commands/{first['command_id']}", headers=self.management_headers
+        ).get_json()
+        self.assertEqual(("CANCELLED", "CANCELLED", "MANAGEMENT_CANCEL"), (read["status"], read["state"], read["result_source"]))
+        again = self.client.post(
+            f"/api/queue-management/commands/{first['command_id']}/cancel",
+            headers=self.management_headers,
+        )
+        self.assertEqual((409, "COMMAND_FINISHED"), (again.status_code, again.get_json()["code"]))
+        self.assertEqual("CANCELLED", again.get_json()["command"]["state"])
+
+        # Taken by the terminal: it may have carried it out, also once its lease has run out.
+        second = self.management_action(snapshot, "02", action="FINISH_ROUND").get_json()
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        for _ in range(2):
+            refused = self.client.post(
+                f"/api/queue-management/commands/{second['command_id']}/cancel",
+                headers=self.management_headers,
+            )
+            self.assertEqual(409, refused.status_code)
+            self.assertEqual(
+                ("COMMAND_ALREADY_CLAIMED", "现场终端已开始处理，无法撤销。"),
+                (refused.get_json()["code"], refused.get_json()["error"]),
+            )
+            self.sql("UPDATE terminal_command SET claimed_at = NULL, claimed_instance = NULL")
+        self.assertEqual("CLAIMED", self.command_list()["waiting"][0]["state"])
+
+        # Only what the management side sent.
+        self.sql(
+            """
+            INSERT INTO terminal_command
+                (command_id, device_id, command_type, payload, status, created_at)
+            VALUES (?, 'terminal-1', 'QUEUE_OPERATION', ?, 'PENDING', ?)
+            """,
+            (
+                "00000000-0000-0000-0000-00000000c0de",
+                json.dumps({"operation_source": "WEBSITE_REMOTE", "operation": "LEAVE_QUEUE"}),
+                int(time.time()),
+            ),
+        )
+        foreign = self.client.post(
+            "/api/queue-management/commands/00000000-0000-0000-0000-00000000c0de/cancel",
+            headers=self.management_headers,
+        )
+        self.assertEqual(
+            (403, "COMMAND_NOT_CANCELLABLE", "只能撤销管理端发出的操作。"),
+            (foreign.status_code, foreign.get_json()["code"], foreign.get_json()["error"]),
+        )
+        website = next(
+            command
+            for command in self.command_list()["waiting"]
+            if command["command_id"].endswith("c0de")
+        )
+        self.assertEqual(("网页端", False, "退出排队"), (website["source_label"], website["cancellable"], website["title"]))
+        missing = self.client.post(
+            "/api/queue-management/commands/00000000-0000-0000-0000-00000000dead/cancel",
+            headers=self.management_headers,
+        )
+        self.assertEqual(404, missing.status_code)
+
+    def test_cancelling_and_taking_at_the_same_moment_never_both_succeed(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        for round_number in range(6):
+            number = f"{10 + round_number}"
+            command = self.management_action(snapshot, number, action="FINISH_ROUND").get_json()
+            barrier = Barrier(2)
+
+            def cancel():
+                barrier.wait()
+                return self.app.test_client().post(
+                    f"/api/queue-management/commands/{command['command_id']}/cancel",
+                    headers=self.management_headers,
+                )
+
+            def take():
+                barrier.wait()
+                return self.app.test_client().get(
+                    "/api/queue-terminal/commands", headers=terminal_headers
+                )
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                cancelling = executor.submit(cancel)
+                taking = executor.submit(take)
+                cancelled = cancelling.result()
+                taken = taking.result().get_json()["commands"]
+            delivered = [item["command_id"] for item in taken]
+            if cancelled.status_code == 200:
+                self.assertEqual([], delivered)
+            else:
+                self.assertEqual("COMMAND_ALREADY_CLAIMED", cancelled.get_json()["code"])
+                self.assertEqual([command["command_id"]], delivered)
+                self.client.post(
+                    f"/api/queue-terminal/commands/{command['command_id']}/result",
+                    json={"status": "APPLIED"},
+                    headers=terminal_headers,
+                )
+            self.assertEqual(
+                [],
+                self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()[
+                    "commands"
+                ],
+            )
+
+    def test_the_web_console_signs_in_with_the_token_and_a_cookie(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        browser = self.app.test_client()
+        wrong = browser.post(
+            "/api/queue-management/session", json={"token": "x" * 32, "remember": False}
+        )
+        self.assertEqual((401, "管理端认证失败，请核对管理令牌。"), (wrong.status_code, wrong.get_json()["error"]))
+        self.assertIsNone(browser.get_cookie("mq_manage", path="/api/queue-management"))
+        never = browser.get("/api/queue-management/session")
+        self.assertEqual((401, "MANAGEMENT_LOGIN_REQUIRED"), (never.status_code, never.get_json()["code"]))
+
+        before = int(time.time())
+        answer = browser.post(
+            "/api/queue-management/session",
+            json={"token": self.management_token, "remember": False},
+            headers={"User-Agent": "U" * 300},
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        cookie_header = answer.headers["Set-Cookie"]
+        for flag in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/queue-management"):
+            self.assertIn(flag, cookie_header)
+        self.assertNotIn("Max-Age", cookie_header)
+        self.assertFalse(answer.get_json()["remember"])
+        self.assertAlmostEqual(
+            (before + 12 * 3600) * 1000, answer.get_json()["expires_at"], delta=5000
+        )
+        stored = self.sql("SELECT * FROM management_web_session")[0]
+        cookie = browser.get_cookie("mq_manage", path="/api/queue-management")
+        # Only the cookie's digest is kept, and 200 characters of the browser's name.
+        self.assertEqual(
+            __import__("hashlib").sha256(cookie.value.encode()).hexdigest(), stored["id_hash"]
+        )
+        self.assertNotIn(cookie.value, json.dumps(dict(stored)))
+        self.assertEqual(200, len(stored["user_agent"]))
+        csrf = answer.get_json()["csrf_token"]
+
+        # Reading needs the cookie only; the page token is given again after a reload.
+        self.assertEqual(200, browser.get("/api/queue-management/overview").status_code)
+        again = browser.get("/api/queue-management/session").get_json()
+        self.assertEqual(csrf, again["csrf_token"])
+        # A change needs the page token; the management app's token needs none.
+        missing = self.management_action(snapshot, "01", client=browser, headers={}, action="FINISH_ROUND")
+        forged = self.management_action(
+            snapshot, "01", client=browser, headers={"X-CSRF-Token": "forged"}, action="FINISH_ROUND"
+        )
+        for refused in (missing, forged):
+            self.assertEqual(
+                (403, "CSRF_TOKEN_INVALID", "页面已过期，请重新载入。"),
+                (refused.status_code, refused.get_json()["code"], refused.get_json()["error"]),
+            )
+        allowed = self.management_action(
+            snapshot, "01", client=browser, headers={"X-CSRF-Token": csrf}, action="FINISH_ROUND"
+        )
+        self.assertEqual(202, allowed.status_code, allowed.get_json())
+        cancelled = browser.post(
+            f"/api/queue-management/commands/{allowed.get_json()['command_id']}/cancel",
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(200, cancelled.status_code, cancelled.get_json())
+        self.assertEqual("网页端管理端", cancelled.get_json()["source_label"])
+        self.assertTrue(cancelled.get_json()["sent_here"])
+        by_token = self.management_action(snapshot, "02", action="FINISH_ROUND")
+        self.assertEqual(202, by_token.status_code, by_token.get_json())
+
+        # Expired: refused as such, and the cookie is cleared.
+        self.sql("UPDATE management_web_session SET expires_at = ?", (int(time.time()) - 1,))
+        expired = browser.get("/api/queue-management/overview")
+        self.assertEqual(
+            (401, "MANAGEMENT_SESSION_EXPIRED", "登录已过期，请重新登录。"),
+            (expired.status_code, expired.get_json()["code"], expired.get_json()["error"]),
+        )
+        self.assertEqual(401, browser.get("/api/queue-management/session").status_code)
+
+    def test_remembered_sign_ins_last_thirty_days_and_end_with_sign_out_or_a_new_token(self):
+        browser = self.app.test_client()
+        answer = browser.post(
+            "/api/queue-management/session",
+            json={"token": self.management_token, "remember": True},
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        self.assertIn("Max-Age=2592000", answer.headers["Set-Cookie"])
+        self.assertTrue(answer.get_json()["remember"])
+        self.assertAlmostEqual(
+            (int(time.time()) + 30 * 86400) * 1000, answer.get_json()["expires_at"], delta=5000
+        )
+        csrf = answer.get_json()["csrf_token"]
+        self.sql(
+            """
+            INSERT INTO management_push_subscription
+                (session_id_hash, endpoint, p256dh, auth, terminal_offline, command_failed,
+                 created_at, updated_at)
+            SELECT id_hash, 'https://push.example.test/manage', 'k', 'a', 1, 1, 0, 0
+            FROM management_web_session
+            """
+        )
+        refused = browser.delete("/api/queue-management/session")
+        self.assertEqual(403, refused.status_code)
+        signed_out = browser.delete(
+            "/api/queue-management/session", headers={"X-CSRF-Token": csrf}
+        )
+        self.assertEqual(200, signed_out.status_code, signed_out.get_json())
+        self.assertIn("mq_manage=;", signed_out.headers["Set-Cookie"])
+        self.assertEqual([], self.sql("SELECT * FROM management_web_session"))
+        self.assertEqual([], self.sql("SELECT * FROM management_push_subscription"))
+        self.assertEqual(401, browser.get("/api/queue-management/session").status_code)
+
+        # A new management token signs every browser out.
+        other, _ = self.web_login()
+        self.app.config["MANAGEMENT_TOKEN"] = "n" * 32
+        self.assertEqual(401, other.get("/api/queue-management/session").status_code)
+
+    def test_five_failed_sign_ins_from_one_address_lock_it_for_fifteen_minutes(self):
+        browser = self.app.test_client()
+
+        def sign_in(token, address="203.0.113.5"):
+            return browser.post(
+                "/api/queue-management/session",
+                json={"token": token, "remember": False},
+                headers={"X-Real-IP": address},
+            )
+
+        for _ in range(5):
+            self.assertEqual(401, sign_in("x" * 32).status_code)
+        locked = sign_in(self.management_token)
+        self.assertEqual(
+            (429, "登录失败次数过多，请 15 分钟后再试。"),
+            (locked.status_code, locked.get_json()["error"]),
+        )
+        self.assertGreater(locked.get_json()["retry_after"], 800)
+        # Another address is not locked, and a success clears its own count.
+        for _ in range(4):
+            self.assertEqual(401, sign_in("x" * 32, "203.0.113.6").status_code)
+        self.assertEqual(200, sign_in(self.management_token, "203.0.113.6").status_code)
+        for _ in range(4):
+            self.assertEqual(401, sign_in("x" * 32, "203.0.113.6").status_code)
+        self.assertEqual(200, sign_in(self.management_token, "203.0.113.6").status_code)
+        # Fifteen minutes later the first address may try again.
+        self.sql(
+            "UPDATE player_auth_limit SET blocked_until = ?, window_started_at = ?",
+            (int(time.time()) - 1, int(time.time()) - 901),
+        )
+        self.assertEqual(200, sign_in(self.management_token).status_code)
+
+    def test_the_terminal_reports_its_status_privately(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        snapshot["terminal_status"]["battery_percent"] = 140
+        snapshot["terminal_status"]["device_model"] = 5
+        self.publish_additions(snapshot, terminal_headers)
+        status = self.overview()["terminal_status"]
+        self.assertTrue(status["online"])
+        self.assertEqual(
+            {
+                "battery_percent": None,
+                "charging": True,
+                "app_version": "1.3.0",
+                "app_build": 90,
+                "device_model": None,
+                "android_version": "12",
+                "last_sync_error": None,
+                "size_level": 1,
+                "terminal_name": "收银台旁",
+                "today_offline_count": 0,
+                "today_offline_minutes": 0,
+                "today_offline": [],
+            },
+            {key: status[key] for key in (
+                "battery_percent", "charging", "app_version", "app_build", "device_model",
+                "android_version", "last_sync_error", "size_level", "terminal_name",
+                "today_offline_count", "today_offline_minutes", "today_offline",
+            )},
+        )
+        self.assertEqual(self.overview()["venue"]["name"], status["venue_name"])
+        self.assertEqual(status["last_contact_at"], status["last_successful_sync_at"])
+        public = json.dumps(self.client.get("/api/queue-status").get_json(), ensure_ascii=False)
+        for private in ("terminal_status", "收银台旁", "iPlay_20", "battery_percent", "rollback"):
+            self.assertNotIn(private, public)
+
+        # A terminal before the additions sends none: the overview has no status to show.
+        snapshot.pop("terminal_status")
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        status = self.overview()["terminal_status"]
+        self.assertIsNone(status["battery_percent"])
+        self.assertFalse(self.overview()["capabilities"]["VENUE_NAMES_EDIT"])
+
+    def test_offline_periods_open_after_ninety_seconds_and_close_at_the_next_contact(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        now = int(time.time())
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 80,))
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual([], self.sql("SELECT * FROM terminal_connection"))
+
+        with self.app.app_context():
+            app_module.run_management_checks(now + 11)
+        period = self.sql("SELECT * FROM terminal_connection")
+        self.assertEqual([(now - 80, None)], [(row["offline_from"], row["offline_until"]) for row in period])
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 290,))
+        self.sql("UPDATE terminal_connection SET offline_from = ?", (now - 290,))
+        offline = self.overview()["terminal_status"]
+        self.assertFalse(offline["online"])
+        if app_module.venue_day_start(now) <= now - 290:
+            self.assertEqual(1, offline["today_offline_count"])
+            self.assertEqual(5, offline["today_offline_minutes"])
+        self.assertIsNone(offline["today_offline"][0]["until"])
+
+        # Any request of the terminal is a contact: here a fetch of its commands.
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        closed = self.sql("SELECT * FROM terminal_connection")
+        self.assertEqual(1, len(closed))
+        self.assertGreaterEqual(closed[0]["offline_until"], now)
+        self.assertTrue(self.overview()["terminal_status"]["online"])
+
+        # A silence nobody looked at is kept when the terminal comes back.
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 200,))
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        periods = self.sql("SELECT * FROM terminal_connection ORDER BY id")
+        self.assertEqual(2, len(periods))
+        self.assertEqual(now - 200, periods[1]["offline_from"])
+        self.assertIsNotNone(periods[1]["offline_until"])
+
+        # Kept 30 days; a test sync or another device is no contact of the venue's terminal.
+        self.sql(
+            "UPDATE terminal_connection SET offline_from = ?, offline_until = ? WHERE id = ?",
+            (now - 32 * 86400, now - 31 * 86400, periods[0]["id"]),
+        )
+        with self.app.app_context():
+            app_module.run_management_checks(int(time.time()))
+        self.assertEqual([periods[1]["id"]], [row["id"] for row in self.sql("SELECT id FROM terminal_connection")])
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 100,))
+        stranger = {**self.headers, "X-Device-ID": "terminal-2"}
+        self.app.config["ALLOWED_DEVICE_ID"] = ""
+        self.client.get("/api/queue-terminal/commands", headers=stranger)
+        self.assertEqual(now - 100, self.sql("SELECT last_contact_at FROM terminal_status")[0][0])
+
+    def test_offline_periods_are_counted_in_the_venues_day(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        now = int(time.time())
+        day_start = app_module.venue_day_start(now)
+        moment = app_module.datetime.fromtimestamp(day_start, app_module.VENUE_TIMEZONE)
+        self.assertEqual((0, 0, 0), (moment.hour, moment.minute, moment.second))
+        self.assertEqual(8 * 3600, moment.utcoffset().total_seconds())
+        # A period from yesterday into today counts only its part of today.
+        self.sql(
+            "INSERT INTO terminal_connection (device_id, offline_from, offline_until) VALUES (?, ?, ?)",
+            ("terminal-1", day_start - 600, day_start + 61),
+        )
+        self.sql(
+            "INSERT INTO terminal_connection (device_id, offline_from, offline_until) VALUES (?, ?, ?)",
+            ("terminal-1", day_start - 900, day_start - 1),
+        )
+        status = self.overview()["terminal_status"]
+        if now >= day_start + 61:
+            self.assertEqual((1, 2), (status["today_offline_count"], status["today_offline_minutes"]))
+            self.assertEqual((day_start - 600) * 1000, status["today_offline"][0]["from"])
+
+    def management_subscribe(self, client, csrf, endpoint, *, terminal_offline, command_failed):
+        browser_key, auth, keys = self.browser_keys()
+        answer = client.put(
+            "/api/queue-management/push-subscription",
+            json={
+                "subscription": {"endpoint": endpoint, "expirationTime": None, "keys": keys},
+                "terminal_offline": terminal_offline,
+                "command_failed": command_failed,
+            },
+            headers={"X-CSRF-Token": csrf},
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        return browser_key, auth
+
+    def test_the_web_console_is_told_when_the_terminal_goes_offline_and_comes_back(self):
+        sent, _ = self.enable_push()
+        # Long after this server process started.
+        self.app.config["PROCESS_STARTED_AT"] = 0
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        watching, watching_csrf = self.web_login()
+        quiet, quiet_csrf = self.web_login()
+        key, auth = self.management_subscribe(
+            watching, watching_csrf, "https://push.example.test/manage/1",
+            terminal_offline=True, command_failed=False,
+        )
+        self.management_subscribe(
+            quiet, quiet_csrf, "https://push.example.test/manage/2",
+            terminal_offline=False, command_failed=True,
+        )
+        self.assertEqual(
+            {
+                "ok": True,
+                "push_configured": True,
+                "subscribed": True,
+                "endpoint": "https://push.example.test/manage/1",
+                "terminal_offline": True,
+                "command_failed": False,
+            },
+            watching.get("/api/queue-management/push-subscription").get_json(),
+        )
+        # The management app has no browser to notify, and changes need the page token.
+        by_token = self.client.get(
+            "/api/queue-management/push-subscription", headers=self.management_headers
+        )
+        self.assertEqual((403, "MANAGEMENT_WEB_ONLY"), (by_token.status_code, by_token.get_json()["code"]))
+        self.assertEqual(
+            403,
+            watching.put("/api/queue-management/push-subscription", json={}).status_code,
+        )
+
+        now = int(time.time())
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 120,))
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+            app_module.run_management_checks(now + 30)
+        self.assertEqual(["https://push.example.test/manage/1"], [message["endpoint"] for message in sent])
+        message = json.loads(decrypt_message(sent[0]["body"], key, auth))
+        self.assertEqual(
+            ("现场终端离线", "现场终端已与服务器断开连接，排队状态暂时不会更新。", "TERMINAL_OFFLINE"),
+            (message["title"], message["body"], message["kind"]),
+        )
+        self.assertEqual("https://queue.example.test/manage/", message["url"])
+
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.assertEqual(2, len(sent))
+        message = json.loads(decrypt_message(sent[1]["body"], key, auth))
+        self.assertEqual(("现场终端已恢复连接", "现场终端已重新连接服务器。"), (message["title"], message["body"]))
+
+        # Turned off, deleted with the sign-in, or past its sign-in: told nothing more.
+        watching.delete(
+            "/api/queue-management/push-subscription", headers={"X-CSRF-Token": watching_csrf}
+        )
+        self.assertFalse(watching.get("/api/queue-management/push-subscription").get_json()["subscribed"])
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 120,))
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual(2, len(sent))
+
+    def test_a_refused_command_is_told_to_the_browser_that_sent_it(self):
+        sent, _ = self.enable_push()
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        sender, sender_csrf = self.web_login()
+        other, other_csrf = self.web_login()
+        key, auth = self.management_subscribe(
+            sender, sender_csrf, "https://push.example.test/manage/sender",
+            terminal_offline=False, command_failed=True,
+        )
+        self.management_subscribe(
+            other, other_csrf, "https://push.example.test/manage/other",
+            terminal_offline=True, command_failed=True,
+        )
+
+        refused = self.management_action(
+            snapshot, "01", client=sender, headers={"X-CSRF-Token": sender_csrf}, action="FINISH_ROUND"
+        ).get_json()
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{refused['command_id']}/result",
+            json={"status": "REJECTED", "detail": "机台已停止使用。"},
+            headers=terminal_headers,
+        )
+        self.assertEqual(["https://push.example.test/manage/sender"], [message["endpoint"] for message in sent])
+        message = json.loads(decrypt_message(sent[0]["body"], key, auth))
+        self.assertEqual(
+            ("操作未执行", "结束本轮·左侧·机台 A：机台已停止使用。", refused["command_id"]),
+            (message["title"], message["body"], message["command_id"]),
+        )
+
+        # Applied, cancelled or sent by the management app: nothing. Timed out: told once.
+        applied = self.management_action(
+            snapshot, "02", client=sender, headers={"X-CSRF-Token": sender_csrf}, action="FINISH_ROUND"
+        ).get_json()
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{applied['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        cancelled = self.management_action(
+            snapshot, "03", client=sender, headers={"X-CSRF-Token": sender_csrf}, action="FINISH_ROUND"
+        ).get_json()
+        sender.post(
+            f"/api/queue-management/commands/{cancelled['command_id']}/cancel",
+            headers={"X-CSRF-Token": sender_csrf},
+        )
+        from_app = self.management_action(snapshot, "04", action="FINISH_ROUND").get_json()
+        self.sql(
+            "UPDATE terminal_command SET created_at = created_at - 3600 WHERE command_id = ?",
+            (from_app["command_id"],),
+        )
+        with self.app.app_context():
+            app_module.run_management_checks()
+        self.assertEqual(1, len(sent))
+        timed_out = self.management_action(
+            snapshot, "05", client=sender, headers={"X-CSRF-Token": sender_csrf}, action="FINISH_ROUND"
+        ).get_json()
+        self.sql(
+            "UPDATE terminal_command SET created_at = created_at - 3600 WHERE command_id = ?",
+            (timed_out["command_id"],),
+        )
+        with self.app.app_context():
+            app_module.run_management_checks()
+            app_module.run_management_checks()
+        self.assertEqual(2, len(sent))
+        message = json.loads(decrypt_message(sent[1]["body"], key, auth))
+        self.assertEqual(
+            "结束本轮·左侧·机台 A：终端未在有效时间内处理这次操作，请重新提交。", message["body"]
+        )
+
+    def test_result_payload_is_a_json_object_of_at_most_64_kb(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        commands = [
+            self.management_action(snapshot, number, action="FINISH_ROUND").get_json()
+            for number in ("01",)
+        ]
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        url = f"/api/queue-terminal/commands/{commands[0]['command_id']}/result"
+        too_large = self.client.post(
+            url,
+            json={"status": "APPLIED", "result_payload": {"text": "甲" * 22_000}},
+            headers=terminal_headers,
+        )
+        self.assertEqual((400, "RESULT_PAYLOAD_TOO_LARGE"), (too_large.status_code, too_large.get_json()["code"]))
+        not_object = self.client.post(
+            url, json={"status": "APPLIED", "result_payload": [1]}, headers=terminal_headers
+        )
+        self.assertEqual(400, not_object.status_code)
+        fits = {"changes": [{"name": "机台甲玩家", "kind": "TO_PLAYING"}], "text": "a" * 60_000}
+        stored = self.client.post(
+            url, json={"status": "APPLIED", "result_payload": fits}, headers=terminal_headers
+        )
+        self.assertEqual(200, stored.status_code, stored.get_json())
+        read = self.client.get(
+            f"/api/queue-management/commands/{commands[0]['command_id']}",
+            headers=self.management_headers,
+        ).get_json()
+        self.assertEqual(fits, read["result_payload"])
+        self.assertEqual("APPLIED", read["state"])
+
+    def addition_request(self, method, path, number, **fields):
+        return self.client.open(
+            path,
+            method=method,
+            json={"request_id": f"00000000-0000-0000-0000-0000000008{number}", **fields},
+            headers=self.management_headers,
+        )
+
+    def test_new_terminal_commands_wait_for_a_terminal_that_knows_them(self):
+        snapshot, terminal_headers = self.additions_snapshot(with_status=False)
+        snapshot["rollback"] = {
+            "queue_id": snapshot["queue_id"],
+            "available_since": 1,
+            "latest_event_id": None,
+        }
+        self.publish_additions(snapshot, terminal_headers)
+        for answer in (
+            self.addition_request("PATCH", "/api/queue-management/terminal-names", "01", venue_name="新店"),
+            self.addition_request("PATCH", "/api/queue-management/terminal-size", "02", size_level=2),
+            self.addition_request("POST", "/api/queue-management/terminal-update-check", "03"),
+            self.addition_request(
+                "POST", "/api/queue-management/profiles", "04",
+                nickname="新玩家", gender="UNDISCLOSED", default_preference="SOLO",
+                qq_number="67890123",
+            ),
+            self.addition_request(
+                "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "05",
+                qq_number="23456789",
+            ),
+            self.management_action(
+                snapshot, "06", action="BATCH_CREATE_TEMPORARY_REGISTRATIONS", count=2,
+                registration_ids=[],
+            ),
+        ):
+            self.assertEqual(
+                (409, "TERMINAL_NOT_UPDATED", "现场终端尚未更新，暂不能使用这项操作。"),
+                (answer.status_code, answer.get_json()["code"], answer.get_json()["error"]),
+            )
+        capabilities = self.overview()["capabilities"]
+        self.assertFalse(capabilities["PROFILE_CREATE"])
+        self.assertFalse(capabilities["QUEUE_ROLLBACK"])
+        self.assertTrue(capabilities["PLAYER_ACCOUNT_SIGN_OUT"])
+        # What an older terminal already did goes on as before (the QQ stays as it is).
+        unchanged = self.addition_request(
+            "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "07",
+            qq_number="12345678", nickname="改名玩家",
+        )
+        self.assertEqual(202, unchanged.status_code, unchanged.get_json())
+        self.assertEqual("12345678", unchanged.get_json()["payload"]["qq_number"])
+
+    def test_names_size_and_update_check_commands(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        names = "/api/queue-management/terminal-names"
+        for fields, error in (
+            ({}, "请填写机厅名称或终端名称。"),
+            ({"venue_name": "店" * 41}, "机厅名称必须为 1 至 40 个字符。"),
+            ({"venue_name": "   "}, "机厅名称必须为 1 至 40 个字符。"),
+            ({"terminal_name": "端" * 25}, "终端名称必须为 1 至 24 个字符。"),
+            ({"terminal_name": "收银\n台"}, "终端名称不能包含换行、制表符等控制字符。"),
+            ({"venue": "新店"}, "请求包含不支持的字段。"),
+        ):
+            refused = self.addition_request("PATCH", names, "01", **fields)
+            self.assertEqual((400, error), (refused.status_code, refused.get_json()["error"]))
+        created = self.addition_request(
+            "PATCH", names, "01", venue_name=" 滨海新店 ", terminal_name="收银台旁"
+        )
+        self.assertEqual(202, created.status_code, created.get_json())
+        self.assertEqual(
+            ("UPDATE_VENUE_NAMES", "滨海新店", "收银台旁", "MANAGEMENT_APP"),
+            tuple(
+                created.get_json()[key] if key == "type" else created.get_json()["payload"][key]
+                for key in ("type", "venue_name", "terminal_name", "operation_source")
+            ),
+        )
+        retried = self.addition_request(
+            "PATCH", names, "01", venue_name="滨海新店", terminal_name="收银台旁"
+        )
+        self.assertEqual((200, created.get_json()["command_id"]), (retried.status_code, retried.get_json()["command_id"]))
+        reused = self.addition_request("PATCH", names, "01", venue_name="另一家店")
+        self.assertEqual(409, reused.status_code)
+        second = self.addition_request("PATCH", names, "02", terminal_name="门口")
+        self.assertEqual((409, "已有一项相同的操作正在等待现场终端处理。"), (second.status_code, second.get_json()["error"]))
+        listed = self.command_list()["waiting"][0]
+        self.assertEqual(("保存机厅与终端名称", "滨海新店"), (listed["title"], listed["subject"]))
+        # Forty characters, as the terminal allows.
+        self.client.post(
+            f"/api/queue-management/commands/{created.get_json()['command_id']}/cancel",
+            headers=self.management_headers,
+        )
+        longest = self.addition_request("PATCH", names, "08", venue_name="店" * 40)
+        self.assertEqual(202, longest.status_code, longest.get_json())
+        self.client.post(
+            f"/api/queue-management/commands/{longest.get_json()['command_id']}/cancel",
+            headers=self.management_headers,
+        )
+        created = self.addition_request(
+            "PATCH", names, "09", venue_name="滨海新店", terminal_name="收银台旁"
+        )
+        self.assertEqual(202, created.status_code, created.get_json())
+
+        size = "/api/queue-management/terminal-size"
+        self.assertEqual(400, self.addition_request("PATCH", size, "03", size_level=7).status_code)
+        self.assertEqual(400, self.addition_request("PATCH", size, "03", size_level=-1).status_code)
+        self.assertEqual(400, self.addition_request("PATCH", size, "03", size_level="2").status_code)
+        sized = self.addition_request("PATCH", size, "03", size_level=6)
+        self.assertEqual(202, sized.status_code, sized.get_json())
+        self.assertEqual(("SET_TERMINAL_SIZE", 6), (sized.get_json()["type"], sized.get_json()["payload"]["size_level"]))
+
+        checked = self.addition_request("POST", "/api/queue-management/terminal-update-check", "04")
+        self.assertEqual(("CHECK_FOR_UPDATE", 202), (checked.get_json()["type"], checked.status_code))
+        self.assertEqual(
+            ["保存机厅与终端名称", "保存界面大小", "让现场终端检查更新"],
+            [command["title"] for command in self.command_list()["waiting"]],
+        )
+        # The terminal takes them as any other command and may answer with a refusal.
+        fetched = self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()
+        self.assertEqual(
+            {"UPDATE_VENUE_NAMES", "SET_TERMINAL_SIZE", "CHECK_FOR_UPDATE"},
+            {command["type"] for command in fetched["commands"]},
+        )
+        # Offline: refused at once.
+        self.sql("UPDATE queue_snapshot SET received_at = received_at - 600")
+        offline = self.addition_request("POST", "/api/queue-management/terminal-update-check", "05")
+        self.assertEqual((503, "现场终端暂时离线，暂不能检查更新。"), (offline.status_code, offline.get_json()["error"]))
+
+    def test_player_profiles_are_created_and_their_qq_changed_through_the_terminal(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        other = self.player_profile()
+        other.update(profile_id=self.second_profile_id, nickname="另一玩家", qq_number="23456789")
+        snapshot["private_player_profiles"].append(other)
+        self.publish_additions(snapshot, terminal_headers)
+        profiles = "/api/queue-management/profiles"
+        base = {"gender": "FEMALE", "default_preference": "SOLO"}
+        taken_name = self.addition_request(
+            "POST", profiles, "01", nickname="另一玩家", qq_number="67890123", **base
+        )
+        self.assertEqual((409, "这个昵称已经用于其他玩家资料。"), (taken_name.status_code, taken_name.get_json()["error"]))
+        taken_qq = self.addition_request("POST", profiles, "01", nickname="小林", qq_number="23456789", **base)
+        self.assertEqual((409, "这个 QQ 已绑定另一份玩家资料。"), (taken_qq.status_code, taken_qq.get_json()["error"]))
+        bad_qq = self.addition_request("POST", profiles, "01", nickname="小林", qq_number="12ab", **base)
+        self.assertEqual(400, bad_qq.status_code)
+        # A QQ number is required, as on the terminal's own 创建玩家资料.
+        for missing in ({}, {"qq_number": ""}, {"qq_number": "  "}, {"qq_number": None}):
+            refused = self.addition_request("POST", profiles, "01", nickname="小林", **missing, **base)
+            self.assertEqual(
+                (400, "请输入 QQ 号。"), (refused.status_code, refused.get_json()["error"])
+            )
+        created = self.addition_request(
+            "POST", profiles, "01", nickname="小林", qq_number="34567890",
+            qq_visibility="PUBLIC_WEBSITE", **base,
+        )
+        self.assertEqual(202, created.status_code, created.get_json())
+        payload = created.get_json()["payload"]
+        UUID(payload["profile_id"])
+        self.assertEqual(
+            ("CREATE_PLAYER_PROFILE", "小林", "FEMALE", "SOLO", "34567890", "PUBLIC_WEBSITE"),
+            (
+                created.get_json()["type"], payload["nickname"], payload["gender"],
+                payload["default_preference"], payload["qq_number"], payload["qq_visibility"],
+            ),
+        )
+        retried = self.addition_request(
+            "POST", profiles, "01", nickname="小林", qq_number="34567890",
+            qq_visibility="PUBLIC_WEBSITE", **base,
+        )
+        self.assertEqual(payload["profile_id"], retried.get_json()["payload"]["profile_id"])
+        same_name = self.addition_request(
+            "POST", profiles, "02", nickname="小林", qq_number="56789012", **base
+        )
+        same_qq = self.addition_request(
+            "POST", profiles, "02", nickname="小李", qq_number="34567890", **base
+        )
+        for refused in (same_name, same_qq):
+            self.assertEqual(
+                (409, "同一名玩家的玩家资料正在等待现场终端创建。"),
+                (refused.status_code, refused.get_json()["error"]),
+            )
+        second = self.addition_request(
+            "POST", profiles, "03", nickname="阿杰", qq_number="56789012", **base
+        )
+        self.assertEqual(202, second.status_code, second.get_json())
+        self.assertEqual("56789012", second.get_json()["payload"]["qq_number"])
+        self.assertEqual("TERMINAL_ONLY", second.get_json()["payload"]["qq_visibility"])
+        self.assertEqual(
+            [("创建玩家资料", "小林"), ("创建玩家资料", "阿杰")],
+            [(command["title"], command["subject"]) for command in self.command_list()["waiting"]],
+        )
+
+        edit = f"/api/queue-management/profiles/{self.profile_id}"
+        taken = self.addition_request("PATCH", edit, "04", qq_number="23456789")
+        self.assertEqual((409, "这个 QQ 已绑定另一份玩家资料。"), (taken.status_code, taken.get_json()["error"]))
+        changed = self.addition_request("PATCH", edit, "04", qq_number="45678901")
+        self.assertEqual(202, changed.status_code, changed.get_json())
+        self.assertEqual("45678901", changed.get_json()["payload"]["qq_number"])
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{changed.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        # A QQ number cannot be cleared: the terminal asks for one on every profile.
+        for blank in ("", "   "):
+            cleared = self.addition_request("PATCH", edit, "05", qq_number=blank)
+            self.assertEqual(
+                (400, "请输入 QQ 号。"), (cleared.status_code, cleared.get_json()["error"])
+            )
+        self.assertEqual(
+            1,
+            len(self.sql(
+                "SELECT * FROM terminal_command WHERE command_type = 'UPDATE_PLAYER_PROFILE'"
+            )),
+        )
+        # A profile without one may leave it out, or send it empty: nothing changes.
+        self.sql(
+            "UPDATE player_profile SET qq_number = NULL WHERE profile_id = ?",
+            (self.second_profile_id,),
+        )
+        no_qq = f"/api/queue-management/profiles/{self.second_profile_id}"
+        for number, fields in (("06", {"qq_number": ""}), ("07", {"nickname": "另一位玩家"})):
+            kept = self.addition_request("PATCH", no_qq, number, **fields)
+            self.assertEqual(202, kept.status_code, kept.get_json())
+            self.assertEqual("", kept.get_json()["payload"]["qq_number"])
+            self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+            self.client.post(
+                f"/api/queue-terminal/commands/{kept.get_json()['command_id']}/result",
+                json={"status": "APPLIED"},
+                headers=terminal_headers,
+            )
+
+    def test_a_bound_profiles_qq_stays_in_the_account_and_its_binding_can_be_ended(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        unbind = f"/api/queue-management/profiles/{self.profile_id}/unbind-account"
+        sign_out = f"/api/queue-management/profiles/{self.profile_id}/sign-out-everywhere"
+        # A profile without a 玩家账户 has no device count.
+        self.assertNotIn(
+            "account_session_count",
+            next(profile for profile in self.overview()["profiles"] if profile["profile_id"] == self.profile_id),
+        )
+        not_bound = self.addition_request("POST", unbind, "01")
+        self.assertEqual((409, "这份玩家资料尚未绑定玩家账户。"), (not_bound.status_code, not_bound.get_json()["error"]))
+        self.assertEqual(409, self.addition_request("POST", sign_out, "02").status_code)
+
+        first = self.bound_client(self.profile_id)
+        second = self.signed_in_web_client(password="push-password")
+        qq = self.addition_request(
+            "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "03", qq_number="45678901"
+        )
+        self.assertEqual(
+            (409, "这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"),
+            (qq.status_code, qq.get_json()["error"]),
+        )
+        visibility = self.addition_request(
+            "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "03",
+            qq_visibility="PUBLIC_WEBSITE",
+        )
+        self.assertEqual(202, visibility.status_code, visibility.get_json())
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{visibility.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+
+        active = self.sql(
+            "SELECT COUNT(*) FROM player_web_session WHERE revoked_at IS NULL AND expires_at > ?",
+            (int(time.time()),),
+        )[0][0]
+        self.assertGreaterEqual(active, 2)
+        # The row says how many devices the account is signed in on (C5), counted as below.
+        profile_in_overview = lambda: next(
+            profile for profile in self.overview()["profiles"] if profile["profile_id"] == self.profile_id
+        )
+        self.assertEqual(active, profile_in_overview()["account_session_count"])
+        signed_out = self.addition_request("POST", sign_out, "04")
+        self.assertEqual(200, signed_out.status_code, signed_out.get_json())
+        self.assertEqual(active, signed_out.get_json()["revoked_count"])
+        self.assertEqual(0, profile_in_overview()["account_session_count"])
+        for client in (first, second):
+            self.assertEqual(401, client.get("/api/player-account").status_code)
+        self.assertEqual(0, self.addition_request("POST", sign_out, "05").get_json()["revoked_count"])
+
+        unbinding = self.addition_request("POST", unbind, "06")
+        self.assertEqual(202, unbinding.status_code, unbinding.get_json())
+        self.assertEqual(
+            ("UNBIND_PLAYER_ACCOUNT", self.profile_id),
+            (unbinding.get_json()["type"], unbinding.get_json()["payload"]["profile_id"]),
+        )
+        listed = self.command_list()["waiting"][0]
+        self.assertEqual(("解除玩家账户绑定", "公开昵称"), (listed["title"], listed["subject"]))
+        # Nothing changes until the terminal has done it.
+        self.assertEqual(1, self.sql("SELECT web_account_bound FROM player_profile WHERE profile_id = ?", (self.profile_id,))[0][0])
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{unbinding.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        self.assertEqual(0, self.sql("SELECT web_account_bound FROM player_profile WHERE profile_id = ?", (self.profile_id,))[0][0])
+        self.assertEqual([], self.sql("SELECT * FROM player_account"))
+        login = self.app.test_client().post(
+            "/api/player-account/login", json={"qq": "12345678", "password": "push-password"}
+        )
+        self.assertNotEqual(200, login.status_code)
+
+    def test_batch_creation_of_temporary_registrations(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+
+        def batch(number, **fields):
+            return self.management_action(
+                snapshot, number, action="BATCH_CREATE_TEMPORARY_REGISTRATIONS",
+                registration_ids=[], reason="管理端批量创建临时登记", **fields,
+            )
+
+        self.assertEqual(400, batch("01").status_code)
+        self.assertEqual(400, batch("01", count=0).status_code)
+        self.assertEqual(400, batch("01", count=2, display_id="玩家").status_code)
+        elsewhere = self.management_action(snapshot, "01", action="FINISH_ROUND", count=2)
+        self.assertEqual(
+            (400, "只有批量创建临时登记可以指定份数。"),
+            (elsewhere.status_code, elsewhere.get_json()["error"]),
+        )
+        too_many = batch("01", count=20)
+        self.assertEqual(
+            (409, "左侧·机台 A 最多还能创建 19 份登记。"),
+            (too_many.status_code, too_many.get_json()["error"]),
+        )
+        self.assertEqual(400, batch("01", count=21).status_code)
+        created = batch("01", count=3)
+        self.assertEqual(202, created.status_code, created.get_json())
+        self.assertEqual(3, created.get_json()["payload"]["count"])
+        self.assertEqual(
+            ("创建 3 份临时登记", "左侧·机台 A"),
+            tuple(self.command_list()["waiting"][0][key] for key in ("title", "subject")),
+        )
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{created.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        registrations = [self.registration(f"{index + 1:024x}", f"临时{index + 1}") for index in range(20)]
+        for registration in registrations:
+            registration["registration_type"] = "TEMPORARY"
+        snapshot["machines"]["A"]["waiting_positions"] = [
+            {
+                "index": index + 1,
+                "position_id": f"{index + 101:024x}",
+                "fixed_pair": False,
+                "estimated_wait_minutes": 0,
+                "registrations": [registration],
+            }
+            for index, registration in enumerate(registrations)
+        ]
+        snapshot["machines"]["A"]["registration_count"] = 20
+        snapshot["machines"]["A"]["waiting_position_count"] = 20
+        snapshot["private_player_contacts"] = []
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        full = batch("02", count=1)
+        self.assertEqual((409, "机台已有 20 份登记，暂不能创建新的登记。"), (full.status_code, full.get_json()["error"]))
+        snapshot["machines"]["A"]["waiting_positions"] = []
+        snapshot["machines"]["A"]["registration_count"] = 0
+        snapshot["machines"]["A"]["waiting_position_count"] = 0
+        snapshot["machines"]["A"]["operational"] = False
+        snapshot["machines"]["A"]["stop_reason"] = "MAINTENANCE"
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        stopped = batch("03", count=1)
+        self.assertEqual(409, stopped.status_code, stopped.get_json())
+
+    def test_entries_of_one_terminal_operation_count_once_in_the_rollback_subject(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        # e3 and e4 were written by one operation (a round end and the 暂缓一次 it completed).
+        times = [1_000_001, 1_000_002, 1_000_003, 1_000_003, 1_000_004]
+        events = [
+            self.event(f"00000000-0000-0000-0000-00000000e20{number}", "REGISTRATION_UPDATED", at)
+            for number, at in enumerate(times, start=1)
+        ]
+        snapshot["recent_events"] = events
+        snapshot["rollback"] = {
+            "queue_id": snapshot["queue_id"],
+            "available_since": 1_000_001,
+            "latest_event_id": events[4]["event_id"],
+        }
+        self.publish_additions(snapshot, terminal_headers)
+        rollbacks = "/api/queue-management/rollbacks"
+        to_group = self.addition_request(
+            "POST", rollbacks, "01", queue_id=snapshot["queue_id"], event_id=events[2]["event_id"],
+            expected_latest_event_id=events[4]["event_id"],
+        )
+        self.assertEqual(202, to_group.status_code, to_group.get_json())
+        self.assertEqual("撤回 1 项操作", self.command_list()["waiting"][0]["subject"])
+
+    def test_rollback_commands_check_the_queue_and_the_log_first(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        events = [
+            self.event(f"00000000-0000-0000-0000-00000000e10{number}", "REGISTRATION_UPDATED", 1_000_000 + number)
+            for number in range(1, 5)
+        ]
+        snapshot["recent_events"] = events
+        self.publish_additions(snapshot, terminal_headers)
+        previews = "/api/queue-management/rollback-previews"
+        rollbacks = "/api/queue-management/rollbacks"
+        target = {"queue_id": snapshot["queue_id"], "event_id": events[1]["event_id"]}
+        old = self.addition_request("POST", previews, "01", **target)
+        self.assertEqual((409, "TERMINAL_NOT_UPDATED"), (old.status_code, old.get_json()["code"]))
+
+        snapshot["rollback"] = {
+            "queue_id": snapshot["queue_id"],
+            "available_since": 1_000_002,
+            "latest_event_id": events[3]["event_id"],
+        }
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        overview = self.overview()
+        self.assertEqual(snapshot["rollback"], overview["rollback"])
+        self.assertTrue(overview["capabilities"]["QUEUE_ROLLBACK"])
+        self.assertNotIn("available_since", json.dumps(self.client.get("/api/queue-status").get_json()))
+
+        too_early = self.addition_request(
+            "POST", previews, "01", queue_id=snapshot["queue_id"], event_id=events[0]["event_id"]
+        )
+        self.assertEqual(
+            (409, "现场终端没有保存这项操作时的排队状态，无法回溯。"),
+            (too_early.status_code, too_early.get_json()["error"]),
+        )
+        other_queue = self.addition_request(
+            "POST", previews, "01",
+            queue_id="00000000-0000-0000-0000-0000000000ff", event_id=events[1]["event_id"],
+        )
+        self.assertEqual("现场终端已开始新的队列，无法回溯。", other_queue.get_json()["error"])
+        unknown = self.addition_request(
+            "POST", previews, "01",
+            queue_id=snapshot["queue_id"], event_id="00000000-0000-0000-0000-00000000e1ff",
+        )
+        self.assertEqual(404, unknown.status_code)
+
+        preview = self.addition_request("POST", previews, "01", **target)
+        self.assertEqual(202, preview.status_code, preview.get_json())
+        self.assertEqual("ROLLBACK_PREVIEW", preview.get_json()["type"])
+        # Only read by the terminal: neither listed nor counted.
+        self.assertEqual([], self.command_list()["waiting"])
+        self.assertEqual(0, self.overview()["pending_command_count"])
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        result = {"event_id": target["event_id"], "latest_event_id": events[3]["event_id"], "undone": []}
+        self.client.post(
+            f"/api/queue-terminal/commands/{preview.get_json()['command_id']}/result",
+            json={"status": "APPLIED", "result_payload": result},
+            headers=terminal_headers,
+        )
+        self.assertEqual([], self.command_list()["recent"])
+        read = self.client.get(
+            f"/api/queue-management/commands/{preview.get_json()['command_id']}",
+            headers=self.management_headers,
+        ).get_json()
+        self.assertEqual(result, read["result_payload"])
+
+        missing_latest = self.addition_request("POST", rollbacks, "02", **target)
+        self.assertEqual(400, missing_latest.status_code)
+        applied = self.addition_request(
+            "POST", rollbacks, "02", expected_latest_event_id=events[3]["event_id"], **target
+        )
+        self.assertEqual(202, applied.status_code, applied.get_json())
+        self.assertEqual(
+            {**target, "expected_latest_event_id": events[3]["event_id"]},
+            {key: applied.get_json()["payload"][key] for key in ("queue_id", "event_id", "expected_latest_event_id")},
+        )
+        listed = self.command_list()["waiting"][0]
+        self.assertEqual(("回溯排队状态", "撤回 2 项操作"), (listed["title"], listed["subject"]))
+        again = self.addition_request(
+            "POST", rollbacks, "03", expected_latest_event_id=events[3]["event_id"], **target
+        )
+        self.assertEqual(409, again.status_code)
+
+        snapshot["registration_control_open"] = False
+        snapshot["registration_open"] = False
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        closed = self.addition_request("POST", previews, "04", **target)
+        self.assertEqual("登记排队未开启，无法回溯。", closed.get_json()["error"])
+
+    def test_the_terminals_own_records_reach_the_management_side_only(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        public = self.event("00000000-0000-0000-0000-00000000e201", "PLAYING_CHANGED", 1_000_100)
+        record = {
+            **self.event("00000000-0000-0000-0000-00000000e202", "OTHER", 1_000_200),
+            "machine_id": None,
+            "registration_ids": ["a" * 24],
+            "title": "设置已修改",
+            "detail": "共同游玩预览已关闭。",
+            "kind": "SETTINGS",
+            "player_notices": [
+                {
+                    "registration_id": "a" * 24,
+                    "kind": "ARRIVED",
+                    "category": "TURN",
+                    "topic": "TURN",
+                    "title": "不会送出",
+                    "text": "不会送出。",
+                    "quiet": False,
+                }
+            ],
+        }
+        unreadable = {**record, "event_id": "not-a-uuid"}
+        unknown_kind = {**record, "event_id": "00000000-0000-0000-0000-00000000e203", "kind": "SECRET"}
+        snapshot["recent_events"] = [public]
+        snapshot["private_events"] = [record, unreadable, unknown_kind]
+        snapshot["player_notices_supported"] = True
+        self.publish_additions(snapshot, terminal_headers)
+
+        stored = self.sql("SELECT event_id, visibility, kind FROM queue_event ORDER BY id")
+        self.assertEqual(
+            [(public["event_id"], "PUBLIC", None), (record["event_id"], "MANAGEMENT", "SETTINGS")],
+            [tuple(row) for row in stored],
+        )
+        self.assertEqual(
+            [], self.sql("SELECT * FROM queue_event_notice WHERE event_id = ?", (record["event_id"],))
+        )
+        self.assertEqual(
+            [], self.sql("SELECT * FROM queue_event_recipient WHERE event_id = ?", (record["event_id"],))
+        )
+        public_logs = self.client.get("/api/queue-logs").get_json()["logs"]
+        self.assertEqual([public["event_id"]], [log["event_id"] for log in public_logs])
+        self.assertNotIn("visibility", public_logs[0])
+        by_registration = self.client.get(f"/api/queue-logs?registration_id={'a' * 24}").get_json()["logs"]
+        self.assertEqual([public["event_id"]], [log["event_id"] for log in by_registration])
+        bot = self.client.get("/api/queue-bot/events?after=0", headers=self.bot_headers).get_json()["events"]
+        self.assertNotIn(record["event_id"], json.dumps(bot))
+        managed = self.client.get(
+            "/api/queue-management/logs", headers=self.management_headers
+        ).get_json()["logs"]
+        self.assertEqual(
+            [(record["event_id"], "MANAGEMENT", "SETTINGS"), (public["event_id"], "PUBLIC", None)],
+            [(log["event_id"], log["visibility"], log["kind"]) for log in managed],
+        )
+        self.assertEqual(snapshot["queue_id"], managed[0]["queue_id"])
+
+        # A player's own log and notices never show them, even where a row would name them.
+        bearer = self.mobile_bearer_for_bound_profile()
+        queue_storage_id = stored and self.sql(
+            "SELECT queue_id FROM queue_event WHERE event_id = ?", (record["event_id"],)
+        )[0][0]
+        now = int(time.time())
+        self.sql(
+            """
+            INSERT INTO queue_event_recipient
+                (queue_id, event_id, registration_id, profile_id, qq_number, stored_at,
+                 for_bot, for_app)
+            VALUES (?, ?, ?, ?, '12345678', ?, 1, 1)
+            """,
+            (queue_storage_id, record["event_id"], "a" * 24, self.profile_id, now),
+        )
+        self.sql(
+            """
+            INSERT INTO queue_event_notice
+                (queue_id, event_id, position, registration_id, profile_id, qq_number, kind,
+                 category, topic, title, text, quiet, stored_at)
+            VALUES (?, ?, 0, ?, ?, '12345678', 'ARRIVED', 'TURN', 'TURN', '不会送出', '不会送出。', 0, ?)
+            """,
+            (queue_storage_id, record["event_id"], "a" * 24, self.profile_id, now),
+        )
+        status = self.app.test_client().get(
+            "/api/player-account/status", query_string={"after_event": 0}, headers=bearer
+        ).get_json()
+        self.assertNotIn(record["event_id"], json.dumps(status))
+        self.assertNotIn("不会送出", json.dumps(status, ensure_ascii=False))
+        bot = self.client.get("/api/queue-bot/events?after=0", headers=self.bot_headers).get_json()
+        self.assertNotIn(record["event_id"], json.dumps(bot))
+
+    def test_logs_of_a_past_day_follow_the_venues_calendar(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        zone = app_module.VENUE_TIMEZONE
+        midnight = int(app_module.datetime(2026, 12, 14, tzinfo=zone).timestamp() * 1000)
+        late = self.event("00000000-0000-0000-0000-00000000e301", "PLAYING_CHANGED", midnight - 1)
+        early = self.event("00000000-0000-0000-0000-00000000e302", "PLAYING_CHANGED", midnight)
+        snapshot["recent_events"] = [late]
+        self.publish_additions(snapshot, terminal_headers)
+        # The next queue, the next day.
+        snapshot["queue_id"] = "00000000-0000-0000-0000-000000000002"
+        snapshot["revision"] = 1
+        snapshot["recent_events"] = [early]
+        self.publish_additions(snapshot, terminal_headers)
+
+        def day(text, headers=None):
+            return self.client.get(
+                f"/api/queue-management/logs?date={text}",
+                headers=self.management_headers if headers is None else headers,
+            )
+
+        self.assertEqual([late["event_id"]], [log["event_id"] for log in day("2026-12-13").get_json()["logs"]])
+        fourteenth = day("2026-12-14").get_json()
+        self.assertEqual([early["event_id"]], [log["event_id"] for log in fourteenth["logs"]])
+        self.assertEqual("2026-12-14", fourteenth["date"])
+        self.assertEqual([], day("2026-12-12").get_json()["logs"])
+        for invalid in ("2026-13-01", "2026-12-1", "yesterday"):
+            self.assertEqual(
+                (400, "date 日期无效，请使用 YYYY-MM-DD 格式。"),
+                (day(invalid).status_code, day(invalid).get_json()["error"]),
+            )
+        # A real day the server cannot count with is refused too, never a server error.
+        for unreachable in ("9999-12-31",):
+            self.assertEqual(
+                (400, "date 日期超出可以查询的范围。"),
+                (day(unreachable).status_code, day(unreachable).get_json()["error"]),
+            )
+        self.assertEqual(200, day("0001-01-01").status_code)
+        # Without a date: the current queue, as before; the public page knows no date.
+        current = self.client.get("/api/queue-management/logs", headers=self.management_headers).get_json()
+        self.assertEqual([early["event_id"]], [log["event_id"] for log in current["logs"]])
+        public = self.client.get("/api/queue-logs?date=2026-12-13").get_json()
+        self.assertEqual([early["event_id"]], [log["event_id"] for log in public["logs"]])
+        self.assertEqual(["2026-12-14", "2026-12-13"], self.overview()["log_dates"])
+
+    def test_logs_are_kept_thirty_days(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        now_ms = int(time.time() * 1000)
+        kept = self.event("00000000-0000-0000-0000-00000000e401", "PLAYING_CHANGED", now_ms - 29 * 86_400_000)
+        # This one has a recipient (the contact of registration aaaa…) and a notice.
+        old = self.event("00000000-0000-0000-0000-00000000e402", "REGISTRATION_UPDATED", now_ms - 31 * 86_400_000)
+        snapshot["recent_events"] = [old, kept]
+        self.publish_additions(snapshot, terminal_headers)
+        queue_storage_id = self.sql("SELECT queue_id FROM queue_event WHERE event_id = ?", (old["event_id"],))[0][0]
+        self.sql(
+            """
+            INSERT INTO queue_event_notice
+                (queue_id, event_id, position, registration_id, profile_id, qq_number, kind,
+                 category, topic, title, text, quiet, stored_at)
+            VALUES (?, ?, 0, ?, ?, '12345678', 'CHANGED', 'REGISTRATION', 'REGISTRATION',
+                    '登记已更新', '你的登记已更新。', 0, ?)
+            """,
+            (queue_storage_id, old["event_id"], "a" * 24, self.profile_id, int(time.time())),
+        )
+        self.assertEqual(2, len(self.sql("SELECT * FROM queue_event")))
+        self.assertEqual(
+            1, len(self.sql("SELECT * FROM queue_event_recipient WHERE event_id = ?", (old["event_id"],)))
+        )
+        self.app.config["LOG_RETENTION_SECONDS"] = 30 * 86_400
+        with self.app.app_context():
+            app_module.run_management_checks()
+        self.assertEqual([kept["event_id"]], [row["event_id"] for row in self.sql("SELECT event_id FROM queue_event")])
+        for table in ("queue_event_recipient", "queue_event_notice"):
+            self.assertEqual(
+                [], self.sql(f"SELECT * FROM {table} WHERE event_id = ?", (old["event_id"],))
+            )
+        # The terminal keeps listing it: it is not stored again, and nothing fails.
+        for _ in range(2):
+            snapshot["revision"] += 1
+            self.publish_additions(snapshot, terminal_headers)
+        self.assertEqual([kept["event_id"]], [row["event_id"] for row in self.sql("SELECT event_id FROM queue_event")])
+        self.assertEqual(
+            [], self.sql("SELECT * FROM queue_event_recipient WHERE event_id = ?", (old["event_id"],))
+        )
+        # A terminal record as old is not stored either.
+        snapshot["private_events"] = [
+            {
+                **self.event("00000000-0000-0000-0000-00000000e403", "OTHER", now_ms - 31 * 86_400_000),
+                "machine_id": None,
+                "registration_ids": [],
+                "kind": "SETTINGS",
+            }
+        ]
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        self.assertEqual([], self.sql("SELECT * FROM queue_event WHERE visibility = 'MANAGEMENT'"))
+
+    def test_a_terminal_record_is_stored_once_whatever_the_queue(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        now_ms = int(time.time() * 1000)
+        record = {
+            **self.event("00000000-0000-0000-0000-00000000e501", "OTHER", now_ms - 60_000),
+            "machine_id": None,
+            "registration_ids": [],
+            "title": "设置已修改",
+            "detail": "共同游玩预览已关闭。",
+            "kind": "SETTINGS",
+        }
+        snapshot["private_events"] = [record]
+        self.publish_additions(snapshot, terminal_headers)
+        # A new queue begins; the terminal uploads its records again.
+        snapshot["queue_id"] = "00000000-0000-0000-0000-000000000002"
+        snapshot["revision"] = 1
+        self.publish_additions(snapshot, terminal_headers)
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        self.assertEqual(
+            1, len(self.sql("SELECT * FROM queue_event WHERE event_id = ?", (record["event_id"],)))
+        )
+        today = app_module.datetime.now(app_module.VENUE_TIMEZONE).strftime("%Y-%m-%d")
+        day = self.client.get(
+            f"/api/queue-management/logs?date={today}", headers=self.management_headers
+        ).get_json()["logs"]
+        self.assertEqual(1, [log["event_id"] for log in day].count(record["event_id"]))
+
+    def test_malformed_terminal_records_are_skipped(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        now_ms = int(time.time() * 1000)
+        good = {
+            **self.event("00000000-0000-0000-0000-00000000e601", "OTHER", now_ms - 1_000),
+            "machine_id": None,
+            "registration_ids": [],
+            "kind": "SETTINGS",
+        }
+        snapshot["private_events"] = [
+            {"kind": ["SETTINGS"]},
+            {**good, "event_id": "00000000-0000-0000-0000-00000000e602", "kind": {"a": 1}},
+            {**good, "event_id": "00000000-0000-0000-0000-00000000e603", "kind": None},
+            {**good, "event_id": "00000000-0000-0000-0000-00000000e604", "kind": 3},
+            "SETTINGS",
+            None,
+            good,
+        ]
+        self.publish_additions(snapshot, terminal_headers)
+        self.assertEqual(
+            [good["event_id"]],
+            [row[0] for row in self.sql("SELECT event_id FROM queue_event WHERE visibility = 'MANAGEMENT'")],
+        )
+        snapshot["private_events"] = {"kind": "SETTINGS"}
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+
+    def rollback_ready_snapshot(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        events = [
+            self.event(f"00000000-0000-0000-0000-00000000e70{number}", "REGISTRATION_UPDATED", 1_000_000 + number)
+            for number in range(1, 4)
+        ]
+        snapshot["recent_events"] = events
+        snapshot["rollback"] = {
+            "queue_id": snapshot["queue_id"],
+            "available_since": 1,
+            "latest_event_id": events[-1]["event_id"],
+        }
+        self.publish_additions(snapshot, terminal_headers)
+        return snapshot, terminal_headers, events
+
+    def test_a_new_rollback_preview_replaces_the_one_waiting(self):
+        sent, _ = self.enable_push()
+        snapshot, terminal_headers, events = self.rollback_ready_snapshot()
+        browser, csrf = self.web_login()
+        self.management_subscribe(
+            browser, csrf, "https://push.example.test/manage/preview",
+            terminal_offline=False, command_failed=True,
+        )
+        target = {"queue_id": snapshot["queue_id"], "event_id": events[0]["event_id"]}
+
+        def preview(number, client=None, headers=None):
+            return (client or self.client).post(
+                "/api/queue-management/rollback-previews",
+                json={"request_id": f"00000000-0000-0000-0000-0000000009{number}", **target},
+                headers=self.management_headers if headers is None else headers,
+            )
+
+        first = preview("01")
+        self.assertEqual(202, first.status_code, first.get_json())
+        taken = self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()
+        self.assertEqual([first.get_json()["command_id"]], [command["command_id"] for command in taken["commands"]])
+        # Taken by the terminal, and still replaced: a preview changes nothing.
+        second = preview("02")
+        self.assertEqual(202, second.status_code, second.get_json())
+
+        def read(command_id):
+            return self.client.get(
+                f"/api/queue-management/commands/{command_id}", headers=self.management_headers
+            ).get_json()
+
+        self.assertEqual("CANCELLED", read(first.get_json()["command_id"])["state"])
+        late = self.client.post(
+            f"/api/queue-terminal/commands/{first.get_json()['command_id']}/result",
+            json={"status": "APPLIED", "result_payload": {"undone": []}},
+            headers=terminal_headers,
+        )
+        self.assertEqual(200, late.status_code, late.get_json())
+        self.assertEqual(
+            ("CANCELLED", None),
+            tuple(read(first.get_json()["command_id"])[key] for key in ("state", "result_payload")),
+        )
+        # The management side gives up its own preview, even while the terminal has it.
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        given_up = self.client.post(
+            f"/api/queue-management/commands/{second.get_json()['command_id']}/cancel",
+            headers=self.management_headers,
+        )
+        self.assertEqual(200, given_up.status_code, given_up.get_json())
+        # A rollback itself still waits for the one before it.
+        rollbacks = [
+            self.client.post(
+                "/api/queue-management/rollbacks",
+                json={
+                    "request_id": f"00000000-0000-0000-0000-0000000009{number}",
+                    "expected_latest_event_id": events[-1]["event_id"],
+                    **target,
+                },
+                headers=self.management_headers,
+            )
+            for number in ("03", "04")
+        ]
+        self.assertEqual([202, 409], [answer.status_code for answer in rollbacks])
+
+        # A preview the terminal refuses, or that times out, is never 操作未执行.
+        refused = preview("05", client=browser, headers={"X-CSRF-Token": csrf})
+        self.assertEqual(202, refused.status_code, refused.get_json())
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{refused.get_json()['command_id']}/result",
+            json={"status": "REJECTED", "detail": "现场终端没有保存这项操作时的排队状态，无法回溯。"},
+            headers=terminal_headers,
+        )
+        timed_out = preview("06", client=browser, headers={"X-CSRF-Token": csrf})
+        self.sql(
+            "UPDATE terminal_command SET created_at = created_at - 3600 WHERE command_id = ?",
+            (timed_out.get_json()["command_id"],),
+        )
+        with self.app.app_context():
+            app_module.run_management_checks()
+        self.assertEqual([], sent)
+        handled = self.sql(
+            "SELECT failure_notified_at FROM terminal_command WHERE command_id IN (?, ?)",
+            (refused.get_json()["command_id"], timed_out.get_json()["command_id"]),
+        )
+        self.assertEqual(2, len(handled))
+        self.assertTrue(all(row[0] is not None for row in handled))
+
+    def test_a_new_management_token_ends_the_notifications_of_old_sign_ins(self):
+        sent, _ = self.enable_push()
+        self.app.config["PROCESS_STARTED_AT"] = 0
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        browser, csrf = self.web_login()
+        self.management_subscribe(
+            browser, csrf, "https://push.example.test/manage/old",
+            terminal_offline=True, command_failed=True,
+        )
+        command = self.management_action(
+            snapshot, "01", client=browser, headers={"X-CSRF-Token": csrf}, action="FINISH_ROUND"
+        ).get_json()
+        self.app.config["MANAGEMENT_TOKEN"] = "n" * 32
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{command['command_id']}/result",
+            json={"status": "REJECTED", "detail": "机台已停止使用。"},
+            headers=terminal_headers,
+        )
+        now = int(time.time())
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 120,))
+        with self.app.app_context():
+            app_module.refresh_terminal_connection(now)
+        self.assertEqual([], sent)
+        # The periodic check deletes those sign-ins and their subscriptions.
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual([], self.sql("SELECT * FROM management_web_session"))
+        self.assertEqual([], self.sql("SELECT * FROM management_push_subscription"))
+        # A sign-in with the new token is kept.
+        self.management_token = "n" * 32
+        self.management_headers = {**self.management_headers, "Authorization": f"Bearer {'n' * 32}"}
+        self.web_login()
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual(1, len(self.sql("SELECT * FROM management_web_session")))
+
+    def test_a_management_update_writes_back_only_the_account_settings_it_changed(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        bearer = self.mobile_bearer_for_bound_profile()
+
+        def stored():
+            return tuple(self.sql(
+                """
+                SELECT terminal_editing_allowed, visited_venues_public FROM player_profile
+                WHERE profile_id = ?
+                """,
+                (self.profile_id,),
+            )[0])
+
+        def apply(command_id):
+            self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+            self.client.post(
+                f"/api/queue-terminal/commands/{command_id}/result",
+                json={"status": "APPLIED"},
+                headers=terminal_headers,
+            )
+
+        def change_in_account(**fields):
+            revision = self.sql(
+                "SELECT profile_revision FROM player_profile WHERE profile_id = ?",
+                (self.profile_id,),
+            )[0][0]
+            changed = self.app.test_client().patch(
+                "/api/player-account/profile",
+                json={"expected_profile_revision": revision, **fields},
+                headers=bearer,
+            )
+            self.assertEqual(200, changed.status_code, changed.get_json())
+
+        renamed = self.addition_request(
+            "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "11", nickname="新昵称"
+        )
+        self.assertEqual(202, renamed.status_code, renamed.get_json())
+        # Bound: the terminal may not edit it, its venues are public. Meanwhile the player
+        # turns 公开到访的机厅 off in the account.
+        self.assertEqual((0, 1), stored())
+        change_in_account(visited_venues_public=False)
+        self.assertEqual((0, 0), stored())
+        apply(renamed.get_json()["command_id"])
+        self.assertEqual((0, 0), stored())
+
+        allowed = self.addition_request(
+            "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "12",
+            terminal_editing_allowed=True,
+        )
+        self.assertEqual(202, allowed.status_code, allowed.get_json())
+        change_in_account(visited_venues_public=True)
+        apply(allowed.get_json()["command_id"])
+        self.assertEqual((1, 1), stored())
+
+    def test_new_commands_are_refused_at_once_when_the_terminal_turns_sync_off(self):
+        for command_type in (
+            "UPDATE_VENUE_NAMES", "SET_TERMINAL_SIZE", "CHECK_FOR_UPDATE", "CREATE_PLAYER_PROFILE",
+            "UNBIND_PLAYER_ACCOUNT", "ROLLBACK_PREVIEW", "ROLLBACK_APPLY",
+        ):
+            self.assertIn(command_type, app_module.SYNC_DISABLED_COMMAND_TYPES)
+        snapshot, terminal_headers, events = self.rollback_ready_snapshot()
+        target = {"queue_id": snapshot["queue_id"], "event_id": events[0]["event_id"]}
+        created = [
+            self.addition_request("PATCH", "/api/queue-management/terminal-names", "21", venue_name="新店"),
+            self.addition_request("PATCH", "/api/queue-management/terminal-size", "22", size_level=2),
+            self.addition_request("POST", "/api/queue-management/terminal-update-check", "23"),
+            self.addition_request(
+                "POST", "/api/queue-management/profiles", "24", nickname="小林",
+                gender="FEMALE", default_preference="SOLO", qq_number="34567890",
+            ),
+            self.addition_request("POST", "/api/queue-management/rollback-previews", "25", **target),
+            self.addition_request(
+                "POST", "/api/queue-management/rollbacks", "26",
+                expected_latest_event_id=events[-1]["event_id"], **target,
+            ),
+        ]
+        for answer in created:
+            self.assertEqual(202, answer.status_code, answer.get_json())
+        snapshot["website_remote_enabled"] = False
+        snapshot["revision"] += 1
+        self.publish_additions(snapshot, terminal_headers)
+        rows = self.sql(
+            "SELECT command_type, status, result_detail FROM terminal_command ORDER BY created_at"
+        )
+        self.assertEqual(6, len(rows))
+        for row in rows:
+            self.assertEqual(
+                ("REJECTED", "与服务端同步已关闭，这次操作没有执行。"),
+                (row["status"], row["result_detail"]),
+                row["command_type"],
+            )
+
+    def test_no_offline_notice_for_the_servers_own_restart(self):
+        sent, _ = self.enable_push()
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        browser, csrf = self.web_login()
+        self.management_subscribe(
+            browser, csrf, "https://push.example.test/manage/restart",
+            terminal_offline=True, command_failed=False,
+        )
+        now = int(time.time())
+
+        def silent_since(seconds):
+            self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - seconds,))
+
+        def contact():
+            self.sql("UPDATE terminal_status SET last_contact_at = last_contact_at - 5")
+            self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+
+        # Just started after five minutes down: the silence is found, kept, and told to nobody,
+        # neither when found nor when it ends, even if that is after the first 90 seconds.
+        self.app.config["PROCESS_STARTED_AT"] = now - 10
+        silent_since(300)
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual([(None, 0)], [
+            (row["offline_until"], row["notified"])
+            for row in self.sql("SELECT offline_until, notified FROM terminal_connection")
+        ])
+        self.app.config["PROCESS_STARTED_AT"] = now - 1000
+        contact()
+        self.assertEqual([], sent)
+        self.assertIsNotNone(self.sql("SELECT offline_until FROM terminal_connection")[0][0])
+
+        # A real silence is told, and so is its end, even just after a restart.
+        silent_since(200)
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual(1, len(sent))
+        self.app.config["PROCESS_STARTED_AT"] = now - 5
+        contact()
+        self.assertEqual(2, len(sent))
+        # Told both ways otherwise.
+        self.app.config["PROCESS_STARTED_AT"] = now - 1000
+        silent_since(200)
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        contact()
+        self.assertEqual(4, len(sent))
+
+    def test_an_older_test_sync_copy_is_brought_up_to_date_at_start(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        session_id = "22222222-2222-2222-2222-222222222222"
+        copy = app_module.test_database_path(self.database_path, session_id)
+        with self.app.app_context():
+            app_module.copy_database_for_test(self.database_path, copy)
+        # As an older server made it: without the columns and tables of the additions.
+        connection = sqlite3.connect(copy)
+        try:
+            connection.execute("DROP INDEX queue_event_private_id")
+            connection.execute("ALTER TABLE queue_event DROP COLUMN visibility")
+            connection.execute("ALTER TABLE queue_event DROP COLUMN kind")
+            connection.execute("DROP TABLE terminal_connection")
+            connection.commit()
+        finally:
+            connection.close()
+        now = int(time.time())
+        self.sql(
+            """
+            INSERT INTO test_session (id, session_id, device_id, named, started_at, expires_at, visible)
+            VALUES (1, ?, 'terminal-2', 0, ?, ?, 1)
+            """,
+            (session_id, now, now + 180),
+        )
+        restarted = create_app(dict(self.app.config))
+        answer = restarted.test_client().get(
+            f"/api/queue-logs?queue_id={snapshot['queue_id']}"
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        connection = sqlite3.connect(copy)
+        try:
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(queue_event)")}
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        finally:
+            connection.close()
+        self.assertTrue({"visibility", "kind"} <= columns)
+        self.assertIn("terminal_connection", tables)
 
 if __name__ == "__main__":
     unittest.main()
