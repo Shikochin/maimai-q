@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.phone.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -65,13 +67,10 @@ fun ProfileTab(
     remindersError: String,
     privacyError: String,
     updateAvailable: Boolean,
-    callbacks: ProfileCallbacks,
-    banner: ResultBanner? = null,
-    onCloseBanner: () -> Unit = {}
+    callbacks: ProfileCallbacks
 ) {
     TabPageHeader("玩家资料")
     TestNoticeBox()
-    if (banner != null) ResultBannerView(banner, onCloseBanner)
     if (account == null) {
         RowGroup(top = 12.dp) {
             DetailRow("登录玩家账户", "", onClick = callbacks.onSignIn)
@@ -165,67 +164,6 @@ fun ProfileTab(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 20.dp)
     )
-}
-
-/** A row of a group (.dr): its name, the value in grey and “›”. */
-@Composable
-fun DetailRow(label: String, value: String, dot: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(start = 14.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = PrimaryText, fontSize = 15.sp)
-        // The value takes the room left and wraps there, so a long one never pushes “›” off the row.
-        Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (dot) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(SystemBlue))
-                if (value.isNotEmpty()) Text(value, color = SecondaryText, fontSize = 15.sp, textAlign = TextAlign.End)
-            }
-        }
-        RowChevron(18.dp)
-    }
-}
-
-/** The mockup's switch (.sw): a 46 × 28 track, blue when on, with a white 24 knob; the row takes the tap. */
-@Composable
-fun AppSwitch(checked: Boolean, enabled: Boolean = true) {
-    val knobOffset by androidx.compose.animation.core.animateDpAsState(if (checked) 20.dp else 2.dp, label = "switch")
-    Box(
-        Modifier.size(width = 46.dp, height = 28.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (checked) SystemBlue else Color(0xFFE9E9EB))
-            .then(if (enabled) Modifier else Modifier.alpha(.45f))
-    ) {
-        Box(
-            Modifier.padding(start = knobOffset, top = 2.dp).size(24.dp)
-                .shadow(1.dp, CircleShape).clip(CircleShape).background(Color.White)
-        )
-    }
-}
-
-/** A switch row (.dr.sub): name, switch, and the explanation under them (red when it says what went wrong). */
-@Composable
-fun SwitchRow(
-    title: String,
-    description: String,
-    checked: Boolean,
-    errorText: Boolean = false,
-    enabled: Boolean = true,
-    onChange: (Boolean) -> Unit
-) {
-    Column(Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = if (enabled) PrimaryText else com.abcccc.maimaiqueue.TertiaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(10.dp))
-            AppSwitch(checked, enabled)
-        }
-        Text(
-            description,
-            color = if (errorText) NoShowStatusColor else SecondaryText,
-            fontSize = 11.5.sp,
-            lineHeight = 16.5.sp,
-            modifier = Modifier.padding(top = 3.dp, end = 56.dp)
-        )
-    }
 }
 
 internal fun genderMark(gender: String?): Pair<String, Color>? = when (gender) {

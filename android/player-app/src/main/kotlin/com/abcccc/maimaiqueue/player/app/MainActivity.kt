@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app
 
+import com.abcccc.maimaiqueue.phone.*
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,7 +66,7 @@ import com.abcccc.maimaiqueue.player.app.ui.OnlineJoinCallbacks
 import com.abcccc.maimaiqueue.player.app.ui.OnlineJoinScreen
 import com.abcccc.maimaiqueue.player.app.ui.BackgroundRunningSheet
 import com.abcccc.maimaiqueue.player.app.ui.JoinChooserSheet
-import com.abcccc.maimaiqueue.player.app.ui.LocalTesting
+import com.abcccc.maimaiqueue.phone.LocalTesting
 import com.abcccc.maimaiqueue.player.app.ui.ScanJoinCallbacks
 import com.abcccc.maimaiqueue.player.app.ui.ScanJoinScreen
 import com.abcccc.maimaiqueue.player.app.ui.ScanSheetCallbacks
@@ -77,25 +80,25 @@ import com.abcccc.maimaiqueue.player.app.reminders.NotificationTaps
 import com.abcccc.maimaiqueue.player.app.reminders.ReminderService
 import com.abcccc.maimaiqueue.player.app.ui.AppState
 import com.abcccc.maimaiqueue.player.app.ui.AppTab
-import com.abcccc.maimaiqueue.player.app.ui.AppSheet
+import com.abcccc.maimaiqueue.phone.AppSheet
 import com.abcccc.maimaiqueue.player.app.ui.AppTabBar
 import com.abcccc.maimaiqueue.player.app.ui.ProfileCallbacks
 import com.abcccc.maimaiqueue.player.app.ui.ProfileTab
-import com.abcccc.maimaiqueue.player.app.ui.SheetPrimary
-import com.abcccc.maimaiqueue.player.app.ui.SheetText
-import com.abcccc.maimaiqueue.player.app.ui.SheetTextButton
-import com.abcccc.maimaiqueue.player.app.ui.SheetTitle
-import com.abcccc.maimaiqueue.player.app.ui.BannerKind
+import com.abcccc.maimaiqueue.phone.SheetPrimary
+import com.abcccc.maimaiqueue.phone.SheetText
+import com.abcccc.maimaiqueue.phone.SheetTextButton
+import com.abcccc.maimaiqueue.phone.SheetTitle
+import com.abcccc.maimaiqueue.phone.BannerKind
 import com.abcccc.maimaiqueue.player.app.ui.OwnActionSheets
 import com.abcccc.maimaiqueue.player.app.ui.OwnSheet
 import com.abcccc.maimaiqueue.player.app.ui.LoginScreen
 import com.abcccc.maimaiqueue.player.app.ui.LogsTab
-import com.abcccc.maimaiqueue.player.app.ui.PageGutter
+import com.abcccc.maimaiqueue.phone.PageGutter
 import com.abcccc.maimaiqueue.player.app.ui.QueueStatusTab
 import com.abcccc.maimaiqueue.player.app.ui.QueueView
 import com.abcccc.maimaiqueue.player.app.ui.ScanScreen
 import com.abcccc.maimaiqueue.player.app.ui.Screen
-import com.abcccc.maimaiqueue.player.app.ui.TabPageHeader
+import com.abcccc.maimaiqueue.phone.TabPageHeader
 import com.abcccc.maimaiqueue.player.app.ui.VenueAddressScreen
 import com.abcccc.maimaiqueue.player.app.ui.WelcomeScreen
 import com.abcccc.maimaiqueue.ui.theme.MaimaiQueueTheme
@@ -169,7 +172,7 @@ class MainActivity : ComponentActivity() {
                             .map { it.snapshot?.fields?.testData == true }
                             .distinctUntilChanged()
                     }.collectAsState(false)
-                    CompositionLocalProvider(LocalTesting provides testing) {
+                    CompositionLocalProvider(LocalTesting provides testing, LocalTestLine provides com.abcccc.maimaiqueue.player.TestNotice.LINE) {
                         PlayerApp(state)
                     }
                 }
@@ -645,8 +648,6 @@ private fun MainTabs(state: AppState) {
                                 onOwnAction = { mode -> own.open(mode, view) },
                                 onExplain = { title, reason, icon -> own.explain(title, reason, icon) },
                                 onOpenOwn = { own.sheet = OwnSheet.Menu },
-                                banner = own.banner,
-                                onCloseBanner = { own.banner = null },
                                 onRegistration = { _, registration ->
                                     if (registration.registrationId == view.resolution.location?.registration?.registrationId) {
                                         own.sheet = OwnSheet.Menu
@@ -711,8 +712,6 @@ private fun MainTabs(state: AppState) {
                             remindersError = state.remindersErrorShown(notificationsAllowed),
                             privacyError = state.privacyError,
                             updateAvailable = AppUpdater.update != null && AppUpdater.apk == null,
-                            banner = state.profileBanner,
-                            onCloseBanner = { state.profileBanner = null },
                             callbacks = ProfileCallbacks(
                                 onSignIn = { state.screen = Screen.Login },
                                 onEditRow = { row ->
@@ -746,6 +745,12 @@ private fun MainTabs(state: AppState) {
                         AppTab.SCAN -> Unit
                     }
                 }
+            }
+            // Over the page, so that it comes and goes without moving the page under the finger (U80).
+            when (state.tab) {
+                AppTab.QUEUE -> FloatingResultBanner(state.ownActions.banner, keepWhileRunning = false, onClose = { state.ownActions.banner = null }, modifier = Modifier.align(Alignment.TopCenter))
+                AppTab.PROFILE -> FloatingResultBanner(state.profileBanner, keepWhileRunning = false, onClose = { state.profileBanner = null }, modifier = Modifier.align(Alignment.TopCenter))
+                else -> Unit
             }
         }
         AppTabBar(state.tab) { tab -> state.tab = tab }

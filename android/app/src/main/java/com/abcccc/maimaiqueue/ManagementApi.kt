@@ -32,7 +32,30 @@ internal data class ManagementRegistration(
      * A checked-in online registration that has not played a round yet: a no-show can only be
      * settled by removing it (snapshot field online_registration_not_played).
      */
-    val onlineRegistrationNotPlayed: Boolean = false
+    val onlineRegistrationNotPlayed: Boolean = false,
+    /** TEMPORARY, PLAYER_PROFILE or ONLINE (as the snapshot names them). */
+    val registrationType: String = "TEMPORARY",
+    val createdAtMillis: Long? = null,
+    /** When the online check-in time started (it may differ from [createdAtMillis]). */
+    val onlineCheckInStartedAtMillis: Long? = null,
+    /** 允许后方的登记越过 (单人游玩 lets the registration behind pass). */
+    val allowsPassing: Boolean = false,
+    val noShowCount: Int = 0,
+    /** Registration IDs this one will pass (将越过“…”), as the terminal uploads them. */
+    val passingOver: List<String> = emptyList(),
+    /**
+     * The terminal marks the registrations of its next group (it also marks pending online
+     * registrations whose turn comes with it); null from servers that do not forward it.
+     */
+    val nextGroup: Boolean? = null,
+    /** 可能转至: the terminal announced it may move this registration to the other machine. */
+    val pairedArrangementAnnounced: Boolean = false,
+    /** Not before this time (epoch milliseconds), when the terminal says so. */
+    val pairedArrangementNotBeforeMillis: Long? = null,
+    /** When it last played (N 分钟前游玩过); null when it has not played yet. */
+    val lastPlayedAtMillis: Long? = null,
+    /** Whether the server forwards last_played_at at all (else 尚未游玩 could be wrong). */
+    val lastPlayedKnown: Boolean = false
 )
 
 internal data class ManagementWaitingPosition(
@@ -59,7 +82,14 @@ internal data class ManagementMachine(
     val playing: List<ManagementRegistration>,
     val waitingPositions: List<ManagementWaitingPosition>,
     /** The other machine of the pair whose registrations may queue at both; null otherwise. */
-    val pairedMachineId: String? = null
+    val pairedMachineId: String? = null,
+    /** 新登记预计等待 (the terminal's estimate); null when it is not known. */
+    val newRegistrationWaitMinutes: Int? = null,
+    /**
+     * The terminal's waiting order with the other machine of a pair (paired_waiting_positions);
+     * null when the machine has none or the server does not forward it.
+     */
+    val pairedWaitingPositions: List<ManagementPairedWaitingPosition>? = null
 ) {
     val waiting: List<ManagementRegistration>
         get() = waitingPositions.flatMap(ManagementWaitingPosition::registrations)
@@ -75,7 +105,16 @@ internal data class ManagementLogEntry(
     val title: String,
     val detail: String,
     val operationSource: String,
-    val registrationIds: List<String>
+    val registrationIds: List<String>,
+    /**
+     * SETTINGS, PLAYER_PROFILE or SYSTEM for a record the terminal kept to itself before
+     * (private_events, management-additions-api 八); null for a queue entry.
+     */
+    val kind: String? = null,
+    /** MANAGEMENT for such a record; null for the public queue log. */
+    val visibility: String? = null,
+    /** The queue the entry belongs to, where the server says (a day's log spans several). */
+    val queueId: String? = null
 )
 
 internal data class ManagementLogsPage(
@@ -95,7 +134,14 @@ internal data class ManagementProfile(
     val visitedVenuesPublic: Boolean,
     val webAccountBound: Boolean,
     val profileRevision: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val avatarUrl: String? = null,
+    val usageCount: Int = 0,
+    val lastUsedAtMillis: Long? = null,
+    /** The profile is complete from 1 on (CURRENT_PLAYER_PROFILE_SETUP_VERSION). */
+    val setupVersion: Int = 0,
+    /** Devices the bound account is signed in on; null from a server that does not say. */
+    val accountSessionCount: Int? = null
 )
 
 internal data class ManagementCapabilities(
@@ -109,12 +155,30 @@ internal data class ManagementCapabilities(
     val commonPlayPreviewEdit: Boolean,
     /** Whether the terminal lets the management app choose the machines that share registrations. */
     val pairedMachineQueueEdit: Boolean = false,
+    /** The terminal carries out SET_ALLOWS_PASSING (允许后方的登记越过). */
+    val allowsPassingEdit: Boolean = false,
+    /** …and for a fixed pair too (both registrations as one choice). */
+    val fixedPairPassingEdit: Boolean = false,
     val profileReadPrivate: Boolean,
     val profileEditAll: Boolean,
     val profileDelete: Boolean,
     val profileResetPassword: Boolean,
     val terminalPolicyEdit: Boolean,
-    val auditRead: Boolean
+    val auditRead: Boolean,
+    // The management additions (management-additions-api, 服务端实现时的调整 2): false while the
+    // terminal's last upload does not show it carries them out; a missing flag counts as false.
+    /** 等待执行的操作 (A1–A3); true on every server that has the additions. */
+    val commandQueue: Boolean = false,
+    val venueNamesEdit: Boolean = false,
+    val terminalSizeEdit: Boolean = false,
+    val terminalUpdateCheck: Boolean = false,
+    val profileCreate: Boolean = false,
+    val profileQqEdit: Boolean = false,
+    val playerAccountUnbind: Boolean = false,
+    /** Done by the server alone, so available whatever the terminal is (missing counts as true). */
+    val playerAccountSignOut: Boolean = true,
+    val batchTemporaryRegistrations: Boolean = false,
+    val queueRollback: Boolean = false
 )
 
 internal data class ManagementTerminalPolicy(
@@ -141,6 +205,8 @@ internal data class ManagementTerminalSettings(
 
 internal data class ManagementOverview(
     val venueName: String,
+    /** False while the server has no venue name yet and [venueName] is only the 未命名机厅 stand-in. */
+    val venueNamed: Boolean = true,
     val venueCode: String?,
     val terminalName: String?,
     val terminalOnline: Boolean,
@@ -157,7 +223,20 @@ internal data class ManagementOverview(
     val profiles: List<ManagementProfile>,
     val capabilities: ManagementCapabilities,
     /** A test sync is shown to the players; what is shown here is the venue's own data. */
-    val testSession: ManagementTestSession? = null
+    val testSession: ManagementTestSession? = null,
+    /**
+     * The commands the terminal had handled when it built this queue (lower case); null from a
+     * terminal or server that does not say.
+     */
+    val handledCommandIds: Set<String>? = null,
+    /** Operations waiting for the terminal (WAITING and CLAIMED); 0 from an older server. */
+    val pendingCommandCount: Int = 0,
+    /** What the terminal last reported about itself (终端状态); null from an older server. */
+    val terminalStatus: ManagementTerminalStatus? = null,
+    /** From when the queue can be rolled back (回溯排队状态); null from an older server. */
+    val rollback: ManagementRollbackInfo? = null,
+    /** The days with log entries (YYYY-MM-DD, the venue's time zone), newest first. */
+    val logDates: List<String> = emptyList()
 )
 
 internal data class ManagementTestSession(
@@ -172,7 +251,13 @@ internal data class ManagementTestSession(
 internal data class ManagementCommandResult(
     val commandId: String,
     val status: String,
-    val detail: String?
+    val detail: String?,
+    /** When the terminal (or the server) finished it; null while it waits. */
+    val completedAtMillis: Long? = null,
+    /** TERMINAL, SERVER (done by the server itself), SERVER_TIMEOUT …; null while it waits. */
+    val resultSource: String? = null,
+    /** The terminal's result_payload as JSON text (回溯后的变化); null when there is none. */
+    val resultPayload: String? = null
 )
 
 internal data class ManagementTerminalActionRequest(
@@ -196,7 +281,14 @@ internal data class ManagementTerminalActionRequest(
     val alsoQueuesAtPairedMachine: Boolean? = null
 )
 
-internal class ManagementApiException(val statusCode: Int, message: String) : Exception(message)
+internal class ManagementApiException(
+    val statusCode: Int,
+    message: String,
+    /** The server's code (COMMAND_ALREADY_CLAIMED …), where it gives one. */
+    val code: String? = null,
+    /** The whole answer, for a refusal that carries data (COMMAND_FINISHED carries the command). */
+    val body: String? = null
+) : Exception(message)
 
 internal class ManagementApi(
     endpoint: String,
@@ -218,15 +310,32 @@ internal class ManagementApi(
         queueId: String,
         before: Long? = null,
         limit: Int = 50,
-        operationSource: String? = null
+        operationSource: String? = null,
+        /** Only the entries that name this registration (a registration's 查看日志); the server filters. */
+        registrationId: String? = null,
+        /**
+         * A past day (YYYY-MM-DD, the venue's time zone): every queue of that day, whatever its
+         * queue ID, so the queue ID is not sent (management-additions-api 八).
+         */
+        date: String? = null
     ): ManagementLogsPage = withContext(Dispatchers.IO) {
         val query = buildString {
-            append("?queue_id=")
-            append(java.net.URLEncoder.encode(queueId, "UTF-8"))
+            val day = date?.trim()?.takeIf { it.isNotEmpty() }
+            if (day != null) {
+                append("?date=")
+                append(java.net.URLEncoder.encode(day, "UTF-8"))
+            } else {
+                append("?queue_id=")
+                append(java.net.URLEncoder.encode(queueId, "UTF-8"))
+            }
             append("&limit=")
             append(limit.coerceIn(1, 100))
             operationSource?.takeIf { it.isNotBlank() && it != "ALL" }?.let {
                 append("&source=")
+                append(java.net.URLEncoder.encode(it, "UTF-8"))
+            }
+            registrationId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                append("&registration_id=")
                 append(java.net.URLEncoder.encode(it, "UTF-8"))
             }
             before?.let {
@@ -341,7 +450,11 @@ internal class ManagementApi(
                     }
                 )
             )
-            put("registration_ids", JSONArray(request.registrationIds))
+            // The server refuses registration IDs on machine-level actions (结束本轮 etc.).
+            put(
+                "registration_ids",
+                JSONArray(if (request.action.machineOnly) emptyList() else request.registrationIds)
+            )
             request.profileId?.let { put("profile_id", it) }
             request.friendProfileId?.let { put("friend_profile_id", it) }
             request.displayId?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -400,7 +513,9 @@ internal class ManagementApi(
         machine: ManagementMachine,
         preference: String? = null,
         targetMachine: ManagementMachine? = null,
-        machineConfigurationRevision: Long
+        machineConfigurationRevision: Long,
+        /** Required by SET_ALLOWS_PASSING, refused by the server for every other operation. */
+        allowsPassing: Boolean? = null
     ): ManagementCommandResult = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("request_id", java.util.UUID.randomUUID().toString())
@@ -430,6 +545,7 @@ internal class ManagementApi(
             targetMachine?.stableId?.let { put("expected_target_machine_stable_id", it) }
             targetMachine?.let { put("target_machine_id", it.id) }
             preference?.let { put("preference", it) }
+            allowsPassing?.let { put("allows_passing", it) }
         }.toString()
         val connection = openConnection(
             managementPath("/api/queue-management/queue-commands"),
@@ -489,23 +605,27 @@ internal class ManagementApi(
         }
     }
 
+    /**
+     * Sends only the fields given (2026-12-13): the server keeps every other field as it holds it
+     * now, so an edit never puts back a value the player changed since the last refresh.
+     */
     suspend fun updateProfile(
         profileId: String,
-        nickname: String,
-        gender: String,
-        defaultPreference: String,
-        qqVisibility: String,
-        terminalEditingAllowed: Boolean,
-        visitedVenuesPublic: Boolean
+        nickname: String? = null,
+        gender: String? = null,
+        defaultPreference: String? = null,
+        qqVisibility: String? = null,
+        terminalEditingAllowed: Boolean? = null,
+        visitedVenuesPublic: Boolean? = null
     ): ManagementCommandResult = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("request_id", java.util.UUID.randomUUID().toString())
-            put("nickname", nickname.trim())
-            put("gender", gender)
-            put("default_preference", defaultPreference)
-            put("qq_visibility", qqVisibility)
-            put("terminal_editing_allowed", terminalEditingAllowed)
-            put("visited_venues_public", visitedVenuesPublic)
+            nickname?.let { put("nickname", it.trim()) }
+            gender?.let { put("gender", it) }
+            defaultPreference?.let { put("default_preference", it) }
+            qqVisibility?.let { put("qq_visibility", it) }
+            terminalEditingAllowed?.let { put("terminal_editing_allowed", it) }
+            visitedVenuesPublic?.let { put("visited_venues_public", it) }
         }.toString()
         val connection = openConnection(
             managementPath("/api/queue-management/profiles/$profileId"),
@@ -748,6 +868,28 @@ internal class ManagementApi(
         }
     }
 
+    /**
+     * A request of the management additions (ManagementAdditionsApi.kt): [path] under the server
+     * root, [body] sent as JSON (null sends none). Returns the answer's text; a refusal throws
+     * [ManagementApiException] with the server's sentence and code.
+     */
+    suspend fun call(method: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
+        val serialized = body?.toString()
+        val connection = openConnection(managementPath(path), method).apply {
+            if (serialized != null) {
+                doOutput = true
+                val bytes = serialized.toByteArray(Charsets.UTF_8)
+                setFixedLengthStreamingMode(bytes.size)
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            readResponse(connection, serialized)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** The public version list of the venue server (/api/versions), as raw JSON. */
     fun versions(): String {
         val connection = openConnection(managementPath("/api/versions"), "GET")
@@ -791,11 +933,12 @@ internal class ManagementApi(
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         if (status !in 200..299) {
-            val detail = runCatching { JSONObject(body).optString("error") }
-                .getOrNull()
+            val answer = runCatching { JSONObject(body) }.getOrNull()
+            val detail = answer?.optString("error")
                 ?.takeIf { it.isNotBlank() }
                 ?: "服务器返回错误（HTTP ${status}），请稍后重试。"
-            throw ManagementApiException(status, detail)
+            val code = answer?.takeIf { it.has("code") && !it.isNull("code") }?.optString("code")?.takeIf { it.isNotBlank() }
+            throw ManagementApiException(status, detail, code, body)
         }
         return body
     }
@@ -838,6 +981,7 @@ internal fun parseOverview(response: String): ManagementOverview {
         },
         // venue.name is null until it is filled in; optString would turn that into "null".
         venueName = venue.optionalString("name") ?: "未命名机厅",
+        venueNamed = venue.optionalString("name") != null,
         venueCode = venue.optionalString("code"),
         terminalName = terminal.optionalString("name"),
         terminalOnline = terminal.optBoolean("online", false),
@@ -846,6 +990,15 @@ internal fun parseOverview(response: String): ManagementOverview {
         queueRevision = queue.optLong("revision", 0L),
         machineConfigurationRevision = queue.optLong("machine_configuration_revision", 1L),
         receivedAtMillis = queue.optLong("received_at", 0L),
+        handledCommandIds = queue.optJSONArray("handled_command_ids")?.let { ids ->
+            (0 until ids.length()).mapNotNull { ids.optString(it).trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
+        },
+        // The additions of management-additions-api (二, 四, 六, 八), all optional.
+        pendingCommandCount = (source.takeIf { it.has("pending_command_count") } ?: queue)
+            .optInt("pending_command_count", 0).coerceAtLeast(0),
+        terminalStatus = source.optJSONObject("terminal_status")?.let(::parseManagementTerminalStatus),
+        rollback = source.optJSONObject("rollback")?.let(::parseManagementRollbackInfo),
+        logDates = source.optJSONArray("log_dates")?.let(::parseManagementLogDates).orEmpty(),
         registrationOpen = queue.optBoolean("registration_open", true),
         queueRules = queueRules,
         terminalPolicy = ManagementTerminalPolicy(
@@ -895,12 +1048,24 @@ internal fun parseOverview(response: String): ManagementOverview {
             businessHoursEdit = capabilities.optBoolean("BUSINESS_HOURS_EDIT", false),
             commonPlayPreviewEdit = capabilities.optBoolean("COMMON_PLAY_PREVIEW_EDIT", false),
             pairedMachineQueueEdit = capabilities.optBoolean("PAIRED_MACHINE_QUEUE_EDIT", false),
+            allowsPassingEdit = capabilities.optBoolean("ALLOWS_PASSING_EDIT", false),
+            fixedPairPassingEdit = capabilities.optBoolean("FIXED_PAIR_PASSING_EDIT", false),
             profileReadPrivate = capabilities.optBoolean("PROFILE_READ_PRIVATE", true),
             profileEditAll = capabilities.optBoolean("PROFILE_EDIT_ALL", true),
             profileDelete = capabilities.optBoolean("PROFILE_DELETE", false),
             profileResetPassword = capabilities.optBoolean("PROFILE_RESET_PASSWORD", true),
             terminalPolicyEdit = capabilities.optBoolean("TERMINAL_POLICY_EDIT", true),
-            auditRead = capabilities.optBoolean("AUDIT_READ", true)
+            auditRead = capabilities.optBoolean("AUDIT_READ", true),
+            commandQueue = capabilities.optBoolean("COMMAND_QUEUE", false),
+            venueNamesEdit = capabilities.optBoolean("VENUE_NAMES_EDIT", false),
+            terminalSizeEdit = capabilities.optBoolean("TERMINAL_SIZE_EDIT", false),
+            terminalUpdateCheck = capabilities.optBoolean("TERMINAL_UPDATE_CHECK", false),
+            profileCreate = capabilities.optBoolean("PROFILE_CREATE", false),
+            profileQqEdit = capabilities.optBoolean("PROFILE_QQ_EDIT", false),
+            playerAccountUnbind = capabilities.optBoolean("PLAYER_ACCOUNT_UNBIND", false),
+            playerAccountSignOut = capabilities.optBoolean("PLAYER_ACCOUNT_SIGN_OUT", true),
+            batchTemporaryRegistrations = capabilities.optBoolean("BATCH_TEMPORARY_REGISTRATIONS", false),
+            queueRollback = capabilities.optBoolean("QUEUE_ROLLBACK", false)
         )
     )
 }
@@ -963,7 +1128,14 @@ private fun parseMachines(source: JSONArray): List<ManagementMachine> = buildLis
                 playingStartedAtMillis = machine.optionalLong("playing_started_at"),
                 playing = playing,
                 waitingPositions = waitingPositions,
-                pairedMachineId = machine.optionalString("paired_machine_id")
+                pairedMachineId = machine.optionalString("paired_machine_id"),
+                // 0 is a wait too (现在可以游玩), so not optionalLong, which drops it.
+                newRegistrationWaitMinutes = if (machine.isNull("new_registration_estimated_wait_minutes")) {
+                    null
+                } else {
+                    machine.optInt("new_registration_estimated_wait_minutes", 0).coerceAtLeast(0)
+                },
+                pairedWaitingPositions = machine.optJSONArray("paired_waiting_positions")?.let(::parsePairedWaitingPositions)
             )
         )
     }
@@ -1030,7 +1202,20 @@ private fun parseRegistrations(
                 ),
                 skipsOneTurn = registration.optBoolean("skips_one_turn", false),
                 deferOneRoundUsed = registration.optBoolean("defer_one_round_used", false),
-                onlineRegistrationNotPlayed = registration.optBoolean("online_registration_not_played", false)
+                onlineRegistrationNotPlayed = registration.optBoolean("online_registration_not_played", false),
+                registrationType = registration.optString("registration_type", "TEMPORARY"),
+                createdAtMillis = registration.optionalLong("created_at"),
+                onlineCheckInStartedAtMillis = registration.optionalLong("online_check_in_started_at"),
+                allowsPassing = registration.optBoolean("allows_passing", false),
+                noShowCount = registration.optInt("no_show_count", 0).coerceAtLeast(0),
+                nextGroup = if (registration.has("next_group")) registration.optBoolean("next_group") else null,
+                pairedArrangementAnnounced = registration.optBoolean("paired_arrangement_announced", false),
+                pairedArrangementNotBeforeMillis = registration.optionalLong("paired_arrangement_not_before"),
+                lastPlayedAtMillis = registration.optionalLong("last_played_at"),
+                lastPlayedKnown = registration.has("last_played_at"),
+                passingOver = registration.optJSONArray("passing_over")?.let { ids ->
+                    (0 until ids.length()).mapNotNull { ids.optString(it).takeIf(String::isNotBlank) }
+                }.orEmpty()
             )
         )
     }
@@ -1049,21 +1234,51 @@ private fun parseProfiles(source: JSONArray): List<ManagementProfile> = buildLis
                 qqNumber = profile.optionalString("qq_number"),
                 qqVisibility = profile.optString("qq_visibility", "TERMINAL_ONLY"),
                 webAccountBound = profile.optBoolean("web_account_bound", false),
+                accountSessionCount = profile.optInt("account_session_count", -1).takeIf { it >= 0 },
                 terminalEditingAllowed = profile.optBoolean("terminal_editing_allowed", true),
                 visitedVenuesPublic = profile.optBoolean("visited_venues_public", true),
                 profileRevision = profile.optLong("profile_revision", 1L),
-                updatedAtMillis = profile.optLong("updated_at", 0L)
+                updatedAtMillis = profile.optLong("updated_at", 0L),
+                avatarUrl = profile.optionalString("avatar_url"),
+                usageCount = profile.optInt("usage_count", 0),
+                lastUsedAtMillis = profile.optionalLong("last_used_at"),
+                setupVersion = profile.optInt("setup_version", 0)
             )
         )
     }
 }
 
-private fun parseCommandResult(response: String): ManagementCommandResult {
+/** paired_waiting_positions as the server stores it (normalize_paired_waiting_positions). */
+internal fun parsePairedWaitingPositions(positions: JSONArray): List<ManagementPairedWaitingPosition> =
+    (0 until positions.length()).mapNotNull { index ->
+        val position = positions.optJSONObject(index) ?: return@mapNotNull null
+        val entries = position.optJSONArray("registrations")?.let { values ->
+            (0 until values.length()).mapNotNull { entryIndex ->
+                val entry = values.optJSONObject(entryIndex) ?: return@mapNotNull null
+                val id = entry.optString("registration_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                ManagementPairedEntry(id, entry.optBoolean("paired_place_preview", false))
+            }
+        }.orEmpty()
+        val minutes = if (position.isNull("estimated_wait_minutes")) null else position.optInt("estimated_wait_minutes")
+        ManagementPairedWaitingPosition(
+            entries = entries,
+            estimatedWaitMinutes = minutes,
+            // Uncertain only says something about minutes that are there.
+            estimatedWaitUncertain = minutes != null && position.optBoolean("estimated_wait_uncertain", false),
+            commonPlayPreviewId = position.optJSONObject("common_play_preview")
+                ?.optString("registration_id")?.takeIf(String::isNotBlank)
+        )
+    }
+
+internal fun parseCommandResult(response: String): ManagementCommandResult {
     val source = JSONObject(response)
     return ManagementCommandResult(
         commandId = source.optString("command_id"),
         status = source.optString("status", "PENDING"),
-        detail = source.optionalString("result_detail") ?: source.optionalString("error")
+        detail = source.optionalString("result_detail") ?: source.optionalString("error"),
+        completedAtMillis = if (source.isNull("completed_at")) null else source.optLong("completed_at"),
+        resultSource = source.optionalString("result_source"),
+        resultPayload = source.optJSONObject("result_payload")?.toString()
     )
 }
 
@@ -1084,14 +1299,17 @@ private fun parseLogs(response: String): ManagementLogsPage {
                 ManagementLogEntry(
                     cursor = log.optLong("cursor", 0L),
                     eventId = log.optString("event_id"),
-                    occurredAtMillis = log.optLong("occurred_at", 0L) * 1000L,
+                    occurredAtMillis = log.optLong("occurred_at", 0L), // already milliseconds
                     machineId = log.optionalString("machine_id"),
                     machineName = log.optionalString("machine_name"),
                     type = log.optString("type"),
                     title = log.optString("title", "队列事件"),
                     detail = log.optString("detail"),
                     operationSource = log.optString("operation_source", "UNKNOWN"),
-                    registrationIds = registrationIds
+                    registrationIds = registrationIds,
+                    kind = log.optionalString("kind"),
+                    visibility = log.optionalString("visibility"),
+                    queueId = log.optionalString("queue_id")
                 )
             )
         }
@@ -1115,10 +1333,15 @@ internal fun MachineConfiguration.toTerminalSettingsJson(): JSONObject = JSONObj
 }
 
 private fun ManagementMachine.toTerminalSettingsJson(): JSONObject = JSONObject().apply {
+    // Tidied as the terminal tidies its own (a server only for game types that have one, 其他
+    // for an empty custom name…), so a changed game type is never refused by the server.
+    val tidied = MachineId.entries.firstOrNull { it.name == id }
+        ?.let { normalizeMachineConfiguration(it, configuration) }
+        ?: configuration
     put("stable_id", stableId ?: JSONObject.NULL)
     put("group_id", groupId)
     put("remark", configuration.remark.trim())
-    put("configuration", configuration.toTerminalSettingsJson())
+    put("configuration", tidied.toTerminalSettingsJson())
 }
 
 private fun JSONObject.optionalString(name: String): String? =

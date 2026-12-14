@@ -36,11 +36,28 @@ internal enum class ManagementQueueAction {
     REPLACE_WAITING_POSITIONS,
     REPLACE_REGISTRATION_ORDER,
     TRANSFER_REGISTRATIONS,
-    SET_PAIRED_MACHINE_QUEUEING
+    SET_PAIRED_MACHINE_QUEUEING,
+    /** 批量创建临时登记: [ManagementQueueActionCommand.count] temporary registrations at once. */
+    BATCH_CREATE_TEMPORARY_REGISTRATIONS;
+
+    /** Actions on the whole machine: the server refuses registration IDs for these. */
+    val machineOnly: Boolean
+        get() = this in MANAGEMENT_MACHINE_ONLY_ACTIONS
 }
+
+internal val MANAGEMENT_MACHINE_ONLY_ACTIONS = setOf(
+    ManagementQueueAction.FINISH_ROUND,
+    ManagementQueueAction.END_ROUND_ONLY,
+    ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT,
+    ManagementQueueAction.ENTER_PLAYING_POSITION,
+    ManagementQueueAction.RESTART_PLAYING_TIMER,
+    ManagementQueueAction.RESTART_PENDING_CHECK_IN_TIMERS,
+    ManagementQueueAction.RESTART_MACHINE_TIMERS
+)
 
 internal data class ManagementQueueActionCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val createdAtMillis: Long,
     val queueId: String,
     val queueRevision: Long,
@@ -70,8 +87,10 @@ internal data class ManagementQueueActionCommand(
      * For [ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING] the state asked for; for a new
      * profile registration the answer of a profile that asks every time. Null when absent.
      */
-    val alsoQueuesAtPairedMachine: Boolean? = null
-) : RemoteTerminalCommand
+    val alsoQueuesAtPairedMachine: Boolean? = null,
+    /** For [ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS]: how many to create. */
+    val count: Int? = null
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 internal sealed interface ManagementQueueActionDecision {
     data class Apply(
@@ -79,7 +98,9 @@ internal sealed interface ManagementQueueActionDecision {
         val detail: String,
         val changedMachineIds: Set<String>,
         val action: QueueAction,
-        val updatedProfile: PlayerProfile? = null
+        val updatedProfile: PlayerProfile? = null,
+        /** The terminal's 操作日志 title (U83): 对象 + 已 + 结果, as the terminal's own entries. */
+        val logTitle: String = "队列已更新"
     ) : ManagementQueueActionDecision
 
     data class AlreadyApplied(val detail: String) : ManagementQueueActionDecision
@@ -90,7 +111,9 @@ internal fun decideManagementQueueAction(
     command: ManagementQueueActionCommand,
     state: RemoteQueueExecutionState,
     appliedAtMillis: Long = System.currentTimeMillis(),
-    appliedCommandIds: Set<String> = emptySet()
+    appliedCommandIds: Set<String> = emptySet(),
+    /** The names of a batch, as the terminal's 批量创建登记 makes them. */
+    temporaryName: () -> String = ::randomChinesePlayerId
 ): ManagementQueueActionDecision {
     fun reject(detail: String) = ManagementQueueActionDecision.Reject(detail)
     if (command.commandId in appliedCommandIds) {
@@ -502,6 +525,41 @@ internal fun decideManagementQueueAction(
             QueueAction.ReplaceOrder(command.machineId, reordered.allRegistrations)
         }
 
+        ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS -> {
+            if (!state.acceptingNewRegistrations) return reject("现场当前未使用登记排队。")
+            if (state.machineStatuses[command.machineId]?.isOperational == false) {
+                return reject("${state.machineLabel(command.machineId)} 已停止使用，暂不能创建登记。")
+            }
+            val remaining = MANAGEMENT_BATCH_REGISTRATION_LIMIT - queue.registrationCount
+            if (remaining <= 0) return reject("当前机台已有 20 份登记，不能继续创建登记。")
+            val count = command.count ?: return reject("当前机台最多还可以创建 $remaining 份登记。")
+            if (count !in 1..remaining) return reject("当前机台最多还可以创建 $remaining 份登记。")
+            val names = batchTemporaryRegistrationNames(
+                count = count,
+                usedNames = state.queues.values.flatMap { it.allRegistrations }.map { it.displayId },
+                generate = temporaryName
+            ) ?: return reject("可用的临时登记昵称不足，请减少创建的份数。")
+            val preference = if (state.machineCapacity(command.machineId) == 1) {
+                PlayPreference.SOLO
+            } else {
+                PlayPreference.OPEN_TO_JOIN
+            }
+            addedRegistrationCount = count
+            QueueAction.AddRegistrations(
+                command.machineId,
+                names.mapIndexed { index, name ->
+                    Registration(
+                        key = state.nextRegistrationKey + index,
+                        displayId = name,
+                        preference = preference,
+                        createdAtMillis = appliedAtMillis,
+                        originatingCommandId = command.commandId
+                    )
+                },
+                RegistrationPlacement.ADVANCE_IF_UNAMBIGUOUS
+            )
+        }
+
         ManagementQueueAction.TRANSFER_REGISTRATIONS -> {
             val selected = selectedRegistrations() ?: return reject("所选登记已经变化。")
             val targetMachineId = command.targetMachineId ?: return reject("请选择目标机台。")
@@ -546,11 +604,41 @@ internal fun decideManagementQueueAction(
             pairedArrangements = execution.state.pairedArrangements,
             nextRegistrationKey = state.nextRegistrationKey + addedRegistrationCount
         ),
-        detail = managementQueueActionDetail(command.action, command.machineId),
+        detail = if (command.action == ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS) {
+            "已在 ${state.machineLabel(command.machineId)} 创建 $addedRegistrationCount 份登记，并按创建顺序加入队列。"
+        } else {
+            managementQueueActionDetail(command.action, command.machineId)
+        },
         changedMachineIds = changedMachineIds,
         action = queueAction,
-        updatedProfile = updatedProfile
+        updatedProfile = updatedProfile,
+        logTitle = managementQueueActionLogTitle(command.action)
     )
+}
+
+/** As many registrations as one machine holds, as the terminal's 批量创建登记 counts them. */
+internal const val MANAGEMENT_BATCH_REGISTRATION_LIMIT = 20
+
+/**
+ * [count] names for a batch, none used by a registration of any machine (compared without regard
+ * to case, as the terminal's 批量创建登记 does), from the terminal's own name maker. Null when not
+ * enough unused names turn up: nothing of the batch is created then.
+ */
+internal fun batchTemporaryRegistrationNames(
+    count: Int,
+    usedNames: Collection<String>,
+    generate: () -> String,
+    attempts: Int = 4_000
+): List<String>? {
+    val used = usedNames.mapTo(mutableSetOf()) { it.trim().lowercase() }
+    val names = mutableListOf<String>()
+    var tries = 0
+    while (names.size < count && tries < attempts) {
+        tries++
+        val name = generate().trim()
+        if (name.isNotEmpty() && used.add(name.lowercase())) names += name
+    }
+    return names.takeIf { it.size == count }
 }
 
 /** Told by the management app, which names no single registration (see fixedPairPostponedReason). */
@@ -563,6 +651,48 @@ internal const val ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY =
 
 /** Under the two outcomes that are not offered in that case. */
 internal const val ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = "线上登记第一次轮到时不提供。"
+
+/**
+ * What the terminal's 操作日志 calls a management operation (U83): the object, 已 and the result,
+ * as the terminal's own entries and the players' operations say it (remoteQueueOperationFeedbackTitle,
+ * the generated titles in AuditLogs); the source column already says 管理端.
+ */
+internal fun managementQueueActionLogTitle(action: ManagementQueueAction): String =
+    when (action) {
+        ManagementQueueAction.ADD_TEMPORARY_REGISTRATION,
+        ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "登记已创建"
+        ManagementQueueAction.FINISH_ROUND,
+        ManagementQueueAction.END_ROUND_ONLY -> "本轮已结束"
+        ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "本轮登记已移除"
+        ManagementQueueAction.ENTER_PLAYING_POSITION -> "游玩位置已更新"
+        ManagementQueueAction.RESTART_PLAYING_TIMER -> "本轮计时已重置"
+        ManagementQueueAction.RESTART_PENDING_CHECK_IN_TIMERS -> "待签到计时已重新开始"
+        ManagementQueueAction.RESTART_MACHINE_TIMERS -> "机台全部计时已重新开始"
+        ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT -> "游玩登记已撤回至等待顺序"
+        ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "等待登记已补入至游玩位置"
+        ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> "指定等待位置已进入游玩位置"
+        ManagementQueueAction.DEFER_ONE_ROUND -> "登记将暂缓一次"
+        ManagementQueueAction.CANCEL_DEFER_ONE_ROUND -> "暂缓一次已取消"
+        ManagementQueueAction.SKIP_ONE_TURN -> "登记将轮空一次"
+        ManagementQueueAction.CANCEL_SKIP_ONE_TURN -> "轮空一次已取消"
+        ManagementQueueAction.TEMPORARILY_LEAVE -> "登记已设为暂时离开"
+        ManagementQueueAction.CANCEL_TEMPORARY_LEAVE -> "暂时离开已取消"
+        ManagementQueueAction.CHANGE_PREFERENCE -> "游玩偏好已更改"
+        ManagementQueueAction.CREATE_FIXED_PAIR,
+        ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION -> "固定组合已建立"
+        ManagementQueueAction.RELEASE_FIXED_PAIR -> "固定组合已解除"
+        ManagementQueueAction.RENAME_REGISTRATION -> "登记昵称已修改"
+        ManagementQueueAction.CLAIM_WITH_PLAYER_PROFILE -> "登记已认领"
+        ManagementQueueAction.MARK_NO_SHOW -> "未到场处理已完成"
+        ManagementQueueAction.CHECK_IN -> "线上登记已完成签到"
+        ManagementQueueAction.REMOVE_REGISTRATIONS -> "登记已移除"
+        ManagementQueueAction.MOVE_WAITING_POSITION,
+        ManagementQueueAction.REPLACE_WAITING_POSITIONS,
+        ManagementQueueAction.REPLACE_REGISTRATION_ORDER -> "等待顺序已调整"
+        ManagementQueueAction.TRANSFER_REGISTRATIONS -> "登记已转至其他机台"
+        ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING -> "两台机台之间的安排已更改"
+        ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS -> "批量登记已创建"
+    }
 
 internal fun managementQueueActionDetail(action: ManagementQueueAction, machineId: String): String =
     when (action) {
@@ -588,7 +718,7 @@ internal fun managementQueueActionDetail(action: ManagementQueueAction, machineI
         ManagementQueueAction.CREATE_FIXED_PAIR -> "已将两份登记组成固定组合。"
         ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION -> "已创建朋友登记并组成固定组合。"
         ManagementQueueAction.RELEASE_FIXED_PAIR -> "已解除固定组合。"
-        ManagementQueueAction.RENAME_REGISTRATION -> "已修改登记名称。"
+        ManagementQueueAction.RENAME_REGISTRATION -> "登记昵称已修改。"
         ManagementQueueAction.CLAIM_WITH_PLAYER_PROFILE -> "已将临时登记与玩家资料关联。"
         ManagementQueueAction.MARK_NO_SHOW -> "已完成未到场处理。"
         ManagementQueueAction.CHECK_IN -> "已立即完成现场签到。"
@@ -598,4 +728,5 @@ internal fun managementQueueActionDetail(action: ManagementQueueAction, machineI
         ManagementQueueAction.REPLACE_REGISTRATION_ORDER -> "已调整等待顺序。"
         ManagementQueueAction.TRANSFER_REGISTRATIONS -> "已将所选登记转至其他机台。"
         ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING -> "已更改是否允许系统在两台机台之间安排。"
+        ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS -> "已在 机台 $machineId 批量创建临时登记。"
     }

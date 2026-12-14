@@ -368,6 +368,8 @@ internal fun RegistrationApp() {
     }
     val auditLogRepository = remember(context) { LocalAuditLogRepository(context) }
     val queueStateRepository = remember(context) { LocalQueueStateRepository(context) }
+    // 回溯排队状态: the queue after each queue entry of the log (management additions 六).
+    val terminalRollback = remember(context) { TerminalRollbackStore(rollbackStateDirectory(context)) }
     val queueRuleSettingsRepository = remember(context) {
         LocalQueueRuleSettingsRepository(
             context = context,
@@ -465,6 +467,17 @@ internal fun RegistrationApp() {
         mutableStateOf<Map<Int, PairedArrangementRecord>>(emptyMap())
     }
     var terminalInstallation by remember { mutableStateOf(initialTerminalInstallation) }
+    // Terminal status, rollback and the terminal's own records, read at each upload (四, 六, 八).
+    remember(queueStatePublisher) {
+        queueStatePublisher.privateUploadExtras = { state, logs ->
+            terminalPrivateUploadExtras(
+                context, terminalInstallation.terminalName,
+                screenSyncFailureReason(cloudSyncStatus, privateSyncFailureDetail),
+                terminalRollback, state, logs
+            )
+        }
+        true
+    }
     var onboardingMigrationChecked by remember { mutableStateOf(false) }
     var screen by remember {
         mutableStateOf(
@@ -502,6 +515,8 @@ internal fun RegistrationApp() {
         mutableStateOf<Map<String, TerminalCommandReceipt>>(emptyMap())
     }
     var terminalCommandReceiptsLoaded by remember { mutableStateOf(false) }
+    // Read when an upload is built; changed in the same frame as the queue it describes.
+    val commandsShownInQueue = remember { ArrayDeque<String>() }
     var auditLogs by remember { mutableStateOf<List<AuditLogEntry>>(emptyList()) }
     var auditLogsLoaded by remember { mutableStateOf(false) }
     var queueRuleSettings by remember { mutableStateOf(initialQueueRuleSettings) }
@@ -772,15 +787,17 @@ internal fun RegistrationApp() {
         )
     }
 
-    fun currentPersistedQueueState(): PersistedQueueState = PersistedQueueState(
+    // [newRevision] false: a look at the queue that is not saved or uploaded (回溯 keeps it).
+    fun currentPersistedQueueState(newRevision: Boolean = true): PersistedQueueState = PersistedQueueState(
         queueId = queueId,
-        revision = queueRevision.incrementAndGet(),
+        revision = if (newRevision) queueRevision.incrementAndGet() else queueRevision.get(),
         machines = machineStates.snapshot(configuredMachineIds),
         registrationOpen = registrationOpen,
         nextRegistrationKey = nextKey,
         savedAtMillis = System.currentTimeMillis(),
         terminalCommandReceipts = terminalCommandReceipts.values.toList(),
-        pairedArrangements = pairedArrangements
+        pairedArrangements = pairedArrangements,
+        commandsShownInQueue = commandsShownInQueue.toList()
     )
 
     fun currentPublicDisplaySettings(
@@ -887,6 +904,7 @@ internal fun RegistrationApp() {
 
     suspend fun persistQueueStateBeforeRemoteAcknowledgement() {
         val snapshot = currentPersistedQueueState()
+        terminalRollback.record(snapshot)
         var retryDelayMillis = 250L
         while (true) {
             when (withContext(NonCancellable) { queueStateRepository.saveState(snapshot) }) {
@@ -1217,6 +1235,7 @@ internal fun RegistrationApp() {
             return@LaunchedEffect
         }
         val snapshot = currentPersistedQueueState()
+        terminalRollback.record(snapshot)
         var retryDelayMillis = 250L
         while (true) {
             when (withContext(NonCancellable) { queueStateRepository.saveState(snapshot) }) {
@@ -1650,12 +1669,15 @@ internal fun RegistrationApp() {
         auditLogs = (listOf(queueScopedEntry) + auditLogs.filterNot {
             it.id == queueScopedEntry.id
         }).take(1_000)
+        terminalRollback.noteAppended(queueScopedEntry) { currentPersistedQueueState(newRevision = false) }
         coroutineScope.launch { auditLogRepository.append(queueScopedEntry) }
     }
 
     fun updateQueueRuleSettings(
         requestedSettings: QueueRuleSettings,
         fromManagementCommand: Boolean = false,
+        /** Which 管理端 sent it, when [fromManagementCommand]. */
+        managementSource: AuditLogSource = AuditLogSource.MANAGEMENT_APP,
         /** Taken over from the server; not a change of this terminal to be saved there. */
         fromServer: Boolean = false
     ): Boolean {
@@ -1952,7 +1974,7 @@ internal fun RegistrationApp() {
                     ?.joinToString(separator = "；", postfix = "。")
                     ?: "应用设置已更新。",
                 source = when {
-                    fromManagementCommand -> AuditLogSource.MANAGEMENT_APP
+                    fromManagementCommand -> managementSource
                     fromServer -> AuditLogSource.SYSTEM_AUTOMATIC
                     else -> AuditLogSource.ON_SITE_TERMINAL
                 }
@@ -3255,7 +3277,7 @@ internal fun RegistrationApp() {
         showHomeOperationFeedback(
             title = "登记排队已重新开启",
             detail = "机台配置和状态已刷新，现在可以创建新的排队登记。",
-            contextLabel = if (source == AuditLogSource.MANAGEMENT_APP) "管理端" else "现场终端"
+            contextLabel = if (source.isManagement) "管理端" else "现场终端"
         )
     }
 
@@ -3276,7 +3298,7 @@ internal fun RegistrationApp() {
             context = QueueActionContext(
                 origin = when {
                     automaticBusinessHours -> QueueActionOrigin.SYSTEM
-                    source == AuditLogSource.MANAGEMENT_APP -> QueueActionOrigin.MANAGEMENT_APP
+                    source.isManagement -> QueueActionOrigin.MANAGEMENT_APP
                     else -> QueueActionOrigin.ON_SITE_TERMINAL
                 },
                 policy = currentQueueEnginePolicy()
@@ -3335,7 +3357,7 @@ internal fun RegistrationApp() {
             detail = detail,
             contextLabel = when {
                 automaticBusinessHours -> "系统自动"
-                source == AuditLogSource.MANAGEMENT_APP -> "管理端"
+                source.isManagement -> "管理端"
                 else -> "现场终端"
             },
             tone = HomeSidePanelFeedbackTone.WARNING
@@ -3418,7 +3440,7 @@ internal fun RegistrationApp() {
         appendAuditLog(
             createAuditLogEntry(
                 category = AuditLogCategory.SYSTEM,
-                title = "上次队列已恢复",
+                title = QUEUE_RESTORED_AFTER_RESTART_TITLE,
                 detail = restoredQueueDetail,
                 // Nobody chose: the 30 seconds without a touch did (found 2026-11-27).
                 source = if (automatic) AuditLogSource.SYSTEM_AUTOMATIC else AuditLogSource.ON_SITE_TERMINAL,
@@ -3494,9 +3516,12 @@ internal fun RegistrationApp() {
         screen = Screen.PLAYER_LIBRARY
     }
 
-    fun onRemotePlayerProfileDeleted(profile: PlayerProfile) {
+    fun onRemotePlayerProfileDeleted(
+        profile: PlayerProfile,
+        source: AuditLogSource = AuditLogSource.MANAGEMENT_APP
+    ) {
         playerProfiles = playerProfiles.filterNot { it.id == profile.id }
-        appendAuditLog(createPlayerProfileDeletionAuditLog(profile))
+        appendAuditLog(createPlayerProfileDeletionAuditLog(profile, source))
         if (selectedPlayerProfileId != profile.id && editingPlayerProfileId != profile.id) return
 
         selectedPlayerProfileId = null
@@ -4889,13 +4914,21 @@ internal fun RegistrationApp() {
         if (remainingCapacity <= 0) return
         val amount = batchAmount.toIntOrNull() ?: return
         if (amount !in 1..remainingCapacity) return
-        val usedIds = configuredMachineIds.flatMap { queueFor(it).allRegistrations }
-            .map { it.displayId.lowercase() }.toMutableSet()
+        // Capped as 管理端's batch is, so that it never runs on once the names are used up.
+        val generatedIds = batchTemporaryRegistrationNames(
+            count = amount,
+            usedNames = configuredMachineIds.flatMap { queueFor(it).allRegistrations }.map { it.displayId },
+            generate = ::randomChinesePlayerId
+        ) ?: run {
+            Toast.makeText(
+                context,
+                panguSpacing("可用的临时登记昵称不足，请减少创建的份数。"),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         val registrations = buildList {
-            repeat(amount) {
-                var generatedId: String
-                do generatedId = randomChinesePlayerId()
-                while (!usedIds.add(generatedId.lowercase()))
+            generatedIds.forEach { generatedId ->
                 add(
                     Registration(
                         key = nextKey++,
@@ -5124,7 +5157,10 @@ internal fun RegistrationApp() {
      * undo entry and the feedback on the home screen. Kept out of the command loop below, whose
      * compiled form is close to the size limit of a single method.
      */
-    fun applyManagementQueueResult(result: ManagementQueueActionDecision.Apply) {
+    fun applyManagementQueueResult(
+        result: ManagementQueueActionDecision.Apply,
+        source: AuditLogSource = AuditLogSource.MANAGEMENT_APP
+    ) {
         val beforeQueues = configuredMachineIds.associate { machineId ->
             machineId.name to queueFor(machineId)
         }
@@ -5133,7 +5169,7 @@ internal fun RegistrationApp() {
                 setQueue(machineId, queue)
             }
         }
-        commitPairedCommandEffects(beforeQueues, result.state, null, AuditLogSource.MANAGEMENT_APP)
+        commitPairedCommandEffects(beforeQueues, result.state, null, source)
         nextKey = maxOf(nextKey, result.state.nextRegistrationKey)
         homeSidePanelFeedback = null
         newRegistrationHighlight = null
@@ -5163,7 +5199,7 @@ internal fun RegistrationApp() {
                 destinationMachineCapacity = queueRuleSettings
                     .machineConfiguration(transferDestination)
                     .capacity,
-                source = AuditLogSource.MANAGEMENT_APP
+                source = source
             )?.also(::appendAuditLog) != null
         } else {
             false
@@ -5182,8 +5218,8 @@ internal fun RegistrationApp() {
                 machineId = machineId,
                 beforeQueue = commandAuditBaseline(machineName, beforeQueues, result.state.queues, result.action),
                 afterQueue = afterQueue,
-                titleOverride = "管理端：${result.detail.removeSuffix("。")}",
-                source = AuditLogSource.MANAGEMENT_APP,
+                titleOverride = result.logTitle,
+                source = source,
                 classifyAvailabilityOutcomes = true,
                 semanticAction = result.action
             )
@@ -5203,6 +5239,84 @@ internal fun RegistrationApp() {
                 tone = HomeSidePanelFeedbackTone.INFO
             )
         }
+    }
+
+    fun applyQueueRollback(plan: QueueRollbackPlan, source: AuditLogSource, commandId: String) {
+        // Named in the first upload of the rolled-back queue, as the queue commands are.
+        commandsShownInQueue.remove(commandId)
+        commandsShownInQueue.addLast(commandId)
+        while (commandsShownInQueue.size > MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT) commandsShownInQueue.removeFirst()
+        configuredMachineIds.forEach { machineId ->
+            plan.state.queue(machineId.name)?.takeIf { it != queueFor(machineId) }
+                ?.let { setQueue(machineId, it) }
+        }
+        storePairedMachineOrders(plan.state.pairedMachineOrders, plan.state.pairedArrangements)
+        queueUndoAction = null
+        newRegistrationHighlight = null
+        val entry = plan.logEntry(source, System.currentTimeMillis())
+        appendAuditLog(entry)
+        queueSoundPlayer.play(QueueSoundCue.QUEUE_CHANGE)
+        showHomeOperationFeedback(
+            title = entry.title,
+            detail = entry.detail,
+            contextLabel = "管理端",
+            tone = HomeSidePanelFeedbackTone.INFO
+        )
+    }
+
+    // The terminal's side of the management additions' commands (ManagementTerminalCommands.kt).
+    val managementTerminalHost = object : ManagementTerminalHost {
+        override val currentVenueName: String get() = terminalInstallation.venueName
+        override val currentTerminalName: String get() = terminalInstallation.terminalName
+        override fun saveNames(venueName: String, terminalName: String): Boolean =
+            updateTerminalInstallationNames(venueName, terminalName)
+        override fun setSizeLevel(level: Int) = TerminalSizePreference.set(level)
+        override suspend fun checkForUpdate(): Pair<Boolean, String> {
+            val directory = terminalUpdateDirectory(queueRuleSettings.queueSyncEndpoint)
+                ?: return false to "请先在设置中填写有效的 HTTPS 服务器地址。"
+            return TerminalUpdater.checkForManagement(context, directory)
+        }
+        override val currentProfiles: List<PlayerProfile> get() = playerProfiles
+        override fun nicknameConflictsWithQueue(nickname: String, profileId: String?): Boolean =
+            playerProfileNicknameConflictsWithQueue(nickname, profileId)
+        override suspend fun saveProfile(
+            profile: PlayerProfile,
+            source: AuditLogSource,
+            auditEntry: AuditLogEntry?
+        ): Boolean = playerProfilePersistence.persistAndApply(profile) { saved ->
+            applyPlayerProfileToState(saved, recordAudit = auditEntry == null, source = source)
+            auditEntry?.let(::appendAuditLog)
+        }
+        override suspend fun rollbackInput(): QueueRollbackInput {
+            val order = terminalRollback.appendOrder(queueId)
+            return QueueRollbackInput(
+                queueId = queueId,
+                registrationOpen = registrationOpen,
+                state = currentQueueEngineState(),
+                machineIds = configuredMachineIds,
+                auditLogs = auditLogs,
+                policy = currentQueueEnginePolicy(),
+                machineName = ::configuredMachineName,
+                waitingPosition = { state, machineId, key -> waitingPositionLabel(state, machineId, setOf(key)) },
+                appendOrder = order
+            )
+        }
+        override suspend fun rollbackPoint(queueId: String, eventId: String): RollbackPoint? =
+            terminalRollback.point(queueId, eventId)
+        override fun applyRollback(plan: QueueRollbackPlan, source: AuditLogSource, commandId: String) =
+            applyQueueRollback(plan, source, commandId)
+        override suspend fun complete(
+            commandId: String,
+            applied: Boolean,
+            detail: String,
+            resultPayload: org.json.JSONObject?
+        ): Boolean = queueCommandClient.complete(
+            expectedVenueId = terminalInstallation.expectedServerVenueId,
+            commandId = commandId,
+            applied = applied,
+            detail = detail,
+            resultPayload = resultPayload
+        )
     }
 
     LaunchedEffect(
@@ -5285,7 +5399,7 @@ internal fun RegistrationApp() {
                 onPersisted = { profile ->
                     applyPlayerProfileToState(
                         profile,
-                        source = command.source.auditLogSource
+                        source = command.logSource
                     )
                 }
             )) {
@@ -5369,6 +5483,8 @@ internal fun RegistrationApp() {
             if (
                 playerProfilesLoaded &&
                 terminalCommandReceiptsLoaded &&
+                // 回溯 reads the log: the commands wait until it is loaded after a restart.
+                auditLogsLoaded &&
                 queuePersistenceReady &&
                 pendingQueueRestore == null &&
                 cloudSyncAvailable &&
@@ -5439,7 +5555,8 @@ internal fun RegistrationApp() {
                                             managementAppBound = command.managementAppBound,
                                             managementPolicyRevision = command.nextPolicyRevision
                                         ),
-                                        fromManagementCommand = true
+                                        fromManagementCommand = true,
+                                        managementSource = command.managementLogSource
                                     )
                                 } else {
                                     false
@@ -5504,10 +5621,10 @@ internal fun RegistrationApp() {
                                 }
                                 val applied = if (detail == null) {
                                     if (command.registrationOpen) {
-                                        reopenRegistration(AuditLogSource.MANAGEMENT_APP)
+                                        reopenRegistration(command.managementLogSource)
                                     } else {
                                         closeRegistration(
-                                            source = AuditLogSource.MANAGEMENT_APP
+                                            source = command.managementLogSource
                                         )
                                     }
                                     registrationOpen == command.registrationOpen
@@ -5553,7 +5670,8 @@ internal fun RegistrationApp() {
                                 val applied = if (detail == null) {
                                     updateQueueRuleSettings(
                                         command.requestedSettings(queueRuleSettings),
-                                        fromManagementCommand = true
+                                        fromManagementCommand = true,
+                                        managementSource = command.managementLogSource
                                     ) &&
                                         queueRuleSettings.managementSettingsRevision ==
                                         command.nextSettingsRevision
@@ -5612,14 +5730,14 @@ internal fun RegistrationApp() {
                                     if (command.operational) {
                                         restoreMachine(
                                             command.machineId,
-                                            AuditLogSource.MANAGEMENT_APP
+                                            command.managementLogSource
                                         )
                                     } else {
                                         reportMachineStopped(
                                             command.machineId,
                                             command.stopReason ?: MachineStopReason.OTHER,
                                             command.stopReasonDetail,
-                                            AuditLogSource.MANAGEMENT_APP
+                                            command.managementLogSource
                                         )
                                     }
                                     statusFor(command.machineId).isOperational == command.operational
@@ -5628,9 +5746,9 @@ internal fun RegistrationApp() {
                                 }
                                 val resultDetail = if (applied) {
                                     if (command.operational) {
-                                        "${configuredMachineName(command.machineId)}已由管理端恢复正常使用。"
+                                        "${configuredMachineName(command.machineId)} 已由管理端恢复正常使用。"
                                     } else {
-                                        "${configuredMachineName(command.machineId)}已由管理端停止使用。"
+                                        "${configuredMachineName(command.machineId)} 已由管理端停止使用。"
                                     }
                                 } else {
                                     detail ?: "机台状态未能在终端更新。"
@@ -5670,7 +5788,9 @@ internal fun RegistrationApp() {
                                         completeRemoteCommand(id, applied, detail)
                                     }
                                 )
-                                outcome.deletedProfile?.let(::onRemotePlayerProfileDeleted)
+                                outcome.deletedProfile?.let {
+                                    onRemotePlayerProfileDeleted(it, command.managementLogSource)
+                                }
                                 if (outcome.persistenceFailed) {
                                     localWriteFailureDetail = outcome.detail
                                     localWriteFailureAtMillis = System.currentTimeMillis()
@@ -5695,7 +5815,16 @@ internal fun RegistrationApp() {
                                 )
                                 when (val result = decision) {
                                     is ManagementQueueActionDecision.Apply -> {
-                                        applyManagementQueueResult(result)
+                                        applyManagementQueueResult(result, command.managementLogSource)
+                                        // Named in the first upload that holds the change: its
+                                        // receipt is written only after the saves below, and an
+                                        // upload built meanwhile kept the management app waiting
+                                        // up to 20 s on a slow network (end-to-end run, 2026-12-13).
+                                        commandsShownInQueue.remove(command.commandId)
+                                        commandsShownInQueue.addLast(command.commandId)
+                                        while (commandsShownInQueue.size > MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT) {
+                                            commandsShownInQueue.removeFirst()
+                                        }
                                         persistQueueStateBeforeRemoteAcknowledgement()
                                         if (result.updatedProfile != null) {
                                             val persisted = playerProfilePersistence.persistAndApply(
@@ -5704,7 +5833,7 @@ internal fun RegistrationApp() {
                                                 applyPlayerProfileToState(
                                                     profile,
                                                     recordAudit = false,
-                                                    source = AuditLogSource.MANAGEMENT_APP
+                                                    source = command.managementLogSource
                                                 )
                                             }
                                             if (!persisted) {
@@ -5788,6 +5917,20 @@ internal fun RegistrationApp() {
                                         )
                                     }
                                 }
+                            }
+
+                            is ManagementTerminalCommand -> {
+                                val failure = processManagementTerminalCommand(
+                                    command,
+                                    managementTerminalHost,
+                                    ::persistTerminalCommandReceipt
+                                )
+                                if (failure != null) {
+                                    localWriteFailureDetail = failure
+                                    localWriteFailureAtMillis = System.currentTimeMillis()
+                                    continue
+                                }
+                                localWriteFailureDetail = null
                             }
 
                             is RemoteQueueOperationCommand -> {
@@ -10387,7 +10530,8 @@ private fun AuditLogScreen(
         AuditLogSource.MOBILE_APP to "移动端",
         AuditLogSource.WEBSITE_REMOTE to "网页端",
         AuditLogSource.MOBILE_DEVICE to "移动设备",
-        AuditLogSource.MANAGEMENT_APP to "管理端"
+        AuditLogSource.MANAGEMENT_APP to "管理端",
+        AuditLogSource.MANAGEMENT_WEB to "网页端管理端"
     )
     val displayedLogs = logs.filter { entry ->
         (selectedFilter.machineStableId?.let { it == entry.machineStableId }
@@ -13194,6 +13338,7 @@ private fun auditLogSourceLabel(source: AuditLogSource): String = when (source) 
     AuditLogSource.MOBILE_DEVICE -> "移动设备"
     AuditLogSource.MANAGEMENT_APP -> "管理端"
     AuditLogSource.MOBILE_APP -> "移动端"
+    AuditLogSource.MANAGEMENT_WEB -> "网页端管理端"
 }
 
 private fun remoteQueueOperationFeedbackTitle(operation: RemoteQueueOperation): String =
@@ -26055,7 +26200,7 @@ private fun positionWaitEstimateLabel(
     else -> formatPositionWaitEstimate(minutes, uncertain)
 }
 
-private fun randomChinesePlayerId(): String {
+internal fun randomChinesePlayerId(): String {
     val descriptions = listOf("安静", "发光", "迷路", "晚睡", "路过", "幸运", "认真", "悠闲")
     val things = listOf("海盐", "星星", "团子", "企鹅", "月亮", "云朵", "汽水", "橘子", "猫咪", "音符")
     return "${descriptions.random(Random.Default)}的${things.random(Random.Default)}"

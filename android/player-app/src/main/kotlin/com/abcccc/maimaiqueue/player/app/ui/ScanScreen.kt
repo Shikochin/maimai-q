@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.phone.*
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager

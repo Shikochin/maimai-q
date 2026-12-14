@@ -1,4 +1,4 @@
-package com.abcccc.maimaiqueue.player.app.ui
+package com.abcccc.maimaiqueue.phone
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,7 +52,9 @@ internal fun equallySpacedLefts(widths: List<Int>, rowWidth: Int, gap: Int): Lis
     val count = widths.size
     if (count == 0) return emptyList()
     if (count == 1) return listOf(((rowWidth - widths[0]) / 2).coerceAtLeast(0))
-    val share = rowWidth / count
+    // A quarter each also with fewer buttons, the group centred, as both apps' mockups draw it;
+    // a third each spread three over the whole row (comparison with the mockup, 2026-12-13).
+    val share = rowWidth / maxOf(count, 4)
     val needed = (0 until count - 1).maxOf { (widths[it] + widths[it + 1] + 1) / 2 + gap }
     val step = maxOf(share, needed)
     val lowest = (widths.first() + 1) / 2

@@ -249,19 +249,25 @@ class QueueCloudCommandTest {
     }
 
     @Test
-    fun terminalCommandResponseSkipsMalformedOrUnknownCommands() {
+    fun terminalCommandResponseSkipsMalformedAndRefusesUnknownCommands() {
         val parsed = parseRemoteTerminalCommands(
             """
             {
               "commands": [
                 {"command_id": "not-a-uuid", "type": "QUEUE_OPERATION", "payload": {}},
+                {"command_id": "not-a-uuid", "type": "UNKNOWN", "payload": {}},
                 {"command_id": "00000000-0000-0000-0000-000000000402", "type": "UNKNOWN", "payload": {}}
               ]
             }
             """.trimIndent()
         )
 
-        assertTrue(parsed.isEmpty())
+        // A type this terminal does not know is refused as too old (management additions 五),
+        // no longer left to time out; a malformed command is still skipped.
+        assertEquals(
+            listOf(UnsupportedTerminalCommand("00000000-0000-0000-0000-000000000402", "UNKNOWN")),
+            parsed
+        )
     }
 
     @Test

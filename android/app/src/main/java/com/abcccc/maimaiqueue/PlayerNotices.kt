@@ -105,7 +105,7 @@ private const val REJOIN = "仍需游玩时，请重新加入排队。"
 private fun List<Registration>.quotedDisplayIds(): String = joinToString("、") { "“${it.displayId}”" }
 
 private val AuditLogSource.noticeOperator: String
-    get() = if (this == AuditLogSource.MANAGEMENT_APP) "管理端" else "现场终端"
+    get() = if (isManagement) "管理端" else "现场终端"
 
 /** The registrations an operator moved by hand, null when the action does not move any. */
 private fun QueueAction.movedByHand(before: MachineQueue): Set<Int>? = when (this) {
@@ -314,7 +314,7 @@ private fun keptRegistrationNotices(
         old.requiresOnSiteCheckIn && !new.requiresOnSiteCheckIn -> notice(
             PlayerNoticeKind.CHECKED_IN,
             "线上登记已完成签到",
-            (if (context.source == AuditLogSource.MANAGEMENT_APP) "已由管理端完成签到。" else "已在现场终端完成签到。") +
+            (if (context.source.isManagement) "已由管理端完成签到。" else "已在现场终端完成签到。") +
                 "这份登记保持当前顺序，并开始正常轮候。",
             quiet = true
         )
@@ -360,7 +360,7 @@ private fun keptRegistrationNotices(
             notice(
                 PlayerNoticeKind.POSTPONE_CHANGED,
                 title,
-                if (context.source == AuditLogSource.MANAGEMENT_APP) "这份登记已由管理端更改。" else "这份登记已在现场终端更改。",
+                if (context.source.isManagement) "这份登记已由管理端更改。" else "这份登记已在现场终端更改。",
                 quiet = true
             )
         }
@@ -437,7 +437,7 @@ private fun keptRegistrationNotices(
             val movedBack = to.positionNumber() > from.positionNumber()
             // Those that move up because somebody else was moved are not told.
             if (movedBack || key in movedKeys || movedKeys.isEmpty()) {
-                val operator = if (context.source == AuditLogSource.MANAGEMENT_APP) "管理端" else "现场"
+                val operator = if (context.source.isManagement) "管理端" else "现场"
                 notice(
                     PlayerNoticeKind.ORDER_CHANGED,
                     "等待顺序已调整",

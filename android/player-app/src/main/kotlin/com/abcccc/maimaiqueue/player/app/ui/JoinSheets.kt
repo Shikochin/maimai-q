@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.phone.*
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

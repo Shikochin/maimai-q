@@ -1,0 +1,212 @@
+package com.abcccc.maimaiqueue
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.abcccc.maimaiqueue.phone.BarButton
+import com.abcccc.maimaiqueue.phone.FullPage
+import com.abcccc.maimaiqueue.phone.NoticeBox
+import com.abcccc.maimaiqueue.phone.NoticeTone
+import com.abcccc.maimaiqueue.phone.PageNote
+import com.abcccc.maimaiqueue.phone.TextLink
+
+// 调整等待顺序 (mockup m_reorder): every waiting position of the machine as a row with its new and
+// its former name; the three lines on the right drag the whole position, so registrations of a
+// position and fixed pairs stay together. 确认调整等待顺序 sends REPLACE_WAITING_POSITIONS with the
+// positions in the new order; 还原 puts them back.
+
+@Composable
+internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
+    val overview = state.overview
+    val machine = overview?.machines?.firstOrNull { it.id == machineId }
+    if (overview == null || machine == null) {
+        FullPage(title = "调整等待顺序", onBack = state::back) {
+            PageNote(if (overview == null) "正在读取" else "这台机台已不在当前配置中。", centred = true, top = 40.dp)
+        }
+        return
+    }
+    val positions = machine.waitingPositions.filter { it.registrations.isNotEmpty() }
+    // Starts again when the terminal's order changes underneath.
+    val signature = positions.map { position -> position.registrations.map { it.registrationId } }
+    var order by remember(signature) { mutableStateOf(positions.indices.toList()) }
+    var dragging by remember(signature) { mutableStateOf<Int?>(null) }
+    var offset by remember(signature) { mutableFloatStateOf(0f) }
+    val heights = remember(signature) { mutableStateMapOf<Int, Int>() }
+    val changed = order != positions.indices.toList()
+    val busy = state.isPending(machine.id)
+    val reason = when {
+        !overview.capabilities.queueReorder -> MANAGEMENT_QUEUE_NO_EDIT_REASON
+        positions.size < 2 -> "等待位置少于 2 个，不需要调整顺序。"
+        else -> ""
+    }
+    FullPage(
+        title = "调整等待顺序",
+        subtitle = "${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。",
+        onBack = state::back,
+        bottom = {
+            if (reason.isNotEmpty()) {
+                Text(reason, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
+            }
+            BarButton("确认调整等待顺序", enabled = changed && reason.isEmpty() && !busy, onClick = {
+                state.queueAction(
+                    ManagementTerminalActionRequest(
+                        action = ManagementQueueAction.REPLACE_WAITING_POSITIONS,
+                        machine = machine,
+                        desiredWaitingPositions = order.map { index -> positions[index].registrations.map { it.registrationId } },
+                        reason = "管理端调整等待位置顺序"
+                    ),
+                    "调整等待顺序",
+                    machine.name
+                )
+                state.back()
+            })
+            if (changed) {
+                TextLink("还原") {
+                    order = positions.indices.toList()
+                    dragging = null
+                    offset = 0f
+                }
+            }
+        }
+    ) {
+        if (positions.flatMap { it.registrations }.any { it.alsoQueuesAtPairedMachine }) {
+            NoticeBox(null, PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE, NoticeTone.INFO)
+        }
+        Spacer(Modifier.padding(top = 4.dp))
+        order.forEachIndexed { slot, original ->
+            key(original) {
+                val position = positions[original]
+                val lifted = dragging == original
+                val moved = slot != original
+                Box(
+                    Modifier.onSizeChanged { heights[original] = it.height }
+                        .zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer { translationY = if (lifted) offset else 0f }
+                        .padding(top = 8.dp)
+                ) {
+                    ReorderRow(
+                        name = managementPositionName(machine, positions[slot].index),
+                        former = "原 ${machine.id}${position.index}",
+                        moved = moved,
+                        lifted = lifted,
+                        registrations = position.registrations,
+                        handle = Modifier.pointerInput(original, signature) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    dragging = original
+                                    offset = 0f
+                                },
+                                onDragEnd = {
+                                    dragging = null
+                                    offset = 0f
+                                },
+                                onDragCancel = {
+                                    dragging = null
+                                    offset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    offset += amount.y
+                                    val current = order.indexOf(original)
+                                    if (offset > 0 && current < order.lastIndex) {
+                                        val below = heights[order[current + 1]] ?: Int.MAX_VALUE
+                                        if (offset > below / 2f) {
+                                            order = order.toMutableList().apply { add(current + 1, removeAt(current)) }
+                                            offset -= below
+                                        }
+                                    } else if (offset < 0 && current > 0) {
+                                        val above = heights[order[current - 1]] ?: Int.MAX_VALUE
+                                        if (-offset > above / 2f) {
+                                            order = order.toMutableList().apply { add(current - 1, removeAt(current)) }
+                                            offset += above
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One position (.ord): its new name over 原 A3, the names in chips, the handle. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReorderRow(
+    name: String,
+    former: String,
+    moved: Boolean,
+    lifted: Boolean,
+    registrations: List<ManagementRegistration>,
+    handle: Modifier
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (lifted) Modifier.shadow(8.dp, shape) else Modifier)
+            .clip(shape).background(CardBackground)
+            .border(if (lifted) 1.5.dp else 1.dp, if (lifted) SystemBlue else Separator, shape)
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.width(58.dp)) {
+            Text(name, color = if (moved) SystemBlue else SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+            Text(former, color = TertiaryText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            registrations.forEach { registration ->
+                Text(
+                    registration.displayId,
+                    color = PrimaryText,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(PageBackground).padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
+        Box(handle.size(44.dp), contentAlignment = Alignment.Center) {
+            Icon(ManagementQueueDragIcon, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(22.dp))
+        }
+    }
+}

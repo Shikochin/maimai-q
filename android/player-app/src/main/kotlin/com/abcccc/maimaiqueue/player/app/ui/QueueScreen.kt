@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.phone.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,7 +76,6 @@ import com.abcccc.maimaiqueue.player.app.data.VenueScreenData
 private val MineAbsenceBorder = Color(0xFFF2C98F)
 private val MineOnlineBorder = Color(0xFF9ED8CF)
 private val MinePlayingBackground = Color(0xFFF8FBFF)
-private val OvertimeBorder = Color(0xFFF0B35B)
 private val RedSoftBackground = Color(0x13FF3B30)
 
 /** What the tab shows, worked out from one reading (off the main thread in the caller). */
@@ -120,8 +121,6 @@ fun QueueStatusTab(
     onOwnAction: (QueueActionMode) -> Unit,
     onExplain: (String, String, OperationIcon) -> Unit,
     onOpenOwn: () -> Unit,
-    banner: ResultBanner?,
-    onCloseBanner: () -> Unit,
     onRegistration: (QueueMachine, QueueRegistration) -> Unit,
     onMachine: (QueueMachine) -> Unit,
     /** Q3: a position of [QueueMachine]; null is its playing position. */
@@ -158,7 +157,6 @@ fun QueueStatusTab(
         lineHeight = 18.sp,
         modifier = Modifier.padding(top = 1.dp)
     )
-    if (banner != null) ResultBannerView(banner, onCloseBanner)
     TestNoticeBox()
     val availability = state?.let(QueueSnapshot::availability)
     if (availability != null && (availability.tone == "offline" || view.data.loadError)) {
@@ -585,36 +583,6 @@ fun JoinedPositionCard(view: QueueView) {
     }
 }
 
-/** A position as one compact row (design 4.2): name and time on the left, its registrations on the right. */
-@Composable
-private fun PositionRow(
-    label: String,
-    sub: String?,
-    playing: Boolean,
-    overtime: Boolean,
-    onClick: (() -> Unit)? = null,
-    tiles: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 64.dp).clip(shape)
-            .background(if (playing) SoftBlue else PositionBackground)
-            .border(if (overtime) 2.dp else 1.dp, if (overtime) OvertimeBorder else if (playing) PlayingPositionBorderColor else Separator, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.width(78.dp).padding(start = 8.dp)) {
-            Text(label, color = if (playing) SystemBlue else SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-            if (sub != null) {
-                Text(sub, color = if (overtime) WarningText else SecondaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), content = tiles)
-    }
-}
-
 /** A registration's block (design 4.2): nickname 17 and its small line 12, coloured by its state. */
 @Composable
 private fun RegistrationBlock(
@@ -649,24 +617,5 @@ private fun RegistrationBlock(
         announced -> SystemBlue
         else -> SecondaryText
     }
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        // As wide as its share of the row, at most 200 (mockup .tile); a lone block the whole row.
-        modifier.then(if (alone) Modifier else Modifier.widthIn(max = 200.dp)).fillMaxWidth().clip(shape).background(background)
-            .then(if (own) Modifier.border(2.dp, SystemBlue, shape) else Modifier)
-            .then(if (preview) Modifier.alpha(.85f) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(8.dp)
-    ) {
-        Text(registration.displayId, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, maxLines = 1)
-        Text(
-            smallLine,
-            color = smallColor,
-            fontSize = 12.sp,
-            fontWeight = if (smallColor == SecondaryText) FontWeight.Normal else FontWeight.Medium,
-            lineHeight = 16.sp,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-    }
+    RegistrationTile(registration.displayId, smallLine, background, smallColor, own, preview, alone, modifier, onClick = onClick)
 }

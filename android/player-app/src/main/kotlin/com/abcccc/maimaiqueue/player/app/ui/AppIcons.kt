@@ -17,13 +17,7 @@ import com.abcccc.maimaiqueue.strokeIcon
  */
 object AppIcons {
     /** 排队状态, candidate 甲: a playing position over two lines of waiting. */
-    val QueueTab: ImageVector by lazy {
-        strokeIcon(
-            "QueueTab",
-            OperationIconPath(roundedRectPath(3f, 3.5f, 18f, 7f, 2f)),
-            OperationIconPath("M3.5 15h17M3.5 20h11")
-        )
-    }
+    val QueueTab: ImageVector get() = com.abcccc.maimaiqueue.phone.PhoneIcons.QueueTab
 
     /** The pencil of 修改登记昵称 at the top right of the registration menu (mockup Q5, i-pencil). */
     val Pencil: ImageVector by lazy {

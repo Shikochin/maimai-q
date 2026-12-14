@@ -19,6 +19,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -298,6 +300,31 @@ internal object TerminalUpdater {
             } finally {
                 busy = false
             }
+        }
+    }
+
+    /**
+     * 检查更新 sent by 管理端 (docs/plans/management-additions-api-2026-12.md 五): checks as the
+     * button in 应用详情 does and shows what it finds there as usual, but never downloads or
+     * installs. Returns whether the check went through and the line 应用详情 shows, once the
+     * check is done or after [waitMillis] while it still runs: the commands wait meanwhile, so
+     * a slow check goes on by itself and the screen shows what it finds.
+     */
+    suspend fun checkForManagement(
+        context: Context,
+        target: URL,
+        waitMillis: Long = 5_000L
+    ): Pair<Boolean, String> {
+        bind(target)
+        if (directory != target) return false to "暂时无法连接服务器，请稍后重试。"
+        update?.let { found -> return true to "发现新版本 ${found.version}。" }
+        if (!busy) act(context)
+        withTimeoutOrNull(waitMillis) { while (busy) delay(200) }
+        update?.let { found -> return true to "发现新版本 ${found.version}。" }
+        return when {
+            busy -> true to "现场终端正在检查更新，结果将显示在现场终端的“应用详情”中。"
+            status == "当前已是最新版本。" -> true to status
+            else -> false to status.ifEmpty { "暂时无法连接服务器，请稍后重试。" }
         }
     }
 

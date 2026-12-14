@@ -92,8 +92,21 @@ internal sealed interface RemoteTerminalCommand {
     val commandId: String
 }
 
+/**
+ * A command that the management app or the web management console may send: operation_client
+ * WEB marks the web console (docs/plans/management-additions-api-2026-12.md 一).
+ */
+internal interface ManagementSourcedCommand {
+    val operationClient: String?
+}
+
+/** The log source of this command when it comes from 管理端. */
+internal val ManagementSourcedCommand.managementLogSource: AuditLogSource
+    get() = managementAuditLogSource(operationClient)
+
 internal data class PlayerProfileUpdateCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val profileId: String,
     val qqNumber: String,
     val source: RemoteQueueOperationSource = RemoteQueueOperationSource.QQ_BOT,
@@ -108,18 +121,20 @@ internal data class PlayerProfileUpdateCommand(
     val visitedVenuesPublic: Boolean? = null,
     val setupVersion: Int = 0,
     val expectedRevision: Long = 1L
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 internal data class PlayerProfileDeleteCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val profileId: String,
     val expectedUpdatedAtMillis: Long,
     val expectedRevision: Long,
     val reason: String?
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 internal data class TerminalPolicyUpdateCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val createdAtMillis: Long,
     val queueId: String,
     val expectedPolicyRevision: Long,
@@ -130,10 +145,11 @@ internal data class TerminalPolicyUpdateCommand(
     val allowTemporaryLeave: Boolean,
     val oneBotSyncEnabled: Boolean,
     val reason: String?
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 internal data class RegistrationAvailabilityCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val createdAtMillis: Long,
     val queueId: String,
     val expectedQueueRevision: Long,
@@ -143,10 +159,11 @@ internal data class RegistrationAvailabilityCommand(
     val registrationOpen: Boolean,
     val expectedRegistrationIds: Set<String>,
     val reason: String?
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 internal data class TerminalSettingsUpdateCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val createdAtMillis: Long,
     val queueId: String,
     val expectedSettingsRevision: Long,
@@ -168,7 +185,7 @@ internal data class TerminalSettingsUpdateCommand(
      * which case the terminal keeps its own.
      */
     val pairedMachineQueue: PairedMachineQueueConfiguration? = null
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
 
 /** Whether registrations may queue at two machines, and the pairs, by machine stable id. */
 internal data class PairedMachineQueueConfiguration(
@@ -207,7 +224,14 @@ internal fun TerminalSettingsUpdateCommand.requestedSettings(
     businessHours = businessHours,
     configuredMachineCount = configuredMachineCount,
     machineConfigurations = MachineId.entries.associateWith { machineId ->
-        machineConfigurations[machineId] ?: DEFAULT_MACHINE_CONFIGURATIONS.getValue(machineId)
+        val requested = machineConfigurations[machineId]
+            ?: DEFAULT_MACHINE_CONFIGURATIONS.getValue(machineId)
+        keepHiddenGameVersion(
+            requested,
+            current.machineConfigurations[machineId],
+            sameMachine = (machineStableIds[machineId] ?: defaultMachineStableId(machineId)) ==
+                (current.machineStableIds[machineId] ?: defaultMachineStableId(machineId))
+        )
     },
     machineStableIds = MachineId.entries.associateWith { machineId ->
         machineStableIds[machineId] ?: defaultMachineStableId(machineId)
@@ -222,8 +246,28 @@ internal fun TerminalSettingsUpdateCommand.requestedSettings(
     managementSettingsRevision = nextSettingsRevision
 )
 
+/**
+ * A game version kept on the terminal but not shown is never uploaded, so the management app
+ * cannot send it back: a command for the same machine that leaves the version empty and hidden
+ * keeps the terminal's own (2026-12-13; before, every management save erased it). A version the
+ * command names, or one it shows, is taken as sent.
+ */
+internal fun keepHiddenGameVersion(
+    requested: MachineConfiguration,
+    current: MachineConfiguration?,
+    sameMachine: Boolean
+): MachineConfiguration =
+    if (sameMachine && current != null && !requested.showGameVersion &&
+        requested.gameVersion.isBlank() && current.gameVersion.isNotBlank()
+    ) {
+        requested.copy(gameVersion = current.gameVersion)
+    } else {
+        requested
+    }
+
 internal data class MachineStatusUpdateCommand(
     override val commandId: String,
+    override val operationClient: String? = null,
     val createdAtMillis: Long,
     val queueId: String,
     val expectedPolicyRevision: Long? = null,
@@ -235,7 +279,15 @@ internal data class MachineStatusUpdateCommand(
     val stopReason: MachineStopReason?,
     val stopReasonDetail: String?,
     val reason: String?
-) : RemoteTerminalCommand
+) : RemoteTerminalCommand, ManagementSourcedCommand
+
+/** The log source of a profile update: 管理端 by its client, the others as before. */
+internal val PlayerProfileUpdateCommand.logSource: AuditLogSource
+    get() = if (source == RemoteQueueOperationSource.MANAGEMENT_APP) {
+        managementLogSource
+    } else {
+        source.auditLogSource
+    }
 
 internal sealed interface PlayerProfileCommandDecision {
     data class Apply(val profile: PlayerProfile) : PlayerProfileCommandDecision
@@ -257,7 +309,14 @@ internal fun decidePlayerProfileUpdate(
     ) {
         return PlayerProfileCommandDecision.Reject("玩家资料绑定的 QQ 已发生变化。")
     }
-    val desiredAlreadyPresent = profile.nickname == command.nickname &&
+    // 管理端 may change the QQ number but not clear it, as the terminal's editor requires one:
+    // sent as the profile has it, it changes nothing (docs/plans/management-additions-api-2026-12.md 五).
+    val requestedQq = normalizeOptionalContact(command.qqNumber)
+    val currentQq = profile.normalizedQqNumber()?.takeIf(::isValidQqNumber)
+    val qqChanged = command.source == RemoteQueueOperationSource.MANAGEMENT_APP &&
+        requestedQq != currentQq
+    val desiredAlreadyPresent = !qqChanged &&
+        profile.nickname == command.nickname &&
         profile.gender == command.gender &&
         profile.defaultPreference == command.defaultPreference &&
         profile.qqVisibility == command.qqVisibility &&
@@ -286,11 +345,17 @@ internal fun decidePlayerProfileUpdate(
     if (nicknameConflictsWithQueue(command.nickname, profile.id)) {
         return PlayerProfileCommandDecision.Reject("这个昵称已经用于当前队列中的其他登记。")
     }
+    if (qqChanged) {
+        managementQqChangeRejection(profile, requestedQq, profiles)?.let { detail ->
+            return PlayerProfileCommandDecision.Reject(detail)
+        }
+    }
     return if (desiredAlreadyPresent) {
         PlayerProfileCommandDecision.AlreadyApplied
     } else {
         PlayerProfileCommandDecision.Apply(
             profile.copy(
+                qqNumber = if (qqChanged) requestedQq else profile.qqNumber,
                 nickname = command.nickname,
                 gender = command.gender,
                 defaultPreference = command.defaultPreference,
@@ -345,7 +410,9 @@ internal interface QueueCommandClient {
         commandId: String,
         applied: Boolean,
         detail: String,
-        resultRegistrationId: String? = null
+        resultRegistrationId: String? = null,
+        /** What a command reads, such as the changes a rollback would make (at most 64 KB). */
+        resultPayload: JSONObject? = null
     ): Boolean
 }
 
@@ -543,6 +610,13 @@ internal class HttpQueueStatePublisher(
     override val isConfigured: Boolean
         get() = configuration.isValid
 
+    /**
+     * The private parts of each upload (terminal status, rollback, the terminal's own records),
+     * read when the upload is built so that the 30-second heartbeat carries them fresh.
+     */
+    @Volatile
+    var privateUploadExtras: ((PersistedQueueState, List<AuditLogEntry>) -> TerminalPrivateUploadExtras?)? = null
+
     fun updateConfiguration(endpoint: String, token: String) {
         configuration = QueueConnectionConfiguration(
             endpoint = endpoint.trim(),
@@ -626,7 +700,10 @@ internal class HttpQueueStatePublisher(
             playerProfiles = playerProfiles,
             schemaVersion = schemaVersion,
             venueId = installationIdentity?.venueId,
-            terminalName = installationIdentity?.terminalName
+            terminalName = installationIdentity?.terminalName,
+            privateExtras = privateUploadExtras?.let { provider ->
+                runCatching { provider(state, auditLogs) }.getOrNull()
+            }
         ).toString().toByteArray(Charsets.UTF_8)
         val connection = (URL(configuration.endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -975,7 +1052,8 @@ internal class HttpQueueCommandClient(
         commandId: String,
         applied: Boolean,
         detail: String,
-        resultRegistrationId: String?
+        resultRegistrationId: String?,
+        resultPayload: JSONObject?
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val requestConfiguration = configuration
@@ -987,7 +1065,8 @@ internal class HttpQueueCommandClient(
                     commandId = commandId,
                     applied = applied,
                     detail = detail,
-                    resultRegistrationId = resultRegistrationId
+                    resultRegistrationId = resultRegistrationId,
+                    resultPayload = resultPayload
                 )
             }
         }.fold(
@@ -1110,15 +1189,11 @@ internal class HttpQueueCommandClient(
         commandId: String,
         applied: Boolean,
         detail: String,
-        resultRegistrationId: String?
+        resultRegistrationId: String?,
+        resultPayload: JSONObject?
     ) {
-        val body = JSONObject().apply {
-            put("status", if (applied) "APPLIED" else "REJECTED")
-            put("detail", detail.take(MAX_COMMAND_DETAIL_LENGTH))
-            if (applied && resultRegistrationId != null) {
-                put("result_registration_id", resultRegistrationId)
-            }
-        }.toString().toByteArray(Charsets.UTF_8)
+        val body = buildCommandResultBody(applied, detail, resultRegistrationId, resultPayload)
+            .toString().toByteArray(Charsets.UTF_8)
         val endpoint = "${terminalEndpoint(requestConfiguration, "/queue-terminal/commands")}/$commandId/result"
         val connection = openConnection(
             endpoint,
@@ -1151,10 +1226,30 @@ internal class HttpQueueCommandClient(
 
     private companion object {
         const val LOG_TAG = "QueueCommandSync"
-        const val MAX_COMMAND_DETAIL_LENGTH = 500
         const val MAX_ERROR_BODY_LENGTH = 4_096
     }
 }
+
+/** The result a terminal reports for a command (docs/plans/management-additions-api-2026-12.md 五). */
+internal fun buildCommandResultBody(
+    applied: Boolean,
+    detail: String,
+    resultRegistrationId: String? = null,
+    resultPayload: JSONObject? = null
+): JSONObject = JSONObject().apply {
+    put("status", if (applied) "APPLIED" else "REJECTED")
+    put("detail", detail.take(MAX_COMMAND_RESULT_DETAIL_LENGTH))
+    if (applied && resultRegistrationId != null) {
+        put("result_registration_id", resultRegistrationId)
+    }
+    // A payload over the server's limit is left out rather than refused as a whole.
+    resultPayload?.takeIf {
+        it.toString().toByteArray(Charsets.UTF_8).size <= MAX_COMMAND_RESULT_PAYLOAD_BYTES
+    }?.let { put("result_payload", it) }
+}
+
+internal const val MAX_COMMAND_RESULT_DETAIL_LENGTH = 500
+internal const val MAX_COMMAND_RESULT_PAYLOAD_BYTES = 64 * 1024
 
 internal fun parsePlayerProfileSyncPayload(response: String): PlayerProfileSyncPayload {
     val payload = JSONObject(response)
@@ -1320,7 +1415,10 @@ internal fun parseRemoteTerminalCommands(response: String): List<RemoteTerminalC
                 REGISTRATION_AVAILABILITY_COMMAND -> parseRegistrationAvailability(source)
                 TERMINAL_SETTINGS_COMMAND -> parseTerminalSettingsUpdate(source)
                 MACHINE_STATUS_COMMAND -> parseMachineStatusUpdate(source)
-                else -> null
+                // The commands of the management additions, and those this terminal does not
+                // know, which it refuses (docs/plans/management-additions-api-2026-12.md 五).
+                null -> null
+                else -> parseManagementTerminalCommand(source)
             }?.let(::add)
         }
     }
@@ -1332,6 +1430,7 @@ private fun parsePlayerProfileUpdate(command: JSONObject?): PlayerProfileUpdateC
     return runCatching {
         PlayerProfileUpdateCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             profileId = payload.getString("profile_id"),
             qqNumber = payload.getString("qq_number"),
             source = RemoteQueueOperationSource.valueOf(
@@ -1391,6 +1490,7 @@ private fun parseTerminalPolicyUpdate(command: JSONObject?): TerminalPolicyUpdat
         )
         TerminalPolicyUpdateCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             createdAtMillis = command.getLong("created_at"),
             queueId = payload.getString("queue_id"),
             expectedPolicyRevision = payload.getLong("expected_policy_revision"),
@@ -1438,6 +1538,7 @@ private fun parseRegistrationAvailability(
         check(!registrationOpen || expectedRegistrationIds.isEmpty())
         RegistrationAvailabilityCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             createdAtMillis = command.getLong("created_at"),
             queueId = payload.getString("queue_id"),
             expectedQueueRevision = payload.getLong("expected_queue_revision"),
@@ -1496,6 +1597,7 @@ private fun parseTerminalSettingsUpdate(command: JSONObject?): TerminalSettingsU
         }
         TerminalSettingsUpdateCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             createdAtMillis = command.getLong("created_at"),
             queueId = payload.getString("queue_id"),
             expectedSettingsRevision = payload.getLong("expected_settings_revision"),
@@ -1615,6 +1717,7 @@ private fun parseMachineStatusUpdate(command: JSONObject?): MachineStatusUpdateC
         val operational = payload.getBoolean("operational")
         MachineStatusUpdateCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             createdAtMillis = command.getLong("created_at"),
             queueId = payload.getString("queue_id"),
             expectedPolicyRevision = payload.optionalNonNegativeLong(
@@ -1723,6 +1826,7 @@ private fun parsePlayerProfileDelete(command: JSONObject?): PlayerProfileDeleteC
         check(payload.optString("operation_source") == RemoteQueueOperationSource.MANAGEMENT_APP.name)
         PlayerProfileDeleteCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             profileId = payload.getString("profile_id"),
             expectedUpdatedAtMillis = payload.getLong("expected_updated_at"),
             expectedRevision = payload.getLong("expected_profile_revision"),
@@ -1750,6 +1854,7 @@ private fun parseManagementQueueAction(
         )
         ManagementQueueActionCommand(
             commandId = command.getString("command_id"),
+            operationClient = payload.optionalNonBlankString("operation_client"),
             createdAtMillis = command.getLong("created_at"),
             queueId = payload.getString("queue_id"),
             queueRevision = payload.getLong("queue_revision"),
@@ -1800,7 +1905,8 @@ private fun parseManagementQueueAction(
                 payload.getBoolean("also_queues_at_paired_machine")
             } else {
                 null
-            }
+            },
+            count = payload.optionalNonNegativeInt("count")
         )
     }.getOrNull()?.takeIf(::isValidManagementQueueActionCommand)
 }
@@ -1909,6 +2015,11 @@ private fun isValidManagementQueueActionCommand(
         ManagementQueueAction.TEMPORARILY_LEAVE,
         ManagementQueueAction.CANCEL_TEMPORARY_LEAVE,
         ManagementQueueAction.CHECK_IN -> command.registrationIds.size == 1
+        ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS ->
+            command.registrationIds.isEmpty() && command.count != null &&
+                command.count in 1..MANAGEMENT_BATCH_REGISTRATION_LIMIT &&
+                command.displayId == null && command.profileId == null &&
+                command.friendProfileId == null
     }
 }
 
@@ -2432,7 +2543,9 @@ internal fun buildQueueSyncSnapshot(
     playerProfiles: List<PlayerProfile> = emptyList(),
     schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     venueId: String? = null,
-    terminalName: String? = null
+    terminalName: String? = null,
+    /** The private parts of the management additions; null leaves them out. */
+    privateExtras: TerminalPrivateUploadExtras? = null
 ): JSONObject = buildPublicQueueSnapshot(
     state = state,
     terminalId = terminalId,
@@ -2577,6 +2690,18 @@ internal fun buildQueueSyncSnapshot(
                 }
         }
     )
+    if (privateExtras != null) {
+        privateExtras.terminalStatus?.let { put("terminal_status", it) }
+        privateExtras.rollback?.let { put("rollback", it) }
+        if (privateExtras.privateEvents) {
+            put(
+                "private_events",
+                buildPrivateQueueEvents(state.queueId, auditLogs, playerProfiles) { queueId, entry ->
+                    buildPublicQueueEvent(queueId, entry, displaySettings, schemaVersion)
+                }
+            )
+        }
+    }
 }
 
 internal fun playerProfilesForCloudSync(profiles: List<PlayerProfile>): List<PlayerProfile> {
@@ -2635,6 +2760,17 @@ private fun String.takeCodePointsForSync(maximum: Int): String =
         substring(0, offsetByCodePoints(0, maximum))
     }
 
+/** How many of the latest command receipts an upload names (the server keeps up to 100). */
+internal const val MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT = 40
+
+/** The latest commands [state] holds the change of, oldest first, each once. */
+internal fun handledCommandIdsForSnapshot(state: PersistedQueueState): List<String> {
+    val ids = LinkedHashSet<String>()
+    (state.terminalCommandReceipts.map(TerminalCommandReceipt::commandId) + state.commandsShownInQueue)
+        .forEach { id -> ids.remove(id); ids.add(id) }
+    return ids.toList().takeLast(MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT)
+}
+
 internal fun buildPublicQueueSnapshot(
     state: PersistedQueueState,
     terminalId: String,
@@ -2649,6 +2785,12 @@ internal fun buildPublicQueueSnapshot(
     put("schema_version", schemaVersion)
     put("queue_id", state.queueId)
     put("revision", state.revision)
+    // The commands this terminal had handled when it built this upload (its latest receipts,
+    // then the changes already in the queue whose receipts are still being written), so the
+    // management app shows its result together with the queue that holds it instead of guessing
+    // by the time (management end-to-end run, 2026-12-13). The server keeps them out of the
+    // public queue.
+    put("handled_command_ids", JSONArray(handledCommandIdsForSnapshot(state)))
     put(
         "machine_configuration_revision",
         displaySettings.machineConfigurationRevision.coerceAtLeast(1L)
@@ -2884,7 +3026,7 @@ private fun machineNameForSchema(value: String, machineId: String, schemaVersion
     }
 }
 
-private fun buildPublicQueueEvent(
+internal fun buildPublicQueueEvent(
     queueId: String,
     event: AuditLogEntry,
     displaySettings: QueuePublicDisplaySettings,

@@ -2,4 +2,9 @@
 <resources>
 
     <style name="Theme.MaimaiQueue" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- The management app's 营业时间 picker: the system dialog in the app's blue (SystemBlue). -->
+    <style name="Theme.MaimaiQueue.TimePicker" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:colorAccent">#007AFF</item>
+    </style>
 </resources>

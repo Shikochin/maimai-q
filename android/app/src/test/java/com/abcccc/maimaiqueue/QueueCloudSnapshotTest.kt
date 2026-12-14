@@ -273,6 +273,46 @@ class QueueCloudSnapshotTest {
     }
 
     @Test
+    fun snapshotNamesTheLatestHandledCommandsForTheManagementApp() {
+        // The management app turns green once the queue it reads names its command (2026-12-13).
+        val receipts = (1..45).map { index ->
+            TerminalCommandReceipt(
+                commandId = "00000000-0000-0000-0000-%012d".format(index),
+                applied = index % 2 == 0,
+                detail = "已处理。"
+            )
+        }
+        val state = PersistedQueueState(
+            queueId = queueId,
+            revision = 10L,
+            machines = configuredMachineIds(2).associateWith { PersistedMachineState() },
+            registrationOpen = true,
+            nextRegistrationKey = 1,
+            savedAtMillis = 900L,
+            terminalCommandReceipts = receipts
+        )
+
+        val handled = buildPublicQueueSnapshot(state = state, terminalId = "terminal-1", capturedAtMillis = 1_000L)
+            .getJSONArray("handled_command_ids")
+
+        assertEquals(MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT, handled.length())
+        assertEquals(receipts.last().commandId, handled.getString(handled.length() - 1))
+        assertEquals(receipts[45 - MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT].commandId, handled.getString(0))
+
+        // A change already in the queue whose receipt is still being written is named last, once.
+        val inProgress = "00000000-0000-0000-0000-0000000000ff"
+        val withChange = buildPublicQueueSnapshot(
+            state = state.copy(commandsShownInQueue = listOf(receipts.last().commandId, inProgress)),
+            terminalId = "terminal-1",
+            capturedAtMillis = 1_000L
+        ).getJSONArray("handled_command_ids")
+        val ids = (0 until withChange.length()).map(withChange::getString)
+        assertEquals(MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT, ids.size)
+        assertEquals(listOf(receipts.last().commandId, inProgress), ids.takeLast(2))
+        assertEquals(ids.size, ids.toSet().size)
+    }
+
+    @Test
     fun publicSnapshotPublishesStableMachineAndGroupMetadata() {
         val secondGroup = MachineGroupConfiguration(
             id = "10000000000000000000000000000002",

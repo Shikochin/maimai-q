@@ -39,7 +39,13 @@ data class PersistedQueueState(
     val savedAtMillis: Long,
     val terminalCommandReceipts: List<TerminalCommandReceipt> = emptyList(),
     /** What the engine remembers about registrations that may be arranged to the other machine. */
-    val pairedArrangements: Map<Int, PairedArrangementRecord> = emptyMap()
+    val pairedArrangements: Map<Int, PairedArrangementRecord> = emptyMap(),
+    /**
+     * Management commands whose change this queue already holds, before their receipts are
+     * written (the receipt comes after a save). Only uploaded, never saved: after a restart the
+     * receipts say it.
+     */
+    val commandsShownInQueue: List<String> = emptyList()
 ) {
     constructor(
         queueId: String,

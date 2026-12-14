@@ -347,6 +347,10 @@ internal object TestSync {
         val directory = File(application.applicationInfo.dataDir, "shared_prefs")
         testPreferenceNames(directory.list().orEmpty().toList())
             .forEach { application.deleteSharedPreferences(it) }
+        // The queue states a test kept for 回溯 (rollbackStateDirectory).
+        application.filesDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith(ROLLBACK_TEST_DIRECTORY_PREFIX) }
+            ?.forEach { it.deleteRecursively() }
     }
 
     /**

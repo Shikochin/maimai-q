@@ -1,5 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.phone.*
+
 import androidx.compose.runtime.Composable
 import com.abcccc.maimaiqueue.player.MobileUpdate
 import com.abcccc.maimaiqueue.player.MobileUpdatePrompt

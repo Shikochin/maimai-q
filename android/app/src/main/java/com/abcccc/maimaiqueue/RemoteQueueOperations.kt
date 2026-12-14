@@ -47,10 +47,12 @@ internal val RemoteQueueOperationCommand.checkInAllowed: Boolean
 
 /** Where the log says a queue command came from: the player app's website commands are 移动端. */
 internal val RemoteQueueOperationCommand.auditLogSource: AuditLogSource
-    get() = if (source == RemoteQueueOperationSource.WEBSITE_REMOTE && operationClient == "MOBILE") {
-        AuditLogSource.MOBILE_APP
-    } else {
-        source.auditLogSource
+    get() = when {
+        source == RemoteQueueOperationSource.WEBSITE_REMOTE && operationClient == "MOBILE" ->
+            AuditLogSource.MOBILE_APP
+        source == RemoteQueueOperationSource.MANAGEMENT_APP ->
+            managementAuditLogSource(operationClient)
+        else -> source.auditLogSource
     }
 
 internal enum class RemoteRegistrationPosition {

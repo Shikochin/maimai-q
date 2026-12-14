@@ -1,4 +1,4 @@
-package com.abcccc.maimaiqueue.player.app.ui
+package com.abcccc.maimaiqueue.phone
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,6 +12,13 @@ class MenuCircleRowTest {
         val widths = listOf(60, 60, 60, 60)
         val lefts = equallySpacedLefts(widths, 400, 6)!!
         assertEquals(listOf(50, 150, 250, 350), centres(lefts, widths))
+    }
+
+    @Test
+    fun fewerButtonsKeepTheirQuartersAndAreCentred() {
+        val widths = listOf(60, 60, 60)
+        val lefts = equallySpacedLefts(widths, 400, 6)!!
+        assertEquals(listOf(100, 200, 300), centres(lefts, widths))
     }
 
     @Test

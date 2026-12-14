@@ -25,8 +25,27 @@ enum class AuditLogSource {
     MOBILE_DEVICE,
     MANAGEMENT_APP,
     /** 移动端: the player app (design 3.8), whose commands come as WEBSITE_REMOTE with operation_client MOBILE. */
-    MOBILE_APP
+    MOBILE_APP,
+    /**
+     * 网页端管理端: management commands that come as MANAGEMENT_APP with operation_client WEB
+     * (docs/plans/management-additions-api-2026-12.md 一).
+     */
+    MANAGEMENT_WEB
 }
+
+/** The management app or the web management console: both speak as 管理端 to players. */
+internal val AuditLogSource.isManagement: Boolean
+    get() = this == AuditLogSource.MANAGEMENT_APP || this == AuditLogSource.MANAGEMENT_WEB
+
+/** The log source of a management command, by its operation_client. */
+internal fun managementAuditLogSource(operationClient: String?): AuditLogSource =
+    if (operationClient == MANAGEMENT_WEB_OPERATION_CLIENT) {
+        AuditLogSource.MANAGEMENT_WEB
+    } else {
+        AuditLogSource.MANAGEMENT_APP
+    }
+
+internal const val MANAGEMENT_WEB_OPERATION_CLIENT = "WEB"
 
 enum class PublicQueueEventType {
     REGISTRATION_ADDED,

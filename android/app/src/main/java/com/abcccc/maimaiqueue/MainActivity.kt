@@ -91,6 +91,10 @@ class MainActivity : ComponentActivity() {
         (SystemClock.elapsedRealtime() - lastUserInteractionElapsedMillis.get()).coerceAtLeast(0L)
 
     private fun hideSystemBars() {
+        // The terminal fills the screen; the management app keeps the phone's status bar as the
+        // player app does (its mockup), and a bottom sheet, a window of its own, showed it anyway
+        // and moved the page down (comparison with the mockup, 2026-12-13).
+        if (BuildConfig.MANAGEMENT_APP) return
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
