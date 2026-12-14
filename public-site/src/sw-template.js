@@ -39,6 +39,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   // The data always comes from the server; so do the update packages.
   if (/^\/(api|terminal-updates|mobile-updates)\//.test(url.pathname)) return
+  // The web management console has a worker of its own (/manage/sw.js); this one never answers
+  // for its pages, not even without a network (it would show the website instead).
+  if (url.pathname === '/manage' || url.pathname.startsWith('/manage/')) return
   if (request.mode === 'navigate') {
     // The newest page when there is a network; the kept one when there is none.
     event.respondWith(fetch(request).catch(async () => (

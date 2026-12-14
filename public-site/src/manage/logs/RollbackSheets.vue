@@ -1,0 +1,82 @@
+<script setup>
+// The sheets of 回溯排队状态 over 操作日志 (ManagementRollbackSheets): one operation with the panel
+// 回溯排队状态 and 查看回溯后的变化 (R2, R3, R2′), then the confirmation (R4,
+// RollbackConfirmSheet.vue) once the terminal has said what rolling back would change.
+import { computed } from 'vue'
+import AppSheet from '../components/AppSheet.vue'
+import QueuePanel from '../components/QueuePanel.vue'
+import SheetTextButton from '../components/SheetTextButton.vue'
+import SheetTitle from '../components/SheetTitle.vue'
+import Spinner from '../components/Spinner.vue'
+import { clock } from '../format.js'
+import { TERMINAL_NOT_UPDATED } from '../model.js'
+import { canOperate, isPending, joinDetail, state } from '../store.js'
+import { logSourceWord } from './logsTab.js'
+import RollbackConfirmSheet from './RollbackConfirmSheet.vue'
+import { ROLLBACK_KEY, readPreview, rollbackSentence } from './rollbackFlow.js'
+
+const props = defineProps({
+  /** createRollbackFlow() of the log tab. */
+  flow: { type: Object, required: true },
+  /** Runs when the terminal has rolled the queue back (the log reads again). */
+  afterApply: { type: Function, default: null }
+})
+
+const entry = computed(() => props.flow.entry)
+const overview = computed(() => state.overview)
+// Without a network the console cannot reach the terminal either (plan 二), as the app treats an
+// unreachable server.
+// The terminal counts as online only where both its last upload (terminal.online) and its last
+// contact (terminal_status.online) say so (功能审查后的调整).
+const online = computed(() => {
+  const current = overview.value
+  if (!current) return false
+  return current.terminalOnline === true && current.terminalStatus?.online === true && !state.serverUnreachable && canOperate()
+})
+// Rolling back needs a terminal that carries it out (QUEUE_ROLLBACK).
+const terminalUpdated = computed(() => overview.value?.capabilities?.queueRollback === true)
+const readable = computed(() => online.value && terminalUpdated.value && props.flow.after !== 0 && Boolean(overview.value) &&
+  !isPending(ROLLBACK_KEY))
+const sentence = computed(() => (terminalUpdated.value ? rollbackSentence(online.value, props.flow.after) : TERMINAL_NOT_UPDATED))
+const facts = computed(() => joinDetail(
+  clock(entry.value.occurredAtMillis),
+  entry.value.machineName || '',
+  logSourceWord(entry.value.operationSource)
+))
+
+function read() {
+  if (!readable.value || props.flow.reading || !overview.value) return
+  readPreview(props.flow, overview.value.queueId, entry.value)
+}
+</script>
+
+<template>
+  <template v-if="entry">
+    <RollbackConfirmSheet v-if="flow.preview && overview" :flow="flow" :overview="overview" :entry="entry"
+      :preview="flow.preview" :after-apply="afterApply" />
+    <AppSheet v-else :label="entry.title" @close="flow.close()">
+      <SheetTitle :title="entry.title" />
+      <p class="m-rb-facts">{{ facts }}</p>
+      <p v-if="entry.detail.trim()" class="m-rb-detail">{{ entry.detail }}</p>
+      <QueuePanel title="回溯排队状态" :description="sentence" :top="14">
+        <!-- .rbp span: white, blue; the spinner and 正在向现场终端读取 while it reads. -->
+        <button type="button" class="m-rb-read" :class="{ 'is-off': !readable && !flow.reading }"
+          :disabled="!readable || flow.reading" @click="read">
+          <Spinner v-if="flow.reading" :size="12" class="m-rb-spinner" />{{ flow.reading ? '正在向现场终端读取' : '查看回溯后的变化' }}
+        </button>
+      </QueuePanel>
+      <SheetTextButton text="关闭" @click="flow.close()" />
+    </AppSheet>
+  </template>
+</template>
+
+<style scoped>
+.m-rb-facts { margin: 3px 0 0; font-size: 12.04px; color: var(--text2); line-height: 17.2px; }
+.m-rb-detail { margin: 10px 0 0; font-size: 12.04px; color: var(--text2); line-height: 17.2px; }
+.m-rb-read {
+  flex: none; height: 44px; padding: 0 14px; border-radius: 12px; background: #fff; display: inline-flex; align-items: center;
+  font-size: 12.9px; font-weight: 600; color: var(--blue); white-space: nowrap;
+}
+.m-rb-read.is-off { color: var(--text3); }
+.m-rb-spinner { margin-right: 7px; }
+</style>

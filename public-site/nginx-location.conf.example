@@ -15,6 +15,17 @@ location / {
     try_files $uri $uri/ /index.html;
 }
 
+# The web management console (docs/plans/management-additions-2026-12.md, 二): its own page,
+# never indexed. Its files (sw.js, assets, icons) are served by the location below.
+location = /manage {
+    return 308 /manage/;
+}
+
+location /manage/ {
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    try_files $uri $uri/ /manage/index.html;
+}
+
 location ~* \.(?:js|css|json|svg|png|webp|ico)$ {
     add_header Cache-Control "public, max-age=300" always;
     try_files $uri =404;

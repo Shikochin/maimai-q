@@ -1,0 +1,18 @@
+<script setup>
+// The title of a sheet; an operation with an icon carries it before the title, plain, in the
+// title's colour (OperationDialogTitle).
+import Icon from './Icon.vue'
+
+defineProps({
+  title: { type: String, required: true },
+  icon: { type: String, default: null },
+  centred: { type: Boolean, default: false },
+  danger: { type: Boolean, default: false }
+})
+</script>
+
+<template>
+  <h2 class="m-sheet-title" :class="{ 'is-centred': centred }" :style="danger ? { color: 'var(--red)' } : null">
+    <Icon v-if="icon" :name="icon" :size="22" />{{ title }}
+  </h2>
+</template>
