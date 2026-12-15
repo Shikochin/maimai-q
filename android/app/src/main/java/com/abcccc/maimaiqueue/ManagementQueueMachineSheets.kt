@@ -498,25 +498,10 @@ private fun ManagementRoundRefusal(scope: ManagementQueueSheetScope, machine: Ma
     return true
 }
 
-/** A white outline button under the main one of a sheet, 48 high. */
+/** A white outline button under the main one of a sheet, 48 high (ui-common's, shared with the player app). */
 @Composable
-private fun RoundOutlineButton(text: String, icon: OperationIcon?, danger: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    val color = if (danger) Destructive else SystemBlue
-    Row(
-        Modifier.padding(top = 9.dp).fillMaxWidth().height(48.dp).clip(shape).background(CardBackground)
-            .border(1.dp, if (danger) Color(0xFFFFC9C5) else Color(0xFFB8D7FF), shape)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        icon?.let {
-            OperationIconImage(it, color, 18.dp)
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
+private fun RoundOutlineButton(text: String, icon: OperationIcon?, danger: Boolean, onClick: () -> Unit) =
+    com.abcccc.maimaiqueue.phone.OutlineSheetButton(text, icon, danger, onClick = onClick)
 
 /** 登记已满, or the terminal's formatJoinWaitEstimate: 暂时无法估算, 很快可以游玩 or 约 N 分钟. */
 internal fun managementNewRegistrationWait(machine: ManagementMachine): String =

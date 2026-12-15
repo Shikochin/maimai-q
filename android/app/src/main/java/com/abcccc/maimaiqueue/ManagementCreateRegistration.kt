@@ -497,7 +497,7 @@ private fun CreateAvatar(profile: ManagementProfile, endpoint: String, size: Dp,
  * profileAvatarAddress): avatar_url may name another origin or be a bare path, and the picture is
  * always served by this server.
  */
-private fun managementAvatarAddress(avatarUrl: String?, endpoint: String): String? {
+internal fun managementAvatarAddress(avatarUrl: String?, endpoint: String): String? {
     val url = avatarUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val base = endpoint.trim().trimEnd('/')
     val root = when {

@@ -294,6 +294,15 @@ internal fun ManagementSettingsTab(state: ManagementState) {
                     state.open(ManagementPage.Settings("businessHours"))
                 }
                 RowDivider()
+                // 玩家操作现场队列 (1.4.0, M1): kept by the server itself, so neither takeover nor the
+                // token's terminal permissions concern it. Hidden where the server does not offer it.
+                overview.playerQueueActions?.let { queueActions ->
+                    DetailRow(
+                        PLAYER_QUEUE_ACTIONS_TITLE,
+                        managementPlayerQueueActionsSummary(queueActions.enabled, queueActions.validity)
+                    ) { state.open(ManagementPage.Settings(PLAYER_QUEUE_ACTIONS_SECTION)) }
+                    RowDivider()
+                }
                 val settingsPending = state.isPending(SETTINGS_PENDING_KEY)
                 val previewShown = previewTarget.takeIf { settingsPending } ?: settings.showCommonPlayPreview
                 SettingsPlainSwitchRow(
@@ -525,6 +534,8 @@ internal fun ManagementSettingsSectionPage(state: ManagementState, section: Stri
         "terminalStatus" -> ManagementTerminalStatusPage(state, overview!!)
         "terminalNames" -> ManagementTerminalNamesPage(state, overview!!)
         "terminalSize" -> ManagementTerminalSizePage(state, overview!!)
+        PLAYER_QUEUE_ACTIONS_SECTION -> ManagementPlayerQueueActionsPage(state)
+        PLAYER_QUEUE_ACTIONS_BLOCKED_SECTION -> ManagementPlayerQueueActionsBlockedPage(state)
         else -> FullPage(title = "", onBack = { state.back() }) {}
     }
 }

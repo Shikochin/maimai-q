@@ -976,39 +976,14 @@ internal fun ManagementQueuePill(
     }
 }
 
-/**
- * A grey panel (.panel .one): its heading, then what it is for with its one button on the right,
- * as the mockup draws every panel of the menus (a full-width button under the text was not).
- */
+/** A grey panel with its one button (ui-common's [com.abcccc.maimaiqueue.phone.QueuePanel], shared with the player app). */
 @Composable
 internal fun ManagementQueuePanel(
     title: String?,
     description: String?,
     top: Dp = 12.dp,
     button: @Composable () -> Unit
-) {
-    Column(
-        Modifier.padding(top = top).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PageBackground)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        // The mockup draws this panel 12 high on screen (its style came from the terminal's,
-        // never shrunk to 86 %), so 14 here; 2026-12-13.
-        if (title != null) {
-            Text(title, color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
-        }
-        Row(Modifier.padding(top = if (title != null) 4.dp else 0.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                managementPanelDescription(description.orEmpty()),
-                color = SecondaryText,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(10.dp))
-            button()
-        }
-    }
-}
+) = com.abcccc.maimaiqueue.phone.QueuePanel(title, description, top, button)
 
 /** A white button of a panel; a grey one stays tappable so that it can say why. */
 @Composable
@@ -1018,25 +993,7 @@ internal fun ManagementQueuePanelButton(
     danger: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
-) {
-    val color = when {
-        !enabled -> TertiaryText
-        danger -> Destructive
-        else -> SystemBlue
-    }
-    Row(
-        Modifier.height(44.dp).clip(RoundedCornerShape(12.dp))
-            .background(CardBackground).clickable(onClick = onClick).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        icon?.let {
-            OperationIconImage(it, color, 16.dp)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-    }
-}
+) = com.abcccc.maimaiqueue.phone.QueuePanelButton(text, icon, danger, enabled, onClick)
 
 /**
  * 这名玩家未到场 on removing others' registrations (maintainer 2026-12-14, as the terminal's), so that
@@ -1091,7 +1048,7 @@ internal fun ManagementQueueChoiceRow(
     }
 }
 
-/** A card of a choice (延后游玩, 未到场): title, a coloured summary or why it is grey, the facts. */
+/** A card of a choice (延后游玩, 未到场); ui-common's, shared with the player app. */
 @Composable
 internal fun ManagementQueueChoiceCard(
     title: String,
@@ -1101,49 +1058,7 @@ internal fun ManagementQueueChoiceCard(
     destructive: Boolean = false,
     titleIcon: OperationIcon? = null,
     onClick: () -> Unit
-) {
-    val enabled = reason.isEmpty()
-    Column(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) CardBackground else PageBackground)
-            .border(1.dp, Separator, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val titleColor = when {
-                !enabled -> TertiaryText
-                destructive -> Destructive
-                else -> PrimaryText
-            }
-            titleIcon?.let {
-                OperationIconImage(it, titleColor, 18.dp)
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(title, color = titleColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, modifier = Modifier.weight(1f))
-            if (enabled) RowChevron(20.dp)
-        }
-        Text(
-            if (enabled) summary else reason,
-            color = when {
-                !enabled -> TertiaryText
-                destructive -> Destructive
-                else -> AbsenceStatusColor
-            },
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 18.sp,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-        facts.forEach { (label, fact) ->
-            Row(Modifier.padding(top = 3.dp)) {
-                Text(label, color = TertiaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.width(48.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(fact, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
+) = com.abcccc.maimaiqueue.phone.QueueChoiceCard(title, summary, facts, reason, destructive, titleIcon, onClick)
 
 /** 刚刚, “5 分钟前” up to half an hour, then the clock time (the terminal's formatRegistrationTime). */
 private fun managementRegistrationTime(timeMillis: Long, nowMillis: Long): String {

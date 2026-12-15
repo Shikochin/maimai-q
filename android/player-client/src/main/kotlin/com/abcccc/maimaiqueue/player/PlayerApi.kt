@@ -29,7 +29,12 @@ data class PlayerProfile(
     val visitedVenuesPublic: Boolean,
     val pairedMachineQueueingIntroduced: Boolean,
     val lastAllowsPassing: Boolean,
-    val passingIntroduced: Boolean
+    val passingIntroduced: Boolean,
+    /**
+     * 允许现场终端操作登记 (终端操作前扫码认证, 1.4.0); null where the server does not know it,
+     * and the switch is not shown.
+     */
+    val terminalOperationAllowed: Boolean? = null
 ) {
     companion object {
         fun fromJson(source: JSONObject): PlayerProfile = PlayerProfile(
@@ -48,7 +53,8 @@ data class PlayerProfile(
             visitedVenuesPublic = source.flag("visited_venues_public"),
             pairedMachineQueueingIntroduced = source.flag("paired_machine_queueing_introduced"),
             lastAllowsPassing = source.flag("last_allows_passing"),
-            passingIntroduced = source.flag("passing_introduced")
+            passingIntroduced = source.flag("passing_introduced"),
+            terminalOperationAllowed = if (source.has("terminal_operation_allowed")) source.flag("terminal_operation_allowed") else null
         )
     }
 }
@@ -177,8 +183,36 @@ data class AccountBinding(
 /** A binding done: the app's session and, from 扫码签到, the check-in that was sent on. */
 data class CompletedBinding(val session: PlayerSession, val checkInCommandId: String?, val checkInError: String?)
 
-/** The answer of the sign-in's first step. */
-data class LoginLookup(val bound: Boolean, val state: String?)
+/**
+ * The answer of the sign-in's first step. [canRemember]: the QQ has a profile without an account,
+ * which this device may keep (1.4.0); false from older servers, which then show no such button.
+ */
+data class LoginLookup(
+    val bound: Boolean,
+    val state: String?,
+    val canRemember: Boolean = false,
+    /** The card of the profile A1 offers to keep, for the player to recognise; null otherwise. */
+    val profile: LookupProfile? = null
+)
+
+data class LookupProfile(val nickname: String, val publicPlayerId: String?, val avatarUrl: String?)
+
+/**
+ * A profile this device keeps without an account (在此设备上记住这份资料, 1.4.0): the card, its
+ * notification settings (shown, not changed), and the venue. Nothing of it can be edited.
+ */
+data class KeptProfile(val profile: PlayerProfile, val venue: Venue, val expiresAtSeconds: Long?) {
+    companion object {
+        fun fromJson(source: JSONObject): KeptProfile = KeptProfile(
+            profile = PlayerProfile.fromJson(source.obj("profile") ?: JSONObject()),
+            venue = Venue.fromJson(source.obj("venue")),
+            expiresAtSeconds = source.long("memory_expires_at")
+        )
+    }
+}
+
+/** What keeping a profile answers: the profile, and the token later requests carry. */
+data class ProfileMemory(val kept: KeptProfile, val token: String)
 
 /** A 创建玩家账户 session; only OPEN can be filled in. */
 data class ProfileCreationSession(
@@ -224,7 +258,7 @@ class PlayerApi(
     origin: String,
     private val http: PlayerHttp,
     private val sessionToken: () -> String?
-) : QueueCommandTransport, ScanTransport, OnlineJoinTransport {
+) : QueueCommandTransport, ScanTransport, OnlineJoinTransport, PlayerQueueActionTransport {
     private val originBase = origin.trimEnd('/')
     private val apiBase = "$originBase/api"
 
@@ -259,6 +293,8 @@ class PlayerApi(
     ): JSONObject {
         val headers = buildMap {
             put("Accept", "application/json")
+            // Says the player app sent it, also before any sign-in: a scan join is logged under 移动端 (1.4.0).
+            put("X-Maimai-Client", "mobile")
             if (contentType != null) put("Content-Type", contentType)
             sessionToken()?.takeIf { it.isNotEmpty() }?.let { put("Authorization", "Bearer $it") }
         }
@@ -274,7 +310,8 @@ class PlayerApi(
                 code = payload.string("code"),
                 status = response.status,
                 retryAfterSeconds = payload.int("retry_after"),
-                field = payload.string("field")
+                field = payload.string("field"),
+                reason = payload.string("reason")
             )
         }
         return payload
@@ -290,6 +327,28 @@ class PlayerApi(
 
     override fun readAccountQueue(fallbackMessage: String): JSONObject =
         requestJson("GET", "/player-account/queue", fallbackMessage = fallbackMessage)
+
+    // PlayerQueueActionTransport: 玩家操作现场队列 (1.4.0, contract 六).
+
+    override fun submitPlayerQueueAction(body: JSONObject, fallbackMessage: String): JSONObject =
+        requestJson("POST", "/player-account/queue-actions", body, fallbackMessage)
+
+    // 终端操作前扫码认证 (1.4.0, contract 十一).
+
+    /** GET /api/player-account/operation-confirmations/{token}. */
+    fun readOperationConfirmation(token: String): OperationConfirmationRequest =
+        OperationConfirmationRequest.fromJson(
+            requestJson("GET", "/player-account/operation-confirmations/${encode(token)}", fallbackMessage = OperationConfirmationRequest.READ_FAILED)
+        )
+
+    /** POST …/confirm; true once the server holds the confirmation. */
+    fun confirmOperation(token: String): Boolean =
+        requestJson(
+            "POST",
+            "/player-account/operation-confirmations/${encode(token)}/confirm",
+            JSONObject(),
+            OperationConfirmationRequest.CONFIRM_FAILED
+        ).string("status") == "CONFIRMED"
 
     // ScanTransport: 使用移动设备登记. Signed in, the server answers with the own profile only.
 
@@ -331,7 +390,44 @@ class PlayerApi(
      */
     fun loginLookupResult(qqNumber: String): LoginLookup {
         val payload = requestJson("POST", "/player-account/login-lookup", JSONObject().put("qq", qqNumber))
-        return LoginLookup(payload.flag("bound"), payload.string("state")?.takeIf { it in setOf("ACCOUNT", "PROFILE", "NONE") })
+        return LoginLookup(
+            payload.flag("bound"),
+            payload.string("state")?.takeIf { it in setOf("ACCOUNT", "PROFILE", "NONE") },
+            canRemember = payload.flag("can_remember"),
+            profile = payload.obj("profile")?.let { card ->
+                LookupProfile(card.string("nickname").orEmpty(), card.string("public_player_id"), card.string("avatar_url"))
+            }
+        )
+    }
+
+    // A profile kept on this device without an account (在此设备上记住这份资料, 1.4.0). The token is
+    // sent as the sign-in's is; the server keeps the two apart, and refuses it on every account
+    // interface. A refusal of a memory that ended carries its reason (PROFILE_MEMORY_ENDED).
+
+    /** 在此设备上记住这份资料: the QQ of a profile without an account. */
+    fun rememberProfile(qqNumber: String): ProfileMemory {
+        val payload = requestJson(
+            "POST",
+            "/player-profile-memory",
+            JSONObject().put("qq", qqNumber).put("client", MOBILE_CLIENT)
+        )
+        val token = payload.string("memory_token")
+        if (token.isNullOrEmpty()) throw PlayerApiException(SERVER_TOO_OLD_TO_REMEMBER, code = "PROFILE_MEMORY_UNSUPPORTED")
+        return ProfileMemory(KeptProfile.fromJson(payload), token)
+    }
+
+    fun readKeptProfile(): KeptProfile = KeptProfile.fromJson(requestJson("GET", "/player-profile-memory"))
+
+    /** 我的排队 of the kept profile, in the shape of the account's. */
+    fun readKeptQueue(): AccountQueue = AccountQueue.fromJson(requestJson("GET", "/player-profile-memory/queue"))
+
+    /** As [readStatus], for the kept profile. */
+    fun readKeptStatus(since: String?, afterEvent: Long?): AccountStatus =
+        AccountStatus.fromJson(requestJson("GET", "/player-profile-memory/status" + statusQuery(since, afterEvent)))
+
+    /** 取消记住: the server forgets this device; one already forgotten is no error. */
+    fun forgetProfile() {
+        requestJson("DELETE", "/player-profile-memory")
     }
 
     fun login(qqNumber: String, password: String): PlayerSession = session(
@@ -413,12 +509,15 @@ class PlayerApi(
      * for either on a fresh start.
      */
     fun readStatus(since: String?, afterEvent: Long?): AccountStatus {
+        return AccountStatus.fromJson(requestJson("GET", "/player-account/status" + statusQuery(since, afterEvent)))
+    }
+
+    private fun statusQuery(since: String?, afterEvent: Long?): String {
         val query = buildList {
             if (!since.isNullOrEmpty()) add("since=${encode(since)}")
             if (afterEvent != null) add("after_event=$afterEvent")
         }
-        val path = "/player-account/status" + if (query.isEmpty()) "" else "?${query.joinToString("&")}"
-        return AccountStatus.fromJson(requestJson("GET", path))
+        return if (query.isEmpty()) "" else "?${query.joinToString("&")}"
     }
 
     // Editing the profile and the account (玩家资料, P2–P6)
@@ -426,7 +525,8 @@ class PlayerApi(
     /**
      * Saves [changes] (fields of PATCH /api/player-account/profile: nickname, gender,
      * default_preference, qq_number with current_password, qq_visibility, the notification
-     * settings, terminal_editing_allowed, visited_venues_public) on the profile at [expectedRevision].
+     * settings, terminal_editing_allowed, terminal_operation_allowed, visited_venues_public) on the
+     * profile at [expectedRevision].
      */
     fun updateProfile(changes: JSONObject, expectedRevision: Int): PlayerAccount {
         val body = JSONObject(changes.toString()).put("expected_profile_revision", expectedRevision)
@@ -495,6 +595,14 @@ class PlayerApi(
         }
     }
 
+    /** One entry with the queue right after it (这项操作刚完成时): `{log: {..., layout}}`. */
+    fun readQueueLog(queueId: String?, eventId: String): JSONObject {
+        val query = if (queueId.isNullOrEmpty()) "" else "?queue_id=${encode(queueId)}"
+        return requestJson("GET", "/queue-logs/${encode(eventId)}$query", null) { status ->
+            "服务器暂时无法处理请求（HTTP $status），请稍后重试。"
+        }
+    }
+
     // Versions and updates (机厅与系统, 应用详情)
 
     fun readVersions(): ServerVersions = MobileUpdates.readVersions(requestJson("GET", "/versions"))
@@ -524,6 +632,13 @@ class PlayerApi(
     companion object {
         const val MOBILE_CLIENT = "MOBILE"
         const val SERVER_TOO_OLD = "这个机厅的服务端尚未更新，暂不能使用移动端登录。"
+        const val SERVER_TOO_OLD_TO_REMEMBER = "这个机厅的服务端尚未更新，暂不能在此设备上记住玩家资料。"
+
+        /** The memory of this device ended (PlayerApiException.code), with its reason. */
+        const val PROFILE_MEMORY_ENDED = "PROFILE_MEMORY_ENDED"
+        const val PROFILE_MEMORY_REQUIRED = "PROFILE_MEMORY_REQUIRED"
+        /** During a test the kept profile cannot be read; it is kept, and read again afterwards. */
+        const val PROFILE_MEMORY_UNAVAILABLE = "PROFILE_MEMORY_UNAVAILABLE"
 
         private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     }

@@ -192,7 +192,9 @@ internal fun QueueAction.normalizedForMachineCapacities(
 internal fun RemoteQueueExecutionState.executeQueueAction(
     action: QueueAction,
     origin: QueueActionOrigin,
-    atMillis: Long
+    atMillis: Long,
+    /** What the command shows about the players being on site; a command shows nothing by itself. */
+    presence: PresenceRules = PresenceRules.NONE
 ): QueueActionExecution = QueueEngine.execute(
     state = QueueEngineState(queues, pairedMachineOrders, pairedArrangements),
     action = action.normalizedForMachineCapacities(machineCapacities),
@@ -211,7 +213,8 @@ internal fun RemoteQueueExecutionState.executeQueueAction(
             machinePartners = machinePartners,
             // An arrangement to the other machine is announced before it happens.
             pairedArrangementRules = PairedArrangementRules()
-        )
+        ),
+        presence = presence
     )
 )
 
@@ -1005,7 +1008,9 @@ internal fun decideRemoteQueueOperation(
         val execution = state.executeQueueAction(
             action = queueAction,
             origin = command.source.queueActionOrigin,
-            atMillis = appliedAtMillis
+            atMillis = appliedAtMillis,
+            // The player's phone read the terminal's code: they stand in front of it.
+            presence = if (command.onSite) PresenceRules(checkIn = true) else PresenceRules.NONE
         ) as? QueueActionExecution.Applied
         val updatedQueue = execution?.state?.queue(actualMachineId)
         val updatedRegistration = updatedQueue?.allRegistrations?.firstOrNull {

@@ -19,9 +19,16 @@ sealed interface OnSiteAnswer {
     /** The check-in sent to the terminal; its result is read as a command's. */
     data class CheckIn(val commandId: String) : OnSiteAnswer
 
+    /**
+     * The player, already queueing, has confirmed being on site (玩家操作现场队列, contract 五.2):
+     * back to the queue with 已在现场确认.
+     */
+    data class OnSiteConfirmed(val registrationId: String?, val machineId: String?) : OnSiteAnswer
+
     companion object {
         fun fromJson(payload: JSONObject): OnSiteAnswer? = when (payload.string("kind")) {
             "CHECK_IN" -> payload.obj("command")?.string("command_id")?.takeIf(String::isNotEmpty)?.let(::CheckIn)
+            "ON_SITE_CONFIRMED" -> OnSiteConfirmed(payload.string("registration_id"), payload.string("machine_id"))
             "JOIN" -> payload.string("session_token")?.takeIf(String::isNotEmpty)?.let { token ->
                 Join(token, payload.string("registration_url")?.takeIf(String::isNotEmpty))
             }
@@ -35,7 +42,27 @@ object OnSiteCodeRequest {
     fun payload(requestId: String, link: QrLink): JSONObject = JSONObject()
         .put("request_id", requestId)
         .put("code", link.token)
+        // Answered ON_SITE_CONFIRMED for a player already queueing (1.4.0). A server before 1.4.0
+        // refuses the request for it: see [sendToAnyServer].
+        .put(ACCEPTS_ON_SITE_CONFIRMED, true)
         .apply { link.machineId?.let { put("machine_id", it) } }
+
+    const val ACCEPTS_ON_SITE_CONFIRMED = "accepts_on_site_confirmed"
+
+    /**
+     * [send]s [payload]. A server before 1.4.0 refuses a field it does not know with 400 and no
+     * code (“请求包含不支持的字段。”), before it looks at the code: [ACCEPTS_ON_SITE_CONFIRMED] is
+     * then taken out of [payload] and the request sent once more, as the website does
+     * (MobileRegistrationFlow.vue, openOnSiteCode). The field stays out of the payload's later
+     * sends (the retries of [sendWhileSyncing]); any other refusal is passed on as it came.
+     */
+    fun <T> sendToAnyServer(payload: JSONObject, send: (JSONObject) -> T): T = try {
+        send(payload)
+    } catch (error: PlayerApiException) {
+        if (error.status != 400 || !error.code.isNullOrEmpty() || !payload.has(ACCEPTS_ON_SITE_CONFIRMED)) throw error
+        payload.remove(ACCEPTS_ON_SITE_CONFIRMED)
+        send(payload)
+    }
 
     /** The server's answer while the player's online registration made a moment ago has not reached it yet. */
     const val REGISTRATION_SYNCING = "REGISTRATION_SYNCING"

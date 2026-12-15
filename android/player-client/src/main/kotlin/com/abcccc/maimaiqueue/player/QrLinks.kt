@@ -20,7 +20,13 @@ enum class QrLinkKind(val parameter: String) {
      * machine, on step 2 with `machine=`. Its value is `<minute>.<signature>`, which changes
      * every minute; the server checks it (POST /api/queue-mobile/on-site).
      */
-    ON_SITE("on_site")
+    ON_SITE("on_site"),
+
+    /**
+     * 终端操作前扫码认证 (1.4.0, contract 十一): the terminal asks the player to confirm an
+     * operation on their registration; the app opens 确认在现场终端操作.
+     */
+    OPERATION_CONFIRMATION("operation_confirmation")
 }
 
 /**

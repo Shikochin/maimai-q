@@ -196,6 +196,7 @@ class LocalPlayerProfileRepository(context: Context) : PlayerProfileRepository {
                 },
                 webAccountBound = item.optBoolean("webAccountBound", false),
                 terminalEditingAllowed = item.optBoolean("terminalEditingAllowed", true),
+                terminalOperationAllowed = item.optBoolean("terminalOperationAllowed", true),
                 visitedVenuesPublic = item.optBoolean("visitedVenuesPublic", true),
                 webProfileRevision = item.optLong("webProfileRevision", 0L)
                     .coerceAtLeast(0L),
@@ -258,6 +259,7 @@ class LocalPlayerProfileRepository(context: Context) : PlayerProfileRepository {
                     put("notifyMachineStatus", profile.notificationPreferences.venue)
                     put("webAccountBound", profile.webAccountBound)
                     put("terminalEditingAllowed", profile.terminalEditingAllowed)
+                    put("terminalOperationAllowed", profile.terminalOperationAllowed)
                     put("visitedVenuesPublic", profile.visitedVenuesPublic)
                     put("webProfileRevision", profile.webProfileRevision)
                     put("setupVersion", profile.setupVersion)

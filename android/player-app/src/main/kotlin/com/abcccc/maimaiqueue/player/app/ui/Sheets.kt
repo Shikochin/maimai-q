@@ -3,6 +3,7 @@ package com.abcccc.maimaiqueue.player.app.ui
 import com.abcccc.maimaiqueue.phone.*
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -116,3 +117,56 @@ fun WaitingContent(onBackground: () -> Unit) {
     BarButton("在后台等待", onClick = onBackground, secondary = true)
 }
 
+/** A5's steps (plan 第八章): the ⋮ of the first is drawn as the terminal's button itself. */
+@Composable
+fun KeptBindingSteps(nickname: String) {
+    val steps = listOf(
+        "点按现场终端右上角的 ${com.abcccc.maimaiqueue.MORE_BUTTON_MARK}。",
+        "点按“玩家资料库”。",
+        "在玩家资料库中点按“$nickname”。",
+        "点按“绑定玩家账户”。",
+        "用此设备扫描终端上显示的二维码，并设置密码。"
+    )
+    Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        steps.forEachIndexed { index, step ->
+            Row {
+                Text(
+                    "${index + 1}",
+                    color = SystemBlue,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.width(12.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                com.abcccc.maimaiqueue.MoreIconText(step, color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp)
+            }
+        }
+    }
+}
+
+const val KEPT_BINDING_FOOT = "完成后，此设备将改为登录这份资料的玩家账户；其他设备上记住的这份资料将被取消。"
+
+/** A5 绑定玩家账户 (plan 第七章 7.1): from the terminal's home page, five steps. */
+@Composable
+fun KeptBindingSheet(nickname: String, onScan: () -> Unit, onClose: () -> Unit) {
+    AppSheet(onDismiss = onClose) {
+        SheetTitle(BIND_ACCOUNT)
+        KeptBindingSteps(nickname)
+        Text(KEPT_BINDING_FOOT, color = com.abcccc.maimaiqueue.SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 14.dp))
+        Spacer(Modifier.height(14.dp))
+        SheetPrimary("扫描二维码", onClick = onScan)
+        SheetTextButton("关闭", onClose)
+    }
+}
+
+/** A6 取消记住这份玩家资料？ */
+@Composable
+fun ForgetKeptSheet(nickname: String, onForget: () -> Unit, onBack: () -> Unit) {
+    AppSheet(onDismiss = onBack) {
+        SheetTitle("取消记住这份玩家资料？")
+        SheetText("此设备将不再显示“$nickname”的登记，也不再接收排队通知。玩家资料和登记不受影响。")
+        SheetPrimary(FORGET_KEPT, danger = true, onClick = onForget)
+        SheetTextButton("返回", onBack)
+    }
+}

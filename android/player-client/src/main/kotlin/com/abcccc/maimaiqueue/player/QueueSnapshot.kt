@@ -421,8 +421,139 @@ object QueueSnapshot {
             title = MachineConfigurations.formatMiddleDots(jsString(jsOr(s.value("title"), "队列已更新"))),
             detail = MachineConfigurations.formatMiddleDots(jsString(jsOr(s.value("detail"), ""))),
             operationSource = jsString(s.either("operation_source", "operationSource") ?: "ON_SITE_TERMINAL").uppercase(),
-            registrationIds = s.value("registration_ids").asArray()?.items()?.map(::jsString).orEmpty()
+            registrationIds = s.value("registration_ids").asArray()?.items()?.map(::jsString).orEmpty(),
+            operation = logText(s.value("operation"))?.uppercase()?.takeIf { LOG_OPERATION_PATTERN.matches(it) },
+            parentEventId = logText(s.either("parent_event_id", "parentEventId")),
+            subjects = normalizeLogSubjects(s.value("subjects")),
+            hasLayout = s.value("has_layout") == true || s.value("hasLayout") == true,
+            operationGroup = logText(s.either("operation_group", "operationGroup"))?.uppercase()
+                ?.takeIf { LOG_OPERATION_PATTERN.matches(it) }
         )
+    }
+
+    private val LOG_OPERATION_PATTERN = Regex("^[A-Z][A-Z_]*$")
+    private val LOG_SUBJECT_OUTCOMES = setOf(
+        "UNCHANGED", "PLAYING", "PENDING_CHECK_IN", "POSTPONED", "NO_SHOW", "NEW", "REMOVED", "ENDED"
+    )
+    private val LOG_LAYOUT_TONES = setOf(
+        "NORMAL", "NEW", "POSTPONED", "PENDING_CHECK_IN", "NO_SHOW", "REMOVED", "ENDED"
+    )
+
+    private fun logText(value: Any?): String? =
+        (value as? String)?.let(::jsTrim)?.takeIf { it.isNotEmpty() }
+
+    /** normalizeLogSubjects of the website: the name tiles of a log row. */
+    fun normalizeLogSubjects(source: Any?): List<LogSubject> {
+        val items = source.asArray()?.items() ?: return emptyList()
+        return items.mapNotNull { item ->
+            val obj = item as? JSONObject ?: return@mapNotNull null
+            val ids = obj.either("registration_ids", "registrationIds").asArray()?.items()
+            val names = obj.value("names").asArray()?.items()
+            val outcome = jsString(jsOr(obj.value("outcome"), "")).uppercase()
+            if (ids == null || names == null || ids.isEmpty() || ids.size != names.size || outcome !in LOG_SUBJECT_OUTCOMES) {
+                return@mapNotNull null
+            }
+            LogSubject(ids.map(::jsString), names.map { MachineConfigurations.formatMiddleDots(jsString(it)) }, outcome)
+        }
+    }
+
+    /** normalizeLogLayout of the website: the diagram of one entry, or null. */
+    fun normalizeLogLayout(source: Any?): LogLayout? {
+        val machines = (source as? JSONObject)?.value("machines").asArray()?.items().orEmpty()
+        val normalized = machines.mapNotNull { item ->
+            val machine = item as? JSONObject
+            val name = MachineConfigurations.formatMiddleDots(jsTrim(jsString(machine?.value("name") ?: "")))
+            val positions = machine?.value("positions").asArray()
+            if (machine == null || name.isEmpty() || positions == null) return@mapNotNull null
+            LogLayoutMachine(
+                machineId = jsString(machine.either("machine_id", "machineId") ?: ""),
+                name = name,
+                positions = positions.items().mapNotNull { positionItem ->
+                    val position = positionItem as? JSONObject
+                    val label = jsTrim(jsString(position?.value("label") ?: ""))
+                    if (position == null || label.isEmpty()) return@mapNotNull null
+                    LogLayoutPosition(
+                        label = label,
+                        playing = position.value("playing") == true,
+                        departed = position.value("departed") == true,
+                        previous = logText(position.value("previous")),
+                        tiles = position.value("tiles").asArray()?.items().orEmpty().mapNotNull { tileItem ->
+                            val tile = tileItem as? JSONObject
+                            val tileName = MachineConfigurations.formatMiddleDots(jsTrim(jsString(tile?.value("name") ?: "")))
+                            if (tile == null || tileName.isEmpty()) return@mapNotNull null
+                            val tone = jsString(jsOr(tile.value("tone"), "NORMAL")).uppercase()
+                            LogLayoutTile(
+                                registrationId = jsString(tile.either("registration_id", "registrationId") ?: ""),
+                                name = tileName,
+                                state = MachineConfigurations.formatMiddleDots(jsTrim(jsString(tile.value("state") ?: ""))),
+                                tone = if (tone in LOG_LAYOUT_TONES) tone else "NORMAL",
+                                involved = tile.value("involved") == true
+                            )
+                        }
+                    )
+                }
+            )
+        }
+        return normalized.takeIf { it.isNotEmpty() }?.let(::LogLayout)
+    }
+
+    /** nestLogEvents of the website: an entry whose cause is listed goes under it. */
+    fun nestLogEvents(events: List<LogEvent>): List<LogRow> {
+        val ids = events.mapNotNull(LogEvent::eventId).toSet()
+        fun isOutcome(event: LogEvent) =
+            event.parentEventId != null && event.parentEventId != event.eventId && event.parentEventId in ids
+        val outcomes = events.filter(::isOutcome).groupBy { it.parentEventId }
+        return events.filterNot(::isOutcome).map { LogRow(it, outcomes[it.eventId].orEmpty()) }
+    }
+
+    private val LOG_OPERATION_ICONS = setOf(
+        "END_ROUND", "ENTER_PLAYING", "CHECK_IN", "POSTPONE", "TRANSFER", "CHANGE_PREFERENCE", "FORM_PAIR",
+        "DISSOLVE_PAIR", "LEAVE_QUEUE", "REMOVE_REGISTRATION", "NO_SHOW", "RETURN_TO_WAITING",
+        "MOVE_INTO_PLAYING", "ADVANCE_TO_POSITION"
+    )
+
+    /** logOperationIcon of the website: the operation when it has an icon of its own (an OperationIcon name). */
+    fun logOperationIcon(operation: String?): String? = operation?.takeIf { it in LOG_OPERATION_ICONS }
+
+    private val LOG_WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+    /** logDayLabel of the website: 今天, 昨天, 12 月 11 日 周五, or with the year when it is another. */
+    fun logDayLabel(value: Long?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+        val millis = parseDate(value) ?: return null
+        val date = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        if (date == today) return "今天"
+        if (date == today.minusDays(1)) return "昨天"
+        val text = "${date.monthValue} 月 ${date.dayOfMonth} 日 ${LOG_WEEKDAYS[date.dayOfWeek.value - 1]}"
+        return if (date.year == today.year) text else "${date.year} 年 $text"
+    }
+
+    /** logEntryTimeText of the website: 今天 22:42, 12 月 11 日 21:12 (no weekday). */
+    fun logEntryTimeText(value: Long?, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val day = logDayLabel(value, nowMillis, zone) ?: return ""
+        return "${day.replace(Regex(" 周[一二三四五六日]$"), "")} ${logClockText(value, zone)}"
+    }
+
+    /** logClockText of the website: 22:47. */
+    fun logClockText(value: Long?, zone: ZoneId = ZoneId.systemDefault()): String =
+        parseDate(value)?.let { PairedQueueCopy.clockTime(it, zone) } ?: ""
+
+    /** groupLogRowsByDay of the website. */
+    fun groupLogRowsByDay(rows: List<LogRow>, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, List<LogRow>>> {
+        val groups = mutableListOf<Pair<String, MutableList<LogRow>>>()
+        for (row in rows) {
+            val label = logDayLabel(row.event.occurredAt, nowMillis, zone) ?: "时间未记录"
+            val last = groups.lastOrNull()
+            if (last != null && last.first == label) last.second.add(row) else groups.add(label to mutableListOf(row))
+        }
+        return groups
+    }
+
+    /** logEntryDetailKind of the website: LAYOUT, OLD or NONE. */
+    fun logEntryDetailKind(event: LogEvent): String = when {
+        event.hasLayout || event.parentEventId != null -> "LAYOUT"
+        event.machineId != null && event.registrationIds.isNotEmpty() && event.subjects.isEmpty() -> "OLD"
+        else -> "NONE"
     }
 
     /** The machines of a snapshot as the page shows them, with their groups. */
@@ -953,6 +1084,7 @@ object QueueSnapshot {
                 restarted = hasRestartedOnlineCheckInWindow(registration),
                 tellsHowToCheckIn = true,
                 signedIn = state.accountSessionActive,
+                profileKept = state.profileKept,
                 rule = state.onlineCheckIn,
                 skippedTurns = registration.temporaryAwaySkippedTurns
             )
@@ -1198,8 +1330,8 @@ object QueueSnapshot {
         "ABSENCE_CHANGED" to "暂缓一次、轮空一次或暂时离开",
         "MACHINE_STOPPED" to "机台停止使用",
         "MACHINE_RESTORED" to "机台恢复使用",
-        "REGISTRATION_OPENED" to "开放登记",
-        "REGISTRATION_CLOSED" to "关闭登记",
+        "REGISTRATION_OPENED" to "开启登记排队",
+        "REGISTRATION_CLOSED" to "关闭登记排队",
         "QUEUE_RESTORED" to "恢复队列",
         "QUEUE_RESET" to "新队列",
         "OTHER" to "队列变动"
@@ -1210,11 +1342,14 @@ object QueueSnapshot {
     private val OPERATION_SOURCE_LABELS = mapOf(
         "ON_SITE_TERMINAL" to "现场终端",
         "QQ_BOT" to "QQ Bot",
-        "SYSTEM_AUTOMATIC" to "系统自动",
+        "SYSTEM_AUTOMATIC" to "系统",
         "MOBILE_APP" to "移动端",
         "WEBSITE_REMOTE" to "网页端",
-        "MOBILE_DEVICE" to "移动设备",
-        "MANAGEMENT_APP" to "管理端"
+        // A scan join before 1.4.0 did not say which client scanned (log categories 三).
+        "MOBILE_DEVICE" to "网页端或移动端",
+        // One 管理端 for the app and the web management console (log categories 三, 1.4.0).
+        "MANAGEMENT_APP" to "管理端",
+        "MANAGEMENT_WEB" to "管理端"
     )
 
     fun operationSourceLabel(source: String): String = OPERATION_SOURCE_LABELS[source] ?: "现场终端"

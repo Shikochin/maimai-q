@@ -61,6 +61,8 @@ import com.abcccc.maimaiqueue.player.MachineGroup
 import com.abcccc.maimaiqueue.player.QueueActionMode
 import com.abcccc.maimaiqueue.player.QueueActions
 import com.abcccc.maimaiqueue.player.QueueMachine
+import com.abcccc.maimaiqueue.player.PlayerQueueAccess
+import com.abcccc.maimaiqueue.player.PlayerQueueActions
 import com.abcccc.maimaiqueue.player.QueuePageState
 import com.abcccc.maimaiqueue.player.QueueRegistration
 import com.abcccc.maimaiqueue.player.QueueSnapshot
@@ -85,7 +87,12 @@ class QueueView(
     val signedIn: Boolean,
     val venueName: String,
     /** 新登记预计等待 of each machine, from the snapshot (new_registration_estimated_wait_minutes). */
-    val newRegistrationWaits: Map<String, Int?>
+    val newRegistrationWaits: Map<String, Int?>,
+    /**
+     * The registrations are those of a profile kept on this phone without an account (1.4.0):
+     * shown as a sign-in's, without the operations ([signedIn] is true then too).
+     */
+    val profileKept: Boolean = false
 ) {
     val snapshot = data.snapshot
     val state: QueuePageState? = snapshot?.let { QueueSnapshot.pageState(it, nowMillis, loading = false, loadError = data.loadError) }
@@ -93,6 +100,8 @@ class QueueView(
     val locations: List<RegistrationLocation> = QueueSnapshot.registrationLocations(machines)
     val namesById: Map<String, String> = QueueSnapshot.registrationNamesById(machines)
     private val ownIds = data.accountQueue?.registrations?.map { it.registrationId }.orEmpty()
+    /** The player's own registrations, for the blue outline of their name tiles in a log. */
+    val ownRegistrationIds: Set<String> = ownIds.toSet()
     val resolution = QueueSnapshot.accountSelfResolution(locations, ownIds)
     val ownRegistration: AccountRegistration? = data.accountQueue?.registrations?.singleOrNull()
     val selfState: SelfState? = state?.let {
@@ -107,9 +116,24 @@ class QueueView(
             queueId = snapshot?.fields?.queueId,
             lastEvent = null,
             partnerText = QueueSnapshot.selfPartnerText(resolution.location),
-            onlineCheckIn = it.onlineCheckIn
+            onlineCheckIn = it.onlineCheckIn,
+            profileKept = profileKept
         )
     }
+
+    /**
+     * 玩家操作现场队列 (1.4.0): what the account's queue says of these operations; null where none
+     * is offered (signed out, a kept profile, not queueing, switched off, an older terminal) or the
+     * snapshot has no revision to send them against. Signed out or expired, the account's queue
+     * read before still says what it said, until the next reading: not taken from it then.
+     */
+    val playerQueueAccess: PlayerQueueAccess? =
+        if (!signedIn || data.sessionExpired || profileKept || data.queueRevision == null) null
+        else data.accountQueue?.queue?.playerQueueActions
+
+    /** The terminal is online by the snapshot and by the account's queue. */
+    val operationsTerminalOnline: Boolean =
+        state?.terminalOnline == true && (data.accountQueue?.queue?.terminalOnline ?: true)
 }
 
 @Composable
@@ -128,7 +152,13 @@ fun QueueStatusTab(
     selectedGroupId: String?,
     onSelectGroup: (String) -> Unit,
     /** 扫码签到 of a registration waiting for check-in (Q1-b): the camera. */
-    onScanCheckIn: () -> Unit = {}
+    onScanCheckIn: () -> Unit = {},
+    /** 绑定玩家账户 of a kept profile's card (A2, A3): A5. */
+    onKeptBinding: () -> Unit = {},
+    /** 登录 of A7 and of a kept profile that ended otherwise. */
+    onKeptEnded: () -> Unit = {},
+    /** 结束本轮 on 我的排队 while the player's registration plays (P1); null where not offered. */
+    ownEndRound: OwnEndRound? = null
 ) {
     val state = view.state
     val snapshot = view.snapshot
@@ -177,7 +207,7 @@ fun QueueStatusTab(
             if (state.outsideBusinessHours) NoticeTone.WARNING else NoticeTone.INFO
         )
     }
-    MyQueueCard(view, onSignIn, onOwnAction, onExplain, onOpenOwn, onScanCheckIn)
+    MyQueueCard(view, onSignIn, onOwnAction, onExplain, onOpenOwn, onScanCheckIn, onKeptBinding, onKeptEnded, ownEndRound)
     val groups = snapshot.layout.groups
     val activeGroup = groups.firstOrNull { it.id == selectedGroupId } ?: groups.firstOrNull { group ->
         view.resolution.location?.machine?.groupId == group.id
@@ -227,8 +257,16 @@ private fun MyQueueCard(
     onOwnAction: (QueueActionMode) -> Unit,
     onExplain: (String, String, OperationIcon) -> Unit,
     onOpenOwn: () -> Unit,
-    onScanCheckIn: () -> Unit
+    onScanCheckIn: () -> Unit,
+    onKeptBinding: () -> Unit,
+    onKeptEnded: () -> Unit,
+    ownEndRound: OwnEndRound?
 ) {
+    val keptEnded = view.data.keptEnded
+    if (!view.signedIn && keptEnded != null) {
+        KeptProfileEndedCard(keptEnded, onKeptEnded)
+        return
+    }
     if (!view.signedIn || view.data.sessionExpired) {
         CardShell(border = Separator, borderWidth = 1.dp, background = CardBackground) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +327,7 @@ private fun MyQueueCard(
             Column(Modifier.weight(1f)) {
                 Text("我的排队", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
                 Text(
-                    registration?.displayId ?: view.data.account?.profile?.nickname.orEmpty(),
+                    registration?.displayId ?: view.data.account?.profile?.nickname ?: view.data.keptProfile?.profile?.nickname.orEmpty(),
                     color = PrimaryText,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -311,6 +349,16 @@ private fun MyQueueCard(
                 lineHeight = 16.5.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+            // A3 (1.4.0): a kept profile binds on the terminal first, and the binding checks in;
+            // nothing else can be done here without an account.
+            if (view.profileKept) {
+                Box(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp).fillMaxWidth().height(44.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(SystemBlue).clickable(onClick = onKeptBinding),
+                    contentAlignment = Alignment.Center
+                ) { Text(BIND_ACCOUNT, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                return@CardShell
+            }
             // Q1-b (1.1.0, maintainer 2026-11-30): scanning the code on the terminal's home page
             // checks this registration in, as 已到场 on the terminal does. It is what the player
             // came for, so it is the card's main button; 退出排队, the only other operation left,
@@ -329,10 +377,65 @@ private fun MyQueueCard(
             ) {
                 Text("退出排队", color = if (why.isEmpty()) Destructive else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
+        } else if (location != null && view.profileKept) {
+            // A2 (1.4.0): instead of the round buttons, what binding gives and the way to it.
+            HorizontalDivider(thickness = 1.dp, color = Hairline)
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(KEPT_CARD_FOOT, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.padding(start = 8.dp).height(44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onKeptBinding)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(BIND_ACCOUNT, color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+            }
         } else if (location != null) {
-            OwnActionCircles(view, onOwnAction, onExplain)
+            OwnActionCircles(view, onOwnAction, onExplain, ownEndRound)
         }
     }
+}
+
+/**
+ * A7 (1.4.0): the profile this phone kept was bound to an account elsewhere, or can no longer be
+ * used (its QQ changed, it was removed, the management app forgot it …); the server says which.
+ */
+@Composable
+private fun KeptProfileEndedCard(ended: com.abcccc.maimaiqueue.player.app.data.KeptProfileEnd, onSignIn: () -> Unit) {
+    CardShell(border = Separator, borderWidth = 1.dp, background = CardBackground) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("我的排队", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+                val (title, text) = keptEndedCard(ended)
+                Text(title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+                if (text.isNotEmpty()) {
+                    Text(text, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            Box(
+                Modifier.padding(start = 12.dp).height(40.dp).clip(RoundedCornerShape(12.dp)).background(CardBackground)
+                    .border(1.dp, Color(0xFFB8D7FF), RoundedCornerShape(12.dp)).clickable(onClick = onSignIn)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("登录", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+/** The kept profile's sentences (plan 第八章). */
+const val BIND_ACCOUNT = "绑定玩家账户"
+const val KEPT_CARD_FOOT = "绑定玩家账户后，可以在这里更改游玩偏好、转至、延后游玩或退出排队。"
+const val KEPT_BOUND_TITLE = "这份玩家资料已绑定玩家账户"
+const val KEPT_BOUND_TEXT = "请使用 QQ 和密码登录。此设备记住的资料已取消。"
+// The other ends, as on the website (keptEndedCard in keptProfile.js): the profile changed its QQ
+// or is gone, or it was forgotten (by the management app, another keeping, the time limit).
+const val KEPT_ENDED_TITLE = "此设备记住的玩家资料已取消"
+const val KEPT_UNUSABLE_TITLE = "此设备记住的玩家资料已不可用"
+const val KEPT_UNUSABLE_TEXT = "请重新输入 QQ 号。"
+
+/** A7's title and text for [ended]. */
+fun keptEndedCard(ended: com.abcccc.maimaiqueue.player.app.data.KeptProfileEnd): Pair<String, String> = when {
+    ended.bound -> KEPT_BOUND_TITLE to KEPT_BOUND_TEXT
+    ended.reason == "QQ_CHANGED" || ended.reason == "GONE" -> KEPT_UNUSABLE_TITLE to KEPT_UNUSABLE_TEXT
+    else -> KEPT_ENDED_TITLE to ""
 }
 
 /** Why [mode] cannot be used on the player's registration now, or "" when it can (the round buttons, the notification's button). */
@@ -353,9 +456,17 @@ fun ownActionUnavailableReason(view: QueueView, mode: QueueActionMode): String {
     }
 }
 
+/** 结束本轮 among the round buttons of 我的排队 (P1): [reason] non-empty greys it and says why. */
+class OwnEndRound(val reason: String, val onClick: () -> Unit)
+
 /** The four round buttons of 我的排队 (design 2.3), as the registration menu's. */
 @Composable
-private fun OwnActionCircles(view: QueueView, onOwnAction: (QueueActionMode) -> Unit, onExplain: (String, String, OperationIcon) -> Unit) {
+private fun OwnActionCircles(
+    view: QueueView,
+    onOwnAction: (QueueActionMode) -> Unit,
+    onExplain: (String, String, OperationIcon) -> Unit,
+    ownEndRound: OwnEndRound?
+) {
     val registration = view.ownRegistration
     val location = view.resolution.location ?: return
     view.state ?: return
@@ -370,10 +481,12 @@ private fun OwnActionCircles(view: QueueView, onOwnAction: (QueueActionMode) -> 
         location.registration.skipsOneTurn,
         location.registration.temporarilyAway
     ).let { (mode, label) -> Triple(mode, label, OperationIcon.POSTPONE) }
-    val actions = buildList {
+    // A null mode is 结束本轮 (P1): between 更改游玩偏好 and 退出排队 while the registration plays.
+    val actions = buildList<Triple<QueueActionMode?, String, OperationIcon>> {
         if (!pending) add(Triple(QueueActionMode.PREFERENCE, "更改游玩偏好", OperationIcon.CHANGE_PREFERENCE))
         if (!pending && !playing) add(Triple(QueueActionMode.TRANSFER, QueueActions.transferEntryLabel(otherMachines), OperationIcon.TRANSFER))
         if (!pending && !playing) add(third)
+        if (playing && ownEndRound != null) add(Triple(null, "结束本轮", OperationIcon.END_ROUND))
         add(Triple(QueueActionMode.LEAVE, "退出排队", OperationIcon.LEAVE_QUEUE))
     }
     val ctx = LocalContext.current
@@ -383,8 +496,12 @@ private fun OwnActionCircles(view: QueueView, onOwnAction: (QueueActionMode) -> 
         val buttonWidth = maxWidth / 4
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             actions.forEach { (mode, label, icon) ->
-                val why = reason(mode).ifEmpty {
-                    if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, otherMachines) else ""
+                val why = if (mode == null) {
+                    ownEndRound?.reason.orEmpty()
+                } else {
+                    reason(mode).ifEmpty {
+                        if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, otherMachines) else ""
+                    }
                 }
                 CardCircle(
                     label = label,
@@ -393,7 +510,11 @@ private fun OwnActionCircles(view: QueueView, onOwnAction: (QueueActionMode) -> 
                     red = mode == QueueActionMode.LEAVE,
                     modifier = Modifier.width(buttonWidth)
                 ) {
-                    if (why.isEmpty()) onOwnAction(mode) else onExplain(label, why, icon)
+                    when {
+                        why.isNotEmpty() -> onExplain(label, why, icon)
+                        mode == null -> ownEndRound?.onClick?.invoke()
+                        else -> onOwnAction(mode)
+                    }
                 }
             }
         }
@@ -585,7 +706,7 @@ fun JoinedPositionCard(view: QueueView) {
 
 /** A registration's block (design 4.2): nickname 17 and its small line 12, coloured by its state. */
 @Composable
-private fun RegistrationBlock(
+internal fun RegistrationBlock(
     view: QueueView,
     machine: QueueMachine,
     registration: QueueRegistration,

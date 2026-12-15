@@ -1,5 +1,9 @@
 package com.abcccc.maimaiqueue
 
+import com.abcccc.maimaiqueue.phone.LogDiagramMachine
+import com.abcccc.maimaiqueue.phone.LogDiagramPosition
+import com.abcccc.maimaiqueue.phone.LogDiagramTile
+import com.abcccc.maimaiqueue.phone.LogDiagramTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -114,8 +118,23 @@ internal data class ManagementLogEntry(
     /** MANAGEMENT for such a record; null for the public queue log. */
     val visibility: String? = null,
     /** The queue the entry belongs to, where the server says (a day's log spans several). */
-    val queueId: String? = null
+    val queueId: String? = null,
+    /** The visual log (1.4.0): the operation (its icon), the entry it is an outcome of, the name tiles. */
+    val operation: String? = null,
+    val parentEventId: String? = null,
+    val subjects: List<ManagementLogSubject> = emptyList(),
+    /** Whether the server keeps the queue right after it (fetchLog). */
+    val hasLayout: Boolean = false,
+    /**
+     * The player who did it from a phone or a computer (玩家操作现场队列, 1.4.0): their profile, and
+     * the nickname the entry's “由“北川”操作。” names; null otherwise.
+     */
+    val actorProfileId: String? = null,
+    val actorName: String? = null
 )
+
+/** A name tile of an entry: one registration, or the two of a fixed pair, and what became of it. */
+internal data class ManagementLogSubject(val registrationIds: List<String>, val names: List<String>, val outcome: String)
 
 internal data class ManagementLogsPage(
     val logs: List<ManagementLogEntry>,
@@ -141,7 +160,17 @@ internal data class ManagementProfile(
     /** The profile is complete from 1 on (CURRENT_PLAYER_PROFILE_SETUP_VERSION). */
     val setupVersion: Int = 0,
     /** Devices the bound account is signed in on; null from a server that does not say. */
-    val accountSessionCount: Int? = null
+    val accountSessionCount: Int? = null,
+    /**
+     * Devices that keep this profile without an account (1.4.0, 在此设备上记住这份资料); null from a
+     * server before it, and for a bound profile.
+     */
+    val memoryDeviceCount: Int? = null,
+    /**
+     * On 不允许操作的玩家 (玩家操作现场队列, 1.4.0, contract 二.5); null from a server that does not
+     * keep the list.
+     */
+    val playerQueueActionsBlocked: Boolean? = null
 )
 
 internal data class ManagementCapabilities(
@@ -236,17 +265,35 @@ internal data class ManagementOverview(
     /** From when the queue can be rolled back (回溯排队状态); null from an older server. */
     val rollback: ManagementRollbackInfo? = null,
     /** The days with log entries (YYYY-MM-DD, the venue's time zone), newest first. */
-    val logDates: List<String> = emptyList()
+    val logDates: List<String> = emptyList(),
+    /** The row 玩家操作现场队列 of 设置 (1.4.0, contract 二.4); null from a server before it. */
+    val playerQueueActions: ManagementPlayerQueueActionsState? = null
 )
 
 internal data class ManagementTestSession(
     /** The venue's terminal tests, so it does not work on the venue's queue meanwhile. */
-    val thisTerminal: Boolean
+    val thisTerminal: Boolean,
+    /** The test to name for 查看测试数据 (1.4.0); null from an older server. */
+    val sessionId: String? = null,
+    /** The testing terminal has uploaded its queue, so there is something to look at. */
+    val ready: Boolean = false,
+    /** This answer comes from the test (查看测试数据). */
+    val viewing: Boolean = false
 ) {
+    /** Whether 查看测试数据 can be offered. */
+    val canView: Boolean get() = sessionId != null && ready && !viewing
+
     val notice: String
         get() = "测试同步中。这里显示正式数据，网页端和移动端正在显示测试数据。" +
-            if (thisTerminal) "现场终端正在测试，测试结束后才能处理这里的操作。" else ""
+            (if (thisTerminal) "现场终端正在测试，测试结束后才能处理这里的操作。" else "") +
+            (if (sessionId != null && !ready) "正在测试的终端上传队列后，可以在这里查看测试数据。" else "")
 }
+
+/** The header that names the test a request belongs to (the terminal's TEST_SYNC_HEADER). */
+internal const val MANAGEMENT_TEST_SESSION_HEADER = "X-Queue-Test-Session"
+
+/** The server's code for a request of a test that has ended. */
+internal const val MANAGEMENT_TEST_SESSION_ENDED = "TEST_SESSION_ENDED"
 
 internal data class ManagementCommandResult(
     val commandId: String,
@@ -292,7 +339,11 @@ internal class ManagementApiException(
 
 internal class ManagementApi(
     endpoint: String,
-    private val token: String
+    private val token: String,
+    /** 查看测试数据 (1.4.0): the test sync every request names; null for the venue's own data. */
+    private val testSessionId: String? = null,
+    /** Called when the server says the test named has ended (from the network thread). */
+    private val onTestEnded: (() -> Unit)? = null
 ) {
     private val normalizedEndpoint = endpoint.trim()
 
@@ -311,6 +362,9 @@ internal class ManagementApi(
         before: Long? = null,
         limit: Int = 50,
         operationSource: String? = null,
+        /** 机台 (a machine ID) and 类别 (an AuditLogGroup name) of log categories 一; ALL or null is every one. */
+        machine: String? = null,
+        group: String? = null,
         /** Only the entries that name this registration (a registration's 查看日志); the server filters. */
         registrationId: String? = null,
         /**
@@ -334,6 +388,14 @@ internal class ManagementApi(
                 append("&source=")
                 append(java.net.URLEncoder.encode(it, "UTF-8"))
             }
+            machine?.takeIf { it.isNotBlank() && it != "ALL" }?.let {
+                append("&machine=")
+                append(java.net.URLEncoder.encode(it, "UTF-8"))
+            }
+            group?.takeIf { it.isNotBlank() && it != "ALL" }?.let {
+                append("&group=")
+                append(java.net.URLEncoder.encode(it, "UTF-8"))
+            }
             registrationId?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 append("&registration_id=")
                 append(java.net.URLEncoder.encode(it, "UTF-8"))
@@ -346,6 +408,22 @@ internal class ManagementApi(
         val connection = openConnection(managementPath("/api/queue-management/logs$query"), "GET")
         try {
             parseLogs(readResponse(connection))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * One entry's queue right after it (这项操作刚完成时, M2): an outcome gets its main entry's;
+     * null where the server keeps none (an entry of a terminal before 1.4.0).
+     */
+    suspend fun fetchLogLayout(eventId: String): List<LogDiagramMachine>? = withContext(Dispatchers.IO) {
+        val connection = openConnection(
+            managementPath("/api/queue-management/logs/${java.net.URLEncoder.encode(eventId, "UTF-8")}"),
+            "GET"
+        )
+        try {
+            managementLogLayout(JSONObject(readResponse(connection)).optJSONObject("log")?.optJSONObject("layout"))
         } finally {
             connection.disconnect()
         }
@@ -923,6 +1001,7 @@ internal class ManagementApi(
             useCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Authorization", "Bearer $token")
+            testSessionId?.let { setRequestProperty(MANAGEMENT_TEST_SESSION_HEADER, it) }
         }
 
     private fun readResponse(connection: HttpURLConnection, requestBody: String? = null): String {
@@ -938,6 +1017,8 @@ internal class ManagementApi(
                 ?.takeIf { it.isNotBlank() }
                 ?: "服务器返回错误（HTTP ${status}），请稍后重试。"
             val code = answer?.takeIf { it.has("code") && !it.isNull("code") }?.optString("code")?.takeIf { it.isNotBlank() }
+            // Never answered from the venue's data instead: the app goes back to it itself.
+            if (code == MANAGEMENT_TEST_SESSION_ENDED && testSessionId != null) onTestEnded?.invoke()
             throw ManagementApiException(status, detail, code, body)
         }
         return body
@@ -977,7 +1058,12 @@ internal fun parseOverview(response: String): ManagementOverview {
         ?: BusinessHoursSettings()
     return ManagementOverview(
         testSession = source.optJSONObject("test_session")?.let {
-            ManagementTestSession(thisTerminal = it.optBoolean("this_terminal", false))
+            ManagementTestSession(
+                thisTerminal = it.optBoolean("this_terminal", false),
+                sessionId = it.optionalString("session_id"),
+                ready = it.optBoolean("ready", false),
+                viewing = it.optBoolean("viewing", false)
+            )
         },
         // venue.name is null until it is filled in; optString would turn that into "null".
         venueName = venue.optionalString("name") ?: "未命名机厅",
@@ -999,6 +1085,7 @@ internal fun parseOverview(response: String): ManagementOverview {
         terminalStatus = source.optJSONObject("terminal_status")?.let(::parseManagementTerminalStatus),
         rollback = source.optJSONObject("rollback")?.let(::parseManagementRollbackInfo),
         logDates = source.optJSONArray("log_dates")?.let(::parseManagementLogDates).orEmpty(),
+        playerQueueActions = source.optJSONObject("player_queue_actions")?.let(::parseManagementPlayerQueueActionsState),
         registrationOpen = queue.optBoolean("registration_open", true),
         queueRules = queueRules,
         terminalPolicy = ManagementTerminalPolicy(
@@ -1235,6 +1322,8 @@ private fun parseProfiles(source: JSONArray): List<ManagementProfile> = buildLis
                 qqVisibility = profile.optString("qq_visibility", "TERMINAL_ONLY"),
                 webAccountBound = profile.optBoolean("web_account_bound", false),
                 accountSessionCount = profile.optInt("account_session_count", -1).takeIf { it >= 0 },
+                memoryDeviceCount = profile.optInt("memory_device_count", -1).takeIf { it >= 0 },
+                playerQueueActionsBlocked = profile.opt("player_queue_actions_blocked") as? Boolean,
                 terminalEditingAllowed = profile.optBoolean("terminal_editing_allowed", true),
                 visitedVenuesPublic = profile.optBoolean("visited_venues_public", true),
                 profileRevision = profile.optLong("profile_revision", 1L),
@@ -1282,7 +1371,7 @@ internal fun parseCommandResult(response: String): ManagementCommandResult {
     )
 }
 
-private fun parseLogs(response: String): ManagementLogsPage {
+internal fun parseLogs(response: String): ManagementLogsPage {
     val source = JSONObject(response)
     val logs = source.optJSONArray("logs") ?: JSONArray()
     val parsed = buildList {
@@ -1309,7 +1398,14 @@ private fun parseLogs(response: String): ManagementLogsPage {
                     registrationIds = registrationIds,
                     kind = log.optionalString("kind"),
                     visibility = log.optionalString("visibility"),
-                    queueId = log.optionalString("queue_id")
+                    queueId = log.optionalString("queue_id"),
+                    operation = log.optionalString("operation")?.trim()?.uppercase()
+                        ?.takeIf { Regex("^[A-Z][A-Z_]*$").matches(it) },
+                    parentEventId = log.optionalString("parent_event_id")?.trim()?.takeIf { it.isNotEmpty() },
+                    subjects = managementLogSubjects(log.optJSONArray("subjects")),
+                    hasLayout = log.optBoolean("has_layout", false),
+                    actorProfileId = log.optionalString("actor_profile_id")?.trim()?.takeIf { it.isNotEmpty() },
+                    actorName = log.optionalString("actor_name")?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
@@ -1354,3 +1450,76 @@ private fun registrationIdGroupsJson(groups: List<List<String>>): JSONArray =
     JSONArray().apply {
         groups.forEach { group -> put(JSONArray(group)) }
     }
+
+private val MANAGEMENT_LOG_OUTCOMES = setOf(
+    "UNCHANGED", "PLAYING", "PENDING_CHECK_IN", "POSTPONED", "NO_SHOW", "NEW", "REMOVED", "ENDED"
+)
+
+/** The name tiles of an entry, as the website reads them (normalizeLogSubjects); a broken one is left out. */
+internal fun managementLogSubjects(source: JSONArray?): List<ManagementLogSubject> = buildList {
+    if (source == null) return@buildList
+    repeat(source.length()) { index ->
+        val item = source.optJSONObject(index) ?: return@repeat
+        val ids = item.optJSONArray("registration_ids") ?: return@repeat
+        val names = item.optJSONArray("names") ?: return@repeat
+        val outcome = item.optString("outcome").uppercase()
+        if (ids.length() == 0 || ids.length() != names.length() || outcome !in MANAGEMENT_LOG_OUTCOMES) return@repeat
+        add(
+            ManagementLogSubject(
+                List(ids.length()) { ids.opt(it).toString() },
+                List(names.length()) { names.opt(it).toString() },
+                outcome
+            )
+        )
+    }
+}
+
+/** The queue right after an entry (normalizeLogLayout of the website), as the shared diagram draws it. */
+internal fun managementLogLayout(source: JSONObject?): List<LogDiagramMachine>? {
+    val machines = source?.optJSONArray("machines") ?: return null
+    val parsed = buildList {
+        repeat(machines.length()) { index ->
+            val machine = machines.optJSONObject(index) ?: return@repeat
+            val name = machine.optString("name").trim()
+            val positions = machine.optJSONArray("positions") ?: return@repeat
+            if (name.isEmpty()) return@repeat
+            add(
+                LogDiagramMachine(
+                    name,
+                    buildList {
+                        repeat(positions.length()) { positionIndex ->
+                            val position = positions.optJSONObject(positionIndex) ?: return@repeat
+                            val label = position.optString("label").trim()
+                            if (label.isEmpty()) return@repeat
+                            val tiles = position.optJSONArray("tiles") ?: JSONArray()
+                            add(
+                                LogDiagramPosition(
+                                    label = label,
+                                    previous = position.optionalString("previous")?.trim()?.takeIf { it.isNotEmpty() },
+                                    playing = position.optBoolean("playing", false),
+                                    departed = position.optBoolean("departed", false),
+                                    tiles = buildList {
+                                        repeat(tiles.length()) { tileIndex ->
+                                            val tile = tiles.optJSONObject(tileIndex) ?: return@repeat
+                                            val tileName = tile.optString("name").trim()
+                                            if (tileName.isEmpty()) return@repeat
+                                            add(
+                                                LogDiagramTile(
+                                                    tileName,
+                                                    tile.optString("state").trim(),
+                                                    LogDiagramTone.of(tile.optString("tone", "NORMAL").uppercase()),
+                                                    tile.optBoolean("involved", false)
+                                                )
+                                            )
+                                        }
+                                    }
+                                )
+                            )
+                        }
+                    }
+                )
+            )
+        }
+    }
+    return parsed.takeIf { it.isNotEmpty() }
+}

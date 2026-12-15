@@ -27,4 +27,36 @@ class ManagementOverviewTest {
         val own = parseOverview("""{"venue": {}, "test_session": {"started_at": 1, "this_terminal": true}}""").testSession
         assertEquals(true, own?.notice?.endsWith("现场终端正在测试，测试结束后才能处理这里的操作。"))
     }
+
+    @Test
+    fun theTestDataCanBeLookedAtOnceItsTerminalHasUploaded() {
+        // 查看测试数据 (1.4.0): an older server names no test, and nothing can be looked at.
+        val old = parseOverview("""{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false}}""").testSession
+        assertEquals(false, old?.canView)
+        val waiting = parseOverview(
+            """{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false, "session_id": "t1", "ready": false, "viewing": false}}"""
+        ).testSession
+        assertEquals(false, waiting?.canView)
+        assertEquals(true, waiting?.notice?.endsWith("正在测试的终端上传队列后，可以在这里查看测试数据。"))
+        val ready = parseOverview(
+            """{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false, "session_id": "t1", "ready": true, "viewing": false}}"""
+        ).testSession
+        assertEquals("t1", ready?.sessionId)
+        assertEquals(true, ready?.canView)
+        assertEquals("测试同步中。这里显示正式数据，网页端和移动端正在显示测试数据。", ready?.notice)
+        val viewing = parseOverview(
+            """{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false, "session_id": "t1", "ready": true, "viewing": true}}"""
+        ).testSession
+        assertEquals(false, viewing?.canView)
+    }
+
+    @Test
+    fun aRequestOfAnEndedTestSaysTheAppWentBackToTheVenuesData() {
+        val ended = ManagementApiException(409, "测试同步已经结束，这次操作没有执行。", MANAGEMENT_TEST_SESSION_ENDED)
+        assertEquals(true, ended.isTestEnded())
+        assertEquals("测试同步已经结束，这次操作没有执行，已返回正式数据。", managementFailureText(ended, "未能完成。"))
+        val other = ManagementApiException(409, "新的登记顺序与当前队列不一致。", "QUEUE_CHANGED")
+        assertEquals(false, other.isTestEnded())
+        assertEquals("新的登记顺序与当前队列不一致。", managementFailureText(other, "未能完成。"))
+    }
 }

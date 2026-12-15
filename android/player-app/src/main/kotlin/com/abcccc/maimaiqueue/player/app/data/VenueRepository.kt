@@ -1,12 +1,16 @@
 package com.abcccc.maimaiqueue.player.app.data
 
+import com.abcccc.maimaiqueue.player.PlayerQueueActions
+import com.abcccc.maimaiqueue.player.RegistrationExtras
 import com.abcccc.maimaiqueue.player.AccountQueue
+import com.abcccc.maimaiqueue.player.KeptProfile
 import com.abcccc.maimaiqueue.player.PlayerAccount
 import com.abcccc.maimaiqueue.player.PlayerApi
 import com.abcccc.maimaiqueue.player.PlayerApiException
 import com.abcccc.maimaiqueue.player.QueueSnapshot
 import com.abcccc.maimaiqueue.player.QueueSnapshotData
 import com.abcccc.maimaiqueue.player.app.storage.SavedVenue
+import com.abcccc.maimaiqueue.player.app.storage.SecureTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,8 +41,38 @@ data class VenueScreenData(
     /** 新登记预计等待 by machine, as the terminal sends it in the snapshot. */
     val newRegistrationWaits: Map<String, Int?> = emptyMap(),
     /** The terminal's name as it reports it (terminal.name), for 机厅与系统; null until reported. */
-    val terminalName: String? = null
+    val terminalName: String? = null,
+    /** The profile this phone keeps without an account (1.4.0); [accountQueue] then holds its registrations. */
+    val keptProfile: KeptProfile? = null,
+    /** The kept profile ended since the app last read it (A7 and the like); null otherwise. */
+    val keptEnded: KeptProfileEnd? = null,
+    /**
+     * The public snapshot's revision (玩家操作现场队列, 1.4.0): a player queue action is sent against
+     * the queue the page shows; null when the snapshot has none.
+     */
+    val queueRevision: Long? = null,
+    /** The registrations' flags the snapshot reader does not keep (暂缓过一次, 线上登记尚未游玩), by registration_id. */
+    val registrationExtras: Map<String, RegistrationExtras> = emptyMap()
 )
+
+/** revision of a raw snapshot, when it is a whole number. */
+internal fun snapshotRevision(raw: JSONObject): Long? {
+    val value = raw.opt("revision")
+    return when (value) {
+        is Int -> value.toLong()
+        is Long -> value
+        is Number -> value.toDouble().takeIf { it % 1.0 == 0.0 && it >= 0 }?.toLong()
+        else -> null
+    }
+}
+
+/**
+ * Why the profile kept on this phone ended, as the server said: [reason] BOUND (A7: 这份玩家资料已绑定
+ * 玩家账户), QQ_CHANGED, GONE, …, with its sentence; [qqNumber] fills in 登录.
+ */
+data class KeptProfileEnd(val reason: String?, val message: String, val qqNumber: String?) {
+    val bound: Boolean get() = reason == "BOUND"
+}
 
 /** terminal.name of a raw snapshot. */
 internal fun terminalName(raw: JSONObject): String? {
@@ -74,8 +108,11 @@ internal fun newRegistrationWaits(raw: JSONObject): Map<String, Int?> {
 class VenueRepository(
     val venue: SavedVenue,
     private val api: PlayerApi,
-    private val signedIn: () -> Boolean,
+    /** SecureTokens.ACCOUNT, SecureTokens.MEMORY, or null while the phone has neither. */
+    private val reader: () -> String?,
     private val cacheFile: File,
+    /** The kept profile ended: the phone forgets its token (called off the main thread). */
+    private val onKeptProfileEnded: () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val mutex = Mutex()
@@ -88,7 +125,17 @@ class VenueRepository(
         val snapshot = runCatching { QueueSnapshot.read(cached, clock()) }.getOrNull() ?: return@withContext
         val waits = newRegistrationWaits(cached)
         mutableState.update {
-            if (it.snapshot == null) it.copy(snapshot = snapshot, newRegistrationWaits = waits, terminalName = terminalName(cached)) else it
+            if (it.snapshot == null) {
+                it.copy(
+                    snapshot = snapshot,
+                    newRegistrationWaits = waits,
+                    terminalName = terminalName(cached),
+                    queueRevision = snapshotRevision(cached),
+                    registrationExtras = PlayerQueueActions.collectRegistrationExtras(cached)
+                )
+            } else {
+                it
+            }
         }
     }
 
@@ -97,11 +144,15 @@ class VenueRepository(
         withContext(Dispatchers.IO) {
             var waits: Map<String, Int?>? = null
             var terminal: String? = null
+            var revision: Long? = null
+            var extras: Map<String, RegistrationExtras> = emptyMap()
             val queue = try {
                 val raw = api.readQueueStatus()
                 val read = withContext(Dispatchers.Default) { QueueSnapshot.read(raw, clock()) }
                 waits = newRegistrationWaits(raw)
                 terminal = terminalName(raw)
+                revision = snapshotRevision(raw)
+                extras = PlayerQueueActions.collectRegistrationExtras(raw)
                 // A test's queue is not what a later start should begin with.
                 if (!read.fields.testData) runCatching { cacheFile.writeText(raw.toString()) }
                 read
@@ -109,26 +160,62 @@ class VenueRepository(
                 null
             }
             var account = mutableState.value.account
+            var kept = mutableState.value.keptProfile
             // A profile changed in a test is another one after it, and the other way round.
-            if (queue != null && queue.fields.testData != (mutableState.value.snapshot?.fields?.testData ?: false)) account = null
+            if (queue != null && queue.fields.testData != (mutableState.value.snapshot?.fields?.testData ?: false)) {
+                account = null
+                kept = null
+            }
             var accountQueue = mutableState.value.accountQueue
             var expired = false
-            if (signedIn()) {
-                try {
-                    if (account == null) account = api.readAccount()
-                    accountQueue = api.readQueue()
-                } catch (error: PlayerApiException) {
-                    if (error.status == 401) {
-                        expired = true
-                        account = null
-                        accountQueue = null
+            var keptEnded = mutableState.value.keptEnded
+            when (reader()) {
+                SecureTokens.ACCOUNT -> {
+                    kept = null
+                    keptEnded = null
+                    try {
+                        if (account == null || accountStale) {
+                            account = api.readAccount()
+                            accountStale = false
+                        }
+                        accountQueue = api.readQueue()
+                    } catch (error: PlayerApiException) {
+                        if (error.status == 401) {
+                            expired = true
+                            account = null
+                            accountQueue = null
+                        }
+                    } catch (_: Exception) {
+                        // No answer: what was read before stays.
                     }
-                } catch (_: Exception) {
-                    // No answer: what was read before stays.
                 }
-            } else {
-                account = null
-                accountQueue = null
+                SecureTokens.MEMORY -> {
+                    account = null
+                    keptEnded = null
+                    try {
+                        if (kept == null) kept = api.readKeptProfile()
+                        accountQueue = api.readKeptQueue()
+                    } catch (error: PlayerApiException) {
+                        if (error.status == 401 && error.code == PlayerApi.PROFILE_MEMORY_UNAVAILABLE) {
+                            // A test whose terminal lacks the profile: kept, read again after it.
+                            accountQueue = null
+                        } else if (error.status == 401) {
+                            // Bound elsewhere, QQ changed, profile gone …: the phone forgets it and
+                            // 我的排队 says why (A7).
+                            keptEnded = KeptProfileEnd(error.reason, error.message.orEmpty(), kept?.profile?.qqNumber)
+                            kept = null
+                            accountQueue = null
+                            onKeptProfileEnded()
+                        }
+                    } catch (_: Exception) {
+                        // No answer: what was read before stays.
+                    }
+                }
+                else -> {
+                    account = null
+                    kept = null
+                    accountQueue = null
+                }
             }
             mutableState.update {
                 it.copy(
@@ -139,7 +226,11 @@ class VenueRepository(
                     accountQueue = accountQueue,
                     sessionExpired = expired,
                     newRegistrationWaits = waits ?: it.newRegistrationWaits,
-                    terminalName = if (queue != null) terminal else it.terminalName
+                    terminalName = if (queue != null) terminal else it.terminalName,
+                    keptProfile = kept,
+                    keptEnded = keptEnded,
+                    queueRevision = if (queue != null) revision else it.queueRevision,
+                    registrationExtras = if (queue != null) extras else it.registrationExtras
                 )
             }
         }
@@ -147,7 +238,24 @@ class VenueRepository(
 
     /** Reads again after a change the player made (a profile saved, a command applied). */
     fun forgetAccount() {
-        mutableState.update { it.copy(account = null) }
+        mutableState.update { it.copy(account = null, keptProfile = null) }
+    }
+
+    /**
+     * The account is read again at the next refresh, while the pages go on showing it. For a
+     * saved change of the player's own profile: forgetting the account first left the 玩家资料
+     * page empty for a moment, and its scroll went back to the top.
+     */
+    fun markAccountStale() {
+        accountStale = true
+    }
+
+    @Volatile
+    private var accountStale = false
+
+    /** The A7 card is done with: the player signs in, keeps a profile again, or the venue changes. */
+    fun clearKeptEnded() {
+        mutableState.update { it.copy(keptEnded = null) }
     }
 
     private val followUps = CoroutineScope(SupervisorJob() + Dispatchers.IO)

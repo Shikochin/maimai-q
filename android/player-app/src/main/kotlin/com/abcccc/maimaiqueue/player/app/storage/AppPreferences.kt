@@ -107,10 +107,34 @@ class AppPreferences(context: Context) {
         prefs.edit().putString(statusVersionKey(origin), version).apply()
     }
 
+    /** The offline period of the terminal whose notification was shown (现场终端离线, 1.4.0); null for none. */
+    @Synchronized
+    fun offlineNoticeSince(origin: String): Long? =
+        prefs.getLong(offlineNoticeKey(origin), -1L).takeIf { it >= 0 }
+
+    @Synchronized
+    fun saveOfflineNoticeSince(origin: String, since: Long?) {
+        prefs.edit().apply { if (since == null) remove(offlineNoticeKey(origin)) else putLong(offlineNoticeKey(origin), since) }.apply()
+    }
+
+    /**
+     * Forgets the offline periods told of at every venue (the reminders stopped, or the account
+     * changed); true where there was one, whose notification may still be shown.
+     */
+    @Synchronized
+    fun forgetOfflineNotices(): Boolean {
+        val keys = prefs.all.keys.filter { it.startsWith(OFFLINE_NOTICE_PREFIX) }
+        if (keys.isEmpty()) return false
+        prefs.edit().apply { keys.forEach { remove(it) } }.apply()
+        return true
+    }
+
+    private fun offlineNoticeKey(origin: String) = "$OFFLINE_NOTICE_PREFIX$origin"
     private fun memoryKey(origin: String) = "reminder_memory:$origin"
     private fun statusVersionKey(origin: String) = "status_version:$origin"
 
     private companion object {
+        const val OFFLINE_NOTICE_PREFIX = "offline_notice_since:"
         const val VENUES = "venues"
         const val CURRENT = "current_venue"
         const val REMINDERS = "reminders_enabled"

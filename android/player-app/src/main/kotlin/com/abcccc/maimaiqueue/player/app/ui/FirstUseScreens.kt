@@ -33,6 +33,7 @@ import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SystemBlue
+import com.abcccc.maimaiqueue.MoreIconText
 import com.abcccc.maimaiqueue.Text
 
 // 第一次使用 (design 2.1, mockup S1–S3-c), with the website's sentences for signing in
@@ -162,7 +163,8 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
             }
         }
 
-        LoginStep.UNBOUND -> FullPage(
+        // A1 (1.4.0): a QQ with a profile and no account can be kept on this phone instead.
+        LoginStep.UNBOUND -> if (login.canRemember) KeepProfilePage(state, venueName, onScan) else FullPage(
             title = "",
             onBack = { login.reset() },
             bottom = {
@@ -174,11 +176,11 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
             // The website's three cases (PlayerAccountDialog.vue, 2026-11-29), with 用移动端扫描 as on S3-c.
             val (title, text) = when (login.lookupState) {
                 "PROFILE" -> "这个 QQ 仅绑定了本地玩家资料" to
-                    "请在现场终端的玩家资料库中打开这份资料，选择“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成后，再使用 QQ 和密码登录。"
+                    "请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成后，再使用 QQ 和密码登录。"
                 "NONE" -> "这个 QQ 尚未绑定玩家资料" to
                     "请在现场终端创建玩家资料时，用移动端扫描二维码创建玩家账户。完成后，再使用 QQ 和密码登录。"
                 else -> "这个 QQ 尚未绑定玩家账户" to
-                    "请先在现场终端打开对应的玩家资料，选择“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成绑定后，再使用 QQ 和密码登录。"
+                    "请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成绑定后，再使用 QQ 和密码登录。"
             }
             LoginHeader(venueName)
             LoginAccountRow(login.qq, onChange = null)
@@ -187,13 +189,58 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
                     .border(1.dp, Separator, LoginCardShape).padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
                 Text(title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
-                Text(text, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+                MoreIconText(text, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
 }
 
 private val LoginCardShape = RoundedCornerShape(16.dp)
+
+/** A1 (plan 第七章 7.1, 第八章): 这个 QQ 仅绑定了本地玩家资料, with the profile's card and its two choices. */
+@Composable
+private fun KeepProfilePage(state: AppState, venueName: String, onScan: () -> Unit) {
+    val login = state.login
+    FullPage(
+        title = "",
+        onBack = { login.reset() },
+        bottom = {
+            BarButton(KEEP_PROFILE, onClick = state::rememberProfile, enabled = !login.submitting)
+            Spacer(Modifier.height(10.dp))
+            BarButton("扫描现场终端上的二维码", onClick = onScan, secondary = true)
+        }
+    ) {
+        LoginHeader(venueName)
+        // 更换 QQ in the QQ's row, as on the step of the password.
+        LoginAccountRow(login.qq, onChange = { login.reset() })
+        Column(
+            Modifier.padding(top = 12.dp).fillMaxWidth().clip(LoginCardShape).background(CardBackground)
+                .border(1.dp, Separator, LoginCardShape).padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Text("这个 QQ 仅绑定了本地玩家资料", color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+            Text(KEEP_PROFILE_TEXT, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+            // The card that lets the player see it is their own profile.
+            login.lookupProfile?.let { card ->
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 14.dp), thickness = 1.dp, color = Hairline)
+                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val avatarUrl = card.avatarUrl
+                    if (avatarUrl != null) PlayerAvatarPicture(avatarUrl, 48) else PlayerAvatarCircle(card.publicPlayerId ?: card.nickname, card.nickname, 48)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(card.nickname, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                        card.publicPlayerId?.let {
+                            Text("玩家编号 $it", color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (login.error.isNotEmpty()) FieldHelp(login.error, error = true)
+    }
+}
+
+/** A1's button and text (plan 第八章). */
+const val KEEP_PROFILE = "在此设备上记住这份资料"
+const val KEEP_PROFILE_TEXT = "可以先在此设备上记住这份资料，查看本人的登记并接收排队通知。修改资料或更改登记前，需要在现场终端绑定玩家账户。"
 
 /** The keyboard is open from the start (U33): on a short screen everything moves closer together. */
 @Composable

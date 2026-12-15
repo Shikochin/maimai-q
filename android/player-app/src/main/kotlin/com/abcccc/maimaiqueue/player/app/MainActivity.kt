@@ -96,6 +96,9 @@ import com.abcccc.maimaiqueue.player.app.ui.LogsTab
 import com.abcccc.maimaiqueue.phone.PageGutter
 import com.abcccc.maimaiqueue.player.app.ui.QueueStatusTab
 import com.abcccc.maimaiqueue.player.app.ui.QueueView
+import com.abcccc.maimaiqueue.player.app.ui.QueueOperationSheets
+import com.abcccc.maimaiqueue.player.app.ui.ownEndRound
+import com.abcccc.maimaiqueue.player.app.ui.positionOperations
 import com.abcccc.maimaiqueue.player.app.ui.ScanScreen
 import com.abcccc.maimaiqueue.player.app.ui.Screen
 import com.abcccc.maimaiqueue.phone.TabPageHeader
@@ -232,7 +235,11 @@ private fun PlayerApp(state: AppState) {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(signInFirst.link.link)))
                                     }
                                 },
-                                onClose = state::closeScanSheet
+                                onClose = state::closeScanSheet,
+                                onConfirmOperation = state::confirmOperation,
+                                onOperationSignIn = state::signInForOperation,
+                                onRetryOperation = state::retryOperationConfirmation,
+                                onLeaveOperation = state::leaveOperationConfirmation
                             )
                         )
                     }
@@ -247,7 +254,13 @@ private fun PlayerApp(state: AppState) {
                 LaunchedEffect(Unit) { state.screen = Screen.Main }
             } else {
                 BackHandler(onBack = state::leaveAccountFlow)
-                BindingScreen(binding, state.signedInNickname(), onBack = state::leaveAccountFlow, onSubmit = state::submitBinding)
+                BindingScreen(
+                    binding,
+                    state.signedInNickname(),
+                    onBack = state::leaveAccountFlow,
+                    onSubmit = state::submitBinding,
+                    keptNickname = state.keptNicknameOtherThan(binding.binding.publicPlayerId)
+                )
             }
         }
         Screen.Profile -> ProfileRoute(state)
@@ -281,7 +294,8 @@ private fun PlayerApp(state: AppState) {
                 CreationScreen(
                     creation,
                     state.signedInNickname(),
-                    CreationCallbacks(onLeave = state::leaveAccountFlow, onSubmit = state::submitCreation, onReopen = state::reopenCreation)
+                    CreationCallbacks(onLeave = state::leaveAccountFlow, onSubmit = state::submitCreation, onReopen = state::reopenCreation),
+                    keptNickname = state.keptNicknameOtherThan(null)
                 )
             }
         }
@@ -315,7 +329,7 @@ private fun ProfileRoute(state: AppState) {
     BackHandler(onBack = state::leaveProfilePage)
     ProfilePageScreen(
         page,
-        data.account?.profile,
+        data.account?.profile ?: data.keptProfile?.profile,
         state.venue?.name.orEmpty(),
         state.notificationsError,
         state.remindersShown(notificationsAllowed),
@@ -336,7 +350,8 @@ private fun ProfileRoute(state: AppState) {
             },
             onBackgroundExplanation = { state.backgroundExplanationVisible = true },
             onUpdate = { state.api()?.let { AppUpdater.act(context, it) } }
-        )
+        ),
+        profileKept = data.account == null && data.keptProfile != null
     )
     if (state.backgroundExplanationVisible) {
         BackgroundRunningSheet(
@@ -368,8 +383,8 @@ private fun OnlineJoinRoute(state: AppState) {
         if (repository == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { repository.poll(this) }
     }
-    val view = remember(data, state.signedIn) {
-        QueueView(data, System.currentTimeMillis(), state.signedIn, state.venue?.name.orEmpty(), data.newRegistrationWaits)
+    val view = remember(data, state.signedIn, state.profileKept) {
+        QueueView(data, System.currentTimeMillis(), state.signedIn || state.profileKept, state.venue?.name.orEmpty(), data.newRegistrationWaits, state.profileKept)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         state.reminderPermissionAnswered(granted)
@@ -422,8 +437,8 @@ private fun ScanJoinRoute(state: AppState) {
         if (repository == null || step != ScanStep.SUCCESS) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { repository.poll(this) }
     }
-    val view = remember(data, state.signedIn) {
-        QueueView(data, System.currentTimeMillis(), state.signedIn, state.venue?.name.orEmpty(), data.newRegistrationWaits)
+    val view = remember(data, state.signedIn, state.profileKept) {
+        QueueView(data, System.currentTimeMillis(), state.signedIn || state.profileKept, state.venue?.name.orEmpty(), data.newRegistrationWaits, state.profileKept)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         state.reminderPermissionAnswered(granted)
@@ -522,6 +537,7 @@ private fun MainTabs(state: AppState) {
         declinedVersionCode = state.declinedUpdateVersionCode,
         offeredVersionCode = AppUpdater.offeredVersionCode,
         otherWindowOpen = state.signOutVisible || state.backgroundExplanationVisible || state.askingToNotify ||
+            state.keptBindingVisible || state.forgetKeptVisible ||
             joinChooserVisible || detailSheet != null || state.ownActions.sheet != null ||
             state.ownActions.explanation != null
     )
@@ -569,6 +585,14 @@ private fun MainTabs(state: AppState) {
             SheetTextButton("取消") { state.signOutVisible = false }
         }
     }
+    val keptNickname = data.keptProfile?.profile?.nickname.orEmpty()
+    // A5 绑定玩家账户 and A6 取消记住 (1.4.0).
+    if (state.keptBindingVisible) {
+        com.abcccc.maimaiqueue.player.app.ui.KeptBindingSheet(keptNickname, onScan = state::scanForKeptBinding, onClose = { state.keptBindingVisible = false })
+    }
+    if (state.forgetKeptVisible) {
+        com.abcccc.maimaiqueue.player.app.ui.ForgetKeptSheet(keptNickname, onForget = state::forgetKeptProfile, onBack = { state.forgetKeptVisible = false })
+    }
     if (state.backgroundExplanationVisible) {
         BackgroundRunningSheet(
             onSettings = {
@@ -613,10 +637,20 @@ private fun MainTabs(state: AppState) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PageGutter)) {
                     when (state.tab) {
                         AppTab.QUEUE -> {
-                            val view = remember(data, nowMillis, state.signedIn) {
-                                QueueView(data, nowMillis, state.signedIn, state.venue?.name.orEmpty(), data.newRegistrationWaits)
+                            val view = remember(data, nowMillis, state.signedIn, state.profileKept) {
+                                QueueView(data, nowMillis, state.signedIn || state.profileKept, state.venue?.name.orEmpty(), data.newRegistrationWaits, state.profileKept)
                             }
                             val own = state.ownActions
+                            val operations = state.queueOperations
+                            // Without an account the own registration opens its details, as another's do (A2).
+                            val openOwn: () -> Unit = {
+                                val ownRegistrationId = view.resolution.location?.registration?.registrationId
+                                if (view.profileKept) {
+                                    if (ownRegistrationId != null) detailSheet = DetailSheet.Registration(ownRegistrationId)
+                                } else {
+                                    own.sheet = OwnSheet.Menu
+                                }
+                            }
                             // The notification's second button (design 4.4): 延后游玩 opens its
                             // choices as the round button does; for the cancels, which the round
                             // button sends at once, the registration's menu opens instead, so that
@@ -647,10 +681,10 @@ private fun MainTabs(state: AppState) {
                                 onVenue = state::openVenueSystem,
                                 onOwnAction = { mode -> own.open(mode, view) },
                                 onExplain = { title, reason, icon -> own.explain(title, reason, icon) },
-                                onOpenOwn = { own.sheet = OwnSheet.Menu },
+                                onOpenOwn = openOwn,
                                 onRegistration = { _, registration ->
                                     if (registration.registrationId == view.resolution.location?.registration?.registrationId) {
-                                        own.sheet = OwnSheet.Menu
+                                        openOwn()
                                     } else {
                                         // Q4: another player's registration, details only.
                                         registration.registrationId?.let { detailSheet = DetailSheet.Registration(it) }
@@ -660,10 +694,17 @@ private fun MainTabs(state: AppState) {
                                 onPosition = { machine, index -> detailSheet = DetailSheet.Position(machine.id, index) },
                                 selectedGroupId = selectedGroupId,
                                 onSelectGroup = { selectedGroupId = it },
-                                onScanCheckIn = { state.screen = Screen.Scan(Screen.Main) }
+                                onScanCheckIn = { state.screen = Screen.Scan(Screen.Main) },
+                                onKeptBinding = { state.keptBindingVisible = true },
+                                onKeptEnded = state::signInAfterKeptProfileEnded,
+                                ownEndRound = ownEndRound(view, operations)
                             )
                             OwnActionSheets(own, view, onLog = { own.openLog(view) })
-                            detailSheet?.let { sheet ->
+                            // A confirmation of 玩家操作现场队列 stands in place of the position's sheet,
+                            // which comes back on 取消 (P5–P9).
+                            if (operations.sheet != null) {
+                                QueueOperationSheets(operations, view, closeDetail = { detailSheet = null })
+                            } else detailSheet?.let { sheet ->
                                 DetailSheetView(
                                     sheet,
                                     view,
@@ -673,8 +714,18 @@ private fun MainTabs(state: AppState) {
                                     },
                                     onOpen = { detailSheet = it },
                                     onOwn = {
-                                        detailSheet = null
-                                        own.sheet = OwnSheet.Menu
+                                        if (view.profileKept) {
+                                            view.resolution.location?.registration?.registrationId?.let { detailSheet = DetailSheet.Registration(it) }
+                                        } else {
+                                            detailSheet = null
+                                            own.sheet = OwnSheet.Menu
+                                        }
+                                    },
+                                    positionOperations = { machine, index ->
+                                        positionOperations(view, operations, machine, index) {
+                                            detailSheet = null
+                                            state.screen = Screen.Scan(Screen.Main)
+                                        }
                                     }
                                 )
                             }
@@ -739,8 +790,11 @@ private fun MainTabs(state: AppState) {
                                 onAppDetails = { state.openProfilePage(ProfilePage.APP_DETAILS) },
                                 onAvatar = {
                                     avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                }
-                            )
+                                },
+                                onKeptBinding = { state.keptBindingVisible = true },
+                                onForgetKept = { state.forgetKeptVisible = true }
+                            ),
+                            keptProfile = data.keptProfile
                         )
                         AppTab.SCAN -> Unit
                     }

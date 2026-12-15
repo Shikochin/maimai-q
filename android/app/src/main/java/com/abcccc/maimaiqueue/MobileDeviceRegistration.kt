@@ -36,10 +36,23 @@ internal data class MobileDeviceRegistrationCommand(
     /** The answer to 允许后方的登记越过 on the phone; null when the page did not offer it. */
     val allowsPassing: Boolean? = null,
     /** 将本次选择保存为默认偏好: the chosen preference becomes the profile's default. */
-    val rememberPreference: Boolean = false
+    val rememberPreference: Boolean = false,
+    /** Which client scanned, from servers of 1.4.0: MOBILE (the player app) or WEB; null before. */
+    val operationClient: String? = null
 ) : RemoteTerminalCommand {
     val createsProfile: Boolean
         get() = newProfile != null
+
+    /**
+     * The source the join is logged under (log categories 三, 1.4.0): 移动端 or 网页端 by the client
+     * that scanned; an older server does not say, and the join stays 网页端或移动端.
+     */
+    val auditLogSource: AuditLogSource
+        get() = when (operationClient) {
+            "MOBILE" -> AuditLogSource.MOBILE_APP
+            "WEB" -> AuditLogSource.WEBSITE_REMOTE
+            else -> AuditLogSource.MOBILE_DEVICE
+        }
 }
 
 internal fun MobileDeviceRegistrationCommand.matchesSession(
@@ -277,7 +290,9 @@ internal fun decideMobileDeviceRegistration(
             placement = RegistrationPlacement.ADVANCE_IF_UNAMBIGUOUS
         ),
         origin = QueueActionOrigin.MOBILE_DEVICE,
-        atMillis = appliedAtMillis
+        atMillis = appliedAtMillis,
+        // Made through the terminal's own code: the player stands in front of it.
+        presence = PresenceRules(creation = true)
     ) as? QueueActionExecution.Applied
     // The registration may already be on the other machine of the pair, which took it at once.
     val holdingMachineId = execution?.state?.machineHolding(registration.key)

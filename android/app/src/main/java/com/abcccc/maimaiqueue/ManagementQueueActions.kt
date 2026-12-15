@@ -113,7 +113,10 @@ internal fun decideManagementQueueAction(
     appliedAtMillis: Long = System.currentTimeMillis(),
     appliedCommandIds: Set<String> = emptySet(),
     /** The names of a batch, as the terminal's 批量创建登记 makes them. */
-    temporaryName: () -> String = ::randomChinesePlayerId
+    temporaryName: () -> String = ::randomChinesePlayerId,
+    /** Who asked: the management app, or a player through PLAYER_QUEUE_ACTION (decidePlayerQueueAction). */
+    origin: QueueActionOrigin = QueueActionOrigin.MANAGEMENT_APP,
+    presence: PresenceRules = PresenceRules.NONE
 ): ManagementQueueActionDecision {
     fun reject(detail: String) = ManagementQueueActionDecision.Reject(detail)
     if (command.commandId in appliedCommandIds) {
@@ -573,8 +576,9 @@ internal fun decideManagementQueueAction(
 
     val executed = state.executeQueueAction(
         action = queueAction,
-        origin = QueueActionOrigin.MANAGEMENT_APP,
-        atMillis = appliedAtMillis
+        origin = origin,
+        atMillis = appliedAtMillis,
+        presence = presence
     )
     val execution = executed as? QueueActionExecution.Applied ?: return reject(
         when ((executed as? QueueActionExecution.Rejected)?.failure?.code) {

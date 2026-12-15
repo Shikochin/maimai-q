@@ -408,6 +408,17 @@ class ManagementAdditionsTest {
         assertNull(all.nextCursor)
     }
 
+    @Test
+    fun readingTheNewestAgainKeepsAnOlderEntryThatReachedTheServerLate() {
+        fun at(cursor: Long, time: Long = cursor * 1_000L) = entry("e$cursor", time).copy(cursor = cursor)
+        // The server lists by when each entry happened: the terminal's own record 30 reached it
+        // after entries 4 and 5 but happened between 3 and 4.
+        val held = listOf(at(5), at(4), at(30, 3_500L), at(3), at(2))
+        val merged = managementRefreshedLogs(held, 2L, ManagementLogsPage(listOf(at(7), at(6), at(5), at(4)), 4L))
+        assertEquals(listOf(7L, 6L, 5L, 4L, 30L, 3L, 2L), merged.logs.map { it.cursor })
+        assertEquals(2L, merged.nextCursor)
+    }
+
     // 批量创建临时登记 (C6) ---------------------------------------------------------------------------
 
     private fun machine(count: Int, operational: Boolean = true) = ManagementMachine(
@@ -555,5 +566,79 @@ class ManagementAdditionsTest {
         assertEquals(ManagementConnectionSlot.OFFLINE, still[12])
         val zone = ZoneId.of("UTC")
         assertEquals(listOf("00:00", "12:00", "24:00"), managementConnectionAxis(start, end, zone))
+    }
+
+    // The visual log (log visualisation, M1–M3) --------------------------------------------------------
+
+    @Test
+    fun theVisualLogIsReadAndOutcomesGoUnderTheirOperation() {
+        val page = parseLogs(
+            """{"logs": [
+                {"cursor": 3, "event_id": "c", "parent_event_id": "m", "title": "未到场记录已清除", "operation": "other",
+                 "registration_ids": ["p1"], "subjects": [{"registration_ids": ["p1"], "names": ["机台甲玩家"], "outcome": "unchanged"}]},
+                {"cursor": 2, "event_id": "m", "title": "本轮已结束", "operation": "END_ROUND", "has_layout": true,
+                 "registration_ids": ["p1", "p2"],
+                 "subjects": [{"registration_ids": ["p1"], "names": ["机台甲玩家"], "outcome": "ENDED"},
+                              {"registration_ids": ["p3", "p4"], "names": ["Rin"], "outcome": "PLAYING"},
+                              {"registration_ids": ["p2"], "names": ["公开昵称"], "outcome": "ELSEWHERE"}]},
+                {"cursor": 1, "event_id": "o", "title": "登记将暂缓一次", "machine_id": "A", "registration_ids": ["p5"]},
+                {"cursor": 0, "event_id": "s", "title": "设置已修改", "kind": "SETTINGS", "registration_ids": []},
+                {"cursor": -1, "event_id": "n", "title": "已开始新的队列", "operation": "OTHER", "registration_ids": ["p6"]}
+            ]}"""
+        )
+        val (outcome, main, old, settings, newQueue) = page.logs
+        assertEquals("END_ROUND", main.operation)
+        assertEquals(listOf("ENDED"), main.subjects.map { it.outcome })
+        assertEquals("OTHER", outcome.operation)
+        val rows = managementLogRows(page.logs)
+        assertEquals(listOf("m", "o", "s", "n"), rows.map { it.entry.eventId })
+        assertEquals(listOf("c"), rows.first().outcomes.map { it.eventId })
+        assertEquals("LAYOUT", managementLogDetailKind(main))
+        assertEquals("LAYOUT", managementLogDetailKind(outcome))
+        assertEquals("OLD", managementLogDetailKind(old))
+        assertEquals("NONE", managementLogDetailKind(settings))
+        // The whole venue's entries never say they kept no positions: a new terminal names there
+        // registrations that no diagram shows (已开始新的队列, the ones it did not load).
+        assertEquals("NONE", managementLogDetailKind(newQueue))
+        assertEquals(OperationIcon.END_ROUND, managementLogIcon(main))
+    }
+
+    @Test
+    fun theQueueRightAfterAnEntryIsReadForTheDiagram() {
+        val machines = managementLogLayout(
+            org.json.JSONObject(
+                """{"machines": [{"machine_id": "A", "name": "左侧·机台 A", "positions": [
+                    {"label": "游玩位置 A", "playing": true, "previous": "原 A1",
+                     "tiles": [{"registration_id": "p2", "name": "公开昵称", "state": "单人游玩", "tone": "normal", "involved": true}]},
+                    {"label": "原游玩位置 A", "departed": true, "previous": null,
+                     "tiles": [{"registration_id": "p1", "name": "机台甲玩家", "state": "本轮已结束", "tone": "ENDED"}, {"name": ""}]},
+                    {"label": "", "tiles": []}]},
+                    {"machine_id": "B", "name": "", "positions": []}]}"""
+            )
+        )!!
+        val machine = machines.single()
+        assertEquals(listOf("游玩位置 A", "原游玩位置 A"), machine.positions.map { it.label })
+        assertEquals("原 A1", machine.positions[0].previous)
+        assertNull(machine.positions[1].previous)
+        assertTrue(machine.positions[1].departed)
+        assertEquals(com.abcccc.maimaiqueue.phone.LogDiagramTone.ENDED, machine.positions[1].tiles.single().tone)
+        assertTrue(machine.positions[0].tiles.single().involved)
+        assertNull(managementLogLayout(null))
+        assertNull(managementLogLayout(org.json.JSONObject("""{"machines": []}""")))
+    }
+
+    @Test
+    fun anEntryThatCannotBeRolledBackSaysWhy() {
+        fun overview(queueId: String, open: Boolean = true) =
+            parseOverview("""{"venue": {}, "queue": {"queue_id": "$queueId", "registration_open": $open}}""")
+        val ofThisQueue = entry("e1", 5L, queueId = "q1")
+        val before = "只能回溯到本次开启登记排队之后的操作。"
+        assertEquals(MANAGEMENT_TERMINAL_NOT_UPDATED, managementRollbackBlockedSentence(false, ofThisQueue, overview("q1")))
+        assertEquals(ROLLBACK_STATE_NOT_SAVED, managementRollbackBlockedSentence(true, ofThisQueue, overview("q1")))
+        // Every opening of registration starts a new queue id: another queue is an earlier opening.
+        assertEquals(before, managementRollbackBlockedSentence(true, ofThisQueue, overview("q2")))
+        assertEquals(before, managementRollbackBlockedSentence(true, entry("e2", 5L), overview("q1")))
+        // While registration is closed the terminal keeps no states at all, the closed queue's entries neither.
+        assertEquals(ROLLBACK_REGISTRATION_CLOSED, managementRollbackBlockedSentence(true, ofThisQueue, overview("q1", open = false)))
     }
 }

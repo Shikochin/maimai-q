@@ -14,6 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
  * The sign-in token of each venue, encrypted with a key that never leaves the phone's key store
  * (design 3.4, 八). A token that cannot be read back (the key was reset, the app data restored
  * on another phone) is dropped: the player signs in again.
+ *
+ * Since 1.4.0 the token of a venue is either a sign-in's ([ACCOUNT]) or that of a profile kept on
+ * this phone without an account ([MEMORY]); a venue has one or the other, never both.
  */
 class SecureTokens(context: Context) {
     private val prefs = context.getSharedPreferences("player_sessions", Context.MODE_PRIVATE)
@@ -33,13 +36,22 @@ class SecureTokens(context: Context) {
     }
 
     @Synchronized
-    fun write(venueOrigin: String, token: String, expiresAtSeconds: Long?) {
+    fun write(venueOrigin: String, token: String, expiresAtSeconds: Long?, kind: String = ACCOUNT) {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
         prefs.edit()
             .putString(tokenKey(venueOrigin), Base64.encodeToString(sealed, Base64.NO_WRAP))
             .putLong(expiryKey(venueOrigin), expiresAtSeconds ?: 0L)
+            .putString(kindKey(venueOrigin), kind)
             .apply()
+    }
+
+    /** [ACCOUNT] or [MEMORY] while a token is saved for the venue, otherwise null. */
+    @Synchronized
+    fun kind(venueOrigin: String): String? {
+        if (!prefs.contains(tokenKey(venueOrigin))) return null
+        // Tokens saved before 1.4.0 are all sign-ins.
+        return prefs.getString(kindKey(venueOrigin), ACCOUNT)
     }
 
     @Synchronized
@@ -57,18 +69,28 @@ class SecureTokens(context: Context) {
         }
     }
 
+    /** Removes the venue's token only while it is of [kind]. */
+    @Synchronized
+    fun removeIfKind(venueOrigin: String, kind: String) {
+        if (kind(venueOrigin) == kind) remove(venueOrigin)
+    }
+
     @Synchronized
     fun remove(venueOrigin: String) {
-        prefs.edit().remove(tokenKey(venueOrigin)).remove(expiryKey(venueOrigin)).apply()
+        prefs.edit().remove(tokenKey(venueOrigin)).remove(expiryKey(venueOrigin)).remove(kindKey(venueOrigin)).apply()
     }
 
     private fun tokenKey(origin: String) = "token:$origin"
     private fun expiryKey(origin: String) = "expires:$origin"
+    private fun kindKey(origin: String) = "kind:$origin"
 
-    private companion object {
-        const val KEY_STORE = "AndroidKeyStore"
-        const val ALIAS = "maimai-q-player-sessions"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_LENGTH = 12
+    companion object {
+        const val ACCOUNT = "ACCOUNT"
+        const val MEMORY = "MEMORY"
+
+        private const val KEY_STORE = "AndroidKeyStore"
+        private const val ALIAS = "maimai-q-player-sessions"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val IV_LENGTH = 12
     }
 }

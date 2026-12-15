@@ -194,7 +194,15 @@ data class AccountQueueContext(
     val remoteActions: Boolean,
     val fixedPairPassingSupported: Boolean,
     val rules: QueueRules,
-    val machines: List<RemoteMachine>
+    val machines: List<RemoteMachine>,
+    /** 玩家操作现场队列 (1.4.0, contract 五); null when none is offered. */
+    val playerQueueActions: PlayerQueueAccess? = null,
+    /** The terminal's last contact while it is offline; null while it is online. */
+    val terminalOfflineSince: Long? = null,
+    /** Whether an offline terminal is worth a notification now (registration open, within business hours). */
+    val terminalOfflineNotice: Boolean = false,
+    /** The server's time of this answer (1.4.0); null from older servers. */
+    val serverTimeMillis: Long? = null
 ) {
     companion object {
         fun fromJson(source: JSONObject): AccountQueueContext = AccountQueueContext(
@@ -206,7 +214,11 @@ data class AccountQueueContext(
             remoteActions = source.flag("remote_actions"),
             fixedPairPassingSupported = source.flag("fixed_pair_passing_supported"),
             rules = QueueRules.fromJson(source.obj("queue_rules")),
-            machines = source.array("machines")?.objects().orEmpty().map(RemoteMachine::fromJson)
+            machines = source.array("machines")?.objects().orEmpty().map(RemoteMachine::fromJson),
+            playerQueueActions = PlayerQueueActions.readAccess(source),
+            terminalOfflineSince = source.long("terminal_offline_since"),
+            terminalOfflineNotice = source.flag("terminal_offline_notice"),
+            serverTimeMillis = source.long("server_time")
         )
     }
 }

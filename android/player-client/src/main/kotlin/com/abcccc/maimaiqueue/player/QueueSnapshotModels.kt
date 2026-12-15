@@ -192,7 +192,44 @@ data class LogEvent(
     val title: String,
     val detail: String,
     val operationSource: String,
-    val registrationIds: List<String>
+    val registrationIds: List<String>,
+    /** The visual log (1.4.0): which operation (an [com.abcccc.maimaiqueue.OperationIcon] name or one without icon). */
+    val operation: String? = null,
+    /** The entry this one is an outcome of; shown under it. */
+    val parentEventId: String? = null,
+    /** The name tiles of the row. */
+    val subjects: List<LogSubject> = emptyList(),
+    /** Whether the entry has a diagram of its own to read (queueLog). */
+    val hasLayout: Boolean = false,
+    /** 类别 of the log filters, as the server gives it (log categories 二, 1.4.0); null from an older server. */
+    val operationGroup: String? = null
+)
+
+/** One name tile of a log row: one registration, or the two of a fixed pair. */
+data class LogSubject(val registrationIds: List<String>, val names: List<String>, val outcome: String)
+
+/** A row of a log list: an entry and the entries it caused (nestLogEvents). */
+data class LogRow(val event: LogEvent, val outcomes: List<LogEvent>)
+
+/** The queue right after an operation (这项操作刚完成时). */
+data class LogLayout(val machines: List<LogLayoutMachine>)
+
+data class LogLayoutMachine(val machineId: String, val name: String, val positions: List<LogLayoutPosition>)
+
+data class LogLayoutPosition(
+    val label: String,
+    val playing: Boolean,
+    val departed: Boolean,
+    val previous: String?,
+    val tiles: List<LogLayoutTile>
+)
+
+data class LogLayoutTile(
+    val registrationId: String,
+    val name: String,
+    val state: String,
+    val tone: String,
+    val involved: Boolean
 )
 
 /** What the page holds besides the machines, for the notices about the snapshot. */
@@ -231,5 +268,7 @@ data class SelfState(
     val queueId: String?,
     val lastEvent: LogEvent?,
     val partnerText: String?,
-    val onlineCheckIn: OnlineCheckInRule = OnlineCheckInRule.BEFORE_1_1_0
+    val onlineCheckIn: OnlineCheckInRule = OnlineCheckInRule.BEFORE_1_1_0,
+    /** The registrations are those of a profile kept on this device, not of a signed-in account (1.4.0). */
+    val profileKept: Boolean = false
 )

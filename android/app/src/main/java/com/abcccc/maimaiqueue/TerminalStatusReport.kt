@@ -175,6 +175,9 @@ internal fun buildPrivateQueueEvents(
                 )
                 put(eventJson(entry.queueId ?: queueId, cleaned).apply {
                     remove("player_notices")
+                    // None of these notifies anyone. A server up to 1.3.0 refuses an empty list
+                    // and kept none of them; without the field it reads the category of OTHER.
+                    if (optJSONArray("notification_categories")?.length() == 0) remove("notification_categories")
                     put("kind", kind.name)
                 })
             }

@@ -54,7 +54,10 @@ class ProfileCallbacks(
     val onSignOut: () -> Unit,
     val onVenue: () -> Unit,
     val onAppDetails: () -> Unit,
-    val onAvatar: () -> Unit
+    val onAvatar: () -> Unit,
+    /** A4 (1.4.0): 绑定玩家账户 opens A5, 取消记住 opens A6. */
+    val onKeptBinding: () -> Unit = {},
+    val onForgetKept: () -> Unit = {}
 )
 
 enum class ProfileRow { NICKNAME_GENDER, QQ, DEFAULT_PREFERENCE, NOTIFICATIONS }
@@ -67,10 +70,16 @@ fun ProfileTab(
     remindersError: String,
     privacyError: String,
     updateAvailable: Boolean,
-    callbacks: ProfileCallbacks
+    callbacks: ProfileCallbacks,
+    /** The profile this phone keeps without an account (1.4.0): A4 instead of 登录玩家账户. */
+    keptProfile: com.abcccc.maimaiqueue.player.KeptProfile? = null
 ) {
     TabPageHeader("玩家资料")
     TestNoticeBox()
+    if (account == null && keptProfile != null) {
+        KeptProfileContent(keptProfile, venueName, updateAvailable, callbacks)
+        return
+    }
     if (account == null) {
         RowGroup(top = 12.dp) {
             DetailRow("登录玩家账户", "", onClick = callbacks.onSignIn)
@@ -141,6 +150,17 @@ fun ProfileTab(
         SwitchRow("允许现场终端编辑资料", "关闭后，终端只能查看资料；QQ 始终只能在网页端或移动端修改。", profile.terminalEditingAllowed) {
             callbacks.onPrivacyChange("terminal_editing_allowed", it)
         }
+        // 终端操作前扫码认证 (1.4.0): shown where the server knows the switch.
+        profile.terminalOperationAllowed?.let { allowed ->
+            RowDivider()
+            SwitchRow(
+                "允许现场终端操作登记",
+                "关闭后，在终端上更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证。",
+                allowed
+            ) {
+                callbacks.onPrivacyChange("terminal_operation_allowed", it)
+            }
+        }
     }
     if (privacyError.isNotEmpty()) FieldHelp(privacyError, error = true)
     SectionLabel("账户安全")
@@ -193,6 +213,67 @@ fun qqVisibilityWord(visibility: String?): String? = when (visibility) {
     else -> null
 }
 
+/**
+ * A4 (plan 第七章 7.1): the kept profile's card, that it has no account, and the three rows the
+ * phone offers without one; nothing of the profile can be edited.
+ */
+@Composable
+private fun KeptProfileContent(
+    kept: com.abcccc.maimaiqueue.player.KeptProfile,
+    venueName: String,
+    updateAvailable: Boolean,
+    callbacks: ProfileCallbacks
+) {
+    val profile = kept.profile
+    val venue = kept.venue.name?.takeIf(String::isNotEmpty) ?: venueName
+    Column(
+        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBackground)
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // The picture is shown, not changed (no 点按头像修改头像).
+        val avatarUrl = profile.avatarUrl
+        if (avatarUrl != null) PlayerAvatarPicture(avatarUrl, 72) else PlayerAvatarCircle(profile.profileId, profile.nickname, 72)
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(profile.nickname, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            genderMark(profile.gender)?.let { (mark, color) ->
+                Text(mark, color = color, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+        Text(
+            listOfNotNull(profile.publicPlayerId?.let { "玩家编号 $it" }, venue.ifEmpty { null }).joinToString("·"),
+            color = SecondaryText,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Text(KEPT_ACCOUNT_LINE, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+    Text(KEPT_PROFILE_NOTE, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp))
+    RowGroup(top = 12.dp) {
+        DetailRow("排队通知", notificationSummary(profile.notifications)) { callbacks.onEditRow(ProfileRow.NOTIFICATIONS) }
+        RowDivider()
+        DetailRow(BIND_ACCOUNT, "", onClick = callbacks.onKeptBinding)
+        RowDivider()
+        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = callbacks.onForgetKept), contentAlignment = Alignment.Center) {
+            Text(FORGET_KEPT, color = Destructive, fontSize = 15.sp)
+        }
+    }
+    SectionLabel("机厅与系统")
+    RowGroup {
+        DetailRow("当前机厅", venue, onClick = callbacks.onVenue)
+        RowDivider()
+        DetailRow("应用详情", BuildConfig.VERSION_NAME, dot = updateAvailable, onClick = callbacks.onAppDetails)
+    }
+}
+
+/** A4's sentences (plan 第八章). */
+const val KEPT_ACCOUNT_LINE = "玩家账户·未绑定"
+const val KEPT_PROFILE_NOTE = "此设备已记住这份玩家资料。修改资料或更改登记前，需要先绑定玩家账户。"
+const val FORGET_KEPT = "取消记住"
+
+/** Under the notification settings of a kept profile, which are shown and not changed. */
+const val KEPT_NOTIFICATIONS_NOTE = "绑定玩家账户后，可以在这里更改排队通知的设置。"
+
 /** Under 设置排队通知, as on the terminal and the website. */
 const val NOTIFICATIONS_SUBTITLE = "排队通知显示在移动端上；QQ Bot 恢复后，也会以私信发送。"
 const val NOTIFICATIONS_OFF_LINE = "关闭后，不会向这名玩家发送下列通知。"
@@ -206,9 +287,9 @@ fun notificationSummary(settings: NotificationSettings): String {
 
 /** The four kinds, each with its line and its switch; under a main switch that is off they are grey. */
 @Composable
-fun NotificationKindRows(settings: NotificationSettings, onChange: (NotificationKind, Boolean) -> Unit) {
+fun NotificationKindRows(settings: NotificationSettings, enabled: Boolean = true, onChange: (NotificationKind, Boolean) -> Unit) {
     NotificationKind.entries.forEachIndexed { index, kind ->
         if (index > 0) RowDivider()
-        SwitchRow(kind.title, kind.line, kind in settings.kinds, enabled = settings.enabled) { onChange(kind, it) }
+        SwitchRow(kind.title, kind.line, kind in settings.kinds, enabled = enabled && settings.enabled) { onChange(kind, it) }
     }
 }

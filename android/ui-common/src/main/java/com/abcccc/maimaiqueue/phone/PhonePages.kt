@@ -68,6 +68,7 @@ import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
+import com.abcccc.maimaiqueue.MoreIconText
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.WarningBackground
 import com.abcccc.maimaiqueue.WarningText
@@ -211,7 +212,7 @@ fun FullPage(
     }
 }
 
-/** A full-width button of a page's bottom bar, 52 high. */
+/** A full-width button of a page's bottom bar, 52 high; [icon] (18, 8 before the text) where the operation has one. */
 @Composable
 fun BarButton(
     text: String,
@@ -219,7 +220,8 @@ fun BarButton(
     enabled: Boolean = true,
     secondary: Boolean = false,
     danger: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     val background = when {
         secondary -> CardBackground
@@ -245,7 +247,13 @@ fun BarButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = textColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(text, color = textColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -262,8 +270,8 @@ fun TextLink(text: String, centred: Boolean = true, onClick: () -> Unit) {
 
 /** The label above a field or a group, with a line after it. */
 @Composable
-fun SectionLabel(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SectionLabel(text: String, action: String? = null, onAction: (() -> Unit)? = null, top: Dp = 18.dp) {
+    Row(Modifier.fillMaxWidth().padding(top = top), verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(SectionLine))
@@ -369,7 +377,8 @@ fun FieldHelp(text: String, error: Boolean = false) {
             requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, barHeight))
         }
     }
-    Text(
+    // A hint may name the terminal's 更多 button, drawn as its icon (MoreIconText).
+    MoreIconText(
         text,
         color = if (error) NoShowStatusColor else SecondaryText,
         fontSize = 11.5.sp,

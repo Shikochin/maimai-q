@@ -1,5 +1,10 @@
 package com.abcccc.maimaiqueue
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import com.abcccc.maimaiqueue.phone.LogDayHeading
+import com.abcccc.maimaiqueue.phone.LogListRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,9 +44,6 @@ import com.abcccc.maimaiqueue.phone.TextLink
 import com.abcccc.maimaiqueue.phone.TickRow
 import kotlinx.coroutines.delay
 import kotlin.coroutines.cancellation.CancellationException
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 // The steps the sheets of 排队登记 share: choosing a profile, a registration's log, 延后游玩,
 // 更改游玩偏好, 转至 and 未到场, each with its confirmation. The sentences are those of the
@@ -137,6 +139,16 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
         }.onFailure { failed = true }
         loading = false
     }
+    // An entry opened from the list (each row opens, plan 九); 返回 goes back to the list.
+    var opened by remember(registration.registrationId) { mutableStateOf<ManagementLogEntry?>(null) }
+    opened?.let { entry ->
+        ManagementLogEntryBody(scope.state, entry) { profileId ->
+            scope.close()
+            scope.state.open(ManagementPage.Profile(profileId))
+        }
+        SheetTextButton("返回") { opened = null }
+        return
+    }
     SheetTitle(registration.displayId)
     SheetText(REGISTRATION_LOG_INTRO)
     when {
@@ -146,17 +158,18 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
             TextLink("重新读取") { attempt += 1 }
         }
         logs.isEmpty() -> PageNote("这份登记还没有日志", centred = true, top = 18.dp)
-        else -> RowGroup(top = 12.dp) {
-            logs.forEachIndexed { index, entry ->
-                if (index > 0) RowDivider()
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry.title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Text(managementLogClock(entry.occurredAtMillis), color = TertiaryText, fontSize = 12.sp)
-                    }
-                    if (entry.detail.isNotBlank()) {
-                        Text(entry.detail, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
+        else -> {
+            // Usually one day, without a heading; a log that runs over midnight is cut into days.
+            val now = remember(logs) { System.currentTimeMillis() }
+            val days = managementLogRows(logs).groupBy { auditLogDayLabel(it.entry.occurredAtMillis, now, MANAGEMENT_VENUE_ZONE) }.toList()
+            days.forEachIndexed { dayIndex, (day, rows) ->
+                if (days.size > 1) LogDayHeading(day, top = if (dayIndex == 0) 12.dp else 14.dp)
+                Column(
+                    Modifier.padding(top = if (days.size > 1) 8.dp else 12.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)).border(1.dp, Separator, RoundedCornerShape(12.dp))
+                ) {
+                    rows.forEachIndexed { index, row ->
+                        LogListRow(managementLogRowContent(row), divider = index > 0) { opened = row.entry }
                     }
                 }
             }
@@ -166,13 +179,6 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
         TextLink(if (loading) "正在读取" else "查看更早的日志") { if (!loading) attempt += 1 }
     }
     SheetTextButton("返回", onBack)
-}
-
-/** HH:mm today, otherwise with the date. */
-private fun managementLogClock(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val time = Instant.ofEpochMilli(millis).atZone(zone)
-    val clock = "%02d:%02d".format(time.hour, time.minute)
-    return if (time.toLocalDate() == LocalDate.now(zone)) clock else "${time.monthValue} 月 ${time.dayOfMonth} 日 $clock"
 }
 
 // 延后游玩 -------------------------------------------------------------------------------------------

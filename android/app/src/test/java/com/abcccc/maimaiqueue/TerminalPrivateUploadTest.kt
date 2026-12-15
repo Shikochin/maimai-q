@@ -52,6 +52,8 @@ class TerminalPrivateUploadTest {
         assertFalse(text.contains("12345678"))
         assertFalse(text.contains("87654321"))
         assertFalse(text.contains("player_notices"))
+        // The server refuses an empty category list (and up to 1.3.0 kept none of these).
+        byId.values.forEach { event -> assertFalse(event.has("notification_categories")) }
         assertTrue(byId.getValue("p1").toString().contains("小林"))
 
         assertEquals(80, snapshot.getJSONObject("terminal_status").getInt("battery_percent"))

@@ -297,7 +297,7 @@ class ManagementTerminalCommandsTest {
         assertEquals("123456", profile.qqNumber)
         assertFalse(profile.visitedVenuesPublic)
         assertEquals(4L, profile.revision)
-        assertEquals("玩家账户绑定已解除", entry!!.title)
+        assertEquals("解除玩家账户绑定", entry!!.title) // 1.4.0: the operation's name
         assertEquals("已解除“小林”与玩家账户的绑定。", entry.detail)
         assertEquals(AuditLogCategory.PLAYER_PROFILE, entry.category)
         assertEquals(AuditLogSource.MANAGEMENT_APP, entry.source)

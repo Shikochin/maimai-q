@@ -124,7 +124,7 @@ internal fun ManagementQueueTab(state: ManagementState) {
                     QueueVenueLines(overview, state.serverUnreachable)
                     // A1 of management-additions: operations waiting for the terminal.
                     ManagementPendingCommandsRow(state, overview)
-                    QueueNotices(overview, nowMillis, state.serverUnreachable)
+                    QueueNotices(overview, nowMillis, state.serverUnreachable, state::viewTest)
                     val groups = overview.terminalSettings.machineGroups.filter { group ->
                         overview.machines.any { it.groupId == group.id }
                     }
@@ -210,7 +210,12 @@ private fun QueueVenueLines(overview: ManagementOverview, serverUnreachable: Boo
 
 /** Registration closed, outside business hours, terminal offline, test sync. */
 @Composable
-private fun QueueNotices(overview: ManagementOverview, nowMillis: Long, serverUnreachable: Boolean) {
+private fun QueueNotices(
+    overview: ManagementOverview,
+    nowMillis: Long,
+    serverUnreachable: Boolean,
+    onViewTest: (String) -> Unit
+) {
     val hours = evaluateBusinessHours(overview.terminalSettings.businessHours, nowMillis, ZoneId.systemDefault())
     when {
         hours.closingGracePeriod -> NoticeBox(
@@ -238,7 +243,19 @@ private fun QueueNotices(overview: ManagementOverview, nowMillis: Long, serverUn
     if (!overview.terminalOnline && !serverUnreachable) {
         NoticeBox("现场终端离线", "这里显示的是现场终端最后一次同步的队列；现场终端恢复连接后，才会处理这里的操作。", NoticeTone.DANGER)
     }
-    overview.testSession?.let { NoticeBox(null, it.notice, NoticeTone.WARNING) }
+    // While the app looks at the test (查看测试数据, 1.4.0), the line over the page says so.
+    overview.testSession?.takeIf { !it.viewing }?.let { session ->
+        NoticeBox(null, session.notice, NoticeTone.WARNING)
+        val sessionId = session.sessionId
+        if (session.canView && sessionId != null) {
+            Box(
+                Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { onViewTest(sessionId) }
+                    .padding(horizontal = 13.dp, vertical = 10.dp)
+            ) {
+                Text("查看测试数据", color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
 }
 
 /** The grey track with one cell a group, as the player app's. */

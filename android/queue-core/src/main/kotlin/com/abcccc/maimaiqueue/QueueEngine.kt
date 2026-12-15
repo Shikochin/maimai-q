@@ -148,8 +148,39 @@ data class QueueEnginePolicy(
 data class QueueActionContext(
     val atMillis: Long = System.currentTimeMillis(),
     val origin: QueueActionOrigin = QueueActionOrigin.ON_SITE_TERMINAL,
-    val policy: QueueEnginePolicy = QueueEnginePolicy()
+    val policy: QueueEnginePolicy = QueueEnginePolicy(),
+    /** Which changes of this action show that the players concerned are on site. */
+    val presence: PresenceRules = PresenceRules.forOrigin(origin)
 )
+
+/**
+ * Which changes of an action count as the player being on site (玩家操作现场队列, plan 2.2), and
+ * so set [Registration.onSiteConfirmedAtMillis]. Everything the terminal does itself counts; a
+ * command counts only where its caller says so: the terminal's code proves the phone was in front
+ * of it, a remote end of a round proves the others were playing, and the management app proves
+ * nothing about the players.
+ */
+data class PresenceRules(
+    /** A registration gets a player profile: made with one, or a temporary one claimed. */
+    val creation: Boolean = false,
+    /** An online registration is checked in. */
+    val checkIn: Boolean = false,
+    /** A round is ended (结束本轮, 仅结束本轮) and its players return to the waiting order. */
+    val roundEnd: Boolean = false,
+    /**
+     * The player who ended the round from their phone: it does not count for their own
+     * registration, or they could extend it for ever by ending their own rounds (plan 2.2).
+     */
+    val roundEndExcludedProfileId: String? = null
+) {
+    companion object {
+        val ON_SITE = PresenceRules(creation = true, checkIn = true, roundEnd = true)
+        val NONE = PresenceRules()
+
+        fun forOrigin(origin: QueueActionOrigin): PresenceRules =
+            if (origin == QueueActionOrigin.ON_SITE_TERMINAL) ON_SITE else NONE
+    }
+}
 
 data class QueueEngineState(
     val queues: Map<String, MachineQueue>,
@@ -497,6 +528,56 @@ class QueueActionPlan internal constructor(
  * However a fixed pair ended (released, one of the two left, was moved or changed its
  * preference), each of the two counts its own missed turns again from here on.
  */
+/**
+ * Notes on the registrations of this state what [action] showed about their players being on site
+ * ([PresenceRules]), against [before]: a no-show voids the earlier confirmations; a profile given
+ * to a registration, a check-in or a round ended normally confirms, as [context] allows.
+ *
+ * A restore ([QueueAction.RestoreSnapshot]: the terminal's undo, the management app's rollback)
+ * shows nothing about anybody being on site: its registrations keep the confirmations of the
+ * state they come back to. Read as an action it would look like a no-show (undoing a round end
+ * raises the no-show count it had cleared) or a new registration (undoing a removal).
+ */
+internal fun QueueEngineState.withPresenceConfirmations(
+    before: QueueEngineState,
+    action: QueueAction,
+    context: QueueActionContext
+): QueueEngineState {
+    if (action is QueueAction.RestoreSnapshot) return this
+    val rules = context.presence
+    val atMillis = context.atMillis
+    val earlier = before.queues.values.flatMap { it.allRegistrations }.associateBy { it.key }
+    val noShowKeys = (action as? QueueAction.MarkNoShow)?.registrationKeys.orEmpty()
+    val roundPlayers = if (action is QueueAction.FinishRound || action is QueueAction.EndRoundOnly) {
+        before.queue(action.machineId)?.playing.orEmpty().mapTo(mutableSetOf()) { it.key }
+    } else {
+        emptySet()
+    }
+    fun noted(registration: Registration): Registration {
+        // A registration without a player profile has no player whose presence counts.
+        if (registration.playerProfileId == null) return registration
+        val was = earlier[registration.key]
+        val voided = registration.key in noShowKeys ||
+            (was != null && registration.noShowCount > was.noShowCount)
+        if (voided) {
+            return registration.copy(onSiteConfirmedAtMillis = null, onSiteConfirmationVoidedAtMillis = atMillis)
+        }
+        val confirmed = when {
+            rules.creation && (was == null || was.playerProfileId == null) -> true
+            rules.checkIn && was != null && was.requiresOnSiteCheckIn && !registration.requiresOnSiteCheckIn -> true
+            rules.roundEnd && registration.key in roundPlayers &&
+                registration.lastPlayedAtMillis == atMillis && was?.lastPlayedAtMillis != atMillis &&
+                registration.playerProfileId != rules.roundEndExcludedProfileId -> true
+            else -> false
+        }
+        return if (confirmed) registration.copy(onSiteConfirmedAtMillis = atMillis) else registration
+    }
+    val updated = queues.mapValues { (_, queue) ->
+        queue.copy(playing = queue.playing.map(::noted), waiting = queue.waiting.map(::noted))
+    }
+    return if (updated == queues) this else copy(queues = updated)
+}
+
 internal fun QueueEngineState.withOwnSkippedTurnsOutsidePairs(): QueueEngineState {
     fun stale(registration: Registration) =
         registration.fixedPartnerKey == null && registration.skippedTurnsCarriedFromPartner != 0
@@ -573,6 +654,7 @@ object QueueEngine {
             state = settlePairedMachines(legacyApplied.state, action, state, context)
                 .withoutStalePassRecords()
                 .withOwnSkippedTurnsOutsidePairs()
+                .withPresenceConfirmations(state, action, context)
         )
         val resultState = applied.state
         if (resultState == state) {

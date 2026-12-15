@@ -5,6 +5,7 @@ import com.abcccc.maimaiqueue.phone.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,10 +21,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.abcccc.maimaiqueue.Separator
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -79,10 +82,21 @@ class RegistrationLogState {
         private set
     var error by mutableStateOf(false)
         private set
+    /** An entry opened from the list (P4: each row opens as in 操作日志); 返回 goes back to the list. */
+    var opened by mutableStateOf<OpenedLogEntry?>(null)
+    private var api: PlayerApi? = null
+    private var queueId: String? = null
+
+    fun open(event: LogEvent) {
+        opened = OpenedLogEntry(event, api, queueId)
+    }
 
     /** The website's loadRegistrationLogs: a server without the filter lists everything, so this registration's entries are kept. */
     suspend fun load(api: PlayerApi, queueId: String?, id: String, reset: Boolean) {
         if (loading) return
+        this.api = api
+        this.queueId = queueId
+        if (reset) opened = null
         if (registrationId != id) {
             registrationId = id
             logs = emptyList()
@@ -114,10 +128,16 @@ fun RegistrationLogContent(
     state: RegistrationLogState,
     displayId: String,
     machines: List<QueueMachine>,
+    /** The player's own registrations: their tiles are outlined in blue (P4). */
+    ownRegistrationIds: Set<String>,
     onRetry: () -> Unit,
     onMore: () -> Unit,
     onBack: () -> Unit
 ) {
+    state.opened?.let { entry ->
+        LogEntryContent(entry, machines, "返回") { state.opened = null }
+        return
+    }
     SheetTitle(displayId)
     SheetText(REGISTRATION_LOG_INTRO)
     when {
@@ -128,10 +148,22 @@ fun RegistrationLogContent(
         }
         state.logs.isEmpty() -> PageNote("这份登记还没有日志", centred = true, top = 18.dp)
         else -> {
-            RowGroup(top = 12.dp) {
-                state.logs.forEachIndexed { index, event ->
-                    if (index > 0) RowDivider()
-                    LogEntry(event, machines, mine = false)
+            // Usually one day, drawn as P4 without a heading; a log that runs over midnight is cut
+            // into days as 操作日志 is, since a row shows the time alone.
+            val now = remember(state.logs) { System.currentTimeMillis() }
+            val days = QueueSnapshot.groupLogRowsByDay(QueueSnapshot.nestLogEvents(state.logs), now)
+            days.forEachIndexed { dayIndex, (day, rows) ->
+                if (days.size > 1) LogDayHeading(day, top = if (dayIndex == 0) 12.dp else 14.dp)
+                // .lv.bd1 of the mockup: the sheet's list with a hairline frame and 12 corners.
+                Column(
+                    Modifier.padding(top = if (days.size > 1) 8.dp else 12.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)).border(1.dp, Separator, RoundedCornerShape(12.dp))
+                ) {
+                    rows.forEachIndexed { index, row ->
+                        LogListRow(logRowContent(row, machines, ownRegistrationIds, tag = false), divider = index > 0) {
+                            state.open(row.event)
+                        }
+                    }
                 }
             }
             if (state.cursor != null) TextLink(if (state.loading) "正在读取" else "查看更早的日志", onClick = onMore)
@@ -321,14 +353,28 @@ fun PassingSentence(view: QueueView, registration: QueueRegistration, tellsHowTo
     )
 }
 
-/** Q3 位置详情 (the website's position detail; no mockup). */
+/**
+ * What a position's sheet offers of 玩家操作现场队列 (P2–P4, P10) and where its buttons lead;
+ * [actions] null shows the sheet as before.
+ */
+class PositionOperationsCallbacks(
+    val actions: com.abcccc.maimaiqueue.player.PositionActions?,
+    val onScan: () -> Unit = {},
+    val onEndRound: () -> Unit = {},
+    val onRemove: () -> Unit = {},
+    val onCorrection: () -> Unit = {},
+    val onNoShow: () -> Unit = {}
+)
+
+/** Q3 位置详情 (the website's position detail), with the operations of the queue (P2–P4). */
 @Composable
 fun PositionDetailContent(
     view: QueueView,
     machine: QueueMachine,
     index: Int?,
     onRegistration: (QueueRegistration) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    operations: PositionOperationsCallbacks = PositionOperationsCallbacks(null)
 ) {
     val playing = index == null
     val position = index?.let { machine.waitingPositions.getOrNull(it) }
@@ -358,7 +404,9 @@ fun PositionDetailContent(
         if (registrations.any { it.onlineRegistrationPendingCheckIn }) add("包含待签到登记" to PillTone.ONLINE)
         if (preview != null) add("预计与“${preview.displayId}”共同游玩" to null)
     })
-    RowGroup(top = 14.dp) {
+    val actions = operations.actions
+    if (actions != null) PositionOperationsTop(actions, operations.onScan, operations.onEndRound, operations.onRemove)
+    RowGroup(top = if (actions != null) 10.dp else 14.dp) {
         registrations.forEachIndexed { rowIndex, registration ->
             if (rowIndex > 0) RowDivider()
             Row(
@@ -385,6 +433,7 @@ fun PositionDetailContent(
             }
         }
     }
+    if (actions != null) PositionOperationsBottom(actions, operations.onCorrection, operations.onNoShow)
     if (!playing) {
         val minutes = position!!.estimatedWaitMinutes
         if (QueueSnapshot.positionEstimateUncertain(minutes, registrations, machine, position.estimatedWaitUncertain, estimateState)) {
@@ -456,7 +505,9 @@ fun DetailSheetView(
     onLoadLog: (registrationId: String, reset: Boolean) -> Unit,
     onOpen: (DetailSheet?) -> Unit,
     /** The player's own registration was chosen in Q3: its menu opens instead. */
-    onOwn: () -> Unit = {}
+    onOwn: () -> Unit = {},
+    /** What a position's sheet offers of 玩家操作现场队列, for [DetailSheet.Position]. */
+    positionOperations: (QueueMachine, Int?) -> PositionOperationsCallbacks = { _, _ -> PositionOperationsCallbacks(null) }
 ) {
     AppSheet(onDismiss = { onOpen(null) }) {
         when (sheet) {
@@ -468,7 +519,7 @@ fun DetailSheetView(
                         id == view.resolution.location?.registration?.registrationId -> onOwn()
                         else -> onOpen(DetailSheet.Registration(id))
                     }
-                }, onClose = { onOpen(null) })
+                }, onClose = { onOpen(null) }, operations = positionOperations(machine, sheet.index))
             } ?: SheetTextButton("关闭") { onOpen(null) }
             is DetailSheet.Machine -> view.machines.firstOrNull { it.id == sheet.machineId }?.let { machine ->
                 MachineDetailContent(view, machine) { onOpen(null) }
@@ -492,6 +543,7 @@ fun DetailSheetView(
                 log,
                 sheet.displayId,
                 view.machines,
+                view.ownRegistrationIds,
                 onRetry = { onLoadLog(sheet.registrationId, true) },
                 onMore = { onLoadLog(sheet.registrationId, false) },
                 onBack = { onOpen(DetailSheet.Registration(sheet.registrationId)) }

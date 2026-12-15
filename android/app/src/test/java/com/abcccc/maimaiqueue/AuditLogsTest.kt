@@ -28,7 +28,7 @@ class AuditLogsTest {
             earliestArrangementClockTime = "14:32",
             timestampMillis = 5_000L
         )
-        assertEquals("登记可能自动转至 机台 B", entry.title)
+        assertEquals("可能自动转至 机台 B", entry.title)
         assertEquals(
             "机台 B 预计能够更早安排“小明”游玩，其等待顺序中已显示预览。" +
                 "最早 14:32 之后，这份登记可能由机台 A 自动转至 机台 B，请合理安排时间。" +
@@ -49,7 +49,7 @@ class AuditLogsTest {
         val waiting = registration(9, "小明")
         val ticked = waiting.copy(alsoQueuesAtPairedMachine = true, skipsPairedMachineThisRound = true)
         val turnedOn = queueLog(MachineQueue(waiting = listOf(waiting)), MachineQueue(waiting = listOf(ticked)))!!
-        assertEquals("机台 A：两台机台之间的安排已更改", turnedOn.title)
+        assertEquals("更改两台机台之间的安排", turnedOn.title)
         assertEquals("“小明”已允许系统在两台机台之间安排登记，游玩一轮之后开始安排。", turnedOn.detail)
         assertEquals(listOf(9), turnedOn.affectedRegistrationKeys)
 
@@ -107,7 +107,7 @@ class AuditLogsTest {
             destinationMachineLabel = "机台 B",
             registrations = listOf(registration(9, "小明"))
         )!!
-        assertEquals("登记已自动转至 机台 B", entry.title)
+        assertEquals("自动转至 机台 B", entry.title)
         assertEquals(
             setOf(
                 PublicQueueNotificationCategory.QUEUE_CHANGES,
@@ -133,7 +133,7 @@ class AuditLogsTest {
             arrangedMachineLabel = "机台 B",
             registrations = listOf(registration(9, "小明"))
         )!!
-        assertEquals("登记已回到 机台 A", entry.title)
+        assertEquals("回到 机台 A", entry.title)
         assertEquals(
             "“小明”自动转至 机台 B 后未到场，已回到 机台 A 原来的等待顺序，" +
                 "未到场记录不会增加。已取消系统在 机台 A 和 机台 B 之间的安排，" +
@@ -228,7 +228,7 @@ class AuditLogsTest {
             after = MachineQueue(playing = listOf(added), playingStartedAtMillis = 500L)
         )!!
 
-        assertEquals("机台 A：登记已创建", log.title)
+        assertEquals("创建登记", log.title)
         assertTrue(log.detail.contains("“小明”的登记已创建"))
         assertEquals(1_000L, log.timestampMillis)
     }
@@ -280,7 +280,7 @@ class AuditLogsTest {
             )
         )
 
-        assertEquals("左侧·机台 A：固定组合已修改", log.title)
+        assertEquals("更改固定组合", log.title)
         assertTrue(log.detail.contains("“小雨”的本次游玩偏好已改为“与朋友共同游玩”"))
         assertTrue(log.detail.contains("“青空”的本次游玩偏好已改为“与朋友共同游玩”"))
         assertFalse(log.detail.contains("允许他人加入"))
@@ -295,7 +295,7 @@ class AuditLogsTest {
             after = MachineQueue(waiting = listOf(changed))
         )!!
 
-        assertEquals("机台 A：未到场状态已更新", log.title)
+        assertEquals("记录未到场", log.title)
         assertTrue(log.detail.contains("“玩家”已记录第 1 次未到场"))
     }
 
@@ -328,9 +328,9 @@ class AuditLogsTest {
             publicEventTypeOverride = PublicQueueEventType.NO_SHOW_REMOVED
         )!!
 
-        assertEquals("机台 A：未到场，已暂缓一次", deferredLog.title)
-        assertEquals("机台 A：未到场，已移至队尾", movedLog.title)
-        assertEquals("机台 A：未到场，已移除登记", removedLog.title)
+        assertEquals("记录未到场并暂缓一次", deferredLog.title)
+        assertEquals("记录未到场并移至队尾", movedLog.title)
+        assertEquals("记录未到场并移除登记", removedLog.title)
         assertTrue(removedLog.detail.contains("“未到场玩家”本次未到场，登记已移除"))
     }
 
@@ -359,7 +359,7 @@ class AuditLogsTest {
             it.publicEventType == PublicQueueEventType.PLAYING_CHANGED
         }
         val clearedLog = logs.single {
-            it.title.endsWith("未到场记录已清除")
+            it.title.endsWith("自动清除未到场记录")
         }
 
         assertEquals(
@@ -428,7 +428,7 @@ class AuditLogsTest {
             )
         )
 
-        assertEquals("登记已转至 右侧·机台 B", log.title)
+        assertEquals("转至 右侧·机台 B", log.title)
         assertEquals(PublicQueueEventType.REGISTRATION_UPDATED, log.publicEventType)
         assertEquals(listOf(1, 2), log.affectedRegistrationKeys)
         assertTrue(log.detail.contains("从 左侧·机台 A 转至 右侧·机台 B"))
@@ -517,7 +517,7 @@ class AuditLogsTest {
         assertTrue(removedLog.detail.contains("第 4 次轮到"))
         assertTrue(removedLog.detail.contains("已自动移除"))
         assertEquals(PublicQueueEventType.TEMPORARY_AWAY_EXPIRED, removedLog.publicEventType)
-        assertEquals("机台 A：暂时离开已达轮空上限", removedLog.title)
+        assertEquals("自动移除登记", removedLog.title)
     }
 
     @Test
@@ -533,7 +533,7 @@ class AuditLogsTest {
         )!!
 
         assertEquals(PublicQueueEventType.REGISTRATION_REMOVED, log.publicEventType)
-        assertEquals("机台 A：登记已移除", log.title)
+        assertEquals("移除登记", log.title)
         assertTrue(log.detail.contains("“主动退出玩家”的登记已移除"))
         assertFalse(log.detail.contains("第 4 次轮到"))
         assertFalse(log.detail.contains("自动退出"))
@@ -557,10 +557,10 @@ class AuditLogsTest {
             publicEventTypeOverride = PublicQueueEventType.ONLINE_CHECK_IN_MISSED
         )!!
 
-        assertEquals("机台 A：线上登记签到超时", timeoutLog.title)
+        assertEquals("自动移除登记", timeoutLog.title)
         assertTrue(timeoutLog.detail.contains("本次 45 分钟签到时限内完成现场签到"))
         assertFalse(timeoutLog.detail.contains("创建线上登记后"))
-        assertEquals("机台 A：未签到登记已自动移除", missedLog.title)
+        assertEquals("自动移除登记", missedLog.title)
         assertTrue(missedLog.detail.contains("“线上玩家”再次轮到进入游玩位置时仍未完成现场签到"))
         assertTrue(missedLog.detail.contains("“本轮玩家”的登记已移除"))
         assertFalse(missedLog.detail.contains("“本轮玩家”再次轮到进入游玩位置时"))
@@ -619,7 +619,7 @@ class AuditLogsTest {
             after = MachineQueue(waiting = listOf(claimed))
         )!!
 
-        assertEquals("机台 A：登记已认领", log.title)
+        assertEquals("认领登记", log.title)
         assertTrue(log.detail.contains("“临时昵称”的昵称已改为“资料昵称”"))
         assertTrue(log.detail.contains("“资料昵称”已认领登记"))
     }
@@ -638,7 +638,7 @@ class AuditLogsTest {
             after = MachineQueue(waiting = listOf(changed))
         )!!
 
-        assertEquals("机台 A：登记资料已更新", log.title)
+        assertEquals("修改登记资料", log.title)
         assertTrue(log.detail.contains("性别已修改"))
     }
 
@@ -670,7 +670,8 @@ class AuditLogsTest {
             titleOverride = "机台 A 的等待顺序已调整"
         )!!
 
-        assertEquals("机台 A 的等待顺序已调整", log.title)
+        // Titles name no machine (log visualisation 决定 4): an old override loses it.
+        assertEquals("调整等待顺序", log.title)
         assertTrue(log.detail.contains("等待顺序已调整"))
     }
 
@@ -696,9 +697,9 @@ class AuditLogsTest {
             timestampMillis = 300L
         )
 
-        assertEquals("玩家资料已创建", createdLog.title)
+        assertEquals("创建玩家资料", createdLog.title)
         assertTrue(createdLog.detail.contains("“小红”"))
-        assertEquals("玩家资料已修改", editedLog.title)
+        assertEquals("修改玩家资料", editedLog.title)
         assertTrue(editedLog.detail.contains("昵称由“小红”改为“小虹”"))
         assertTrue(editedLog.detail.contains("默认游玩偏好改为允许他人加入"))
         assertTrue(editedLog.detail.contains("QQ 号已更新"))
@@ -742,13 +743,16 @@ class AuditLogsTest {
         val pendingLog = logs.single { it.publicEventType == PublicQueueEventType.ONLINE_CHECK_IN_MISSED }
         val awayLog = logs.single { it.publicEventType == PublicQueueEventType.TEMPORARY_AWAY_EXPIRED }
         val deferredLog = logs.single {
-            it.title.endsWith("暂缓一次已完成")
+            it.title.endsWith("自动解除暂缓一次")
         }
         assertEquals(listOf(pending.key), pendingLog.affectedRegistrationKeys)
         assertEquals(listOf(away.key), awayLog.affectedRegistrationKeys)
         assertEquals(listOf(deferred.key), deferredLog.affectedRegistrationKeys)
-        assertFalse(awayLog.title.contains("未签到"))
-        assertFalse(pendingLog.title.contains("暂时离开"))
+        // 1.4.0: both are “自动移除登记”; the sentence tells them apart.
+        assertEquals("自动移除登记", awayLog.title)
+        assertEquals("自动移除登记", pendingLog.title)
+        assertFalse(awayLog.detail, awayLog.detail.contains("未签到"))
+        assertFalse(pendingLog.detail, pendingLog.detail.contains("暂时离开"))
     }
 
     @Test
@@ -770,7 +774,7 @@ class AuditLogsTest {
             semanticAction = QueueAction.FinishRound("A")
         )
 
-        val skipped = logs.single { it.title.endsWith("未签到，已轮空一次") }
+        val skipped = logs.single { it.title.endsWith("自动轮空一次") }
         assertEquals(PublicQueueEventType.ABSENCE_CHANGED, skipped.publicEventType)
         assertEquals(listOf(pending.key), skipped.affectedRegistrationKeys)
         assertEquals(setOf(PublicQueueNotificationCategory.ONLINE_CHECK_IN), skipped.notificationCategories)
@@ -819,7 +823,7 @@ class AuditLogsTest {
             semanticAction = action
         ).single { it.publicEventType == PublicQueueEventType.NO_SHOW_DEFERRED }
 
-        assertEquals("机台 A：未到场，本次机会已跳过", noShowLog.title)
+        assertEquals("未到场，本次机会已跳过", noShowLog.title)
         assertTrue(noShowLog.detail.contains("本次机会已跳过"))
         assertTrue(noShowLog.detail.contains("暂缓状态已自动解除"))
     }
@@ -944,11 +948,11 @@ class AuditLogsTest {
         }
 
         val left = logsFor(QueueAction.LeaveQueue("A", 2)).single()
-        assertEquals("机台 A：登记已退出排队", left.title)
+        assertEquals("退出排队", left.title)
         assertTrue(left.detail, left.detail.contains("“小雨”已退出排队"))
 
         val removed = logsFor(QueueAction.RemoveRegistrations("A", setOf(2))).single()
-        assertEquals("机台 A：登记已移除", removed.title)
+        assertEquals("移除登记", removed.title)
         assertTrue(removed.detail, removed.detail.contains("“小雨”的登记已移除"))
     }
 
@@ -1017,7 +1021,7 @@ class AuditLogsTest {
             semanticAction = QueueAction.CancelDeferOneRound("A", 2)
         )
         assertEquals(1, cancelled.size)
-        assertFalse(cancelled.single().title, cancelled.single().title.contains("暂缓一次已完成"))
+        assertFalse(cancelled.single().title, cancelled.single().title.contains("自动解除暂缓一次"))
         assertFalse(cancelled.single().detail, cancelled.single().detail.contains("已跳过本次机会"))
     }
 

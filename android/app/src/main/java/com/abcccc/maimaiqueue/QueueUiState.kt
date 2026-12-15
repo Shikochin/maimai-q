@@ -309,7 +309,11 @@ internal data class QueueUndoAction(
     val otherMachineQueues: Map<MachineId, Pair<MachineQueue, MachineQueue>> = emptyMap(),
     /** The orders shared across paired machines before the action, by machine name. */
     val beforePairedOrders: Map<String, List<Int>>? = null,
-    val beforePairedArrangements: Map<Int, PairedArrangementRecord>? = null
+    val beforePairedArrangements: Map<Int, PairedArrangementRecord>? = null,
+    /** How long 撤销本次操作 is offered: 30 s for a player's remote operation (plan 4.5). */
+    val undoMillis: Long = HOME_UNDO_FEEDBACK_MILLIS,
+    /** A player did it from a phone or a computer: the banner's circle holds a phone (plan 5.3). */
+    val fromPlayerDevice: Boolean = false
 )
 
 /** A play preference chosen in 更改游玩偏好 for one of a fixed pair; applied once confirmed. */

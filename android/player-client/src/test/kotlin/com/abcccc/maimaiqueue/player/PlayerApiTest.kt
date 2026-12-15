@@ -68,6 +68,83 @@ class PlayerApiTest {
     }
 
     @Test
+    fun aProfileWithoutAnAccountIsKeptWithItsOwnToken() {
+        // 在此设备上记住这份资料 (1.4.0).
+        val exchanges = mutableListOf<Exchange>()
+        val kept = JSONObject().put("ok", true).put("profile", account.getJSONObject("profile")).put("venue", account.getJSONObject("venue"))
+            .put("memory_expires_at", 1_800_000_000L)
+        val memory = api(201, JSONObject(kept.toString()).put("memory_token", "memory-1"), token = null, exchanges = exchanges)
+            .rememberProfile("12345678")
+        val sent = exchanges.single()
+        assertEquals("POST", sent.request.method)
+        assertEquals("https://venue.example/api/player-profile-memory", sent.request.url)
+        assertEquals("MOBILE", sent.body!!.getString("client"))
+        assertEquals("memory-1", memory.token)
+        assertEquals("北川", memory.kept.profile.nickname)
+        assertEquals(1_800_000_000L, memory.kept.expiresAtSeconds)
+        assertEquals("示例机厅", memory.kept.venue.name)
+        // An older server's answer has no token: the app cannot keep the profile.
+        try {
+            api(201, kept, token = null).rememberProfile("12345678")
+            fail("a memory without a token is refused")
+        } catch (error: PlayerApiException) {
+            assertEquals(PlayerApi.SERVER_TOO_OLD_TO_REMEMBER, error.message)
+        }
+    }
+
+    @Test
+    fun aKeptProfileReadsItsOwnInterfacesWithItsToken() {
+        val exchanges = mutableListOf<Exchange>()
+        val queue = api(200, JSONObject().put("ok", true).put("registrations", JSONArray()), token = "memory-1", exchanges = exchanges)
+        queue.readKeptQueue()
+        queue.readKeptStatus("v-3", 41L)
+        queue.forgetProfile()
+        assertEquals(
+            listOf(
+                "GET https://venue.example/api/player-profile-memory/queue",
+                "GET https://venue.example/api/player-profile-memory/status?since=v-3&after_event=41",
+                "DELETE https://venue.example/api/player-profile-memory"
+            ),
+            exchanges.map { "${it.request.method} ${it.request.url}" }
+        )
+        assertTrue(exchanges.all { it.request.headers["Authorization"] == "Bearer memory-1" })
+    }
+
+    @Test
+    fun anEndedMemoryCarriesItsReason() {
+        try {
+            api(
+                401,
+                JSONObject().put("ok", false).put("code", "PROFILE_MEMORY_ENDED").put("reason", "BOUND")
+                    .put("error", "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。"),
+                token = "memory-1"
+            ).readKeptProfile()
+            fail("an ended memory is refused")
+        } catch (error: PlayerApiException) {
+            assertEquals(401, error.status)
+            assertEquals(PlayerApi.PROFILE_MEMORY_ENDED, error.code)
+            assertEquals("BOUND", error.reason)
+        }
+    }
+
+    @Test
+    fun theLookupOffersToKeepAProfileWithItsCard() {
+        val lookup = api(
+            200,
+            JSONObject().put("ok", true).put("bound", false).put("state", "PROFILE").put("can_remember", true)
+                .put("profile", JSONObject().put("nickname", "北川").put("public_player_id", "384021").put("avatar_url", JSONObject.NULL)),
+            token = null
+        ).loginLookupResult("12345678")
+        assertTrue(lookup.canRemember)
+        assertEquals(LookupProfile("北川", "384021", null), lookup.profile)
+        // An older server says neither.
+        val older = api(200, JSONObject().put("ok", true).put("bound", false).put("state", "PROFILE"), token = null)
+            .loginLookupResult("12345678")
+        assertFalse(older.canRemember)
+        assertNull(older.profile)
+    }
+
+    @Test
     fun anOlderServerThatOnlySetsCookiesCannotSignTheAppIn() {
         try {
             api(200, JSONObject().put("ok", true).put("account", account).put("csrf_token", "c")).login("12345678", "p")

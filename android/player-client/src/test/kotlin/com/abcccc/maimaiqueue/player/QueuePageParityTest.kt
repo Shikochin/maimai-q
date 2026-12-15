@@ -282,6 +282,17 @@ class QueuePageParityTest {
         "snapshot.normalizeRegistration" -> registrationJson(QueueSnapshot.normalizeRegistration(a.value("source"), a.getInt("index")))
         "snapshot.normalizePosition" -> positionJson(QueueSnapshot.normalizePosition(a.value("source"), a.getInt("index")))
         "snapshot.normalizeLogEvent" -> logEventJson(QueueSnapshot.normalizeLogEvent(a.obj("source")))
+        "snapshot.normalizeLogLayout" -> QueueSnapshot.normalizeLogLayout(a.value("source"))?.let(::logLayoutJson)
+        "snapshot.nestLogEvents" -> JSONArray(
+            QueueSnapshot.nestLogEvents(
+                a.value("events").asArray()!!.items().map { normalizedLogEvent(it as JSONObject) }
+            ).map { row -> json("event" to logEventJson(row.event), "outcomes" to JSONArray(row.outcomes.map(::logEventJson))) }
+        )
+        "snapshot.logOperationIcon" -> QueueSnapshot.logOperationIcon(a.string("operation"))
+        "snapshot.logDayLabel" -> QueueSnapshot.logDayLabel(a.long("value"), now, zone)
+        "snapshot.logClockText" -> QueueSnapshot.logClockText(a.long("value"), zone)
+        "snapshot.logEntryTimeText" -> QueueSnapshot.logEntryTimeText(a.long("value"), now, zone)
+        "snapshot.logEntryDetailKind" -> QueueSnapshot.logEntryDetailKind(normalizedLogEvent(a.obj("event")!!))
         "snapshot.stopReasonLabel" -> QueueSnapshot.stopReasonLabel(a.string("reason"), a.string("detail"))
         "snapshot.registrationTimeText" -> QueueSnapshot.registrationTimeText(a.long("value"), "尚无记录", now, zone)
         "snapshot.positionEstimateText" -> {
@@ -475,7 +486,48 @@ class QueuePageParityTest {
         "title" to event.title,
         "detail" to event.detail,
         "operationSource" to event.operationSource,
-        "registrationIds" to JSONArray(event.registrationIds)
+        "registrationIds" to JSONArray(event.registrationIds),
+        "operation" to event.operation,
+        "parentEventId" to event.parentEventId,
+        "subjects" to JSONArray(event.subjects.map { subject ->
+            json(
+                "registrationIds" to JSONArray(subject.registrationIds),
+                "names" to JSONArray(subject.names),
+                "outcome" to subject.outcome
+            )
+        }),
+        "hasLayout" to event.hasLayout,
+        "operationGroup" to event.operationGroup
+    )
+
+    /** A log event the website has normalized already (camelCase), read back. */
+    private fun normalizedLogEvent(source: JSONObject): LogEvent =
+        QueueSnapshot.normalizeLogEvent(JSONObject(source.toString()).put("registration_ids", source.opt("registrationIds")))
+
+    private fun logLayoutJson(layout: LogLayout) = json(
+        "machines" to JSONArray(layout.machines.map { machine ->
+            json(
+                "machineId" to machine.machineId,
+                "name" to machine.name,
+                "positions" to JSONArray(machine.positions.map { position ->
+                    json(
+                        "label" to position.label,
+                        "playing" to position.playing,
+                        "departed" to position.departed,
+                        "previous" to position.previous,
+                        "tiles" to JSONArray(position.tiles.map { tile ->
+                            json(
+                                "registrationId" to tile.registrationId,
+                                "name" to tile.name,
+                                "state" to tile.state,
+                                "tone" to tile.tone,
+                                "involved" to tile.involved
+                            )
+                        })
+                    )
+                })
+            )
+        })
     )
 
     private fun waitJson(wait: WaitEstimate) =

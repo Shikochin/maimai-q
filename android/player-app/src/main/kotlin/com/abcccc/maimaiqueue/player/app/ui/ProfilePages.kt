@@ -73,7 +73,12 @@ fun ProfilePageScreen(
     remindersError: String,
     notificationsAllowed: Boolean,
     backgroundAllowed: Boolean,
-    callbacks: ProfilePageCallbacks
+    callbacks: ProfilePageCallbacks,
+    /**
+     * The profile is kept on this phone without an account (1.4.0): its notification settings are
+     * shown, not changed, and the page carries this phone's own switch, which A4 has no row for.
+     */
+    profileKept: Boolean = false
 ) {
     val save: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         BarButton(if (state.saving) "正在保存" else "保存玩家资料", onClick = callbacks.onSave, enabled = !state.saving)
@@ -164,12 +169,20 @@ fun ProfilePageScreen(
             onBack = callbacks.onBack
         ) {
             val settings = profile?.notifications ?: NotificationSettings(enabled = false)
-            RowGroup(top = 14.dp) {
-                SwitchRow("接收排队通知", NOTIFICATIONS_OFF_LINE, settings.enabled) { callbacks.onNotification(mapOf("notification_enabled" to it)) }
+            if (profileKept) {
+                RowGroup(top = 14.dp) {
+                    SwitchRow("排队期间在这台手机上提醒", remindersError.ifEmpty { "在现场终端创建的登记，打开一次移动端后开始提醒。" }, remindersEnabled, errorText = remindersError.isNotEmpty()) {
+                        callbacks.onReminders(it)
+                    }
+                }
+            }
+            RowGroup(top = if (profileKept) 10.dp else 14.dp) {
+                SwitchRow("接收排队通知", NOTIFICATIONS_OFF_LINE, settings.enabled, enabled = !profileKept) { callbacks.onNotification(mapOf("notification_enabled" to it)) }
             }
             RowGroup {
-                NotificationKindRows(settings) { kind, on -> callbacks.onNotification(settings.fieldsOf(kind).associateWith { on }) }
+                NotificationKindRows(settings, enabled = !profileKept) { kind, on -> callbacks.onNotification(settings.fieldsOf(kind).associateWith { on }) }
             }
+            if (profileKept) PageNote(KEPT_NOTIFICATIONS_NOTE)
             if (notificationsError.isNotEmpty()) FieldHelp(notificationsError, error = true)
         }
         // P5

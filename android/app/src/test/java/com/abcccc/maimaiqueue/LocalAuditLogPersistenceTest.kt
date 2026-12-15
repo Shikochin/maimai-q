@@ -13,7 +13,7 @@ class LocalAuditLogPersistenceTest {
             id = "event-1",
             timestampMillis = 1_000L,
             category = AuditLogCategory.MACHINE_A,
-            title = "机台 A · 游玩位置已更新",
+            title = "进入游玩位置",
             detail = "测试。",
             source = AuditLogSource.SYSTEM_AUTOMATIC,
             queueId = "queue-1",

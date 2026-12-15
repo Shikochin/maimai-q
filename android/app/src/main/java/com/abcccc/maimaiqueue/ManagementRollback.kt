@@ -1,5 +1,11 @@
 package com.abcccc.maimaiqueue
 
+import androidx.compose.ui.text.withLink
+import com.abcccc.maimaiqueue.phone.LogDiagramMachine
+import com.abcccc.maimaiqueue.phone.LogDiagramMachineView
+import com.abcccc.maimaiqueue.phone.LogDiagramMessage
+import com.abcccc.maimaiqueue.phone.LogOldEntryNote
+import com.abcccc.maimaiqueue.phone.SectionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +21,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +72,9 @@ internal class ManagementRollbackFlow(private val abandon: (String) -> Unit = {}
     /** The operations after [entry] in the log; null where the list cannot tell. */
     var after by mutableStateOf<Int?>(null)
         private set
+    /** Whether the queue can be rolled back to [entry] (R1's rule); any entry opens (log visualisation, M3). */
+    var rollbackable by mutableStateOf(false)
+        private set
     var reading by mutableStateOf(false)
     var preview by mutableStateOf<ManagementRollbackPreview?>(null)
     var job: Job? = null
@@ -81,10 +92,11 @@ internal class ManagementRollbackFlow(private val abandon: (String) -> Unit = {}
 
     fun isCurrent(token: Int): Boolean = token == readToken
 
-    fun open(entry: ManagementLogEntry, after: Int?) {
+    fun open(entry: ManagementLogEntry, after: Int?, rollbackable: Boolean = true) {
         close()
         this.entry = entry
         this.after = after
+        this.rollbackable = rollbackable
     }
 
     fun close() {
@@ -97,6 +109,7 @@ internal class ManagementRollbackFlow(private val abandon: (String) -> Unit = {}
         preview = null
         entry = null
         after = null
+        rollbackable = false
     }
 }
 
@@ -137,35 +150,145 @@ internal fun ManagementRollbackSheets(
     val supported = overview?.capabilities?.queueRollback == true
     val after = flow.after
     AppSheet(onDismiss = { flow.close() }) {
-        SheetTitle(entry.title)
-        Text(
-            joinDetail(
-                managementClock(entry.occurredAtMillis),
-                entry.machineName.orEmpty(),
-                managementLogSourceWord(entry.operationSource)
-            ),
-            color = SecondaryText,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.padding(top = 3.dp)
-        )
-        if (entry.detail.isNotBlank()) {
-            Text(
-                entry.detail,
-                color = SecondaryText,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                modifier = Modifier.padding(top = 10.dp)
-            )
+        ManagementLogEntryBody(state, entry) { profileId ->
+            flow.close()
+            state.open(ManagementPage.Profile(profileId))
         }
-        // Grey with the reason in the panel's sentence (R2′), as the approved mockup draws it.
-        val readable = supported && online && after != 0 && overview != null && !state.isPending(ROLLBACK_KEY)
-        ManagementQueuePanel("回溯排队状态", managementRollbackSentence(supported, online, after), top = 14.dp) {
-            RollbackPanelButton(reading = flow.reading, enabled = readable) {
-                if (overview != null && !flow.reading) readPreview(state, flow, scope, overview.queueId, entry)
+        if (flow.rollbackable) {
+            // Grey with the reason in the panel's sentence (R2′), as the approved mockup draws it.
+            val readable = supported && online && after != 0 && overview != null && !state.isPending(ROLLBACK_KEY)
+            ManagementQueuePanel("回溯排队状态", managementRollbackSentence(supported, online, after), top = 14.dp) {
+                RollbackPanelButton(reading = flow.reading, enabled = readable) {
+                    if (overview != null && !flow.reading) readPreview(state, flow, scope, overview.queueId, entry)
+                }
+            }
+        } else if (managementLogEntryIsQueueEvent(entry)) {
+            // M3: an entry the queue cannot go back to opens too, its panel grey with why. The
+            // terminal's own records (settings, profiles) are no operations on the queue: no panel.
+            ManagementQueuePanel(
+                "回溯排队状态",
+                managementRollbackBlockedSentence(supported, entry, overview),
+                top = 14.dp
+            ) {
+                RollbackPanelButton(reading = false, enabled = false) {}
             }
         }
         SheetTextButton("关闭") { flow.close() }
+    }
+}
+
+/**
+ * Why the queue cannot go back to [entry] (M3), as the web management console says it: a
+ * terminal without rollback; registration not open now (closing clears the saved states, so every
+ * entry of the queue just closed would say “not saved” otherwise); an entry of this opening of
+ * registration the terminal kept no state of (已开始新的队列, past the 500 it keeps, or from before
+ * an update); otherwise one from before this opening, as every opening starts a new queue id (an
+ * entry without a queue id too).
+ */
+internal fun managementRollbackBlockedSentence(supported: Boolean, entry: ManagementLogEntry, overview: ManagementOverview?): String = when {
+    !supported -> MANAGEMENT_TERMINAL_NOT_UPDATED
+    overview != null && !overview.registrationOpen -> ROLLBACK_REGISTRATION_CLOSED
+    entry.queueId != null && entry.queueId == overview?.queueId -> ROLLBACK_STATE_NOT_SAVED
+    else -> "只能回溯到本次开启登记排队之后的操作。"
+}
+
+
+/**
+ * The top of an opened entry (M2, M3; a registration's 查看日志): the title with its operation's
+ * icon, 今天 22:41·机台·来源, the whole sentence, then 这项操作刚完成时, read from the server once,
+ * or for an entry of an older terminal why there is none.
+ */
+@Composable
+internal fun ManagementLogEntryBody(
+    state: ManagementState,
+    entry: ManagementLogEntry,
+    /** Opens the profile of the player who did it (M4); the caller closes its sheet first. */
+    onOpenActor: ((String) -> Unit)? = null
+) {
+    val kind = managementLogDetailKind(entry)
+    var layout by remember(entry.cursor, entry.eventId) { mutableStateOf<List<LogDiagramMachine>?>(null) }
+    var loading by remember(entry.cursor, entry.eventId) { mutableStateOf(kind == "LAYOUT") }
+    var failed by remember(entry.cursor, entry.eventId) { mutableStateOf(false) }
+    LaunchedEffect(entry.cursor, entry.eventId) {
+        if (kind != "LAYOUT" || entry.eventId.isBlank()) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        failed = false
+        try {
+            layout = state.api().fetchLogLayout(entry.eventId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        } finally {
+            loading = false
+        }
+    }
+    SheetTitle(entry.title, managementLogIcon(entry))
+    Text(
+        listOfNotNull(
+            entry.occurredAtMillis.takeIf { it > 0L }?.let {
+                auditLogEntryTimeText(it, System.currentTimeMillis(), MANAGEMENT_VENUE_ZONE)
+            },
+            managementLogMachine(entry),
+            managementLogSourceWord(entry.operationSource)
+        ).joinToString("·"),
+        color = SecondaryText,
+        fontSize = 14.sp,
+        lineHeight = (17f / 0.86f).sp,
+        modifier = Modifier.padding(top = 3.dp)
+    )
+    // 玩家操作现场队列 (1.4.0, M4): the nickname in “由“北川”操作。” opens that player's profile,
+    // where the server names who did it and the profile is still in the library.
+    val actor = managementLogActorParts(entry)?.takeIf {
+        onOpenActor != null && state.overview?.profiles?.any { it.id == entry.actorProfileId } == true
+    }
+    if (actor != null && onOpenActor != null) {
+        val profileId = entry.actorProfileId.orEmpty()
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(actor.first)
+                withLink(
+                    androidx.compose.ui.text.LinkAnnotation.Clickable(
+                        "actor",
+                        androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = SystemBlue))
+                    ) { onOpenActor(profileId) }
+                ) { append(actor.second) }
+                append(actor.third)
+            },
+            color = SecondaryText,
+            fontSize = 14.sp,
+            lineHeight = (18f / 0.86f).sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    } else if (entry.detail.isNotBlank()) {
+        Text(
+            entry.detail,
+            color = SecondaryText,
+            fontSize = 14.sp,
+            lineHeight = (18f / 0.86f).sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+    val shown = layout
+    when (kind) {
+        "LAYOUT" -> when {
+            loading -> {
+                SectionLabel("这项操作刚完成时", top = 14.dp)
+                LogDiagramMessage("正在读取")
+            }
+            failed -> {
+                SectionLabel("这项操作刚完成时", top = 14.dp)
+                LogDiagramMessage("暂时无法读取这项操作刚完成时的排队情况。请稍后重新打开这一项。")
+            }
+            shown != null -> {
+                SectionLabel("这项操作刚完成时", top = 14.dp)
+                shown.forEach { LogDiagramMachineView(it) }
+            }
+        }
+        "OLD" -> LogOldEntryNote()
     }
 }
 

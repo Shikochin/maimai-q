@@ -1,0 +1,772 @@
+[
+ {
+  "title": "登记已创建",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "创建登记",
+  "operation": "REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "左侧·机台 A：登记已创建",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "创建登记",
+  "operation": "REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "机台 B：批量登记已创建",
+  "machine_name": null,
+  "kind": null,
+  "shown": "批量创建临时登记",
+  "operation": "REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "线上登记已创建",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "创建线上登记",
+  "operation": "ONLINE_REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "线上登记已完成签到",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "签到",
+  "operation": "CHECK_IN",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "登记已退出排队",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "退出排队",
+  "operation": "LEAVE_QUEUE",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "登记已移除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "移除登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "本轮登记已移除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "移除本轮登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "未签到登记已自动移除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动移除登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "线上登记签到超时",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动移除登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "已达轮空上限，登记已移除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动移除登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "暂时离开已达轮空上限",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动移除登记",
+  "operation": "REMOVE_REGISTRATION",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "本轮已结束",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "结束本轮",
+  "operation": "END_ROUND",
+  "group": "PLAYING"
+ },
+ {
+  "title": "左侧·机台 A 的本轮已结束",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "结束本轮",
+  "operation": "END_ROUND",
+  "group": "PLAYING"
+ },
+ {
+  "title": "机台 A 的本轮已结束",
+  "machine_name": null,
+  "kind": null,
+  "shown": "结束本轮",
+  "operation": "END_ROUND",
+  "group": "PLAYING"
+ },
+ {
+  "title": "游玩位置已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "进入游玩位置",
+  "operation": "ENTER_PLAYING",
+  "group": "PLAYING"
+ },
+ {
+  "title": "游玩登记已撤回至等待顺序",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤回至等待顺序",
+  "operation": "RETURN_TO_WAITING",
+  "group": "PLAYING"
+ },
+ {
+  "title": "等待登记已补入至游玩位置",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "补入至游玩位置",
+  "operation": "MOVE_INTO_PLAYING",
+  "group": "PLAYING"
+ },
+ {
+  "title": "指定等待位置已进入游玩位置",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "推进至指定等待位置",
+  "operation": "ADVANCE_TO_POSITION",
+  "group": "PLAYING"
+ },
+ {
+  "title": "游玩位置 A 已校正",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "推进至指定等待位置",
+  "operation": "ADVANCE_TO_POSITION",
+  "group": "PLAYING"
+ },
+ {
+  "title": "本轮计时已重置",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始本轮计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "待签到计时已重新开始",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始待签到计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "机台全部计时已重新开始",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始机台全部计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "登记将暂缓一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "暂缓一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "登记将轮空一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "轮空一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "登记已设为暂时离开",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "暂时离开",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "暂缓一次已取消",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "取消暂缓一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "轮空一次已取消",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "取消轮空一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "暂时离开已取消",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "取消暂时离开",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "轮空一次，已轮空 2 次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动轮空一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "暂时离开，已轮空 1 次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动轮空一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未签到，已轮空一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动轮空一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "暂缓一次已完成",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动解除暂缓一次",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "暂缓一次、轮空一次或暂时离开状态已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改延后游玩",
+  "operation": "POSTPONE",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场，已暂缓一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并暂缓一次",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "右侧·机台 B：未到场，已移至队尾",
+  "machine_name": "右侧·机台 B",
+  "kind": null,
+  "shown": "记录未到场并移至队尾",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场，已移除登记",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并移除登记",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场，登记已移除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并移除登记",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场处理已完成",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场状态已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场记录已清除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动清除未到场记录",
+  "operation": "OTHER",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "登记已转至 右侧·机台 B",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "转至 右侧·机台 B",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "多份登记已转至 右侧·机台 B",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "转至 右侧·机台 B",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记已转至其他机台",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "转至其他机台",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记已自动转至 右侧·机台 B",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "自动转至 右侧·机台 B",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记已回到 左侧·机台 A",
+  "machine_name": "右侧·机台 B",
+  "kind": null,
+  "shown": "回到 左侧·机台 A",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记可能自动转至 右侧·机台 B",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "可能自动转至 右侧·机台 B",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "等待顺序已调整",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "调整等待顺序",
+  "operation": "QUEUE_REORDERED",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "左侧·机台 A 的等待顺序已调整",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "调整等待顺序",
+  "operation": "QUEUE_REORDERED",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "队列位置已调整",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "调整等待顺序",
+  "operation": "QUEUE_REORDERED",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "固定组合已建立",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "组成固定组合",
+  "operation": "FORM_PAIR",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "固定组合已解除",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "解除固定组合",
+  "operation": "DISSOLVE_PAIR",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "固定组合已修改",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改固定组合",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "游玩偏好已更改",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改游玩偏好",
+  "operation": "CHANGE_PREFERENCE",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "两台机台之间的安排已更改",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改两台机台之间的安排",
+  "operation": "CHANGE_PREFERENCE",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记昵称已修改",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "修改登记昵称",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记资料已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "修改登记资料",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记已认领",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "认领登记",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "线上登记签到状态已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改签到状态",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "队列已更新",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "更改队列",
+  "operation": "OTHER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "登记排队已开启",
+  "machine_name": null,
+  "kind": null,
+  "shown": "开启登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "登记排队已重新开启",
+  "machine_name": null,
+  "kind": null,
+  "shown": "重新开启登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "登记排队已关闭",
+  "machine_name": null,
+  "kind": null,
+  "shown": "关闭登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "关闭登记排队",
+  "machine_name": null,
+  "kind": null,
+  "shown": "关闭登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "营业结束，登记排队已关闭",
+  "machine_name": null,
+  "kind": null,
+  "shown": "自动关闭登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "机台已停止使用",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "停止使用",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "左侧·机台 A 已停止使用",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "停止使用",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "机台已恢复正常使用",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "恢复正常使用",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "左侧·机台 A 已恢复正常使用",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "恢复正常使用",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "上次队列已恢复",
+  "machine_name": null,
+  "kind": null,
+  "shown": "恢复上次队列",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "已开始新的队列",
+  "machine_name": null,
+  "kind": null,
+  "shown": "开始新的队列",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "排队状态已回溯",
+  "machine_name": null,
+  "kind": null,
+  "shown": "回溯排队状态",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "操作已撤销",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤销操作",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "无法撤销这次操作",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤销操作未执行",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "本次操作未执行",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "操作未执行",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "本次调整未执行",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "调整未执行",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "转至其他机台未执行",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "转至其他机台未执行",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "营业时间已更新",
+  "machine_name": null,
+  "kind": "SETTINGS",
+  "shown": "更改营业时间",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "应用设置已更新",
+  "machine_name": null,
+  "kind": "SETTINGS",
+  "shown": "更改应用设置",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "机厅身份已重新绑定",
+  "machine_name": null,
+  "kind": "SYSTEM",
+  "shown": "重新绑定机厅身份",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "管理端操作已执行",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "执行管理端操作",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "玩家资料已创建",
+  "machine_name": null,
+  "kind": "PLAYER_PROFILE",
+  "shown": "创建玩家资料",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "玩家资料已修改",
+  "machine_name": null,
+  "kind": "PLAYER_PROFILE",
+  "shown": "修改玩家资料",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "玩家资料已删除",
+  "machine_name": null,
+  "kind": "PLAYER_PROFILE",
+  "shown": "删除玩家资料",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "玩家资料已从服务端同步",
+  "machine_name": null,
+  "kind": "PLAYER_PROFILE",
+  "shown": "从服务端同步玩家资料",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "玩家账户绑定已解除",
+  "machine_name": null,
+  "kind": "PLAYER_PROFILE",
+  "shown": "解除玩家账户绑定",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "创建玩家资料",
+  "machine_name": null,
+  "kind": null,
+  "shown": "创建玩家资料",
+  "operation": "OTHER",
+  "group": "PLAYER_PROFILE"
+ },
+ {
+  "title": "结束本轮",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "结束本轮",
+  "operation": "END_ROUND",
+  "group": "PLAYING"
+ },
+ {
+  "title": "记录未到场并移除登记",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并移除登记",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "转至 右侧·机台 B",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "转至 右侧·机台 B",
+  "operation": "TRANSFER",
+  "group": "TRANSFER_ADJUST"
+ },
+ {
+  "title": "自动关闭登记排队",
+  "machine_name": null,
+  "kind": null,
+  "shown": "自动关闭登记排队",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "撤销：未到场，已暂缓一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤销：记录未到场并暂缓一次",
+  "operation": "OTHER",
+  "group": "VENUE",
+  "stored_operation": "NO_SHOW"
+ },
+ {
+  "title": "撤销：左侧·机台 A 的本轮已结束",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤销：结束本轮",
+  "operation": "OTHER",
+  "group": "VENUE",
+  "stored_operation": "END_ROUND"
+ },
+ {
+  "title": "撤销：入口机：登记已转至 右侧·机台 B",
+  "machine_name": "入口机",
+  "kind": null,
+  "shown": "撤销：转至 右侧·机台 B",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "撤销：结束本轮",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "撤销：结束本轮",
+  "operation": "OTHER",
+  "group": "VENUE"
+ },
+ {
+  "title": "一项不认识的标题",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "一项不认识的标题",
+  "operation": "OTHER",
+  "group": "VENUE"
+ }
+]

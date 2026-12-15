@@ -36,6 +36,7 @@ import com.abcccc.maimaiqueue.player.app.data.VenueAddresses
 import com.abcccc.maimaiqueue.player.app.data.VenueRepository
 import com.abcccc.maimaiqueue.player.app.reminders.ReminderPermission
 import com.abcccc.maimaiqueue.player.app.storage.SavedVenue
+import com.abcccc.maimaiqueue.player.app.storage.SecureTokens
 import com.abcccc.maimaiqueue.player.app.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,24 @@ sealed interface ScanSheet {
 
     /** A code of 绑定玩家账户 or 创建玩家账户 that cannot be used, with the website's title and the server's sentence. */
     data class Failed(val title: String, val text: String) : ScanSheet
+
+    /** 确认在现场终端操作 (终端操作前扫码认证, 1.4.0): the terminal's code of one operation, at [step]. */
+    data class OperationConfirmation(val link: QrLink, val step: OperationConfirmationStep) : ScanSheet
+}
+
+/** Where 确认在现场终端操作 stands (the website's OperationConfirmationPage states). */
+sealed interface OperationConfirmationStep {
+    data object Loading : OperationConfirmationStep
+    /** Signed out, or signed in only with a profile kept on this phone. */
+    data object SignIn : OperationConfirmationStep
+    data class Ready(
+        val request: com.abcccc.maimaiqueue.player.OperationConfirmationRequest,
+        val submitting: Boolean = false,
+        val error: String = ""
+    ) : OperationConfirmationStep
+    data object Done : OperationConfirmationStep
+    /** [retry]: the server did not answer; 重试 reads it again. */
+    data class Failed(val text: String, val retry: Boolean) : OperationConfirmationStep
 }
 
 enum class LoginStep { QQ, PASSWORD, UNBOUND }
@@ -111,6 +130,9 @@ class LoginState {
     var forgotPasswordVisible by mutableStateOf(false)
     /** PROFILE or NONE when the QQ number has no 玩家账户; null from servers before 2026-11-29. */
     var lookupState by mutableStateOf<String?>(null)
+    /** The lookup offers 在此设备上记住这份资料 (A1, 1.4.0), with the card of that profile. */
+    var canRemember by mutableStateOf(false)
+    var lookupProfile by mutableStateOf<com.abcccc.maimaiqueue.player.LookupProfile?>(null)
 
     fun reset() {
         step = LoginStep.QQ
@@ -132,6 +154,9 @@ class AppState(private val context: Context) {
     var repository by mutableStateOf<VenueRepository?>(null)
         private set
     var signedIn by mutableStateOf(false)
+        private set
+    /** The phone keeps a profile of this venue without an account (在此设备上记住这份资料, 1.4.0). */
+    var profileKept by mutableStateOf(false)
         private set
 
     /**
@@ -168,6 +193,9 @@ class AppState(private val context: Context) {
     var remindersError by mutableStateOf("")
     var privacyError by mutableStateOf("")
     var signOutVisible by mutableStateOf(false)
+    /** A5 绑定玩家账户 and A6 取消记住这份玩家资料？ of a kept profile. */
+    var keptBindingVisible by mutableStateOf(false)
+    var forgetKeptVisible by mutableStateOf(false)
 
     /** 排队期间在这台手机上提醒; [allowed] is whether the system lets the app post notifications. */
     fun setReminders(enabled: Boolean, allowed: Boolean) {
@@ -202,7 +230,7 @@ class AppState(private val context: Context) {
             } catch (error: Exception) {
                 privacyError = messageOf(error)
             }
-            repository?.forgetAccount()
+            repository?.markAccountStale()
             repository?.refresh()
         }
     }
@@ -350,7 +378,7 @@ class AppState(private val context: Context) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { api.updateProfile(changes, account.profile.profileRevision) }
-                repository?.forgetAccount()
+                repository?.markAccountStale()
                 repository?.refresh()
                 leaveProfilePage()
                 // The website's sentence after saving, as a banner's title and text.
@@ -374,7 +402,7 @@ class AppState(private val context: Context) {
             } catch (error: Exception) {
                 notificationsError = messageOf(error)
             }
-            repository?.forgetAccount()
+            repository?.markAccountStale()
             repository?.refresh()
         }
     }
@@ -389,6 +417,9 @@ class AppState(private val context: Context) {
             graph.tokens.remove(saved.origin)
             signedIn = false
             com.abcccc.maimaiqueue.player.app.reminders.ReminderService.stop(context)
+            // Also where the reminders do not run (the system ended them): no recovery of an
+            // offline terminal is told afterwards, perhaps to another account.
+            com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
             repository?.forgetAccount()
             repository?.refresh()
         }
@@ -404,7 +435,7 @@ class AppState(private val context: Context) {
             } catch (error: Exception) {
                 privacyError = messageOf(error)
             }
-            repository?.forgetAccount()
+            repository?.markAccountStale()
             repository?.refresh()
         }
     }
@@ -415,6 +446,9 @@ class AppState(private val context: Context) {
     /** The sheets of one's own registration and the result banner. */
     val ownActions = OwnActions(apiOf = { api() }, repositoryOf = { repository })
 
+    /** 玩家操作现场队列 (1.4.0): the confirmations of a position's operations and their sending. */
+    val queueOperations = QueueOperations(apiOf = { api() }, repositoryOf = { repository }, showBanner = { ownActions.banner = it })
+
     init {
         graph.preferences.currentVenue()?.let { open(it) }
         screen = if (venue == null) Screen.Welcome else Screen.Main
@@ -424,12 +458,22 @@ class AppState(private val context: Context) {
 
     private fun open(saved: SavedVenue) {
         venue = saved
-        signedIn = graph.tokens.read(saved.origin) != null
+        val kind = graph.tokens.read(saved.origin)?.let { graph.tokens.kind(saved.origin) }
+        signedIn = kind == SecureTokens.ACCOUNT
+        profileKept = kind == SecureTokens.MEMORY
         repository = VenueRepository(
             venue = saved,
             api = graph.api(saved.origin),
-            signedIn = { graph.tokens.read(saved.origin) != null },
-            cacheFile = File(context.cacheDir, "queue-${saved.origin.hashCode()}.json")
+            reader = { graph.tokens.read(saved.origin)?.let { graph.tokens.kind(saved.origin) } },
+            cacheFile = File(context.cacheDir, "queue-${saved.origin.hashCode()}.json"),
+            onKeptProfileEnded = {
+                // Only the kept profile's token: a sign-in written meanwhile stays.
+                graph.tokens.removeIfKind(saved.origin, SecureTokens.MEMORY)
+                com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
+                scope.launch {
+                    if (venue?.origin == saved.origin && graph.tokens.read(saved.origin) == null) profileKept = false
+                }
+            }
         )
     }
 
@@ -490,6 +534,8 @@ class AppState(private val context: Context) {
             try {
                 val lookup = withContext(Dispatchers.IO) { api.loginLookupResult(qq) }
                 login.lookupState = lookup.state
+                login.canRemember = lookup.canRemember && lookup.state == "PROFILE"
+                login.lookupProfile = lookup.profile
                 login.step = if (lookup.bound) LoginStep.PASSWORD else LoginStep.UNBOUND
                 login.password = ""
             } catch (error: Exception) {
@@ -509,9 +555,14 @@ class AppState(private val context: Context) {
         login.error = ""
         scope.launch {
             try {
-                val session = withContext(Dispatchers.IO) { api.login(login.qq.trim(), login.password) }
+                val session = withContext(Dispatchers.IO) {
+                    api.login(login.qq.trim(), login.password).also { forgetKeptProfileOnServer(api, saved) }
+                }
                 graph.tokens.write(saved.origin, session.token, session.expiresAtSeconds)
+                com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
                 signedIn = true
+                profileKept = false
+                repository?.clearKeptEnded()
                 login.password = ""
                 login.reset()
                 repository?.forgetAccount()
@@ -537,6 +588,97 @@ class AppState(private val context: Context) {
             }
         }
     }
+
+    /**
+     * 在此设备上记住这份资料 of A1 (1.4.0): the phone keeps the profile of the QQ without an account
+     * and shows 排队状态, where 我的排队 shows its registrations. A code read before (C2-c) goes on
+     * as it does after signing in.
+     */
+    fun rememberProfile() {
+        val api = api() ?: return
+        val saved = venue ?: return
+        if (login.submitting) return
+        login.submitting = true
+        login.error = ""
+        scope.launch {
+            try {
+                val memory = withContext(Dispatchers.IO) { api.rememberProfile(login.qq.trim()) }
+                graph.tokens.write(saved.origin, memory.token, memory.kept.expiresAtSeconds, SecureTokens.MEMORY)
+                com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
+                signedIn = false
+                profileKept = true
+                login.reset()
+                repository?.forgetAccount()
+                repository?.clearKeptEnded()
+                screen = Screen.Main
+                tab = AppTab.QUEUE
+                val pending = linkAfterSignIn
+                linkAfterSignIn = null
+                if (pending != null && pending.serverOrigin == saved.origin) {
+                    screen = Screen.Scan(Screen.Main)
+                    readScan {
+                        repository?.refresh()
+                        continueWith(pending)
+                    }
+                } else {
+                    launch { repository?.refresh() }
+                }
+            } catch (error: Exception) {
+                login.error = messageOf(error)
+            } finally {
+                login.submitting = false
+            }
+        }
+    }
+
+    /** 取消记住 of A6: the phone forgets the profile whatever the server answers, as 退出登录 does. */
+    fun forgetKeptProfile() {
+        val api = api()
+        val saved = venue ?: return
+        forgetKeptVisible = false
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { api?.forgetProfile() } }
+            graph.tokens.removeIfKind(saved.origin, SecureTokens.MEMORY)
+            profileKept = false
+            com.abcccc.maimaiqueue.player.app.reminders.ReminderService.stop(context)
+            com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
+            repository?.forgetAccount()
+            repository?.refresh()
+        }
+    }
+
+    /** 扫描二维码 of A5: the camera, for the terminal's code of 绑定玩家账户. */
+    fun scanForKeptBinding() {
+        keptBindingVisible = false
+        screen = Screen.Scan(Screen.Main)
+    }
+
+    /**
+     * 登录 of A7 and of a kept profile that is no longer usable: the sign-in, with the QQ filled in
+     * when the profile was bound elsewhere; otherwise the QQ is entered again.
+     */
+    fun signInAfterKeptProfileEnded() {
+        val ended = repository?.state?.value?.keptEnded
+        login.reset()
+        login.qq = if (ended?.bound == true) ended.qqNumber.orEmpty() else ""
+        screen = Screen.Login
+        if (login.qq.isNotEmpty()) lookUpLogin()
+    }
+
+    /**
+     * Before the phone takes a sign-in: a profile it kept is forgotten on the server too, so that
+     * it no longer counts among the profile's five devices (on IO; failures do not matter: the
+     * server lets it lapse).
+     */
+    private fun forgetKeptProfileOnServer(api: PlayerApi, saved: SavedVenue) {
+        if (graph.tokens.read(saved.origin) != null && graph.tokens.kind(saved.origin) == SecureTokens.MEMORY) {
+            runCatching { api.forgetProfile() }
+        }
+    }
+
+    /** What 我的排队 and the scan treat as the player's own: a sign-in still accepted, or a kept profile. */
+    private val ownProfileAvailable: Boolean
+        get() = (signedIn && repository?.state?.value?.sessionExpired != true) || profileKept
 
     // 扫码 (design 3.7)
     /** The sheet over the camera (C2, C2-a, C2-c). */
@@ -668,6 +810,7 @@ class AppState(private val context: Context) {
         val api = api() ?: return
         val data = repository?.state?.value
         val ownQq = data?.account?.profile?.qqNumber?.takeIf { signedIn && data.sessionExpired != true && it.isNotEmpty() }
+            ?: data?.keptProfile?.profile?.qqNumber?.takeIf { profileKept && it.isNotEmpty() }
         val chosen = audience ?: if (ownQq != null) OnlineJoinAudience.SELF else OnlineJoinAudience.OTHER
         val previous = onlineJoin
         if (audience == null && previous != null && previous.audience == chosen &&
@@ -758,7 +901,7 @@ class AppState(private val context: Context) {
     private suspend fun continueWith(link: QrLink) {
         when (link.kind) {
             // A sign-in the server no longer accepts counts as none (C2-c, not an error later).
-            QrLinkKind.MOBILE_REGISTRATION -> if (signedIn && repository?.state?.value?.sessionExpired != true) {
+            QrLinkKind.MOBILE_REGISTRATION -> if (ownProfileAvailable) {
                 openScanJoin(link)
             } else {
                 showScanSheet(ScanSheet.SignInFirst(link))
@@ -766,12 +909,106 @@ class AppState(private val context: Context) {
             QrLinkKind.ACCOUNT_BINDING -> openBinding(link)
             QrLinkKind.PROFILE_CREATION -> openCreation(link)
             // The on-site code (S7) needs the player's sign-in as the scan code does: C2-c first.
-            QrLinkKind.ON_SITE -> if (signedIn && repository?.state?.value?.sessionExpired != true) {
+            QrLinkKind.ON_SITE -> if (ownProfileAvailable) {
                 openOnSite(link)
             } else {
                 showScanSheet(ScanSheet.SignInFirst(link))
             }
+            // A terminal's operation is confirmed by the registration's own account (a kept profile cannot).
+            QrLinkKind.OPERATION_CONFIRMATION -> if (signedIn && repository?.state?.value?.sessionExpired != true) {
+                readOperationConfirmation(link)
+            } else {
+                showScanSheet(ScanSheet.OperationConfirmation(link, OperationConfirmationStep.SignIn))
+            }
         }
+    }
+
+    /** Reads the operation a terminal's code names (contract 十二): what is shown, or why not. */
+    private suspend fun readOperationConfirmation(link: QrLink) {
+        val api = api() ?: return
+        val token = link.token
+        showScanSheet(ScanSheet.OperationConfirmation(link, OperationConfirmationStep.Loading))
+        val step = try {
+            val request = withContext(Dispatchers.IO) { api.readOperationConfirmation(token) }
+            when (request.status) {
+                "CONFIRMED" -> OperationConfirmationStep.Done
+                "EXPIRED", "CANCELLED" -> OperationConfirmationStep.Failed(com.abcccc.maimaiqueue.player.OperationConfirmationRequest.EXPIRED_TEXT, retry = false)
+                else -> OperationConfirmationStep.Ready(request)
+            }
+        } catch (error: Exception) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            operationConfirmationFailure(error)
+        }
+        if (scanSheet is ScanSheet.OperationConfirmation) showScanSheet(ScanSheet.OperationConfirmation(link, step))
+    }
+
+    private fun operationConfirmationFailure(error: Exception): OperationConfirmationStep {
+        val apiError = error as? com.abcccc.maimaiqueue.player.PlayerApiException
+        return when {
+            apiError?.status == 401 -> {
+                scope.launch { repository?.refresh() }
+                OperationConfirmationStep.SignIn
+            }
+            apiError?.status == 404 -> OperationConfirmationStep.Failed(
+                apiError.message?.takeIf(String::isNotBlank) ?: com.abcccc.maimaiqueue.player.OperationConfirmationRequest.NOT_FOUND_TEXT,
+                retry = false
+            )
+            apiError?.status == 410 -> OperationConfirmationStep.Failed(
+                apiError.message?.takeIf(String::isNotBlank) ?: com.abcccc.maimaiqueue.player.OperationConfirmationRequest.EXPIRED_TEXT,
+                retry = false
+            )
+            apiError != null && (apiError.status ?: 0) < 500 -> OperationConfirmationStep.Failed(messageOf(error), retry = false)
+            else -> OperationConfirmationStep.Failed(messageOf(error), retry = true)
+        }
+    }
+
+    /** 确认 of 确认在现场终端操作: the terminal then goes on by itself. */
+    fun confirmOperation(sheet: ScanSheet.OperationConfirmation) {
+        val ready = sheet.step as? OperationConfirmationStep.Ready ?: return
+        if (ready.submitting || !ready.request.canConfirm) return
+        val api = api() ?: return
+        val token = sheet.link.token
+        scanSheet = sheet.copy(step = ready.copy(submitting = true, error = ""))
+        scope.launch {
+            val step = try {
+                withContext(Dispatchers.IO) { api.confirmOperation(token) }
+                OperationConfirmationStep.Done
+            } catch (error: Exception) {
+                val apiError = error as? com.abcccc.maimaiqueue.player.PlayerApiException
+                when (apiError?.status) {
+                    401, 404, 410 -> operationConfirmationFailure(error)
+                    403 -> ready.copy(
+                        request = ready.request.copy(
+                            canConfirm = false,
+                            refusal = apiError.message?.takeIf(String::isNotBlank)
+                                ?: com.abcccc.maimaiqueue.player.OperationConfirmationRequest.REFUSAL_TEXT
+                        ),
+                        submitting = false
+                    )
+                    else -> ready.copy(submitting = false, error = messageOf(error))
+                }
+            }
+            val current = scanSheet as? ScanSheet.OperationConfirmation
+            if (current != null && current.link == sheet.link) scanSheet = current.copy(step = step)
+        }
+    }
+
+    /** 重试 of 确认在现场终端操作 when the server did not answer. */
+    fun retryOperationConfirmation(sheet: ScanSheet.OperationConfirmation) {
+        readScan { readOperationConfirmation(sheet.link) }
+    }
+
+    /** 登录玩家账户 of 确认在现场终端操作: the code is read again once signed in. */
+    fun signInForOperation(sheet: ScanSheet.OperationConfirmation) {
+        scanSheet = null
+        linkAfterSignIn = sheet.link
+        login.reset()
+        screen = Screen.Login
+    }
+
+    /** 返回队列 of 确认在现场终端操作. */
+    fun leaveOperationConfirmation() {
+        leaveScan(Screen.Main, AppTab.QUEUE)
     }
 
     /**
@@ -790,9 +1027,12 @@ class AppState(private val context: Context) {
             withContext(kotlinx.coroutines.NonCancellable) {
                 withContext(Dispatchers.IO) {
                     // The same request, with the same request_id, while it gets no answer, and
-                    // while the server waits for the player's online registration made a moment ago.
+                    // while the server waits for the player's online registration made a moment ago;
+                    // without accepts_on_site_confirmed for a server before 1.4.0, which refuses it.
                     com.abcccc.maimaiqueue.player.OnSiteCodeRequest.sendWhileSyncing(ThreadSleepWaiter) {
-                        com.abcccc.maimaiqueue.player.CommandDelivery.retryWhileConnectionLost(ThreadSleepWaiter) { api.openOnSite(payload) }
+                        com.abcccc.maimaiqueue.player.OnSiteCodeRequest.sendToAnyServer(payload) { sent ->
+                            com.abcccc.maimaiqueue.player.CommandDelivery.retryWhileConnectionLost(ThreadSleepWaiter) { api.openOnSite(sent) }
+                        }
                     }
                 }
             }.let(com.abcccc.maimaiqueue.player.OnSiteAnswer::fromJson)
@@ -817,6 +1057,16 @@ class AppState(private val context: Context) {
                     queue.await()
                     val waiting = repository?.state?.value?.accountQueue?.registrations.orEmpty()
                         .any { it.onlineRegistrationPendingCheckIn }
+                    if (waiting && profileKept) {
+                        // A kept profile is checked in by binding on the terminal (A3), not by this code.
+                        showScanSheet(
+                            ScanSheet.Failed(
+                                com.abcccc.maimaiqueue.player.OnlineCheckInCopy.KEPT_PROFILE_CHECK_IN_TITLE,
+                                com.abcccc.maimaiqueue.player.OnlineCheckInCopy.KEPT_PROFILE_CHECK_IN_STEPS
+                            )
+                        )
+                        return
+                    }
                     if (waiting) {
                         openOnSite(link, sentAgainAfterJoin = true)
                         return
@@ -832,6 +1082,20 @@ class AppState(private val context: Context) {
                     justOpened = true,
                     queue = queue
                 )
+            }
+            // A signed-in player already in the queue: confirmed at the venue for 玩家操作现场队列
+            // (1.4.0, contract 五 2), back on 排队状态 with the green banner.
+            is com.abcccc.maimaiqueue.player.OnSiteAnswer.OnSiteConfirmed -> {
+                screen = Screen.Main
+                tab = AppTab.QUEUE
+                scanSheet = null
+                ownActions.banner = ResultBanner(
+                    BannerKind.SUCCESS,
+                    com.abcccc.maimaiqueue.player.PlayerQueueCopy.ON_SITE_CONFIRMED_TITLE,
+                    com.abcccc.maimaiqueue.player.PlayerQueueCopy.ON_SITE_CONFIRMED_TEXT
+                )
+                queue.await()
+                repository?.refresh()
             }
             is com.abcccc.maimaiqueue.player.OnSiteAnswer.CheckIn -> {
                 // Left meanwhile: the result comes as the banner of 排队状态 only.
@@ -855,6 +1119,16 @@ class AppState(private val context: Context) {
     /** The nickname of the account signed in now, for the note that completing switches accounts (design 3.7). */
     fun signedInNickname(): String? =
         repository?.state?.value?.account?.profile?.nickname?.takeIf { signedIn && repository?.state?.value?.sessionExpired != true }
+
+    /**
+     * The profile the phone keeps, when a code of another one is scanned (plan 第八章: 此设备当前记住的是…);
+     * null for the code of the kept profile itself, which the player is binding.
+     */
+    fun keptNicknameOtherThan(publicPlayerId: String?): String? {
+        val kept = repository?.state?.value?.keptProfile?.profile?.takeIf { profileKept } ?: return null
+        if (publicPlayerId != null && kept.publicPlayerId == publicPlayerId) return null
+        return kept.nickname
+    }
 
     private suspend fun openBinding(link: QrLink) {
         val api = api() ?: return
@@ -995,8 +1269,13 @@ class AppState(private val context: Context) {
     /** After S4 or S5: the app keeps the new session, replacing any other, and shows 排队状态. */
     private suspend fun signedInWith(session: com.abcccc.maimaiqueue.player.PlayerSession) {
         val saved = venue ?: return
+        // Binding the kept profile ended it on the server already; another one is forgotten here.
+        api()?.let { api -> withContext(Dispatchers.IO) { forgetKeptProfileOnServer(api, saved) } }
         graph.tokens.write(saved.origin, session.token, session.expiresAtSeconds)
+        com.abcccc.maimaiqueue.player.app.reminders.ReminderService.forgetTerminalOffline(context)
         signedIn = true
+        profileKept = false
+        repository?.clearKeptEnded()
         repository?.forgetAccount()
         screen = Screen.Main
         tab = AppTab.QUEUE

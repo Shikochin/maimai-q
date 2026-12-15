@@ -110,7 +110,8 @@ private fun deserializeAuditLogsWithCanonicalSerialization(
                         id = id,
                         timestampMillis = timestampMillis,
                         category = category,
-                        title = title,
+                        // Entries before 1.4.0 are shown in its words (log categories 四).
+                        title = shownAuditLogTitle(title, item.optionalPersistedString("machineName")),
                         detail = item.optString("detail"),
                         source = enumValues<AuditLogSource>().firstOrNull {
                             it.name == item.optString("source")
@@ -157,7 +158,13 @@ private fun deserializeAuditLogsWithCanonicalSerialization(
                             ?.lowercase()
                             ?.takeIf { MACHINE_STABLE_ID_PATTERN.matches(it) },
                         machineName = item.optionalPersistedString("machineName"),
-                        playerNotices = item.optJSONArray("playerNotices")?.let(::deserializePlayerNotices).orEmpty()
+                        playerNotices = item.optJSONArray("playerNotices")?.let(::deserializePlayerNotices).orEmpty(),
+                        operation = item.optionalPersistedString("operation"),
+                        parentId = item.optionalPersistedString("parentId"),
+                        subjects = auditSubjectsFromJson(item.optJSONArray("subjects")),
+                        layout = auditLayoutFromJson(item.optJSONObject("layout")),
+                        actorProfileId = item.optionalPersistedString("actorProfileId"),
+                        actorName = item.optionalPersistedString("actorName")
                     ).withMachineIdentity(null)
                 )
             }
@@ -168,8 +175,11 @@ private fun deserializeAuditLogsWithCanonicalSerialization(
         )
     }.getOrNull()
 
+/** Entries past this many (newest first) are kept without their diagram, to keep the store small. */
+private const val MAX_LOCAL_AUDIT_LAYOUTS = 300
+
 internal fun serializeAuditLogs(logs: List<AuditLogEntry>): String = JSONArray().apply {
-    logs.forEach { entry ->
+    logs.forEachIndexed { index, entry ->
         val normalizedEntry = entry.withMachineIdentity(null)
         put(
             JSONObject().apply {
@@ -212,6 +222,16 @@ internal fun serializeAuditLogs(logs: List<AuditLogEntry>): String = JSONArray()
                 if (normalizedEntry.playerNotices.isNotEmpty()) {
                     put("playerNotices", serializePlayerNotices(normalizedEntry.playerNotices))
                 }
+                normalizedEntry.operation?.let { put("operation", it) }
+                normalizedEntry.parentId?.let { put("parentId", it) }
+                normalizedEntry.actorProfileId?.let { put("actorProfileId", it) }
+                normalizedEntry.actorName?.let { put("actorName", it) }
+                if (normalizedEntry.subjects.isNotEmpty()) {
+                    put("subjects", auditSubjectsToJson(normalizedEntry.subjects) { it })
+                }
+                normalizedEntry.layout
+                    ?.takeIf { index < MAX_LOCAL_AUDIT_LAYOUTS }
+                    ?.let { put("layout", auditLayoutToJson(it) { key -> key }) }
             }
         )
     }

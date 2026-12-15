@@ -297,6 +297,7 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
                 actions.log,
                 view.resolution.location?.registration?.displayId.orEmpty(),
                 view.machines,
+                view.ownRegistrationIds,
                 onRetry = { actions.loadLog(view, reset = true) },
                 onMore = { actions.loadLog(view, reset = false) },
                 onBack = { actions.sheet = OwnSheet.Menu }

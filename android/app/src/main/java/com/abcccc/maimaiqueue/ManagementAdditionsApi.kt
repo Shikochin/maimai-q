@@ -429,8 +429,11 @@ internal fun managementRefreshedLogs(
     if (fresh.isEmpty() || page.nextCursor == null) return ManagementLogsPage(fresh, page.nextCursor)
     val cursors = fresh.mapTo(HashSet()) { it.cursor }
     if (current.none { it.cursor in cursors }) return ManagementLogsPage(fresh, page.nextCursor)
-    val lowest = fresh.minOf { it.cursor }
-    val older = current.filter { it.cursor < lowest }
+    // Below the page by the list's own order (the server's: by when each entry happened, since
+    // 1.4.0), not by cursor: an entry that reached the server late has a higher cursor than the
+    // entries around it, and a cursor test dropped it from the list on every refresh.
+    val lastHeld = current.indexOfLast { it.cursor in cursors }
+    val older = current.drop(lastHeld + 1).filter { it.cursor !in cursors }
     return if (older.isEmpty()) ManagementLogsPage(fresh, page.nextCursor) else ManagementLogsPage(fresh + older, currentNext)
 }
 
@@ -508,6 +511,15 @@ internal suspend fun ManagementApi.signOutEverywhere(profileId: String): Int? {
         .firstOrNull { answer.has(it) && !answer.isNull(it) }
         ?.let { answer.optInt(it, -1) }
         ?.takeIf { it >= 0 }
+}
+
+/**
+ * 在所有设备上取消记住 (1.4.0): every device that keeps this profile without an account stops
+ * showing it. Done by the server alone; the number of devices, where it says.
+ */
+internal suspend fun ManagementApi.forgetProfileEverywhere(profileId: String): Int? {
+    val answer = JSONObject(call("POST", "/api/queue-management/profiles/$profileId/forget-everywhere", managementRequestBody {}))
+    return answer.optInt("ended_count", -1).takeIf { it >= 0 }
 }
 
 /** ROLLBACK_PREVIEW: only reads; follow the command for its result_payload. */

@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,32 +36,28 @@ import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
-import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.Text
+import com.abcccc.maimaiqueue.OperationIcon
+import com.abcccc.maimaiqueue.AuditLogGroup
+import com.abcccc.maimaiqueue.LOG_FILTER_ALL
+import com.abcccc.maimaiqueue.LOG_SOURCE_FILTER_OPTIONS
+import com.abcccc.maimaiqueue.LogFilterOption
+import com.abcccc.maimaiqueue.logSourceMatches
+import com.abcccc.maimaiqueue.phone.LogFilterChip
 import com.abcccc.maimaiqueue.player.LogEvent
+import com.abcccc.maimaiqueue.player.LogLayout
+import com.abcccc.maimaiqueue.player.LogRow
 import com.abcccc.maimaiqueue.player.PlayerApi
 import com.abcccc.maimaiqueue.player.QueueMachine
 import com.abcccc.maimaiqueue.player.QueueSnapshot
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
 
 // 操作日志 (design 2.6, mockup L1): the website's log, its two groups of filters and its sentences
 // (QueueStatusPanel.vue, the logs section). Read when the tab opens and on pull to refresh only, so
-// that the list being read does not move.
-
-/** The website's source filters (logSourceDefinitions), in its order. */
-private val LOG_SOURCES = listOf(
-    "ALL" to "全部来源",
-    "ON_SITE_TERMINAL" to "现场终端",
-    "QQ_BOT" to "QQ Bot",
-    "SYSTEM_AUTOMATIC" to "系统自动",
-    "MOBILE_APP" to "移动端",
-    "WEBSITE_REMOTE" to "网页端",
-    "MOBILE_DEVICE" to "移动设备",
-    "MANAGEMENT_APP" to "管理端"
-)
+// that the list being read does not move. Since 1.4.0 the rows are the visual log's (P1), grouped by
+// day, and a row opens (P2, P3): docs/plans/log-visualisation-2026-12.md.
 
 class LogsState {
     var logs by mutableStateOf<List<LogEvent>>(emptyList())
@@ -71,12 +66,18 @@ class LogsState {
     var loadingMore by mutableStateOf(false)
     var error by mutableStateOf(false)
     var queueId by mutableStateOf<String?>(null)
-    var machineFilter by mutableStateOf("ALL")
-    var sourceFilter by mutableStateOf("ALL")
+    // 机台, 类别 and 来源 (docs/plans/log-categories-titles-2026-12.md 一, 1.4.0), as the website's.
+    var machineFilter by mutableStateOf(LOG_FILTER_ALL)
+    var groupFilter by mutableStateOf(LOG_FILTER_ALL)
+    var sourceFilter by mutableStateOf(LOG_FILTER_ALL)
+    /** The entry opened (P2), over the list. */
+    var opened by mutableStateOf<OpenedLogEntry?>(null)
+    private var api: PlayerApi? = null
 
     /** loadCurrentLogs of the website: [reset] reads the newest page, otherwise the one before. */
     suspend fun load(api: PlayerApi, currentQueueId: String?, reset: Boolean) {
         if (currentQueueId == null || loading || loadingMore) return
+        this.api = api
         if (reset) loading = true else loadingMore = true
         error = false
         try {
@@ -97,29 +98,31 @@ class LogsState {
         }
     }
 
+    fun open(event: LogEvent) {
+        opened = OpenedLogEntry(event, api, queueId)
+    }
+
+    /** 机台 lists only that machine's entries; those of the venue (no machine) are under 全部 alone. */
     fun filtered(machines: List<QueueMachine>): List<LogEvent> {
         val byMachine = when (machineFilter) {
-            "ALL" -> logs
-            "SYSTEM" -> logs.filter { it.machineId.isNullOrEmpty() }
+            LOG_FILTER_ALL -> logs
             else -> logs.filter { event ->
                 if (event.machineStableId != null) {
                     event.machineStableId == machineFilter
                 } else {
-                    event.machineId == machines.firstOrNull { it.stableId == machineFilter }?.id
+                    !event.machineId.isNullOrEmpty() &&
+                        event.machineId == machines.firstOrNull { (it.stableId ?: it.id) == machineFilter }?.id
                 }
             }
         }
-        return if (sourceFilter == "ALL") byMachine else byMachine.filter { it.operationSource == sourceFilter }
+        return byMachine.filter { event ->
+            (groupFilter == LOG_FILTER_ALL || event.operationGroup == groupFilter) &&
+                logSourceMatches(event.operationSource, sourceFilter)
+        }
     }
 }
 
-/** The website's fullTimeText: month/day and the time, 24 hours. */
-fun logTimeText(millis: Long?, zone: ZoneId = ZoneId.systemDefault()): String {
-    val date = QueueSnapshot.parseDate(millis) ?: return "尚无记录"
-    val time = Instant.ofEpochMilli(date).atZone(zone)
-    return "${time.monthValue}/${time.dayOfMonth} %02d:%02d".format(time.hour, time.minute)
-}
-
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: Set<String>, onRetry: () -> Unit, onMore: () -> Unit) {
     TabPageHeader("操作日志")
@@ -131,14 +134,32 @@ fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: 
         lineHeight = 17.sp,
         modifier = Modifier.padding(top = 4.dp)
     )
-    // One row of two filters; a tap opens its choices (U54).
-    Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LogFilter(
-            "范围",
-            listOf("ALL" to "全部") + machines.map { (it.stableId ?: it.id) to "机台 ${it.id}" } + ("SYSTEM" to "机厅"),
+    // A machine the venue no longer has takes its filter back to 全部 (not an empty list under a
+    // choice that is no longer offered).
+    val machineValues = machines.map { it.stableId ?: it.id }
+    LaunchedEffect(machineValues) {
+        if (machineValues.isNotEmpty() && state.machineFilter != LOG_FILTER_ALL && state.machineFilter !in machineValues) {
+            state.machineFilter = LOG_FILTER_ALL
+        }
+    }
+    // One row of three filters; a tap opens its choices, each with what it holds (U54, log categories 一).
+    // A long choice (类别：延后游玩和未到场) moves the next filter to a second row.
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(top = 12.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LogFilterChip(
+            "机台",
+            machines.map { LogFilterOption(it.stableId ?: it.id, "机台 ${it.id}") },
             state.machineFilter
         ) { state.machineFilter = it }
-        LogFilter("来源", LOG_SOURCES, state.sourceFilter) { state.sourceFilter = it }
+        LogFilterChip(
+            "类别",
+            AuditLogGroup.offered(withPlayerProfiles = false).map { LogFilterOption(it.name, it.label, it.description) },
+            state.groupFilter
+        ) { state.groupFilter = it }
+        LogFilterChip("来源", LOG_SOURCE_FILTER_OPTIONS, state.sourceFilter) { state.sourceFilter = it }
     }
     val shown = state.filtered(machines)
     when {
@@ -147,15 +168,24 @@ fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: 
             EmptyLog("暂时无法读取操作日志", "队列状态仍可正常查看。请稍后重新读取操作日志。")
             TextLink("重新读取", onClick = onRetry)
         }
-        shown.isEmpty() -> EmptyLog(
-            if (state.logs.isNotEmpty()) "这个筛选范围内没有操作日志" else "还没有可显示的操作日志",
-            "现场终端同步后发生的队列变动会显示在这里。"
-        )
+        shown.isEmpty() -> {
+            // Older pages may still hold entries of this filter: the link to them stays.
+            val more = state.nextCursor != null && !state.error
+            EmptyLog(
+                if (state.logs.isNotEmpty()) "这个筛选范围内没有操作日志" else "还没有可显示的操作日志",
+                if (more && state.logs.isNotEmpty()) "已读取的操作日志中没有符合筛选的记录，可以继续查看更早的操作日志。"
+                else "现场终端同步后发生的队列变动会显示在这里。"
+            )
+            if (more) TextLink(if (state.loadingMore) "正在读取" else "查看更早的操作日志", onClick = onMore)
+        }
         else -> {
-            Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBackground)) {
-                shown.forEachIndexed { index, event ->
-                    if (index > 0) RowDivider()
-                    LogEntry(event, machines, event.registrationIds.any { it in ownRegistrationIds })
+            val now = remember(state.logs) { System.currentTimeMillis() }
+            QueueSnapshot.groupLogRowsByDay(QueueSnapshot.nestLogEvents(shown), now).forEach { (day, rows) ->
+                LogDayHeading(day)
+                Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBackground)) {
+                    rows.forEachIndexed { index, row ->
+                        LogListRow(logRowContent(row, machines, ownRegistrationIds), divider = index > 0) { state.open(row.event) }
+                    }
                 }
             }
             if (state.nextCursor != null && !state.error) {
@@ -164,82 +194,133 @@ fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: 
         }
     }
     Spacer(Modifier.height(16.dp))
+    state.opened?.let { entry ->
+        AppSheet(onDismiss = { state.opened = null }) {
+            LogEntryContent(entry, machines, "关闭") { state.opened = null }
+        }
+    }
 }
 
-/** A filter of 操作日志: its name and choice, blue while it filters; a tap opens the choices. */
-@Composable
-private fun LogFilter(name: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    // A machine that is gone from the venue leaves its filter without a choice: shown as the first.
-    val choice = options.firstOrNull { it.first == selected } ?: options.first()
-    val filtering = choice != options.first()
-    Row(
-        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (filtering) SoftBlue else CardBackground)
-            .then(if (filtering) Modifier else Modifier.border(1.dp, Separator, RoundedCornerShape(18.dp)))
-            .clickable { open = true }.padding(start = 14.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "$name：${choice.second}",
-            color = if (filtering) SystemBlue else PrimaryText,
-            fontSize = 13.sp,
-            fontWeight = if (filtering) FontWeight.SemiBold else FontWeight.Normal
-        )
-        Spacer(Modifier.width(2.dp))
-        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = if (filtering) SystemBlue else SecondaryText, modifier = Modifier.size(18.dp))
+/** The icon of an entry's operation, when it has one (plan 二.3). */
+internal fun logEntryIcon(event: LogEvent): OperationIcon? =
+    QueueSnapshot.logOperationIcon(event.operation)?.let { name -> OperationIcon.entries.firstOrNull { it.name == name } }
+
+/** The machine of a row: 机厅 for an entry of the venue (the filter's word). */
+private fun logRowMachine(machines: List<QueueMachine>, event: LogEvent): String =
+    if (event.machineId.isNullOrEmpty()) "机厅" else QueueSnapshot.logMachineLabel(machines, event)
+
+/**
+ * A row of the visual log (P1): the player's own registrations outlined in blue, and 与我有关 on
+ * the row unless [tag] is off (a registration's own log, P4).
+ */
+internal fun logRowContent(row: LogRow, machines: List<QueueMachine>, own: Set<String>, tag: Boolean = true): LogRowContent {
+    val event = row.event
+    fun tiles(entry: LogEvent) = entry.subjects.map { subject ->
+        LogTile(subject.names, LogTileKind.of(subject.outcome), mine = subject.registrationIds.any(own::contains))
     }
-    if (open) {
-        AppSheet(onDismiss = { open = false }) {
-            SheetTitle(name)
-            RowGroup {
-                options.forEachIndexed { index, option ->
-                    if (index > 0) RowDivider(48.dp)
-                    RadioRow(option == choice, option.second, null) {
-                        onSelect(option.first)
-                        open = false
-                    }
+    return LogRowContent(
+        clock = QueueSnapshot.logClockText(event.occurredAt),
+        icon = logEntryIcon(event),
+        title = event.title,
+        tiles = tiles(event),
+        sentence = event.detail,
+        outcomes = row.outcomes.map { LogOutcomeLine(it.title, tiles(it)) },
+        meta = listOf(logRowMachine(machines, event), QueueSnapshot.operationSourceLabel(event.operationSource)).joinToString("·"),
+        mine = tag && (listOf(event) + row.outcomes).any { entry -> entry.registrationIds.any(own::contains) }
+    )
+}
+
+/** An entry opened (P2): its row's entry and the queue right after it, read from the server. */
+class OpenedLogEntry(val event: LogEvent, private val api: PlayerApi?, private val queueId: String?) {
+    val kind = QueueSnapshot.logEntryDetailKind(event)
+    var layout by mutableStateOf<LogLayout?>(null)
+        private set
+    var loading by mutableStateOf(kind == "LAYOUT")
+        private set
+    var error by mutableStateOf(false)
+        private set
+
+    suspend fun load() {
+        val id = event.eventId
+        if (kind != "LAYOUT" || api == null || id == null) {
+            loading = false
+            return
+        }
+        loading = true
+        error = false
+        try {
+            val payload = withContext(Dispatchers.IO) { api.readQueueLog(queueId, id) }
+            layout = QueueSnapshot.normalizeLogLayout(payload.optJSONObject("log")?.opt("layout"))
+        } catch (_: Exception) {
+            error = true
+        } finally {
+            loading = false
+        }
+    }
+}
+
+/** The machines of 这项操作刚完成时 as the shared diagram draws them. */
+internal fun LogLayout.diagram(): List<LogDiagramMachine> = machines.map { machine ->
+    LogDiagramMachine(
+        machine.name,
+        machine.positions.map { position ->
+            LogDiagramPosition(
+                position.label,
+                position.previous,
+                position.playing,
+                position.departed,
+                position.tiles.map { LogDiagramTile(it.name, it.state, LogDiagramTone.of(it.tone), it.involved) }
+            )
+        }
+    )
+}
+
+/**
+ * One entry (P2, P3): the title with its operation's icon, 今天 22:42·机台·来源, the whole sentence,
+ * then 这项操作刚完成时 (or, for an entry of an older terminal, why there is none) and [closeLabel].
+ */
+@Composable
+fun LogEntryContent(entry: OpenedLogEntry, machines: List<QueueMachine>, closeLabel: String, onClose: () -> Unit) {
+    val event = entry.event
+    LaunchedEffect(entry) { entry.load() }
+    val now = remember(entry) { System.currentTimeMillis() }
+    SheetTitle(event.title, logEntryIcon(event))
+    Text(
+        listOfNotNull(
+            QueueSnapshot.logEntryTimeText(event.occurredAt, now).ifEmpty { null },
+            if (event.machineId.isNullOrEmpty()) null else QueueSnapshot.logMachineLabel(machines, event),
+            QueueSnapshot.operationSourceLabel(event.operationSource)
+        ).joinToString("·"),
+        color = SecondaryText,
+        fontSize = 14.sp,
+        lineHeight = (17f / 0.86f).sp,
+        modifier = Modifier.padding(top = 3.dp)
+    )
+    if (event.detail.isNotEmpty()) {
+        Text(event.detail, color = SecondaryText, fontSize = 14.sp, lineHeight = (18f / 0.86f).sp, modifier = Modifier.padding(top = 8.dp))
+    }
+    when (entry.kind) {
+        "LAYOUT" -> {
+            val layout = entry.layout
+            when {
+                entry.loading -> {
+                    SectionLabel("这项操作刚完成时", top = 14.dp)
+                    LogDiagramMessage("正在读取")
+                }
+                entry.error -> {
+                    SectionLabel("这项操作刚完成时", top = 14.dp)
+                    LogDiagramMessage("暂时无法读取这项操作刚完成时的排队情况。请稍后重新打开这一项。")
+                }
+                layout != null -> {
+                    SectionLabel("这项操作刚完成时", top = 14.dp)
+                    layout.diagram().forEach { LogDiagramMachineView(it) }
                 }
             }
-            SheetTextButton("取消") { open = false }
         }
+        "OLD" -> LogOldEntryNote()
     }
-}
-
-@Composable
-internal fun LogEntry(event: LogEvent, machines: List<QueueMachine>, mine: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Text(event.title, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Text(logTimeText(event.occurredAt), color = TertiaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 3.dp))
-        }
-        if (event.detail.isNotEmpty()) {
-            Text(event.detail, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
-        }
-        Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                listOf(
-                    QueueSnapshot.logMachineLabel(machines, event),
-                    QueueSnapshot.eventTypeLabel(event.type),
-                    QueueSnapshot.operationSourceLabel(event.operationSource)
-                ).joinToString("·"),
-                color = TertiaryText,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-            if (mine) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "与我有关",
-                    color = SystemBlue,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(SoftBlue).padding(horizontal = 5.dp)
-                )
-            }
-        }
-    }
+    Spacer(Modifier.height(6.dp))
+    SheetTextButton(closeLabel, onClose)
 }
 
 @Composable

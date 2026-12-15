@@ -90,6 +90,29 @@ data class AuditMachineIdentity(
     val name: String
 )
 
+/**
+ * The sources the log filters offer after 全部 (log categories 三, 1.4.0). QQ Bot is not among
+ * them while the Bot is paused (maintainer 2026-12-15); its old entries are listed under 全部.
+ */
+internal val AUDIT_LOG_SOURCE_FILTERS = listOf(
+    AuditLogSource.ON_SITE_TERMINAL,
+    AuditLogSource.MOBILE_APP,
+    AuditLogSource.WEBSITE_REMOTE,
+    AuditLogSource.MANAGEMENT_APP,
+    AuditLogSource.SYSTEM_AUTOMATIC
+)
+
+/** Whether an entry from [source] is listed under the filter [filter] (null is 全部). */
+internal fun auditLogSourceMatches(source: AuditLogSource, filter: AuditLogSource?): Boolean = when (filter) {
+    null -> true
+    AuditLogSource.MANAGEMENT_APP, AuditLogSource.MANAGEMENT_WEB ->
+        source == AuditLogSource.MANAGEMENT_APP || source == AuditLogSource.MANAGEMENT_WEB
+    // A scan join before 1.4.0 may have come from either.
+    AuditLogSource.MOBILE_APP, AuditLogSource.WEBSITE_REMOTE ->
+        source == filter || source == AuditLogSource.MOBILE_DEVICE
+    else -> source == filter
+}
+
 data class AuditLogEntry(
     val id: String,
     val timestampMillis: Long,
@@ -105,7 +128,28 @@ data class AuditLogEntry(
     val machineStableId: String? = null,
     val machineName: String? = null,
     /** What the players concerned are told about this, in words of their own (PlayerNotices). */
-    val playerNotices: List<PlayerNotice> = emptyList()
+    val playerNotices: List<PlayerNotice> = emptyList(),
+    /** Which operation this is ([AuditLogOperation]); null in entries written before 1.4.0. */
+    val operation: String? = null,
+    /** The entry of the operation this one is an outcome of, such as an automatic removal at a round's end. */
+    val parentId: String? = null,
+    /** The registrations it concerns, as the name tiles of its row. */
+    val subjects: List<AuditLogSubject> = emptyList(),
+    /** The queue right after the operation; null in outcome entries, entries without registrations and old entries. */
+    val layout: AuditLogLayout? = null,
+    /**
+     * The player who did this from a phone or a computer to other players' registrations
+     * (玩家操作现场队列, 1.4.0): their player profile and its nickname. The log names them
+     * (“由“北川”操作。”), and the nickname opens the profile. Null for everything else.
+     */
+    val actorProfileId: String? = null,
+    val actorName: String? = null,
+    /**
+     * The words the operation's feedback on the screen uses (“登记已移除”), which say the result,
+     * while [title] names the operation (log categories 四, 1.4.0). Only while the terminal is
+     * running: never stored or uploaded.
+     */
+    val feedbackTitle: String? = null
 )
 
 internal fun AuditLogEntry.withMachineIdentity(identity: AuditMachineIdentity?): AuditLogEntry {
@@ -169,9 +213,12 @@ fun createAuditLogEntry(
     id = UUID.randomUUID().toString(),
     timestampMillis = timestampMillis,
     category = category,
-    title = compactAppMiddleDotSpacing(title),
+    // In the words of 1.4.0, whatever words the caller used (log categories 四).
+    title = shownAuditLogTitle(title),
+    feedbackTitle = compactAppMiddleDotSpacing(title),
     detail = compactAppMiddleDotSpacing(detail),
     source = source,
+    operation = auditLogOperation(title),
     publicEventType = publicEventType,
     notificationCategories = notificationCategories.ifEmpty {
         publicEventType?.let(::notificationCategoryForEventType)?.let(::setOf).orEmpty()
@@ -200,6 +247,9 @@ fun createQueueAuditLog(
     if (before == after) return null
     val details = mutableListOf<String>()
     val changeKinds = mutableSetOf<String>()
+    // The title of each postponement change, so that one kind of change gets its own title
+    // (登记将暂缓一次 and so on, as the management app writes them); "" when it has none.
+    val absenceTitles = mutableSetOf<String>()
     val beforeByKey = before.allRegistrations.associateBy { it.key }
     val afterByKey = after.allRegistrations.associateBy { it.key }
     val added = after.allRegistrations.filter { it.key !in beforeByKey }
@@ -365,6 +415,23 @@ fun createQueueAuditLog(
         if (old.absenceStatus != new.absenceStatus) {
             affectedRegistrationKeys += key
             changeKinds += "absence"
+            absenceTitles += when (new.absenceStatus) {
+                QueueAbsenceStatus.DEFER_ONE_ROUND -> "登记将暂缓一次"
+                QueueAbsenceStatus.SKIP_ONE_TURN -> "登记将轮空一次"
+                QueueAbsenceStatus.TEMPORARILY_AWAY -> "登记已设为暂时离开"
+                QueueAbsenceStatus.NONE -> when (old.absenceStatus) {
+                    QueueAbsenceStatus.DEFER_ONE_ROUND ->
+                        if (new.deferOneRoundUsed && !old.deferOneRoundUsed) "暂缓一次已完成" else "暂缓一次已取消"
+                    QueueAbsenceStatus.SKIP_ONE_TURN ->
+                        if (new.temporaryAwaySkippedTurns > old.temporaryAwaySkippedTurns) {
+                            "轮空一次，已轮空 ${new.temporaryAwaySkippedTurns} 次"
+                        } else {
+                            "轮空一次已取消"
+                        }
+                    QueueAbsenceStatus.TEMPORARILY_AWAY -> "暂时离开已取消"
+                    QueueAbsenceStatus.NONE -> ""
+                }
+            }
             // Before the turn a state is written with 将; once it has happened, with 已
             // (maintainer, 2026-11-25).
             details += when (new.absenceStatus) {
@@ -395,11 +462,13 @@ fun createQueueAuditLog(
         ) {
             affectedRegistrationKeys += key
             changeKinds += "absence"
+            absenceTitles += "暂时离开，已轮空 ${new.temporaryAwaySkippedTurns} 次"
             details += "“${new.displayId}”暂时离开期间已轮空 ${new.temporaryAwaySkippedTurns} 次"
         }
         if (new.skippedItsTurnUnsigned(old)) {
             affectedRegistrationKeys += key
             changeKinds += "absence"
+            absenceTitles += "未签到，已轮空一次"
             details += "“${new.displayId}”轮到进入游玩位置时尚未完成现场签到，已轮空一次并移至队尾"
         }
         if (old.isTemporary && !new.isTemporary) {
@@ -499,7 +568,8 @@ fun createQueueAuditLog(
             "profile" in changeKinds -> "登记资料已更新"
             "no_show" in changeKinds -> "未到场状态已更新"
             "check_in" in changeKinds -> "线上登记签到状态已更新"
-            "absence" in changeKinds -> "暂缓一次、轮空一次或暂时离开状态已更新"
+            "absence" in changeKinds -> absenceTitles.singleOrNull()?.takeIf(String::isNotEmpty)
+                ?: "暂缓一次、轮空一次或暂时离开状态已更新"
             "pair" in changeKinds -> "固定组合已修改"
             "preference" in changeKinds -> "游玩偏好已更改"
             "paired_machine" in changeKinds -> "两台机台之间的安排已更改"
@@ -541,7 +611,8 @@ fun createQueueAuditLog(
     }
     return createAuditLogEntry(
         category = category,
-        title = titleOverride ?: "${machineLabel}：$generatedTitle",
+        // Titles name no machine: the row shows it on its own (plan 决定 4, 2026-12-14).
+        title = titleOverride?.let { auditLogTitleWithoutMachine(it, machineLabel) } ?: generatedTitle,
         detail = if (details.isEmpty()) {
             "队列状态发生变化。"
         } else {
@@ -718,7 +789,7 @@ fun createQueueAuditLogs(
         notificationCategories: Set<PublicQueueNotificationCategory> = emptySet()
     ): AuditLogEntry = createAuditLogEntry(
         category = category,
-        title = "${machineLabel}：$title",
+        title = title,
         detail = detail,
         source = source,
         timestampMillis = timestampMillis,
@@ -859,7 +930,7 @@ fun createQueueAuditLogs(
         }
     )
     val remainingAfter = after.removeAll(splitKeys)
-    createQueueAuditLog(
+    val remainingEntry = createQueueAuditLog(
         category = category,
         machineLabel = machineLabel,
         before = remainingBefore,
@@ -873,8 +944,17 @@ fun createQueueAuditLogs(
         source = source,
         timestampMillis = timestampMillis,
         removedByPlayer = semanticAction is QueueAction.LeaveQueue
-    )?.let(entries::add)
-    return entries
+    )
+    remainingEntry?.let(entries::add)
+    // The outcomes go under the entry of what was done (plan 二.4): the remaining change, or
+    // else the no-show, which is always the first.
+    return linkOutcomeEntries(entries, remainingEntry ?: entries.firstOrNull())
+}
+
+/** Marks every entry but [main] as an outcome of it. */
+internal fun linkOutcomeEntries(entries: List<AuditLogEntry>, main: AuditLogEntry?): List<AuditLogEntry> {
+    if (main == null || entries.size < 2) return entries
+    return entries.map { entry -> if (entry.id == main.id) entry else entry.copy(parentId = main.id) }
 }
 
 internal fun notificationCategoryForEventType(

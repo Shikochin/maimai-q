@@ -37,7 +37,9 @@ class QueueEngineDifferentialTest {
         val execution = QueueEngine.execute(
             state,
             action,
-            QueueActionContext(atMillis = atMillis, policy = policy)
+            // The operations compared against know nothing of on-site confirmation
+            // (OnSiteConfirmationTest covers it).
+            QueueActionContext(atMillis = atMillis, policy = policy, presence = PresenceRules.NONE)
         )
         assertTrue("动作应成功：$action，实际为 $execution", execution is QueueActionExecution.Applied)
         return (execution as QueueActionExecution.Applied).state.queue(machineA)!!

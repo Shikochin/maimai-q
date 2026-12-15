@@ -34,6 +34,15 @@ internal const val MANAGEMENT_DONE_SUFFIX = "现场终端已执行"
 /** A request that never reached the terminal: not sent, or refused by the server (修改密码's title). */
 internal const val MANAGEMENT_NOT_DONE_TITLE = "未能完成"
 
+/** 查看测试数据 (1.4.0): the line over every tab and page while the app looks at a test sync. */
+internal const val MANAGEMENT_TEST_VIEW_LINE = "正在查看测试数据，操作不会保留。"
+
+/** The way back to the venue's data, beside that line. */
+internal const val MANAGEMENT_TEST_VIEW_LEAVE = "返回正式数据"
+
+/** The test the app looked at has ended: why a request was refused, and what the app did. */
+internal const val MANAGEMENT_TEST_ENDED_DETAIL = "测试同步已经结束，这次操作没有执行，已返回正式数据。"
+
 /**
  * What an operation is called in its banners: [operation] the operation's name (暂缓一次), [subject]
  * whom or what it acts on (小林·位置 A3), [success] the green banner's title.
@@ -104,7 +113,161 @@ internal class ManagementState(
     var serverUnreachable by mutableStateOf(false)
         private set
 
-    fun api() = ManagementApi(endpoint, token)
+    /**
+     * 查看测试数据 (1.4.0): the test sync the app looks at, named in every request; null for the
+     * venue's own data, which the app always opens on.
+     */
+    var testSessionId by mutableStateOf<String?>(null)
+        private set
+
+    /** Counts the changes of the data looked at: an answer that comes back for the other is dropped. */
+    private var dataGeneration = 0
+
+    /** The data looked at now, for [isLookingAt] when a request's answer comes back. */
+    val lookedAt: Int get() = dataGeneration
+
+    /** Whether the data looked at is still the one of [generation] ([lookedAt] when the request was sent). */
+    fun isLookingAt(generation: Int): Boolean = generation == dataGeneration
+
+    /**
+     * 玩家操作现场队列 (1.4.0): its settings and 不允许操作的玩家 as read or saved last. The server
+     * keeps them itself, so they are read from their own address, not the overview; the settings
+     * page and the list share them. [playerQueueActionsLoadError] says why they could not be read.
+     */
+    var playerQueueActions by mutableStateOf<ManagementPlayerQueueActions?>(null)
+    var playerQueueActionsLoading by mutableStateOf(false)
+        private set
+    var playerQueueActionsLoadError by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * The settings page's switch and 有效时间 as changed and not saved yet; null while the page
+     * shows the settings read. Here, not in the page, which leaves the screen while 不允许操作的玩家
+     * covers it; forgotten when it is saved, when the page is closed, when the data looked at
+     * changes, and when the settings read say the same.
+     */
+    var playerQueueActionsDraft by mutableStateOf<ManagementPlayerQueueActionsDraft?>(null)
+        private set
+    var playerQueueActionsSaving by mutableStateOf(false)
+        private set
+
+    /** The settings as a reading or a change answered; a draft that now says the same is gone. */
+    fun keepPlayerQueueActions(answer: ManagementPlayerQueueActions) {
+        playerQueueActions = answer
+        playerQueueActionsDraft = managementPlayerQueueActionsDraftAfterRead(playerQueueActionsDraft, answer)
+    }
+
+    /** The switch or 有效时间 of the settings page changed. */
+    fun editPlayerQueueActions(enabled: Boolean, validity: String) {
+        val settings = playerQueueActions ?: return
+        playerQueueActionsDraft = managementPlayerQueueActionsEdited(playerQueueActionsDraft, settings, enabled, validity)
+    }
+
+    fun forgetPlayerQueueActionsDraft() {
+        playerQueueActionsDraft = null
+    }
+
+    /**
+     * 保存 of the settings page: the draft over the revision it was made from. Refused (409
+     * SETTINGS_CHANGED: another admin saved meanwhile, say), the settings are read again and the
+     * draft rebased on them ([managementPlayerQueueActionsRebased]): 保存 again sends the fields
+     * this admin changed without undoing the other admin's.
+     */
+    fun savePlayerQueueActions(onDone: () -> Unit) {
+        val draft = playerQueueActionsDraft ?: return
+        if (playerQueueActionsSaving) return
+        playerQueueActionsSaving = true
+        val generation = dataGeneration
+        var done = false
+        direct(
+            ManagementOperationLabel("保存玩家操作现场队列设置", overview?.venueName.orEmpty(), "玩家操作现场队列设置已更新。"),
+            onDone = onDone,
+            onFinished = {
+                if (generation == dataGeneration) {
+                    playerQueueActionsSaving = false
+                    if (!done) {
+                        loadPlayerQueueActions {
+                            val fresh = playerQueueActions
+                            val current = playerQueueActionsDraft
+                            if (fresh != null && current != null) playerQueueActionsDraft = managementPlayerQueueActionsRebased(current, fresh)
+                        }
+                    }
+                }
+            }
+        ) { api ->
+            val saved = api.updatePlayerQueueActions(draft.base.revision, draft.enabled, draft.validity)
+            done = true
+            // An answer landing after 查看测试数据 or 返回正式数据 belongs to the data left.
+            if (generation == dataGeneration) {
+                playerQueueActionsDraft = null
+                keepPlayerQueueActions(saved)
+            }
+            overview?.venueName
+        }
+    }
+
+    fun loadPlayerQueueActions(onLoaded: (() -> Unit)? = null) {
+        val generation = dataGeneration
+        playerQueueActionsLoading = true
+        scope.launch {
+            val result = runCatching { api().fetchPlayerQueueActions() }
+            if (generation != dataGeneration) return@launch
+            result
+                .onSuccess {
+                    keepPlayerQueueActions(it)
+                    playerQueueActionsLoadError = null
+                    onLoaded?.invoke()
+                }
+                .onFailure { throwable ->
+                    if (throwable !is CancellationException) {
+                        playerQueueActionsLoadError = failureText(throwable, "暂时无法连接服务器。")
+                    }
+                }
+            playerQueueActionsLoading = false
+        }
+    }
+
+    fun api(): ManagementApi {
+        val looking = testSessionId
+        return ManagementApi(endpoint, token, looking) {
+            // From the network thread; back here, and only while that test is still looked at.
+            scope.launch { if (testSessionId == looking) leaveTest(ended = true) }
+        }
+    }
+
+    /** 查看测试数据: everything shown from now on is the test's [sessionId]. */
+    fun viewTest(sessionId: String) {
+        if (testSessionId == sessionId) return
+        switchData(sessionId)
+    }
+
+    /**
+     * 返回正式数据, or the test looked at has [ended]: the venue's data again, with a banner saying
+     * so where nothing else is said (a refused operation says it in its own).
+     */
+    fun leaveTest(ended: Boolean = false) {
+        if (testSessionId == null) return
+        switchData(null)
+        if (ended && (banner == null || banner?.kind == BannerKind.RUNNING)) {
+            banner = ResultBanner(BannerKind.SUCCESS, "测试同步已结束", "已返回正式数据。")
+        }
+    }
+
+    private fun switchData(sessionId: String?) {
+        testSessionId = sessionId
+        dataGeneration += 1
+        // Nothing of the other side stays: its pages, its queue, its operations still followed.
+        overview = null
+        pages = emptyList()
+        pending = emptyList()
+        playerQueueActions = null
+        playerQueueActionsDraft = null
+        playerQueueActionsSaving = false
+        playerQueueActionsLoadError = null
+        playerQueueActionsLoading = false
+        if (banner?.kind == BannerKind.RUNNING) banner = null
+        refresh()
+    }
 
     fun open(page: ManagementPage) {
         pages = pages + page
@@ -136,14 +299,17 @@ internal class ManagementState(
     fun refresh(onDone: (() -> Unit)? = null) {
         if (!configured) return
         loading = true
+        val generation = dataGeneration
         scope.launch {
             runCatching { api().fetchOverview() }
                 .onSuccess {
+                    if (generation != dataGeneration) return@onSuccess
                     overview = it
                     serverUnreachable = false
                 }
                 .onFailure { throwable ->
                     if (throwable is CancellationException) throw throwable
+                    if (generation != dataGeneration || throwable.isTestEnded()) return@onFailure
                     if (throwable is java.io.IOException) {
                         // The header says 暂时无法连接服务器。 already; a banner on every
                         // automatic refresh popped up with nothing sent (end-to-end run).
@@ -192,6 +358,8 @@ internal class ManagementState(
         // The blue banner this operation shows, to tell later whether another has replaced it.
         var running = ResultBanner(BannerKind.RUNNING, MANAGEMENT_WAITING_TITLE, joinDetail(label.operation, label.subject))
         banner = running
+        // Sent to the venue's data or to a test; what comes back after a switch is not shown.
+        val generation = dataGeneration
         scope.launch {
             // Sending: a failure here means the terminal never got it (or a chain stopped).
             val api = api()
@@ -213,7 +381,8 @@ internal class ManagementState(
                 pending = pending - operation
                 // Refused by the server (the queue moved on, say): show the queue it means, as
                 // the banner asks to refresh; the banner stays (end-to-end run, 2026-12-13).
-                if (throwable !is java.io.IOException) refresh()
+                // A test that ended has switched to the venue's data, which reads it already.
+                if (throwable !is java.io.IOException && !throwable.isTestEnded()) refresh()
                 return@launch
             }
             serverUnreachable = false
@@ -225,7 +394,10 @@ internal class ManagementState(
                 var result = initial
                 var polls = 0
                 val giveUpAt = System.currentTimeMillis() + MANAGEMENT_FOLLOW_LIMIT_MILLIS
-                while (result.isWaiting() && initial.commandId.isNotEmpty() && System.currentTimeMillis() < giveUpAt) {
+                while (
+                    result.isWaiting() && initial.commandId.isNotEmpty() &&
+                    System.currentTimeMillis() < giveUpAt && generation == dataGeneration
+                ) {
                     if (polls == 30) {
                         // Only in place of this operation's own banner: one another action put up
                         // meanwhile (a refused 撤销, say) stays (功能审查后的调整).
@@ -241,12 +413,17 @@ internal class ManagementState(
                 }
                 result
             }.onSuccess { result ->
+                if (generation != dataGeneration) {
+                    // The app looks at the other data now; this operation's banner has gone with it.
+                    pending = pending - operation
+                    return@onSuccess
+                }
                 if (result.isDone()) {
                     // The terminal answers before its new queue reaches the server: keep the
                     // operation's tiles spinning and the banner blue until an overview the
                     // terminal uploaded after it arrives, so the green banner and the pages
                     // change together (and nobody taps a tile that is about to move).
-                    awaitTerminalUpload(api, result, result.commandId.ifEmpty { initial.commandId })
+                    awaitTerminalUpload(api, result, result.commandId.ifEmpty { initial.commandId }, generation)
                 }
                 when {
                     result.status.equals("REJECTED", true) || result.status.equals("FAILED", true) -> {
@@ -287,7 +464,12 @@ internal class ManagementState(
      * [commandId] (at most [MANAGEMENT_UPLOAD_WAIT_MILLIS]; the venue's network can take several
      * seconds).
      */
-    private suspend fun awaitTerminalUpload(api: ManagementApi, result: ManagementCommandResult, commandId: String) {
+    private suspend fun awaitTerminalUpload(
+        api: ManagementApi,
+        result: ManagementCommandResult,
+        commandId: String,
+        generation: Int
+    ) {
         val completedAt = result.completedAtMillis ?: return
         val startedAt = System.currentTimeMillis()
         var limit = MANAGEMENT_UPLOAD_WAIT_MILLIS
@@ -295,6 +477,7 @@ internal class ManagementState(
             val read = runCatching { api.fetchOverview() }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
+            if (generation != dataGeneration) return
             if (read != null) {
                 overview = read
                 serverUnreachable = false
@@ -389,7 +572,16 @@ internal fun managementOverviewShows(overview: ManagementOverview, commandId: St
  * The reason a request failed, in the app's words: the server's own sentence, the terminal's
  * sentences for network failures (never the system's English message), or [fallback].
  */
-internal fun managementFailureText(throwable: Throwable, fallback: String): String = when (throwable) {
+internal fun managementFailureText(throwable: Throwable, fallback: String): String = when {
+    throwable.isTestEnded() -> MANAGEMENT_TEST_ENDED_DETAIL
+    else -> managementPlainFailureText(throwable, fallback)
+}
+
+/** The server refused a request of a test that has ended (查看测试数据). */
+internal fun Throwable.isTestEnded(): Boolean =
+    this is ManagementApiException && code == MANAGEMENT_TEST_SESSION_ENDED
+
+private fun managementPlainFailureText(throwable: Throwable, fallback: String): String = when (throwable) {
     is ManagementApiException -> throwable.message?.takeIf { it.isNotBlank() } ?: fallback
     is java.net.SocketTimeoutException -> "连接服务器超时。"
     is java.net.UnknownHostException -> "无法解析服务器地址。"
@@ -410,23 +602,9 @@ internal fun joinDetail(vararg parts: String): String = parts.filter { it.isNotB
  * never leaves one character such as "用。" on a line of its own (2026-12-13). Only an ending
  * of Chinese characters is joined: word joiners would stop the spacing around Latin text.
  */
-internal fun managementPanelDescription(text: String): String {
-    val tail = text.takeLast(3)
-    val chinese = tail.none { it == ' ' || (it.code < 0x2E80 && it.isLetterOrDigit()) }
-    return if (text.length > 6 && chinese) text.dropLast(3) + managementKeptTogether(tail) else text
-}
+internal fun managementPanelDescription(text: String): String = com.abcccc.maimaiqueue.phone.panelDescription(text)
 
-internal fun managementKeptTogether(text: String): String =
-    buildString {
-        val spaced = text.replace(' ', '\u00A0')
-        var index = 0
-        while (index < spaced.length) {
-            if (index > 0) append('\u2060')
-            val next = index + Character.charCount(spaced.codePointAt(index))
-            append(spaced, index, next)
-            index = next
-        }
-    }
+internal fun managementKeptTogether(text: String): String = com.abcccc.maimaiqueue.phone.keptTogether(text)
 
 /**
  * The pieces of a facts line, each but the last ending in its dot, laid out one after another so

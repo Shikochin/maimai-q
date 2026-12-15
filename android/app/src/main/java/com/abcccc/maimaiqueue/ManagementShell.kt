@@ -3,6 +3,17 @@ package com.abcccc.maimaiqueue
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,13 +84,21 @@ internal fun ManagementApp() {
         val tabStates = rememberSaveableStateHolder()
         BackHandler(enabled = page != null) { state.back() }
         Box(Modifier.fillMaxSize()) {
+        // 查看测试数据 (1.4.0): a line over every tab and page. It keeps clear of the status bar,
+        // which the tabs and pages under it then need not (the padding is taken up here).
+        val testing = state.testSessionId != null
+        Column(Modifier.fillMaxSize().then(if (testing) Modifier.background(WarningBackground).statusBarsPadding() else Modifier)) {
+        if (testing) ManagementTestViewLine(state)
+        Box(Modifier.weight(1f)) {
+        // Everything a tab or page remembers belongs to the data it was read from.
+        key(state.testSessionId) {
         if (page != null) {
             ManagementPageView(state, page)
         } else {
             Column(Modifier.fillMaxSize().background(PageBackground)) {
                 // The queue, profile and log tabs keep clear of the status bar themselves.
                 Box(Modifier.weight(1f).then(if (state.selectedTab == 3) Modifier.statusBarsPadding() else Modifier)) {
-                    tabStates.SaveableStateProvider("tab-${state.selectedTab}") {
+                    tabStates.SaveableStateProvider("tab-${state.selectedTab}-${state.testSessionId.orEmpty()}") {
                         when (state.selectedTab) {
                             0 -> ManagementQueueTab(state)
                             1 -> ManagementProfilesTab(state)
@@ -90,6 +109,9 @@ internal fun ManagementApp() {
                 }
                 PhoneTabBar(MANAGEMENT_TABS, state.selectedTab) { state.selectedTab = it }
             }
+        }
+        }
+        }
         }
         ManagementFloatingBanner(state, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         }
@@ -108,6 +130,33 @@ private fun ManagementPageView(state: ManagementState, page: ManagementPage) {
         ManagementPage.Commands -> ManagementCommandsPage(state)
         ManagementPage.CreateProfile -> ManagementCreateProfilePage(state)
         ManagementPage.BatchCreate -> ManagementBatchCreatePage(state)
+    }
+}
+
+/** 正在查看测试数据，操作不会保留。 with 返回正式数据 beside it (查看测试数据, 1.4.0). */
+@Composable
+private fun ManagementTestViewLine(state: ManagementState) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).background(WarningBackground).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            MANAGEMENT_TEST_VIEW_LINE,
+            color = WarningText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+        )
+        Text(
+            MANAGEMENT_TEST_VIEW_LEAVE,
+            color = SystemBlue,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.leaveTest() }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
     }
 }
 

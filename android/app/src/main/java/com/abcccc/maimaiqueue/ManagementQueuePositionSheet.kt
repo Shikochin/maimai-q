@@ -606,24 +606,15 @@ private fun PositionMenu(
     // 此位置中的登记, its line, then 移除这组登记 (the mockup's .slabel with .sa, as 机台操作).
     if (registrations.isNotEmpty()) {
         // Right after the circles 12 (their row has 4 of its own), after the tick box 18.
-        Row(Modifier.padding(top = if (passingOffered) 18.dp else 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("此位置中的登记", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(SectionLine))
-            Spacer(Modifier.width(8.dp))
-            val removeTitle = if (group) "移除这组登记" else "移除登记"
-            val removeColor = if (scope.canEdit) Destructive else TertiaryText
-            Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                    if (scope.canEdit) onStep(PositionStep.Remove)
-                    else scope.explain(removeTitle, MANAGEMENT_QUEUE_NO_EDIT_REASON, OperationIcon.REMOVE_REGISTRATION)
-                }.padding(vertical = 4.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OperationIconImage(OperationIcon.REMOVE_REGISTRATION, removeColor, 12.dp)
-                Spacer(Modifier.width(4.dp))
-                Text(removeTitle, color = removeColor, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
+        val removeTitle = if (group) "移除这组登记" else "移除登记"
+        com.abcccc.maimaiqueue.phone.PositionRegistrationsHeading(
+            top = if (passingOffered) 18.dp else 12.dp,
+            action = removeTitle,
+            icon = OperationIcon.REMOVE_REGISTRATION,
+            enabled = scope.canEdit
+        ) {
+            if (scope.canEdit) onStep(PositionStep.Remove)
+            else scope.explain(removeTitle, MANAGEMENT_QUEUE_NO_EDIT_REASON, OperationIcon.REMOVE_REGISTRATION)
         }
         RowGroup(top = 8.dp) {
             registrations.forEachIndexed { i, registration ->

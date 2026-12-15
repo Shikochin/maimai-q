@@ -13,6 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.abcccc.maimaiqueue.player.TerminalOfflineNotice
+import com.abcccc.maimaiqueue.player.NotificationKind
 import com.abcccc.maimaiqueue.player.AccountRegistration
 import com.abcccc.maimaiqueue.player.OngoingNotification
 import com.abcccc.maimaiqueue.player.PlayerApiException
@@ -26,6 +28,7 @@ import com.abcccc.maimaiqueue.player.Reminders
 import com.abcccc.maimaiqueue.player.TestNotice
 import com.abcccc.maimaiqueue.player.app.R
 import com.abcccc.maimaiqueue.player.app.appGraph
+import com.abcccc.maimaiqueue.player.app.storage.SecureTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,9 +54,18 @@ class ReminderService : Service() {
 
     /** A test of the terminal is shown ([TestNotice]). */
     private var testing = false
+    /** The venue's token is a profile kept without an account (1.4.0). */
+    private var keptProfile = false
 
     /** What the ongoing notification says, until the next reading. */
     private var lastOngoing = OngoingNotification("maimai Q", "")
+
+    /**
+     * The reminders were stopped: a reading still under way tells and keeps nothing more of the
+     * terminal being offline. Set and read under [offlineLock], with what is told and kept.
+     */
+    private var stopped = false
+    private val offlineLock = Any()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,6 +75,7 @@ class ReminderService : Service() {
             return START_NOT_STICKY
         }
         startInForeground(lastOngoing)
+        synchronized(offlineLock) { stopped = false }
         if (loop?.isActive != true) loop = scope.launch { run() }
         return START_STICKY
     }
@@ -81,19 +94,34 @@ class ReminderService : Service() {
         var since: String? = null
         var session: ReminderSession? = null
         var sessionOrigin: String? = null
+        /** The venue and token the last reading was made with. */
+        var reader: String? = null
         while (scope.isActive) {
             val venue = graph.preferences.currentVenue()
-            if (venue == null || graph.tokens.read(venue.origin) == null || !graph.preferences.remindersEnabled) {
+            val token = venue?.let { graph.tokens.read(it.origin) }
+            if (venue == null || token == null || !graph.preferences.remindersEnabled) {
                 stopReminding(removeNotification = true)
                 return
             }
+            // Another venue, or another sign-in on it (another account, a kept profile signed in to
+            // an account): what was read and told for the one before does not hold for this one.
+            val readerNow = "${venue.origin}\n$token"
+            if (reader != null && reader != readerNow) {
+                forgetTerminalOffline(this)
+                profile = null
+                since = null
+            }
+            reader = readerNow
             val api = graph.api(venue.origin)
+            // A profile kept without an account (1.4.0) is told the same, read from its own
+            // interfaces; its notification offers nothing that needs an account.
+            val kept = graph.tokens.kind(venue.origin) == SecureTokens.MEMORY
+            keptProfile = kept
             var wait = NORMAL_INTERVAL_MS
             try {
                 val now = System.currentTimeMillis()
                 if (profile == null || now - profileReadAt > PROFILE_REFRESH_MS) {
-                    val account = api.readAccount()
-                    profile = account.profile
+                    profile = if (kept) api.readKeptProfile().profile else api.readAccount().profile
                     profileReadAt = now
                 }
                 if (session == null || sessionOrigin != venue.origin) {
@@ -103,7 +131,11 @@ class ReminderService : Service() {
                         saveOfficial = { graph.preferences.saveReminderMemory(venue.origin, it) }
                     )
                 }
-                val status = api.readStatus(since, session.memory.lastEventCursor)
+                val status = if (kept) {
+                    api.readKeptStatus(since, session.memory.lastEventCursor)
+                } else {
+                    api.readStatus(since, session.memory.lastEventCursor)
+                }
                 since = status.version
                 // The player's settings may have been changed in the test: read again with the next.
                 if (session.reading(status.testData)) profileReadAt = 0L
@@ -126,7 +158,32 @@ class ReminderService : Service() {
                 )
                 session.decided(decision.memory, registrations)
                 decision.cancelled.forEach { tag -> NotificationManagerCompat.from(this).cancel(tag, reminderId()) }
-                decision.reminders.forEach(::post)
+                decision.reminders.forEach { post(it) }
+                // 现场终端离线 (1.4.0, P12): while the terminal is offline the account's queue says
+                // since when and whether it is worth telling; once per offline period.
+                val notifiedSince = graph.preferences.offlineNoticeSince(venue.origin)
+                if (!terminalOnline || notifiedSince != null) {
+                    val context = if (terminalOnline) null else (if (kept) api.readKeptQueue() else api.readQueue()).queue
+                    val offline = TerminalOfflineNotice.decide(
+                        notifiedSince = notifiedSince,
+                        terminalOnline = terminalOnline,
+                        offlineSince = context?.terminalOfflineSince,
+                        noticeApplies = context?.terminalOfflineNotice == true,
+                        wanted = profile!!.notifications.wants(NotificationKind.VENUE),
+                        queueing = registrations.any { !it.onlineRegistrationPendingCheckIn },
+                        // On the server's clock, as terminal_offline_since is; the phone's against older servers.
+                        nowMillis = context?.serverTimeMillis ?: System.currentTimeMillis()
+                    )
+                    synchronized(offlineLock) {
+                        // Stopped meanwhile (退出登录, the switch, the queue left): nothing more.
+                        if (!stopped) {
+                            if (offline.cancelShown) cancelOfflineNotice(this)
+                            // Kept as told only where the system showed it.
+                            val remembered = offline.remembered(shown = offline.reminder?.let { post(it) } ?: false)
+                            if (remembered != notifiedSince) graph.preferences.saveOfflineNoticeSince(venue.origin, remembered)
+                        }
+                    }
+                }
                 val shown = registrations.firstOrNull()
                 if (session.over(registrations)) {
                     stopReminding(removeNotification = true)
@@ -141,14 +198,19 @@ class ReminderService : Service() {
                 )
                 if (registrations.any { it.nextGroup || it.position == RegistrationPlace.PLAYING }) wait = CLOSE_INTERVAL_MS
             } catch (error: PlayerApiException) {
-                when (error.status) {
-                    401 -> {
+                when {
+                    // A test whose terminal lacks the kept profile: the reminders wait it out.
+                    kept && error.status == 401 && error.code == com.abcccc.maimaiqueue.player.PlayerApi.PROFILE_MEMORY_UNAVAILABLE -> Unit
+                    error.status == 401 -> {
                         // 登录已失效 (design 3.4): the reminders stop, the notification says why.
-                        startInForeground(OngoingNotification(SIGNED_OUT, ""))
+                        // A kept profile that ended says the server's sentence instead (A7).
+                        startInForeground(
+                            if (kept) OngoingNotification(KEPT_PROFILE_ENDED, error.message.orEmpty()) else OngoingNotification(SIGNED_OUT, "")
+                        )
                         stopReminding(removeNotification = false)
                         return
                     }
-                    429 -> wait = (error.retryAfterSeconds ?: 30) * 1000L
+                    error.status == 429 -> wait = (error.retryAfterSeconds ?: 30) * 1000L
                 }
             } catch (_: Exception) {
                 // No answer: the last notification stays and the next reading comes as usual.
@@ -179,7 +241,9 @@ class ReminderService : Service() {
             }
             .build()
 
-    private fun startInForeground(ongoing: OngoingNotification) {
+    private fun startInForeground(shown: OngoingNotification) {
+        // Without an account the card has no round buttons and no 扫码签到 (A2, A3).
+        val ongoing = if (keptProfile) shown.copy(action = null, actionLabel = null, scansToCheckIn = false) else shown
         lastOngoing = ongoing
         val notification = build(ongoing)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -189,8 +253,9 @@ class ReminderService : Service() {
         }
     }
 
-    private fun post(reminder: Reminder) {
-        if (!canNotify(this)) return
+    /** Posts [reminder]; false where the system does not show it (no permission, switched off). */
+    private fun post(reminder: Reminder): Boolean {
+        if (!canNotify(this)) return false
         val notification = NotificationCompat.Builder(this, NotificationChannels.of(reminder.kind))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(reminder.title)
@@ -220,7 +285,9 @@ class ReminderService : Service() {
             NotificationManagerCompat.from(this).notify(reminder.tag, reminderId(), notification)
         } catch (_: SecurityException) {
             // The permission was withdrawn meanwhile.
+            return false
         }
+        return shows(this, NotificationChannels.of(reminder.kind))
     }
 
     private fun reminderId(): Int = if (testing) TEST_REMINDER_ID else REMINDER_ID
@@ -232,6 +299,13 @@ class ReminderService : Service() {
     }
 
     private fun stopReminding(removeNotification: Boolean) {
+        // Every way the reminders stop (ACTION_STOP of 退出登录 or the switch, no registration any
+        // more, 登录已失效): the offline period told of is forgotten, so that no recovery is told
+        // later, perhaps to another account.
+        synchronized(offlineLock) {
+            stopped = true
+            forgetTerminalOffline(this)
+        }
         stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         stopSelf()
     }
@@ -248,12 +322,38 @@ class ReminderService : Service() {
 
         /** 登录已失效 (design 3.4, a new sentence of the copy table). */
         const val SIGNED_OUT = "登录已失效，请重新登录。"
+        const val KEPT_PROFILE_ENDED = "此设备记住的玩家资料已取消"
 
         /** Whether the system lets the app post notifications (Android 13 asks for it). */
         fun canNotify(context: Context): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
+
+        /** Whether the system shows a notification of [channelId]: the app's notifications and the channel are on. */
+        private fun shows(context: Context, channelId: String): Boolean {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            val channel = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channelId) ?: return true
+            return channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        /** Takes away the notification of 现场终端离线 or 现场终端已恢复连接, wherever it was posted. */
+        private fun cancelOfflineNotice(context: Context) {
+            val notifications = NotificationManagerCompat.from(context)
+            notifications.cancel(TerminalOfflineNotice.TAG, REMINDER_ID)
+            notifications.cancel(TerminalOfflineNotice.TAG, TEST_REMINDER_ID)
+        }
+
+        /**
+         * 现场终端离线 (1.4.0): forgets the offline periods told of, at every venue, and takes their
+         * notification away: the reminders stopped, or another account signed in, and no recovery
+         * will follow it. The app calls it at every sign-in and sign-out too, for a run of reminders
+         * the system ended without stopping it.
+         */
+        fun forgetTerminalOffline(context: Context) {
+            // Only an offline notification: a recovery told already stays where it is.
+            if (context.appGraph.preferences.forgetOfflineNotices()) cancelOfflineNotice(context)
+        }
 
         /** Starts reminding; call it while the app is in the foreground. */
         fun start(context: Context) {

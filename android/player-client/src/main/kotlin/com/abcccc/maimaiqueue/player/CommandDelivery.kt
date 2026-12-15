@@ -17,7 +17,9 @@ class PlayerApiException(
     /** Seconds until the next attempt may be made, where the server limits attempts. */
     val retryAfterSeconds: Int? = null,
     /** The field of a form the refusal is about. */
-    val field: String? = null
+    val field: String? = null,
+    /** Why a profile kept on this device ended (PROFILE_MEMORY_ENDED, 1.4.0): BOUND, QQ_CHANGED … */
+    val reason: String? = null
 ) : Exception(message)
 
 /** How a run waits: between attempts, and for the network while the device is offline. */

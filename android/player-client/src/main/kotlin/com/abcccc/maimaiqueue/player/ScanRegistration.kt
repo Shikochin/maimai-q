@@ -108,7 +108,7 @@ enum class NotificationKind(val title: String, val line: String, val field: Stri
         "notify_registration",
         listOf("notify_queue_changes", "notify_absence")
     ),
-    VENUE("机台和登记排队", "所在机台停止、恢复使用，以及登记排队关闭。", "notify_venue", listOf("notify_machine_status"));
+    VENUE("机台和登记排队", "所在机台停止、恢复使用，登记排队关闭，以及现场终端离线。", "notify_venue", listOf("notify_machine_status"));
 
     companion object {
         /** The kind the server names in a notice; null for one this app does not know. */

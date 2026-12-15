@@ -4,6 +4,8 @@ import android.app.TimePickerDialog
 import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import java.security.MessageDigest
 import android.widget.Toast
@@ -41,6 +43,16 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import com.abcccc.maimaiqueue.phone.LogDayHeading
+import com.abcccc.maimaiqueue.phone.LogDiagramMachineView
+import com.abcccc.maimaiqueue.phone.LogListRow
+import com.abcccc.maimaiqueue.phone.LogOldEntryNote
+import com.abcccc.maimaiqueue.phone.LogPartSizes
+import com.abcccc.maimaiqueue.phone.LogRowContent
+import com.abcccc.maimaiqueue.phone.SectionLabel
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -185,6 +197,9 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -218,6 +233,14 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+/** The log entries of the operation being carried out, written together when it ends. */
+private class AuditOperationBatch {
+    var entries: MutableList<AuditLogEntry>? = null
+
+    /** The entry of what was done; the others go under it. */
+    var mainId: String? = null
+}
+
 private class MachineRuntimeStateStore {
     private val states = mutableStateMapOf<MachineId, PersistedMachineState>().apply {
         MachineId.entries.forEach { machineId ->
@@ -232,7 +255,27 @@ private class MachineRuntimeStateStore {
 
     fun status(machineId: MachineId): MachineStatus = state(machineId).status
 
+    /**
+     * The queues as they were before the first change made by the current main-thread task,
+     * that is, before the operation being carried out: the log draws what it changed from them
+     * (原 A1, the registrations that left; plan 二.5). Null between operations.
+     */
+    private var queuesAtTaskStart: Map<MachineId, MachineQueue>? = null
+
+    fun queuesBeforeCurrentOperation(): Map<MachineId, MachineQueue>? = queuesAtTaskStart
+
+    private fun noteQueueChange() {
+        if (queuesAtTaskStart != null) return
+        queuesAtTaskStart = states.mapValues { it.value.queue }
+        // Forgotten once this task is over, so that the next operation starts from its own queues.
+        val posted = runCatching {
+            Handler(Looper.getMainLooper()).post { queuesAtTaskStart = null }
+        }.getOrDefault(false)
+        if (!posted) queuesAtTaskStart = null
+    }
+
     fun setQueue(machineId: MachineId, queue: MachineQueue) {
+        if (queue != state(machineId).queue) noteQueueChange()
         states[machineId] = state(machineId).copy(queue = queue)
     }
 
@@ -249,6 +292,7 @@ private class MachineRuntimeStateStore {
     }
 
     fun replace(machineStates: Map<MachineId, PersistedMachineState>) {
+        noteQueueChange()
         MachineId.entries.forEach { machineId ->
             states[machineId] = machineStates[machineId] ?: PersistedMachineState()
         }
@@ -461,6 +505,7 @@ internal fun RegistrationApp() {
         )
     }
     val machineStates = remember { MachineRuntimeStateStore() }
+    val auditOperationBatch = remember { AuditOperationBatch() }
     // What the engine remembers about registrations that may be arranged to the other machine
     // of a pair: since when a preview announces it, and where an arranged one came from.
     var pairedArrangements by remember {
@@ -549,6 +594,11 @@ internal fun RegistrationApp() {
     var playerProfileSearch by remember { mutableStateOf("") }
     var playerProfileSort by remember { mutableStateOf(ProfileSortMode.RECOMMENDED) }
     var selectedPlayerProfileId by remember { mutableStateOf<String?>(null) }
+    /** 终端操作前扫码认证 (TerminalOperationConfirmation.kt): the code on screen, if any. */
+    var operationConfirmation by remember { mutableStateOf<PendingOperationConfirmation?>(null) }
+    var operationConfirmationRequesting by remember { mutableStateOf(false) }
+    /** The profile page was opened from a nickname in 操作日志: its 返回 goes back there. */
+    var profileOpenedFromLog by remember { mutableStateOf(false) }
     var joiningFromProfileLibrary by remember { mutableStateOf(false) }
     var editingPlayerProfileId by remember { mutableStateOf<String?>(null) }
     var profileNicknameDraft by remember { mutableStateOf("") }
@@ -619,6 +669,8 @@ internal fun RegistrationApp() {
     var incompleteCheckInProfileId by remember { mutableStateOf<String?>(null) }
     var moveIntoPlayingTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
     var registrationActionMode by remember { mutableStateOf(RegistrationActionMode.ACTIONS) }
+    /** An entry opened from a registration's 查看日志; 返回 goes back to its list. */
+    var registrationLogEntryId by remember { mutableStateOf<String?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var claimTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
     var finishConfirmation by remember {
@@ -1654,24 +1706,106 @@ internal fun RegistrationApp() {
         )
     }
 
-    fun appendAuditLog(entry: AuditLogEntry) {
-        val enrichedEntry = entry
-            .withMachineIdentity(auditMachineIdentities(queueRuleSettings)[entry.category])
-            .withAffectedPlayerContacts(
-            registrations = configuredMachineIds.flatMap { queueFor(it).allRegistrations },
-            playerProfiles = playerProfiles
+    fun writeAuditLogs(entries: List<AuditLogEntry>) {
+        if (entries.isEmpty()) return
+        val identities = auditMachineIdentities(queueRuleSettings)
+        val afterQueues = configuredMachineIds.associate { it.name to queueFor(it) }
+        val beforeQueues = machineStates.queuesBeforeCurrentOperation()
+            ?.filterKeys { it in configuredMachineIds }
+            ?.mapKeys { it.key.name }
+            ?: afterQueues
+        val visualEntries = withAuditLogVisuals(
+            entries = entries.map { entry ->
+                val machineId = entry.category.machineIdName()
+                    ?.let { name -> MachineId.entries.firstOrNull { it.name == name } }
+                if (machineId == null) {
+                    entry
+                } else {
+                    // Titles name no machine (plan 决定 4); entries made elsewhere may still.
+                    entry.copy(
+                        title = shownAuditLogTitle(
+                            entry.title,
+                            configuredMachineName(machineId),
+                            identities[entry.category]?.name
+                        )
+                    )
+                }
+            },
+            before = beforeQueues,
+            after = afterQueues,
+            machineName = { name ->
+                MachineId.entries.firstOrNull { it.name == name }?.let(::configuredMachineName) ?: "机台 $name"
+            }
         )
-        val queueScopedEntry = if (enrichedEntry.queueId == null) {
-            enrichedEntry.copy(queueId = queueId)
-        } else {
-            enrichedEntry
+        val registrations = configuredMachineIds.flatMap { queueFor(it).allRegistrations }
+        visualEntries.forEach { entry ->
+            val enrichedEntry = entry
+                .withMachineIdentity(identities[entry.category])
+                .withAffectedPlayerContacts(
+                    registrations = registrations,
+                    playerProfiles = playerProfiles
+                )
+            val queueScopedEntry = if (enrichedEntry.queueId == null) {
+                enrichedEntry.copy(queueId = queueId)
+            } else {
+                enrichedEntry
+            }
+            auditLogs = (listOf(queueScopedEntry) + auditLogs.filterNot {
+                it.id == queueScopedEntry.id
+            }).take(1_000)
+            terminalRollback.noteAppended(queueScopedEntry) { currentPersistedQueueState(newRevision = false) }
+            coroutineScope.launch { auditLogRepository.append(queueScopedEntry) }
         }
-        auditLogs = (listOf(queueScopedEntry) + auditLogs.filterNot {
-            it.id == queueScopedEntry.id
-        }).take(1_000)
-        terminalRollback.noteAppended(queueScopedEntry) { currentPersistedQueueState(newRevision = false) }
-        coroutineScope.launch { auditLogRepository.append(queueScopedEntry) }
     }
+
+    /**
+     * Writes the log entries of one operation together, so that what it caused on the other
+     * machine of a pair (自动转至 and so on) goes under its main entry (plan 二.4). The caller
+     * names the main entry with [markAuditOperationMain].
+     */
+    fun <T> auditOperation(block: () -> T): T {
+        if (auditOperationBatch.entries != null) return block()
+        val entries = mutableListOf<AuditLogEntry>()
+        auditOperationBatch.entries = entries
+        auditOperationBatch.mainId = null
+        try {
+            return block()
+        } finally {
+            val mainId = auditOperationBatch.mainId
+            auditOperationBatch.entries = null
+            auditOperationBatch.mainId = null
+            val main = entries.firstOrNull { it.id == mainId }
+            writeAuditLogs(
+                if (main == null) {
+                    entries
+                } else {
+                    entries.map { entry ->
+                        if (entry.id == main.id || entry.parentId == main.id) {
+                            entry
+                        } else {
+                            entry.copy(parentId = main.id)
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    /** The main entry of the current [auditOperation]: the one of [entries] that is no outcome. */
+    fun markAuditOperationMain(entries: List<AuditLogEntry>) {
+        if (auditOperationBatch.entries == null || auditOperationBatch.mainId != null) return
+        auditOperationBatch.mainId = entries.firstOrNull { it.parentId == null }?.id
+    }
+
+    fun appendAuditLog(entry: AuditLogEntry) {
+        val pending = auditOperationBatch.entries
+        if (pending != null) {
+            pending += entry
+        } else {
+            writeAuditLogs(listOf(entry))
+        }
+    }
+
 
     fun updateQueueRuleSettings(
         requestedSettings: QueueRuleSettings,
@@ -2198,7 +2332,9 @@ internal fun RegistrationApp() {
         semanticAction: QueueAction? = null,
         detailNote: String? = null,
         /** The registration whose own player asked for this from a phone or a computer. */
-        actorKey: Int? = null
+        actorKey: Int? = null,
+        /** 玩家操作现场队列: the player who did this to others' registrations (PlayerQueueActions.kt). */
+        playerOperator: PlayerQueueActionCommand? = null
     ): List<AuditLogEntry> {
         val notices = queueChangeNotices(
             before = beforeQueue,
@@ -2210,6 +2346,7 @@ internal fun RegistrationApp() {
                 action = semanticAction,
                 eventType = publicEventTypeOverride,
                 actorKey = actorKey,
+                remoteOperator = playerOperator?.operatorPhrase(),
                 positionBefore = { key ->
                     waitingPositionLabel(
                         currentQueueEngineState().replace(machineId.name, beforeQueue),
@@ -2237,9 +2374,7 @@ internal fun RegistrationApp() {
             source = source,
             classifyAvailabilityOutcomes = classifyAvailabilityOutcomes,
             semanticAction = semanticAction
-        ).map { entry ->
-            if (detailNote == null) entry else entry.copy(detail = entry.detail.trimEnd() + detailNote)
-        }.withPlayerNotices(notices)
+        ).withOperatorNote(detailNote, playerOperator).withPlayerNotices(notices)
         val contactRegistrations = beforeQueue.allRegistrations + afterQueue.allRegistrations
         entries.asReversed().forEach { entry ->
             appendAuditLog(
@@ -2466,30 +2601,35 @@ internal fun RegistrationApp() {
         }
         queueUndoAction = null
         homeSidePanelFeedback = null
-        setQueue(machineId, afterQueue)
-        commitPairedMachineQueues(beforeQueues, afterQueues, setOf(machineId.name), source)
-        resultState?.let { storePairedMachineOrders(it.pairedMachineOrders, it.pairedArrangements) }
-        appendPairedPlaceArrivalLogs(beforeQueues, afterQueues, source)
-        val auditEntries = appendQueueAuditLog(
-            machineId,
-            pairedAuditBaseline(machineId.name, beforeQueues, afterQueues),
-            afterQueue,
-            publicEventTypeOverride = publicEventTypeOverride
-                ?: PublicQueueEventType.ONLINE_CHECK_IN_MISSED
-                    .takeIf { missedOnlineRegistrationKeys.isNotEmpty() },
-            affectedRegistrationKeysOverride =
-                affectedRegistrationKeysOverride + missedOnlineRegistrationKeys,
-            source = source,
-            classifyAvailabilityOutcomes = classifyMissedOnlineRegistrations,
-            semanticAction = semanticAction,
-            detailNote = auditDetailNote
-        )
+        val auditEntries = auditOperation {
+            setQueue(machineId, afterQueue)
+            commitPairedMachineQueues(beforeQueues, afterQueues, setOf(machineId.name), source)
+            resultState?.let { storePairedMachineOrders(it.pairedMachineOrders, it.pairedArrangements) }
+            appendPairedPlaceArrivalLogs(beforeQueues, afterQueues, source)
+            appendQueueAuditLog(
+                machineId,
+                pairedAuditBaseline(machineId.name, beforeQueues, afterQueues),
+                afterQueue,
+                publicEventTypeOverride = publicEventTypeOverride
+                    ?: PublicQueueEventType.ONLINE_CHECK_IN_MISSED
+                        .takeIf { missedOnlineRegistrationKeys.isNotEmpty() },
+                affectedRegistrationKeysOverride =
+                    affectedRegistrationKeysOverride + missedOnlineRegistrationKeys,
+                source = source,
+                classifyAvailabilityOutcomes = classifyMissedOnlineRegistrations,
+                semanticAction = semanticAction,
+                detailNote = auditDetailNote
+            ).also(::markAuditOperationMain)
+        }
         if (surfaceHomeFeedback && auditEntries.isNotEmpty()) {
             val machineLabel = configuredMachineName(machineId)
             showHomeOperationFeedback(
                 title = homeFeedbackTitle
                     ?: if (auditEntries.size == 1) {
-                        removeAppMiddleDotPrefix(auditEntries.single().title, machineLabel)
+                        removeAppMiddleDotPrefix(
+                            auditEntries.single().let { it.feedbackTitle ?: it.title },
+                            machineLabel
+                        )
                     } else {
                         "队列已更新"
                     },
@@ -2642,21 +2782,23 @@ internal fun RegistrationApp() {
         val nonRestorableRegistrationKeys = feedbackOutcome.nonRestorableRegistrationKeys
         homeSidePanelFeedback = null
         newRegistrationHighlight = null
-        setQueue(machineId, afterQueue)
-        commitPairedMachineQueues(beforeQueues, afterQueues, setOf(machineId.name))
-        resultState?.let { storePairedMachineOrders(it.pairedMachineOrders, it.pairedArrangements) }
-        appendPairedPlaceArrivalLogs(beforeQueues, afterQueues)
-        appendQueueAuditLog(
-            machineId = machineId,
-            beforeQueue = pairedAuditBaseline(machineId.name, beforeQueues, afterQueues),
-            afterQueue = afterQueue,
-            titleOverride = message,
-            publicEventTypeOverride = PublicQueueEventType.ONLINE_CHECK_IN_MISSED
-                .takeIf { nonRestorableRegistrationKeys.isNotEmpty() },
-            affectedRegistrationKeysOverride = nonRestorableRegistrationKeys,
-            classifyAvailabilityOutcomes = classifyAvailabilityOutcomes,
-            semanticAction = semanticAction
-        )
+        auditOperation {
+            setQueue(machineId, afterQueue)
+            commitPairedMachineQueues(beforeQueues, afterQueues, setOf(machineId.name))
+            resultState?.let { storePairedMachineOrders(it.pairedMachineOrders, it.pairedArrangements) }
+            appendPairedPlaceArrivalLogs(beforeQueues, afterQueues)
+            appendQueueAuditLog(
+                machineId = machineId,
+                beforeQueue = pairedAuditBaseline(machineId.name, beforeQueues, afterQueues),
+                afterQueue = afterQueue,
+                titleOverride = message,
+                publicEventTypeOverride = PublicQueueEventType.ONLINE_CHECK_IN_MISSED
+                    .takeIf { nonRestorableRegistrationKeys.isNotEmpty() },
+                affectedRegistrationKeysOverride = nonRestorableRegistrationKeys,
+                classifyAvailabilityOutcomes = classifyAvailabilityOutcomes,
+                semanticAction = semanticAction
+            ).also(::markAuditOperationMain)
+        }
         queueUndoAction = QueueUndoAction(
             id = nextQueueUndoId++,
             machineId = machineId,
@@ -3356,7 +3498,7 @@ internal fun RegistrationApp() {
             title = if (automaticBusinessHours) "营业结束，登记排队已关闭" else "登记排队已关闭",
             detail = detail,
             contextLabel = when {
-                automaticBusinessHours -> "系统自动"
+                automaticBusinessHours -> "系统"
                 source.isManagement -> "管理端"
                 else -> "现场终端"
             },
@@ -3508,6 +3650,7 @@ internal fun RegistrationApp() {
 
     fun openPlayerLibrary(context: PlayerProfileContext) {
         playerProfileContext = context
+        profileOpenedFromLog = false
         joiningFromProfileLibrary = false
         temporarySelected = false
         playerProfileSearch = ""
@@ -4583,6 +4726,88 @@ internal fun RegistrationApp() {
         screen = Screen.JOIN_PROFILES
     }
 
+    /** The terminal syncs with the server and last reached it: 扫码认证 applies (contract 十). */
+    fun operationConfirmationServerAnswers(): Boolean = cloudSyncAvailable &&
+        queueRuleSettings.websiteSyncEnabled &&
+        queueCommandClient.isConfigured &&
+        terminalInstallation.allowsOnlineAccess(queueRuleSettings.queueSyncEndpoint) &&
+        cloudSyncStatus?.phase != QueueCloudSyncPhase.WAITING_TO_RETRY
+
+    /** Closing the code withdraws it, so that a phone that scans it late is told it has expired. */
+    fun withdrawOperationConfirmation(confirmationId: String) {
+        val venueId = terminalInstallation.expectedServerVenueId
+        coroutineScope.launch { queueCommandClient.cancelOperationConfirmation(venueId, confirmationId) }
+    }
+
+    /**
+     * 终端操作前扫码认证 (contract 十): runs [proceed] at once unless a player of [keys] or of their
+     * fixed partners has turned off 允许现场终端操作登记 and the server can be reached; then the
+     * player, or either player of a fixed pair, confirms on a phone first, and [proceed] runs
+     * once that is done. Without an answer
+     * from the server the terminal goes on as before (maintainer, 2026-11-30).
+     */
+    fun withOperationConfirmation(
+        machineId: MachineId,
+        keys: Collection<Int>,
+        operation: ConfirmedOperation,
+        operationLabel: String,
+        proceed: () -> Unit
+    ) {
+        val queue = queueFor(machineId)
+        val asking = profilesAskingForConfirmation(queue, keys, playerProfiles)
+        if (asking.isEmpty() || !operationConfirmationServerAnswers()) {
+            proceed()
+            return
+        }
+        if (operationConfirmationRequesting || operationConfirmation != null) return
+        val involved = registrationsConcerned(queue, keys)
+        val askingIds = asking.mapTo(mutableSetOf(), PlayerProfile::id)
+        val askingRegistrations = involved.filter { it.playerProfileId in askingIds }
+        val displayName = askingRegistrations.joinToString("和") { "“${it.displayId}”" }
+        val positionLabel = listOfNotNull(
+            configuredMachineName(machineId),
+            if (queue.playing.any { it.key in keys }) {
+                playingPositionName(machineId)
+            } else {
+                keys.firstNotNullOfOrNull { shownPositionNames(machineId)[it] }?.let { "位置 $it" }
+            }
+        ).joinToString("·")
+        val request = OperationConfirmationRequest(
+            requestId = java.util.UUID.randomUUID().toString(),
+            queueId = queueId,
+            machineId = machineId.name,
+            registrationIds = involved.map { publicRegistrationId(queueId, it.key) },
+            // Either player of a fixed pair may confirm, not only the one who asks (contract 十).
+            profileIds = profileIdsThatMayConfirm(queue, keys, playerProfiles),
+            operation = operation,
+            displayName = askingRegistrations.joinToString("、") { it.displayId },
+            positionLabel = positionLabel,
+            operationLabel = operationLabel
+        )
+        operationConfirmationRequesting = true
+        val requestedOnScreen = screen
+        coroutineScope.launch {
+            val start = try {
+                queueCommandClient.createOperationConfirmation(terminalInstallation.expectedServerVenueId, request)
+            } finally {
+                operationConfirmationRequesting = false
+            }
+            // A slow answer does nothing once the terminal has moved on.
+            if (screen != requestedOnScreen) return@launch
+            when (start) {
+                is OperationConfirmationStart.Pending -> operationConfirmation = PendingOperationConfirmation(
+                    session = start.session,
+                    displayName = displayName,
+                    operationLabel = operationLabel,
+                    group = askingRegistrations.size > 1,
+                    proceed = proceed
+                )
+                OperationConfirmationStart.NotRequired,
+                OperationConfirmationStart.Unavailable -> proceed()
+            }
+        }
+    }
+
     fun requestPlayerAccountBinding(profile: PlayerProfile, checkIn: Boolean = false) {
         if (BuildConfig.DEBUG && OnSiteCodes.debugPreview) {
             // As the made-up on-site codes: the dialog to look at without a server.
@@ -5028,7 +5253,7 @@ internal fun RegistrationApp() {
                     title = "未签到登记已自动移除",
                     detail = removalNotices.joinToString("\n") +
                         "\n以上线上登记未在本次 $ONLINE_REGISTRATION_CHECK_IN_MINUTES 分钟签到时限内完成现场签到，已自动移除。",
-                    contextLabel = "系统自动",
+                    contextLabel = "系统",
                     tone = HomeSidePanelFeedbackTone.WARNING
                 )
             }
@@ -5241,6 +5466,101 @@ internal fun RegistrationApp() {
         }
     }
 
+    /**
+     * Applies a player's remote operation (玩家操作现场队列, PlayerQueueActions.kt) as a management
+     * command is applied, but logged and told under the player's name, shown with the terminal's
+     * own title and a phone in the banner, and offered for undoing for 30 s (plan 4.5, 5.3): it
+     * was done from away, and the players at the machine may take it back.
+     */
+    fun applyPlayerQueueResult(
+        result: ManagementQueueActionDecision.Apply,
+        command: PlayerQueueActionCommand
+    ) {
+        val machineId = MachineId.entries.firstOrNull { it.name == command.action.machineId } ?: return
+        val source = command.auditLogSource
+        val beforeQueues = configuredMachineIds.associate { it.name to queueFor(it) }
+        val beforeState = currentQueueEngineState()
+        val beforePairedArrangements = pairedArrangements
+        val beforeQueue = beforeQueues.getValue(machineId.name)
+        val actorKey = command.actorRegistrationId?.let { id ->
+            beforeQueues.values.asSequence()
+                .flatMap { it.allRegistrations.asSequence() }
+                .firstOrNull { publicRegistrationId(queueId, it.key) == id }
+                ?.key
+        }
+        val targetPositionLabel = (result.action as? QueueAction.AdvanceToWaitingPosition)?.let { action ->
+            waitingPositionLabel(beforeState, machineId, action.registrationKeys)
+        }
+        configuredMachineIds.forEach { id ->
+            result.state.queues[id.name]?.let { queue -> setQueue(id, queue) }
+        }
+        commitPairedCommandEffects(beforeQueues, result.state, null, source)
+        nextKey = maxOf(nextKey, result.state.nextRegistrationKey)
+        homeSidePanelFeedback = null
+        newRegistrationHighlight = null
+        result.changedMachineIds.forEach { machineName ->
+            val changedId = MachineId.entries.firstOrNull { it.name == machineName } ?: return@forEach
+            appendQueueAuditLog(
+                machineId = changedId,
+                beforeQueue = commandAuditBaseline(machineName, beforeQueues, result.state.queues, result.action),
+                afterQueue = result.state.queues.getValue(machineName),
+                titleOverride = result.logTitle,
+                source = source,
+                classifyAvailabilityOutcomes = true,
+                semanticAction = result.action,
+                detailNote = "由“${command.actorName}”操作。",
+                actorKey = actorKey,
+                playerOperator = command
+            )
+        }
+        val afterQueue = queueFor(machineId)
+        if (afterQueue == beforeQueue && result.changedMachineIds.isEmpty()) return
+        val feedback = playerQueueActionFeedback(command, result.action, beforeQueue, afterQueue, targetPositionLabel)
+        // What the round did on its own (an unsigned online registration skipped or removed...),
+        // as the terminal's own round end tells it; the registrations removed by name come back
+        // with an undo, as they would after the terminal's own undo.
+        val named = result.action.namedRemovals(beforeQueue)
+        val outcome = queueUndoFeedbackOutcome(
+            beforeQueue.copy(
+                playing = beforeQueue.playing.filter { it.key !in named },
+                waiting = beforeQueue.waiting.filter { it.key !in named }
+            ),
+            afterQueue
+        )
+        val tone = if (feedback.warning || outcome.tone == HomeSidePanelFeedbackTone.WARNING) {
+            HomeSidePanelFeedbackTone.WARNING
+        } else {
+            HomeSidePanelFeedbackTone.SUCCESS
+        }
+        queueUndoAction = QueueUndoAction(
+            id = nextQueueUndoId++,
+            machineId = machineId,
+            beforeQueue = beforeQueue,
+            afterQueue = afterQueue,
+            message = feedback.title,
+            feedbackTitle = feedback.title,
+            feedbackDetail = (listOf(feedback.detail) + outcome.detailLines).joinToString("\n"),
+            contextLabel = configuredMachineName(machineId),
+            feedbackTone = tone,
+            nonRestorableRegistrationKeys = outcome.nonRestorableRegistrationKeys,
+            otherMachineQueues = buildMap {
+                configuredMachineIds.forEach { otherId ->
+                    if (otherId == machineId) return@forEach
+                    val before = beforeQueues.getValue(otherId.name)
+                    val after = queueFor(otherId)
+                    if (after != before) put(otherId, before to after)
+                }
+            },
+            beforePairedOrders = beforeState.pairedMachineOrders,
+            beforePairedArrangements = beforePairedArrangements,
+            undoMillis = PLAYER_QUEUE_ACTION_UNDO_MILLIS,
+            fromPlayerDevice = true
+        )
+        queueSoundPlayer.play(
+            if (tone == HomeSidePanelFeedbackTone.WARNING) QueueSoundCue.CAUTION else QueueSoundCue.QUEUE_CHANGE
+        )
+    }
+
     fun applyQueueRollback(plan: QueueRollbackPlan, source: AuditLogSource, commandId: String) {
         // Named in the first upload of the rolled-back queue, as the queue commands are.
         commandsShownInQueue.remove(commandId)
@@ -5257,7 +5577,7 @@ internal fun RegistrationApp() {
         appendAuditLog(entry)
         queueSoundPlayer.play(QueueSoundCue.QUEUE_CHANGE)
         showHomeOperationFeedback(
-            title = entry.title,
+            title = entry.feedbackTitle ?: entry.title,
             detail = entry.detail,
             contextLabel = "管理端",
             tone = HomeSidePanelFeedbackTone.INFO
@@ -5364,6 +5684,44 @@ internal fun RegistrationApp() {
             detail = detail,
             resultRegistrationId = resultRegistrationId
         )
+
+        /**
+         * A player's remote operation (PlayerQueueActions.kt), carried out as a management queue
+         * action is and acknowledged the same way. Null when handled; otherwise why it could not
+         * be written down here, to be tried again.
+         */
+        suspend fun processPlayerQueueActionCommand(command: PlayerQueueActionCommand): String? {
+            val decision = decidePlayerQueueAction(
+                command = command,
+                state = currentRemoteQueueExecutionState(),
+                appliedAtMillis = System.currentTimeMillis(),
+                appliedCommandIds = appliedTerminalCommandIds()
+            )
+            val applied = decision !is ManagementQueueActionDecision.Reject
+            val detail = when (decision) {
+                is ManagementQueueActionDecision.Apply -> decision.detail
+                is ManagementQueueActionDecision.AlreadyApplied -> decision.detail
+                is ManagementQueueActionDecision.Reject -> decision.detail
+            }
+            if (decision is ManagementQueueActionDecision.Apply) {
+                applyPlayerQueueResult(decision, command)
+                // Named in the first upload that holds the change, as a management command is.
+                commandsShownInQueue.remove(command.commandId)
+                commandsShownInQueue.addLast(command.commandId)
+                while (commandsShownInQueue.size > MAX_HANDLED_COMMAND_IDS_IN_SNAPSHOT) {
+                    commandsShownInQueue.removeFirst()
+                }
+                persistQueueStateBeforeRemoteAcknowledgement()
+            }
+            if (!persistTerminalCommandReceipt(
+                    TerminalCommandReceipt(commandId = command.commandId, applied = applied, detail = detail)
+                )
+            ) {
+                return "玩家远程操作的执行结果暂时无法写入本机，应用将继续重试。"
+            }
+            completeRemoteCommand(command.commandId, applied = applied, detail = detail)
+            return null
+        }
 
         suspend fun applyRemotePlayerProfileUpdate(command: PlayerProfileUpdateCommand) {
             if (
@@ -5919,6 +6277,16 @@ internal fun RegistrationApp() {
                                 }
                             }
 
+                            is PlayerQueueActionCommand -> {
+                                val failure = processPlayerQueueActionCommand(command)
+                                if (failure != null) {
+                                    localWriteFailureDetail = failure
+                                    localWriteFailureAtMillis = System.currentTimeMillis()
+                                    continue
+                                }
+                                localWriteFailureDetail = null
+                            }
+
                             is ManagementTerminalCommand -> {
                                 val failure = processManagementTerminalCommand(
                                     command,
@@ -6255,7 +6623,7 @@ internal fun RegistrationApp() {
                                                     setQueue(configuredMachineId, queue)
                                                 }
                                         }
-                                        commitPairedCommandEffects(beforeMobileQueues, result.state, setOf(result.changedMachineId), AuditLogSource.MOBILE_DEVICE)
+                                        commitPairedCommandEffects(beforeMobileQueues, result.state, setOf(result.changedMachineId), command.auditLogSource)
                                         nextKey = maxOf(nextKey, result.state.nextRegistrationKey)
                                         queueUndoAction = null
                                         homeSidePanelFeedback = null
@@ -6272,7 +6640,7 @@ internal fun RegistrationApp() {
                                                 beforeQueue = beforeQueue,
                                                 afterQueue = result.state.queues
                                                     .getValue(result.changedMachineId),
-                                                source = AuditLogSource.MOBILE_DEVICE
+                                                source = command.auditLogSource
                                             )
                                         }
                                         persistQueueStateBeforeRemoteAcknowledgement()
@@ -6282,7 +6650,7 @@ internal fun RegistrationApp() {
                                             ) { profile ->
                                                 applyPlayerProfileToState(
                                                     profile,
-                                                    source = AuditLogSource.MOBILE_DEVICE
+                                                    source = command.auditLogSource
                                                 )
                                             }
                                             if (!persisted) {
@@ -6335,7 +6703,7 @@ internal fun RegistrationApp() {
                                             ) { profile ->
                                                 applyPlayerProfileToState(
                                                     profile,
-                                                    source = AuditLogSource.MOBILE_DEVICE
+                                                    source = command.auditLogSource
                                                 )
                                             }
                                             if (!persisted) {
@@ -6504,6 +6872,8 @@ internal fun RegistrationApp() {
         playerAccountBindingSession = null
         playerAccountBindingFailureDetail = null
         playerAccountBindingProfileId = null
+        operationConfirmation?.let { pending -> withdrawOperationConfirmation(pending.session.confirmationId) }
+        operationConfirmation = null
         scanCheckIn = null
         roundEndCheckInChoice = null
         pairedMachineQueueIntroduction = null
@@ -6615,6 +6985,7 @@ internal fun RegistrationApp() {
         playerProfileCreationLoading ||
         playerAccountBindingSession != null ||
         playerAccountBindingFailureDetail != null ||
+        operationConfirmation != null ||
         scanCheckIn != null ||
         roundEndCheckInChoice != null ||
         pairedMachineQueueIntroduction != null ||
@@ -6754,6 +7125,7 @@ internal fun RegistrationApp() {
         scanningQrCode = onSiteCodeEnlarged ||
             playerProfileCreationSession != null ||
             playerAccountBindingSession != null ||
+            operationConfirmation != null ||
             scanCheckIn != null
     )
     // A QR code that is answered from the phone closes without a touch here; what follows it
@@ -6920,9 +7292,11 @@ internal fun RegistrationApp() {
     LaunchedEffect(queueUndoAction?.id, homeSidePanelOccluded) {
         if (homeSidePanelOccluded) return@LaunchedEffect
         val action = queueUndoAction ?: return@LaunchedEffect
-        delay(HOME_UNDO_FEEDBACK_MILLIS)
+        delay(action.undoMillis)
         if (queueUndoAction?.id == action.id) queueUndoAction = null
     }
+    // Back at home, 返回 of a profile page goes to the library again.
+    LaunchedEffect(screen) { if (screen == Screen.HOME) profileOpenedFromLog = false }
 
     val globalDragOverlayController = remember { GlobalDragOverlayController() }
     LaunchedEffect(screen, reorderSession) {
@@ -7087,6 +7461,9 @@ internal fun RegistrationApp() {
                                     sourceQueue.playing.any { it.key in keys } ->
                                         "登记已经进入${playingPositionName(sourceMachineId)}，不能转至其他机台。"
                                     destination == null -> "这台机台已不在当前配置中。"
+                                    operationConfirmationServerAnswers() &&
+                                        wholePositionTransferNeedsSplit(sourceQueue, keys, playerProfiles) ->
+                                        OPERATION_CONFIRMATION_TRANSFER_REASON
                                     else -> machineTransferUnavailableReason(
                                         machineName = destination.name,
                                         status = destination.status,
@@ -7099,13 +7476,20 @@ internal fun RegistrationApp() {
                                 }
                             },
                             onDragTransfer = { sourceMachineId, keys, destinationMachineId ->
-                                machineTransferTarget = MachineTransferRequest(
+                                withOperationConfirmation(
                                     sourceMachineId,
                                     keys,
-                                    confirmationSnapshots = queueFor(sourceMachineId)
-                                        .registrationConfirmationSnapshots(keys.toSet()),
-                                    destinationMachineId = destinationMachineId
-                                )
+                                    ConfirmedOperation.TRANSFER_MACHINE,
+                                    "转至 ${configuredMachineName(destinationMachineId)}"
+                                ) {
+                                    machineTransferTarget = MachineTransferRequest(
+                                        sourceMachineId,
+                                        keys,
+                                        confirmationSnapshots = queueFor(sourceMachineId)
+                                            .registrationConfirmationSnapshots(keys.toSet()),
+                                        destinationMachineId = destinationMachineId
+                                    )
+                                }
                             },
                             onInlineReorderCancel = {
                                 inlineReorderProposal = null
@@ -7217,6 +7601,14 @@ internal fun RegistrationApp() {
                         Screen.AUDIT_LOG -> AuditLogScreen(
                             logs = auditLogs,
                             machines = configuredMachines,
+                            knownProfileIds = playerProfiles.mapTo(mutableSetOf(), PlayerProfile::id),
+                            onOpenActorProfile = { profileId ->
+                                playerProfiles.firstOrNull { it.id == profileId }?.let { profile ->
+                                    playerProfileContext = PlayerProfileContext.BROWSE
+                                    openPlayerProfile(profile)
+                                    profileOpenedFromLog = true
+                                }
+                            },
                             onBack = { screen = Screen.HOME }
                         )
 
@@ -7528,7 +7920,10 @@ internal fun RegistrationApp() {
                                         },
                                         onBindWebAccount = { requestPlayerAccountBinding(profile) },
                                         onJoin = { beginRegistration(batch = false, libraryProfileId = profile.id) },
-                                        onBack = { screen = Screen.PLAYER_LIBRARY }
+                                        onBack = {
+                                            screen = if (profileOpenedFromLog) Screen.AUDIT_LOG else Screen.PLAYER_LIBRARY
+                                            profileOpenedFromLog = false
+                                        }
                                     )
                                 }
                             } else if (playerProfileContext == PlayerProfileContext.FRIEND_PAIR) {
@@ -7923,8 +8318,22 @@ internal fun RegistrationApp() {
                             } else {
                                 emptyList()
                             },
-                            onShowLog = { registrationActionMode = RegistrationActionMode.LOG },
-                            onBackFromLog = { registrationActionMode = RegistrationActionMode.ACTIONS },
+                            onShowLog = {
+                                registrationLogEntryId = null
+                                registrationActionMode = RegistrationActionMode.LOG
+                            },
+                            onBackFromLog = {
+                                if (registrationLogEntryId != null) {
+                                    registrationLogEntryId = null
+                                } else {
+                                    registrationActionMode = RegistrationActionMode.ACTIONS
+                                }
+                            },
+                            logEntry = registrationLogEntryId?.let { id -> auditLogs.firstOrNull { it.id == id } }
+                                .takeIf { registrationActionMode == RegistrationActionMode.LOG },
+                            logEntryLayout = registrationLogEntryId?.let { id -> auditLogs.firstOrNull { it.id == id } }
+                                ?.let { auditLogDetailLayout(it, auditLogs) },
+                            onOpenLogEntry = { registrationLogEntryId = it },
                             renameDraft = renameDraft,
                             renameAlreadyExists = renameDraft.isNotBlank() &&
                                 idAlreadyExists(renameDraft, registration.key),
@@ -7956,6 +8365,12 @@ internal fun RegistrationApp() {
                                 selectedRegistration = null
                             },
                             onPauseOrLeave = { absenceChoice ->
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.POSTPONE,
+                                    "延后游玩"
+                                ) {
                                 // 轮空一次 is always allowed, so the choice always opens.
                                 val currentQueue = queueFor(selection.machineId)
                                 absenceChoiceTarget = selection.copy(
@@ -7966,6 +8381,7 @@ internal fun RegistrationApp() {
                                     initialAbsenceChoice = absenceChoice
                                 )
                                 selectedRegistration = null
+                                }
                             },
                             onlineRegistrationNotPlayed = queueFor(selection.machineId)
                                 .allRegistrations.any {
@@ -7973,6 +8389,12 @@ internal fun RegistrationApp() {
                                         it.mustBeRemovedWhenAbsent
                                 },
                             onCancelSkipOneTurn = {
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.POSTPONE,
+                                    "取消轮空一次"
+                                ) {
                                 updateQueueByAction(
                                     action = QueueAction.CancelSkipOneTurn(
                                         selection.machineId.name,
@@ -7986,8 +8408,15 @@ internal fun RegistrationApp() {
                                     }
                                 )
                                 selectedRegistration = null
+                                }
                             },
                             onCancelDeferOneRound = {
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.POSTPONE,
+                                    "取消暂缓一次"
+                                ) {
                                 updateQueueByAction(
                                     action = QueueAction.CancelDeferOneRound(
                                         selection.machineId.name,
@@ -8001,8 +8430,15 @@ internal fun RegistrationApp() {
                                     }
                                 )
                                 selectedRegistration = null
+                                }
                             },
                             onCancelTemporaryLeave = {
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.POSTPONE,
+                                    "取消暂时离开"
+                                ) {
                                 updateQueueByAction(
                                     action = QueueAction.CancelTemporaryLeave(
                                         selection.machineId.name,
@@ -8016,6 +8452,7 @@ internal fun RegistrationApp() {
                                     }
                                 )
                                 selectedRegistration = null
+                                }
                             },
                             pairedQueueOption = queueRuleSettings.pairedMachine(selection.machineId)
                                 // Only a registration of a player profile gets the tick box.
@@ -8104,7 +8541,16 @@ internal fun RegistrationApp() {
                             },
                             onShowPassingDetails = ::showPassingDetails,
                             onChangePreference = {
-                                registrationActionMode = RegistrationActionMode.PREFERENCE
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.CHANGE_PREFERENCE,
+                                    "更改游玩偏好"
+                                ) {
+                                    if (selectedRegistration?.registrationKey == selection.registrationKey) {
+                                        registrationActionMode = RegistrationActionMode.PREFERENCE
+                                    }
+                                }
                             },
                             onPreferenceSelected = { preference ->
                                 // Saved at once; the dialog stays open for the next choice, such as
@@ -8164,6 +8610,12 @@ internal fun RegistrationApp() {
                                 }
                             },
                             onTransfer = {
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.TRANSFER_MACHINE,
+                                    transferDestinations.singleOrNull()?.name?.let { "转至 $it" } ?: "转至其他机台"
+                                ) {
                                 val currentQueue = queueFor(selection.machineId)
                                 machineTransferTarget = MachineTransferRequest(
                                     selection.machineId,
@@ -8176,6 +8628,7 @@ internal fun RegistrationApp() {
                                         .singleOrNull()?.machineId
                                 )
                                 selectedRegistration = null
+                                }
                             },
                             onNoShow = {
                                 val currentQueue = queueFor(selection.machineId)
@@ -8214,19 +8667,32 @@ internal fun RegistrationApp() {
                                 selectedRegistration = null
                             },
                             checkInWay = checkInWay(linkedPlayerProfile),
+                            operationConfirmationNote = operationConfirmationServerAnswers() &&
+                                profilesAskingForConfirmation(
+                                    queueFor(selection.machineId),
+                                    listOf(selection.registrationKey),
+                                    playerProfiles
+                                ).isNotEmpty(),
                             onCheckIn = {
                                 startOnlineCheckIn(selection.machineId, registration)
                                 selectedRegistration = null
                             },
                             onExit = {
-                                val currentQueue = queueFor(selection.machineId)
-                                exitTarget = selection.copy(
-                                    confirmationSnapshots = currentQueue
-                                        .registrationConfirmationSnapshots(
-                                            setOf(selection.registrationKey)
-                                        )
-                                )
-                                selectedRegistration = null
+                                withOperationConfirmation(
+                                    selection.machineId,
+                                    listOf(selection.registrationKey),
+                                    ConfirmedOperation.LEAVE_QUEUE,
+                                    "退出排队"
+                                ) {
+                                    val currentQueue = queueFor(selection.machineId)
+                                    exitTarget = selection.copy(
+                                        confirmationSnapshots = currentQueue
+                                            .registrationConfirmationSnapshots(
+                                                setOf(selection.registrationKey)
+                                            )
+                                    )
+                                    selectedRegistration = null
+                                }
                             }
                         )
                     } else {
@@ -9198,6 +9664,11 @@ internal fun RegistrationApp() {
                     }
                     val transferUnavailableReason = when {
                         transferDestinations.isEmpty() -> "当前没有其他已配置的机台。"
+                        operationConfirmationServerAnswers() && wholePositionTransferNeedsSplit(
+                            selectionQueue,
+                            selection.registrationKeys,
+                            playerProfiles
+                        ) -> OPERATION_CONFIRMATION_TRANSFER_REASON
                         transferDestinations.size == 1 -> transferDestinations.single().let {
                             machineTransferUnavailableReason(
                                 machineName = it.name,
@@ -9270,6 +9741,12 @@ internal fun RegistrationApp() {
                             selectedPosition = null
                         },
                         onTransfer = {
+                            withOperationConfirmation(
+                                selection.machineId,
+                                selection.registrationKeys,
+                                ConfirmedOperation.TRANSFER_MACHINE,
+                                transferDestinations.singleOrNull()?.name?.let { "转至 $it" } ?: "转至其他机台"
+                            ) {
                             val currentQueue = queueFor(selection.machineId)
                             machineTransferTarget = MachineTransferRequest(
                                 selection.machineId,
@@ -9283,6 +9760,7 @@ internal fun RegistrationApp() {
                                     .singleOrNull()?.machineId
                             )
                             selectedPosition = null
+                            }
                         },
                         onReleaseFixedPair = {
                             releaseFixedPairTarget = selection
@@ -10376,6 +10854,31 @@ internal fun RegistrationApp() {
                     )
                 }
 
+                operationConfirmation?.let { pending ->
+                    OperationConfirmationDialog(
+                        pending = pending,
+                        pollStatus = {
+                            queueCommandClient.fetchOperationConfirmationStatus(
+                                terminalInstallation.expectedServerVenueId,
+                                pending.session.confirmationId
+                            )
+                        },
+                        onConfirmed = {
+                            operationConfirmation = null
+                            pending.proceed()
+                        },
+                        onServerUnreachable = {
+                            // As when the code could not be made: the terminal goes on as before.
+                            operationConfirmation = null
+                            pending.proceed()
+                        },
+                        onDismiss = {
+                            operationConfirmation = null
+                            withdrawOperationConfirmation(pending.session.confirmationId)
+                        }
+                    )
+                }
+
                 playerAccountBindingFailureDetail?.let { detail ->
                     PlayerAccountBindingFailureDialog(
                         detail = detail,
@@ -10508,36 +11011,25 @@ internal fun RegistrationApp() {
 private fun AuditLogScreen(
     logs: List<AuditLogEntry>,
     machines: List<MachineDisplayState>,
+    /** The profiles on this terminal: a nickname links only to a profile that is here. */
+    knownProfileIds: Set<String> = emptySet(),
+    onOpenActorProfile: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    var selectedFilter by remember { mutableStateOf(AuditLogFilter(label = "全部")) }
+    // 机台, 类别 and 来源 (docs/plans/log-categories-titles-2026-12.md 一); null is 全部.
+    var selectedMachine by remember { mutableStateOf<String?>(null) }
+    var selectedGroup by remember { mutableStateOf<AuditLogGroup?>(null) }
     var selectedSource by remember { mutableStateOf<AuditLogSource?>(null) }
+    var selectedEntryId by remember { mutableStateOf<String?>(null) }
     val machinesByStableId = machines.associateBy(MachineDisplayState::stableId)
-    val filters = buildList {
-        add(AuditLogFilter(label = "全部"))
-        machines.forEach { machine ->
-            add(AuditLogFilter(machineStableId = machine.stableId, label = machine.name))
+    val groups = remember(logs) { logs.associate { it.id to it.group } }
+    val displayedLogs = remember(logs, selectedMachine, selectedGroup, selectedSource) {
+        logs.filter { entry ->
+            (selectedMachine == null || entry.machineStableId == selectedMachine) &&
+                (selectedGroup == null || groups[entry.id] == selectedGroup) &&
+                auditLogSourceMatches(entry.source, selectedSource)
         }
-        add(AuditLogFilter(category = AuditLogCategory.SYSTEM, label = "机厅"))
-        add(AuditLogFilter(category = AuditLogCategory.PLAYER_PROFILE, label = "玩家资料"))
-    }
-    val sourceFilters: List<Pair<AuditLogSource?, String>> = listOf(
-        null to "全部来源",
-        AuditLogSource.ON_SITE_TERMINAL to "现场终端",
-        AuditLogSource.QQ_BOT to "QQ Bot",
-        AuditLogSource.SYSTEM_AUTOMATIC to "系统自动",
-        AuditLogSource.MOBILE_APP to "移动端",
-        AuditLogSource.WEBSITE_REMOTE to "网页端",
-        AuditLogSource.MOBILE_DEVICE to "移动设备",
-        AuditLogSource.MANAGEMENT_APP to "管理端",
-        AuditLogSource.MANAGEMENT_WEB to "网页端管理端"
-    )
-    val displayedLogs = logs.filter { entry ->
-        (selectedFilter.machineStableId?.let { it == entry.machineStableId }
-            ?: selectedFilter.category?.let { it == entry.category }
-            ?: true) &&
-            (selectedSource == null || entry.source == selectedSource)
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp)) {
@@ -10556,16 +11048,29 @@ private fun AuditLogScreen(
                 Text("共 ${displayedLogs.size} 条记录", color = SecondaryText, fontSize = 12.sp)
             }
             Spacer(Modifier.height(16.dp))
-            // Two groups of filters, each with its title (docs/ui-guide.md, 筛选标签).
+            // Three groups of filters, each with its title (docs/ui-guide.md, 筛选标签).
+            FilterRow("机台") {
+                FilterPill("全部", selectedMachine == null) { selectedMachine = null }
+                machines.forEach { machine ->
+                    FilterPill(machine.name, selectedMachine == machine.stableId) {
+                        selectedMachine = machine.stableId
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             FilterRow("类别") {
-                filters.forEach { filter ->
-                    FilterPill(filter.label, selectedFilter == filter) { selectedFilter = filter }
+                FilterPill("全部", selectedGroup == null) { selectedGroup = null }
+                AuditLogGroup.entries.forEach { group ->
+                    FilterPill(group.label, selectedGroup == group) { selectedGroup = group }
                 }
             }
             Spacer(Modifier.height(8.dp))
             FilterRow("来源") {
-                sourceFilters.forEach { (source, label) ->
-                    FilterPill(label, selectedSource == source) { selectedSource = source }
+                FilterPill("全部", selectedSource == null) { selectedSource = null }
+                AUDIT_LOG_SOURCE_FILTERS.forEach { source ->
+                    FilterPill(auditLogSourceLabel(source), selectedSource == source) {
+                        selectedSource = source
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -10573,7 +11078,7 @@ private fun AuditLogScreen(
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            if (logs.isEmpty()) "还没有操作日志" else "此分类还没有记录",
+                            if (logs.isEmpty()) "还没有操作日志" else "这个筛选范围内没有操作日志",
                             color = PrimaryText,
                             fontSize = QueueTextSize.CardTitle,
                             fontWeight = FontWeight.Medium
@@ -10583,22 +11088,191 @@ private fun AuditLogScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(displayedLogs, key = { _, entry -> entry.id }) { _, entry ->
-                        AuditLogRow(
-                            entry = entry,
-                            categoryLabel = auditLogCategoryLabel(
-                                entry,
-                                machinesByStableId
-                            )
+                // Two panes (T1, T2): the list by day on the left, the entry chosen on the right;
+                // the newest is chosen on opening, and again when a filter leaves the choice out.
+                val rows = remember(displayedLogs) { nestAuditLogEntries(displayedLogs) }
+                val now = remember(logs) { System.currentTimeMillis() }
+                val days = remember(rows, now) { rows.groupBy { auditLogDayLabel(it.entry.timestampMillis, now) }.toList() }
+                val selected = rows.firstOrNull { it.entry.id == selectedEntryId } ?: rows.first()
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    LazyColumn(Modifier.width(560.dp).fillMaxHeight()) {
+                        days.forEachIndexed { dayIndex, (day, dayRows) ->
+                            item(key = "day $day") {
+                                LogDayHeading(day, top = if (dayIndex == 0) 0.dp else 14.dp, phone = false)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            itemsIndexed(dayRows, key = { _, row -> row.entry.id }) { index, row ->
+                                Box(Modifier.auditLogListPiece(first = index == 0, last = index == dayRows.lastIndex)) {
+                                    LogListRow(
+                                        row.content(auditLogCategoryLabel(row.entry, machinesByStableId)),
+                                        sizes = LogPartSizes.Terminal,
+                                        divider = index > 0,
+                                        selected = row.entry.id == selected.entry.id,
+                                        chevron = false
+                                    ) { selectedEntryId = row.entry.id }
+                                }
+                            }
+                        }
+                    }
+                    val shape = RoundedCornerShape(16.dp)
+                    val detailScroll = remember(selected.entry.id) { ScrollState(0) }
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(shape).background(CardBackground)
+                            .border(1.dp, Separator.copy(alpha = .82f), shape)
+                            .verticalScroll(detailScroll).padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        AuditLogEntryDetail(
+                            entry = selected.entry,
+                            layout = auditLogDetailLayout(selected.entry, logs),
+                            machineLabel = selected.entry.takeIf { it.category.supportsMachineIdentity() }
+                                ?.let { auditLogCategoryLabel(it, machinesByStableId) },
+                            nowMillis = now,
+                            machinesSideBySide = true,
+                            onOpenActorProfile = onOpenActorProfile.takeIf {
+                                selected.entry.actorProfileId in knownProfileIds
+                            }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * A piece of the white card a day's rows sit in (.lv): the card's top on the first, its bottom on
+ * the last, its sides on all, so that the list stays lazy row by row.
+ */
+private fun Modifier.auditLogListPiece(first: Boolean, last: Boolean): Modifier {
+    val radius = 16.dp
+    val shape = RoundedCornerShape(
+        topStart = if (first) radius else 0.dp,
+        topEnd = if (first) radius else 0.dp,
+        bottomStart = if (last) radius else 0.dp,
+        bottomEnd = if (last) radius else 0.dp
+    )
+    return clip(shape).background(CardBackground).drawWithContent {
+        drawContent()
+        val stroke = 1.dp.toPx()
+        val corner = radius.toPx()
+        // One rounded outline, longer than the piece where the card goes on, cut to the piece.
+        val top = if (first) stroke / 2 else -corner * 2
+        val bottom = if (last) size.height - stroke / 2 else size.height + corner * 2
+        clipRect {
+            drawRoundRect(
+                Separator.copy(alpha = .82f),
+                topLeft = Offset(stroke / 2, top),
+                size = Size(size.width - stroke, bottom - top),
+                cornerRadius = CornerRadius(corner - stroke / 2),
+                style = Stroke(stroke)
+            )
+        }
+    }
+}
+
+/**
+ * One entry, opened (T1, T2 right pane; 查看日志): the title with its operation's icon, 今天 22:42·
+ * machine·source, the whole sentence, then 这项操作刚完成时, or for an entry of an older terminal
+ * why there is none. Two machines stand side by side in the pane, one above the other in a dialog.
+ */
+@Composable
+private fun AuditLogEntryDetail(
+    entry: AuditLogEntry,
+    layout: AuditLogLayout?,
+    machineLabel: String?,
+    nowMillis: Long,
+    machinesSideBySide: Boolean,
+    /** Opens the player profile of who did it from a phone (玩家操作现场队列, plan 5.3). */
+    onOpenActorProfile: ((String) -> Unit)? = null
+) {
+    val icon = auditLogIcon(entry)
+    if (icon != null) {
+        OperationDialogTitle(entry.title, icon)
+    } else {
+        Text(entry.title, color = PrimaryText, fontSize = QueueTextSize.DialogTitle, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
+    }
+    Text(
+        listOfNotNull(
+            auditLogEntryTimeText(entry.timestampMillis, nowMillis),
+            machineLabel,
+            auditLogSourceLabel(entry.source)
+        ).joinToString("·"),
+        color = SecondaryText,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+    if (entry.detail.isNotBlank()) {
+        Text(
+            auditLogDetailWithActorLink(entry, onOpenActorProfile),
+            color = SecondaryText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+    when {
+        layout != null -> {
+            // The mockup draws this label at the phone's 10.3 px; the terminal's captions are 12.
+            SectionLabel("这项操作刚完成时", top = 10.dp)
+            val machines = layout.diagramMachines()
+            if (machinesSideBySide && machines.size > 1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    machines.forEach { LogDiagramMachineView(it, LogPartSizes.Terminal, Modifier.weight(1f)) }
+                }
+            } else {
+                machines.forEach { LogDiagramMachineView(it, LogPartSizes.Terminal) }
+            }
+        }
+        auditLogKeptNoPositions(entry) -> LogOldEntryNote(phone = false)
+    }
+}
+
+/**
+ * The log entries of one machine for an operation, with who did it: [detailNote] (由“北川”操作。)
+ * and the player [operator] who did it from away go on the entry of the operation itself only.
+ * What followed on its own (an online registration removed for not having checked in, a no-show
+ * record cleared...) is marked as its outcome ([AuditLogEntry.parentId]) and nobody did it: with
+ * the note it read as done by that player (review 2026-12-14).
+ */
+internal fun List<AuditLogEntry>.withOperatorNote(
+    detailNote: String?,
+    operator: PlayerQueueActionCommand?
+): List<AuditLogEntry> = map { entry ->
+    if (entry.parentId != null) return@map entry
+    val noted = if (detailNote == null) entry else entry.copy(detail = entry.detail.trimEnd() + detailNote)
+    if (operator == null) {
+        noted
+    } else {
+        noted.copy(actorProfileId = operator.actorProfileId, actorName = operator.actorName)
+    }
+}
+
+/**
+ * The detail of [entry], with the nickname in its closing 由“北川”操作。 a link to that player's
+ * profile when a player did it from a phone or a computer (plan 5.3); plain text otherwise.
+ */
+internal fun auditLogDetailWithActorLink(
+    entry: AuditLogEntry,
+    onOpenActorProfile: ((String) -> Unit)?
+): AnnotatedString {
+    val profileId = entry.actorProfileId
+    val name = entry.actorName
+    val marker = name?.let { "由“$it”操作。" }
+    val start = marker?.let { entry.detail.lastIndexOf(it) } ?: -1
+    if (profileId == null || name == null || onOpenActorProfile == null || start < 0) {
+        return AnnotatedString(entry.detail)
+    }
+    val nameStart = start + "由“".length
+    return buildAnnotatedString {
+        append(entry.detail.substring(0, nameStart))
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = "actor",
+                styles = TextLinkStyles(SpanStyle(color = SystemBlue, fontWeight = FontWeight.SemiBold))
+            ) { onOpenActorProfile(profileId) }
+        ) { append(name) }
+        append(entry.detail.substring(nameStart + name.length))
     }
 }
 
@@ -12207,7 +12881,7 @@ private fun TerminalOnboardingScreen(
         else -> StepFlowPage(
             summary = summary,
             title = "可以开始使用",
-            subtitle = "请核对以下信息。进入首页后，可以从“更多 → 应用设置”继续调整机台配置、营业时间和线上登记。",
+            subtitle = "请核对以下信息。进入首页后，可以点按右上角的 ⋮，在“应用设置”中继续调整机台配置、营业时间和线上登记。",
             onBack = goBack
         ) {
             Spacer(Modifier.height(18.dp))
@@ -13171,69 +13845,6 @@ private fun businessDayLabel(day: DayOfWeek): String = when (day) {
     DayOfWeek.SUNDAY -> "周日"
 }
 
-@Composable
-private fun AuditLogRow(entry: AuditLogEntry, categoryLabel: String) {
-    // Category marks only label where an entry belongs; colour would suggest a meaning they do not
-    // have (green means done), so every category is the same neutral grey (docs/ui-guide.md).
-    val (categoryBackground, categoryForeground) = NeutralBadgeBackground to SecondaryText
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 76.dp)
-            .clip(RoundedCornerShape(CardRadius))
-            .background(CardBackground)
-            .border(1.dp, Separator.copy(alpha = .82f), RoundedCornerShape(CardRadius))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            Modifier.height(28.dp).widthIn(min = 72.dp, max = 180.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(categoryBackground)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                categoryLabel,
-                color = categoryForeground,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    entry.title,
-                    color = PrimaryText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    auditLogSourceLabel(entry.source),
-                    color = SecondaryText,
-                    fontSize = 11.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(PageBackground)
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                )
-            }
-            if (entry.detail.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(entry.detail, color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp)
-            }
-        }
-        Spacer(Modifier.width(16.dp))
-        Text(
-            formatAuditLogTimestamp(entry.timestampMillis),
-            color = TertiaryText,
-            fontSize = 11.sp,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(180.dp)
-        )
-    }
-}
-
 /**
  * A group of filters with its title in front (docs/ui-guide.md, 筛选标签): used where a page has
  * more than one group, such as the operation log.
@@ -13278,12 +13889,6 @@ private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
         )
     }
 }
-
-private data class AuditLogFilter(
-    val machineStableId: String? = null,
-    val category: AuditLogCategory? = null,
-    val label: String = ""
-)
 
 private fun auditLogCategoryLabel(
     entry: AuditLogEntry,
@@ -13330,15 +13935,19 @@ private fun machineIdForAuditLogCategory(category: AuditLogCategory): MachineId?
         .takeIf { it >= 0 }
         ?.let(MachineId.entries::get)
 
-private fun auditLogSourceLabel(source: AuditLogSource): String = when (source) {
+/**
+ * The source as every list writes it (log categories 三, 1.4.0): one 管理端 for the app and the
+ * web console; a scan join before 1.4.0 did not say which client scanned.
+ */
+internal fun auditLogSourceLabel(source: AuditLogSource): String = when (source) {
     AuditLogSource.ON_SITE_TERMINAL -> "现场终端"
     AuditLogSource.QQ_BOT -> "QQ Bot"
-    AuditLogSource.SYSTEM_AUTOMATIC -> "系统自动"
+    AuditLogSource.SYSTEM_AUTOMATIC -> "系统"
     AuditLogSource.WEBSITE_REMOTE -> "网页端"
-    AuditLogSource.MOBILE_DEVICE -> "移动设备"
+    AuditLogSource.MOBILE_DEVICE -> "网页端或移动端"
     AuditLogSource.MANAGEMENT_APP -> "管理端"
     AuditLogSource.MOBILE_APP -> "移动端"
-    AuditLogSource.MANAGEMENT_WEB -> "网页端管理端"
+    AuditLogSource.MANAGEMENT_WEB -> "管理端"
 }
 
 private fun remoteQueueOperationFeedbackTitle(operation: RemoteQueueOperation): String =
@@ -13362,9 +13971,6 @@ private fun remoteQueueOperationFeedbackTitle(operation: RemoteQueueOperation): 
         RemoteQueueOperation.CREATE_FIXED_PAIR -> "固定组合已建立"
         RemoteQueueOperation.RENAME_REGISTRATION -> "登记昵称已修改"
     }
-
-private fun formatAuditLogTimestamp(timestampMillis: Long): String =
-    SimpleDateFormat("yyyy 年 M 月 d 日 HH:mm:ss", Locale.CHINA).format(Date(timestampMillis))
 
 /**
  * The terminal is normally used on a fixed landscape display.  Keep the
@@ -13555,7 +14161,8 @@ private fun HomeScreen(
             detail = queueUndoAction.feedbackDetail,
             actionText = "撤销本次操作",
             onAction = onUndoQueueAction,
-            onDismiss = onDismissQueueUndo
+            onDismiss = onDismissQueueUndo,
+            fromPlayerDevice = queueUndoAction.fromPlayerDevice
         )
         completedRegistration != null -> {
             val visibleDisplayId = queueDisplayId(completedRegistration.displayId)
@@ -14007,7 +14614,9 @@ private data class HomeBannerContent(
     val detail: String,
     val actionText: String? = null,
     val onAction: (() -> Unit)? = null,
-    val onDismiss: () -> Unit
+    val onDismiss: () -> Unit,
+    /** A player's operation from a phone or a computer: a phone in the circle (plan 5.3). */
+    val fromPlayerDevice: Boolean = false
 )
 
 /** The terminal's battery, read again whenever the clock ticks. */
@@ -14267,7 +14876,12 @@ private fun HomeFeedbackBanner(
             .padding(start = QueueSpacing.L, end = QueueSpacing.XS),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        HomeFeedbackStatusIcon(content.tone, accent, size = 32.dp)
+        HomeFeedbackStatusIcon(
+            content.tone,
+            accent,
+            size = 32.dp,
+            icon = SmartphoneRoundIcon.takeIf { content.fromPlayerDevice }
+        )
         Spacer(Modifier.width(QueueSpacing.M))
         Text(
             content.title,
@@ -17073,12 +17687,19 @@ private fun QueueJoinPosition(
 private fun HomeFeedbackStatusIcon(
     tone: HomeSidePanelFeedbackTone,
     accentColor: Color,
-    size: Dp = 42.dp
+    size: Dp = 42.dp,
+    /** In place of the mark of [tone], whose colour the circle keeps: the phone of plan 5.3. */
+    icon: ImageVector? = null
 ) {
     Box(
         Modifier.size(size).clip(CircleShape).background(accentColor),
         contentAlignment = Alignment.Center
     ) {
+        if (icon != null) {
+            // 19 in a circle of 32, as in the approved mockup (section 四).
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * (19f / 32f)))
+            return@Box
+        }
         when (tone) {
             HomeSidePanelFeedbackTone.SUCCESS -> StraightCheckMark(Modifier.size(size * .45f))
             HomeSidePanelFeedbackTone.INFO -> Text(
@@ -17164,7 +17785,7 @@ private fun StepFlowPage(
                 Text(title, color = PrimaryText, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                 if (subtitle.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(subtitle, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
+                    MoreIconText(subtitle, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
                 }
                 content()
             }
@@ -17918,6 +18539,8 @@ private fun PlayerLibraryScreen(
             }
         } else {
             val profileRows = displayedProfiles.chunked(columns)
+            // 上次加入排队 counts from when the page opened (log categories 五).
+            val openedAtMillis = remember { System.currentTimeMillis() }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -17935,6 +18558,11 @@ private fun PlayerLibraryScreen(
                                 needsCompletion = profile.needsCompletionBeforeUse(),
                                 queuedLine = profileQueuedLine,
                                 queuedGrey = !queuedProfilesOpen,
+                                lastJoinedLine = if (queuedProfilesOpen) {
+                                    lastJoinedQueueLine(profile.lastUsedAtMillis, openedAtMillis)
+                                } else {
+                                    null
+                                },
                                 onClick = {
                                     if (profileQueuedLine == null || queuedProfilesOpen) {
                                         onProfileClick(profile)
@@ -18000,7 +18628,9 @@ private fun PlayerProfileCard(
     /** Where the profile is already queueing; the card is then grey, as a row that cannot be used. */
     queuedLine: String? = null,
     /** False where a queued profile can still be opened (the library on its own). */
-    queuedGrey: Boolean = true
+    queuedGrey: Boolean = true,
+    /** 上次加入排队：…, the third line on the cards of the library on its own (log categories 五). */
+    lastJoinedLine: String? = null
 ) {
     val grey = queuedLine != null && queuedGrey
     val shape = RoundedCornerShape(14.dp)
@@ -18056,6 +18686,16 @@ private fun PlayerProfileCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            lastJoinedLine?.let { line ->
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    line,
+                    color = if (grey) TertiaryText else SecondaryText,
+                    fontSize = QueueTextSize.Caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -18475,7 +19115,7 @@ internal enum class QueueNotificationKind(val title: String, val description: St
     TURN("轮到游玩", "即将轮到、进入游玩位置和撤回至等待顺序。"),
     CHECK_IN("线上登记签到", "签到时限将到，以及未签到时轮空和自动移除。"),
     REGISTRATION("登记变动", "未到场、移除、转至其他机台、延后的结果，以及现场对这份登记的其他更改。"),
-    VENUE("机台和登记排队", "所在机台停止、恢复使用，以及登记排队关闭。");
+    VENUE("机台和登记排队", "所在机台停止、恢复使用，登记排队关闭，以及现场终端离线。");
 
     fun isOn(preferences: QueueNotificationPreferences): Boolean = when (this) {
         TURN -> preferences.turn
@@ -19570,6 +20210,8 @@ private fun RegistrationActions(
      * out of the facts line rather than showing an old value (maintainer, 2026-11-28).
      */
     waitEstimatesPending: Boolean = false,
+    /** The player asks to confirm on a phone before the round buttons do anything (contract 十). */
+    operationConfirmationNote: Boolean = false,
     registration: Registration,
     playerProfileGender: PlayerGender?,
     playerProfileQqNumber: String?,
@@ -19594,6 +20236,10 @@ private fun RegistrationActions(
     mode: RegistrationActionMode,
     /** This registration's log, newest first; only worked out while [mode] is LOG. */
     logLines: List<RegistrationLogLine> = emptyList(),
+    /** The entry opened from [logLines], with the queue right after it. */
+    logEntry: AuditLogEntry? = null,
+    logEntryLayout: AuditLogLayout? = null,
+    onOpenLogEntry: (String) -> Unit = {},
     onShowLog: () -> Unit = {},
     onBackFromLog: () -> Unit = {},
     renameDraft: String,
@@ -19823,7 +20469,13 @@ private fun RegistrationActions(
                 )
             }
 
-            RegistrationActionMode.LOG -> RegistrationLogContent(registration.displayId, logLines)
+            RegistrationActionMode.LOG -> RegistrationLogContent(
+                registration.displayId,
+                logLines,
+                logEntry,
+                logEntryLayout,
+                onOpenLogEntry
+            )
 
             RegistrationActionMode.ACTIONS -> {
                 // A profile with its own avatar shows it on top, and the heading is centred under
@@ -20213,6 +20865,15 @@ private fun RegistrationActions(
                 // of round buttons; only the panels below for unusual cases keep a heading.
                 Spacer(Modifier.height(6.dp))
                 OperationCircleRow(playWayActions + absenceActions + registrationActions)
+                if (operationConfirmationNote) {
+                    Text(
+                        OPERATION_CONFIRMATION_NOTE,
+                        color = SecondaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    )
+                }
                 if (correctionActions.isNotEmpty()) {
                     SeparateMenuSection(
                         CORRECTION_SECTION_TITLE,
@@ -20274,9 +20935,29 @@ private fun RegistrationActions(
     }
 }
 
-/** What 查看日志 in a registration's menu shows (registration-log-mockup.html, 2026-11-28). */
+/**
+ * What 查看日志 in a registration's menu shows (registration-log-mockup.html, 2026-11-28): since
+ * 1.4.0 the rows of the visual log (P4), each of which opens; 返回 then goes back to the list.
+ */
 @Composable
-private fun RegistrationLogContent(displayId: String, lines: List<RegistrationLogLine>) {
+private fun RegistrationLogContent(
+    displayId: String,
+    lines: List<RegistrationLogLine>,
+    opened: AuditLogEntry?,
+    openedLayout: AuditLogLayout?,
+    onOpen: (String) -> Unit
+) {
+    if (opened != null) {
+        val line = lines.firstOrNull { it.entry?.id == opened.id }
+        AuditLogEntryDetail(
+            entry = opened,
+            layout = openedLayout,
+            machineLabel = line?.machine,
+            nowMillis = remember(opened.id) { System.currentTimeMillis() },
+            machinesSideBySide = false
+        )
+        return
+    }
     Text(
         displayId,
         color = PrimaryText,
@@ -20293,37 +20974,33 @@ private fun RegistrationLogContent(displayId: String, lines: List<RegistrationLo
         Text(REGISTRATION_LOG_EMPTY, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
         return
     }
+    // A registration's log is usually of one day, drawn as P4 without a heading; one that runs
+    // over midnight is cut into days as 操作日志 is, since a row shows the time alone.
+    val now = remember(lines) { System.currentTimeMillis() }
+    val days = lines.groupBy { line -> line.entry?.let { auditLogDayLabel(it.timestampMillis, now) } }.toList()
     val shape = RoundedCornerShape(ControlRadius)
-    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Separator, shape)) {
-        lines.forEachIndexed { index, line ->
-            if (index > 0) {
-                HorizontalDivider(Modifier.padding(start = 14.dp), color = Color(0xFFE5E5EA))
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Text(
-                        line.title,
-                        color = PrimaryText,
-                        fontSize = QueueTextSize.Body,
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = 20.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        line.time,
-                        color = TertiaryText,
-                        fontSize = QueueTextSize.Label,
-                        lineHeight = 20.sp,
-                        maxLines = 1
-                    )
-                }
-                if (line.detail.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(line.detail, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 18.sp)
-                }
-                Spacer(Modifier.height(3.dp))
-                Text(line.meta, color = TertiaryText, fontSize = QueueTextSize.Label, lineHeight = 15.sp)
+    days.forEachIndexed { dayIndex, (day, dayLines) ->
+        if (days.size > 1 && day != null) {
+            LogDayHeading(day, top = if (dayIndex == 0) 0.dp else 14.dp, phone = false)
+            Spacer(Modifier.height(8.dp))
+        }
+        Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Separator, shape)) {
+            dayLines.forEachIndexed { index, line ->
+                val entry = line.entry
+                LogListRow(
+                    LogRowContent(
+                        clock = entry?.let { auditLogClockText(it.timestampMillis) } ?: line.time,
+                        icon = entry?.let(::auditLogIcon),
+                        title = line.title,
+                        tiles = entry?.logTiles().orEmpty(),
+                        sentence = line.detail,
+                        outcomes = emptyList(),
+                        meta = line.meta
+                    ),
+                    sizes = LogPartSizes.Terminal,
+                    divider = index > 0,
+                    onClick = entry?.let { { onOpen(it.id) } }
+                )
             }
         }
     }
@@ -20351,7 +21028,11 @@ internal data class RegistrationLogLine(
     /** HH:mm today, otherwise with the date. */
     val time: String,
     /** The machine and who did it, such as 左侧·机台 A·现场终端. */
-    val meta: String
+    val meta: String,
+    /** The machine alone, for the opened entry; null for an entry of the venue. */
+    val machine: String? = null,
+    /** The entry itself, to draw its row and open it. */
+    val entry: AuditLogEntry? = null
 )
 
 /**
@@ -20376,15 +21057,15 @@ internal fun registrationLogLines(
     }
     .sortedByDescending(AuditLogEntry::timestampMillis)
     .map { entry ->
+        val machine = entry.machineName?.takeIf { entry.category.supportsMachineIdentity() }
+            ?: auditLogMachineLetter(entry.category)?.let { "机台 $it" }
         RegistrationLogLine(
             title = entry.title,
             detail = entry.detail,
             time = formatRegistrationLogTime(entry.timestampMillis, nowMillis, zone),
-            meta = listOfNotNull(
-                entry.machineName?.takeIf { entry.category.supportsMachineIdentity() }
-                    ?: auditLogMachineLetter(entry.category)?.let { "机台 $it" },
-                auditLogSourceLabel(entry.source)
-            ).joinToString("·")
+            meta = listOfNotNull(machine, auditLogSourceLabel(entry.source)).joinToString("·"),
+            machine = machine,
+            entry = entry
         )
     }
 
@@ -22847,6 +23528,84 @@ private fun PlayerProfileCreationFailureDialog(
 }
 
 @Composable
+private fun OperationConfirmationDialog(
+    pending: PendingOperationConfirmation,
+    pollStatus: suspend () -> OperationConfirmationStatus?,
+    onConfirmed: () -> Unit,
+    onServerUnreachable: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val session = pending.session
+    // Its own clock: the root of the terminal does not compose every second (performance, 2026-11-29).
+    val nowMillis by produceState(System.currentTimeMillis(), session.confirmationId) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000L - value % 1_000L)
+        }
+    }
+    var expiredByServer by remember(session.confirmationId) { mutableStateOf(false) }
+    val latestOnConfirmed by rememberUpdatedState(onConfirmed)
+    val latestOnUnreachable by rememberUpdatedState(onServerUnreachable)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(session.confirmationId) {
+        var failures = 0
+        while (true) {
+            delay(OPERATION_CONFIRMATION_POLL_MILLIS)
+            when (pollStatus()) {
+                null -> if (++failures >= OPERATION_CONFIRMATION_FAILURES_BEFORE_CONTINUING) {
+                    latestOnUnreachable()
+                    return@LaunchedEffect
+                }
+                OperationConfirmationStatus.CONFIRMED -> {
+                    latestOnConfirmed()
+                    return@LaunchedEffect
+                }
+                OperationConfirmationStatus.EXPIRED -> {
+                    expiredByServer = true
+                    return@LaunchedEffect
+                }
+                OperationConfirmationStatus.CANCELLED -> {
+                    latestOnDismiss()
+                    return@LaunchedEffect
+                }
+                OperationConfirmationStatus.PENDING -> failures = 0
+            }
+        }
+    }
+    val expired = expiredByServer || nowMillis >= session.expiresAtMillis
+    ModalSurface(onDismiss, width = 500.dp) {
+        Text("使用移动设备扫码认证", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            operationConfirmationIntro(pending.displayName, pending.operationLabel, pending.group),
+            color = SecondaryText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp
+        )
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.alpha(if (expired) .25f else 1f)) {
+                QrCodeImage(content = session.link, contentDescription = "扫码认证二维码", size = 224.dp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (expired) {
+                operationConfirmationExpiredLine(pending.operationLabel)
+            } else {
+                "二维码将在 ${operationConfirmationCountdown(session.expiresAtMillis, nowMillis)} 过期"
+            },
+            color = if (expired) Destructive else TertiaryText,
+            fontSize = if (expired) 13.sp else 11.sp,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(17.dp))
+        SecondaryButton("关闭", onDismiss, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
 private fun PlayerAccountBindingDialog(
     session: PlayerAccountBindingSession,
     nowMillis: Long,
@@ -23994,9 +24753,9 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.0.2", "统一的版本信息",
             "应用详情新增“服务端版本”。在线更新下载安装包时，关闭应用详情不再中断下载，并显示已完成的百分比。单人游玩的登记独自在一个等待位置时，位置菜单中也可以勾选“允许后方的登记越过”。弹窗标题前的图标按文字基线对齐。")
         else Triple("1.0.2", "操作图标与界面大小",
-            "登记菜单和位置菜单改为圆形图标按钮，关键操作配上专门设计的图标，登记菜单新增“查看日志”。界面大小增加 114%、118% 和 121% 三档。从“更多”打开玩家资料库时，正在排队的资料置顶，可以从资料页选择机台并确认加入排队。单人游玩的登记独自在一个等待位置时，位置菜单中也可以勾选“允许后方的登记越过”。弹窗标题前的图标按文字基线对齐。"),
+            "登记菜单和位置菜单改为圆形图标按钮，关键操作配上专门设计的图标，登记菜单新增“查看日志”。界面大小增加 114%、118% 和 121% 三档。从 ⋮ 打开玩家资料库时，正在排队的资料置顶，可以从资料页选择机台并确认加入排队。单人游玩的登记独自在一个等待位置时，位置菜单中也可以勾选“允许后方的登记越过”。弹窗标题前的图标按文字基线对齐。"),
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.0.1", "终端在线更新",
-            "在应用详情中检查机厅服务器提供的新版本，下载并校验后按现场安排确认安装。界面大小增加 114%、118% 和 121% 三档。从“更多”打开玩家资料库时，正在排队的资料置顶，可以从资料页选择机台并确认加入排队。") else null,
+            "在应用详情中检查机厅服务器提供的新版本，下载并校验后按现场安排确认安装。界面大小增加 114%、118% 和 121% 三档。从 ⋮ 打开玩家资料库时，正在排队的资料置顶，可以从资料页选择机台并确认加入排队。") else null,
         Triple(
             "1.0.0",
             "自动安排登记与界面重新设计",
@@ -24297,7 +25056,7 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(detail, color = SecondaryText, fontSize = 11.sp, lineHeight = 17.sp)
+                MoreIconText(detail, color = SecondaryText, fontSize = 11.sp, lineHeight = 17.sp)
             }
         }
         Spacer(Modifier.height(10.dp))

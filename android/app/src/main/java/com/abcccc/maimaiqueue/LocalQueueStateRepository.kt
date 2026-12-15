@@ -287,6 +287,10 @@ class LocalQueueStateRepository(context: Context) : QueueStateRepository {
                     if (registration.passedOverKeys.isNotEmpty()) {
                         put("passedOverKeys", JSONArray(registration.passedOverKeys))
                     }
+                    registration.onSiteConfirmedAtMillis?.let { put("onSiteConfirmedAtMillis", it) }
+                    registration.onSiteConfirmationVoidedAtMillis?.let {
+                        put("onSiteConfirmationVoidedAtMillis", it)
+                    }
                 }
             )
         }
@@ -470,7 +474,10 @@ class LocalQueueStateRepository(context: Context) : QueueStateRepository {
                 allowsPassing = item.optBoolean("allowsPassing", false),
                 passedOverKeys = item.optJSONArray("passedOverKeys")?.let { keys ->
                     (0 until keys.length()).mapNotNull { index -> keys.optInt(index, -1).takeIf { it >= 0 } }
-                }.orEmpty()
+                }.orEmpty(),
+                onSiteConfirmedAtMillis = item.optLongOrNull("onSiteConfirmedAtMillis")?.takeIf { it > 0L },
+                onSiteConfirmationVoidedAtMillis = item.optLongOrNull("onSiteConfirmationVoidedAtMillis")
+                    ?.takeIf { it > 0L }
             )
         }
         return registrations

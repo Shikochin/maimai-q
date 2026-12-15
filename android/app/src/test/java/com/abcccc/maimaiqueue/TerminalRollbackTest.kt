@@ -258,7 +258,7 @@ class TerminalRollbackTest {
 
         val log = plan.logEntry(AuditLogSource.MANAGEMENT_APP, 9_000L)
         val clock = noticeClockTime(1_000L)
-        assertEquals("排队状态已回溯", log.title)
+        assertEquals("回溯排队状态", log.title)
         assertEquals("已回溯到 $clock 的排队状态，撤回此后的 5 项操作。", log.detail)
         assertEquals(PublicQueueEventType.QUEUE_RESTORED, log.publicEventType)
         assertEquals(AuditLogSource.MANAGEMENT_APP, log.source)
@@ -544,6 +544,36 @@ class TerminalRollbackTest {
             ),
             plan.changes
         )
+    }
+
+    @Test
+    fun aRollbackBringsBackTheOnSiteConfirmationsOfThePoint() {
+        // 阿杰 had missed a turn once at the point; the round ended since cleared the count and
+        // confirmed him again. Going back raises the count, which is no new no-show (review
+        // 2026-12-14): his confirmation of the point comes back, not voided.
+        val saved = persisted(
+            machineA = MachineQueue(
+                playing = listOf(reg(1, "阿杰").copy(isTemporary = false, playerProfileId = P1, noShowCount = 1, onSiteConfirmedAtMillis = 500L)),
+                waiting = listOf(reg(2, "小林").copy(isTemporary = false, playerProfileId = P2)),
+                playingStartedAtMillis = 900L
+            )
+        )
+        val current = engineState(
+            "A" to MachineQueue(
+                playing = listOf(reg(2, "小林").copy(isTemporary = false, playerProfileId = P2)),
+                waiting = listOf(reg(1, "阿杰").copy(isTemporary = false, playerProfileId = P1, onSiteConfirmedAtMillis = 5_000L)),
+                playingStartedAtMillis = 5_000L
+            ),
+            "B" to MachineQueue()
+        )
+        val logs = listOf(entry("u0", 5_000L, type = PublicQueueEventType.PLAYING_CHANGED, keys = listOf(1, 2)), entry("p", 1_000L))
+        val plan = plan(input(current, logs), "p", "u0") { saved }
+        val back = plan.state.queue("A")!!.playing.single()
+        assertEquals(1, back.key)
+        assertEquals(1, back.noShowCount)
+        assertEquals(500L, back.onSiteConfirmedAtMillis)
+        assertNull(back.onSiteConfirmationVoidedAtMillis)
+        assertNull(plan.state.queue("A")!!.waiting.single().onSiteConfirmedAtMillis)
     }
 
     @Test

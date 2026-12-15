@@ -2,6 +2,7 @@ package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,10 +45,48 @@ import com.abcccc.maimaiqueue.phone.NoticeTone
 import com.abcccc.maimaiqueue.phone.PageNote
 import com.abcccc.maimaiqueue.phone.TextLink
 
-// 调整等待顺序 (mockup m_reorder): every waiting position of the machine as a row with its new and
-// its former name; the three lines on the right drag the whole position, so registrations of a
-// position and fixed pairs stay together. 确认调整等待顺序 sends REPLACE_WAITING_POSITIONS with the
-// positions in the new order; 还原 puts them back.
+// 调整等待顺序 (mockup m_reorder): two ways, chosen at the top. 整个位置: every waiting position of
+// the machine as a row with its new and its former name; the three lines on the right drag the
+// whole position, so registrations of a position and fixed pairs stay together; 确认调整等待顺序
+// sends REPLACE_WAITING_POSITIONS. 单份登记 (1.4.0): every waiting registration as a row, as on the
+// terminal's own 编辑登记 page, numbered in the waiting order; the two of a fixed pair are one row,
+// since the terminal keeps them side by side; 确认调整等待顺序 sends REPLACE_REGISTRATION_ORDER and
+// the terminal groups the new order into positions again. 还原 puts either back. The way cannot be
+// changed while an adjustment waits, so that switching never drops one unseen.
+
+internal enum class ManagementReorderMode { POSITIONS, REGISTRATIONS }
+
+/** One row of 单份登记: a registration, or the two of a fixed pair; [formerPosition] its position now. */
+internal data class ManagementReorderUnit(
+    val registrations: List<ManagementRegistration>,
+    val formerPosition: Int
+)
+
+/** The waiting registrations of [positions] in their order, a fixed pair as one unit. */
+internal fun managementReorderUnits(positions: List<ManagementWaitingPosition>): List<ManagementReorderUnit> =
+    positions.flatMap { position ->
+        val units = mutableListOf<ManagementReorderUnit>()
+        position.registrations.forEach { registration ->
+            val last = units.lastOrNull()
+            val pairId = registration.fixedPairId.takeIf { registration.fixedPair }
+            if (
+                last != null && pairId != null && last.registrations.size == 1 &&
+                last.registrations[0].fixedPair && last.registrations[0].fixedPairId == pairId
+            ) {
+                units[units.lastIndex] = last.copy(registrations = last.registrations + registration)
+            } else {
+                units += ManagementReorderUnit(listOf(registration), position.index)
+            }
+        }
+        units
+    }
+
+/** The numbers in the waiting order the unit at [slot] of [order] takes: “3”, or “3、4” for a pair. */
+internal fun managementReorderUnitLabel(units: List<ManagementReorderUnit>, order: List<Int>, slot: Int): String {
+    val first = order.take(slot).sumOf { units[it].registrations.size } + 1
+    val size = units[order[slot]].registrations.size
+    return (first until first + size).joinToString("、")
+}
 
 @Composable
 internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
@@ -59,22 +99,31 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
         return
     }
     val positions = machine.waitingPositions.filter { it.registrations.isNotEmpty() }
-    // Starts again when the terminal's order changes underneath.
+    val units = managementReorderUnits(positions)
+    var mode by remember { mutableStateOf(ManagementReorderMode.POSITIONS) }
+    val itemCount = if (mode == ManagementReorderMode.POSITIONS) positions.size else units.size
+    // Starts again when the terminal's order changes underneath, or the way changes.
     val signature = positions.map { position -> position.registrations.map { it.registrationId } }
-    var order by remember(signature) { mutableStateOf(positions.indices.toList()) }
-    var dragging by remember(signature) { mutableStateOf<Int?>(null) }
-    var offset by remember(signature) { mutableFloatStateOf(0f) }
-    val heights = remember(signature) { mutableStateMapOf<Int, Int>() }
-    val changed = order != positions.indices.toList()
+    var order by remember(signature, mode) { mutableStateOf((0 until itemCount).toList()) }
+    var dragging by remember(signature, mode) { mutableStateOf<Int?>(null) }
+    var offset by remember(signature, mode) { mutableFloatStateOf(0f) }
+    val heights = remember(signature, mode) { mutableStateMapOf<Int, Int>() }
+    val changed = order != (0 until itemCount).toList()
     val busy = state.isPending(machine.id)
     val reason = when {
         !overview.capabilities.queueReorder -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-        positions.size < 2 -> "等待位置少于 2 个，不需要调整顺序。"
+        mode == ManagementReorderMode.POSITIONS && positions.size < 2 -> "等待位置少于 2 个，不需要调整顺序。"
+        mode == ManagementReorderMode.REGISTRATIONS && units.size < 2 ->
+            if (machine.waiting.size >= 2) "等待中只有一组固定组合，不需要调整顺序。" else "等待中的登记少于 2 份，不需要调整顺序。"
         else -> ""
     }
     FullPage(
         title = "调整等待顺序",
-        subtitle = "${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。",
+        subtitle = if (mode == ManagementReorderMode.POSITIONS) {
+            "${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。"
+        } else {
+            "${machine.name}。按住右侧的横线拖动单份登记；固定组合的两份登记一起移动。确认后，现场终端将按新的顺序重新分为等待位置。"
+        },
         onBack = state::back,
         bottom = {
             if (reason.isNotEmpty()) {
@@ -82,12 +131,23 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
             }
             BarButton("确认调整等待顺序", enabled = changed && reason.isEmpty() && !busy, onClick = {
                 state.queueAction(
-                    ManagementTerminalActionRequest(
-                        action = ManagementQueueAction.REPLACE_WAITING_POSITIONS,
-                        machine = machine,
-                        desiredWaitingPositions = order.map { index -> positions[index].registrations.map { it.registrationId } },
-                        reason = "管理端调整等待位置顺序"
-                    ),
+                    if (mode == ManagementReorderMode.POSITIONS) {
+                        ManagementTerminalActionRequest(
+                            action = ManagementQueueAction.REPLACE_WAITING_POSITIONS,
+                            machine = machine,
+                            desiredWaitingPositions = order.map { index -> positions[index].registrations.map { it.registrationId } },
+                            reason = "管理端调整等待位置顺序"
+                        )
+                    } else {
+                        // The playing registrations stay in front, as the terminal and the server require.
+                        ManagementTerminalActionRequest(
+                            action = ManagementQueueAction.REPLACE_REGISTRATION_ORDER,
+                            machine = machine,
+                            desiredRegistrationOrder = machine.playing.map { it.registrationId } +
+                                order.flatMap { index -> units[index].registrations.map { it.registrationId } },
+                            reason = "管理端调整登记顺序"
+                        )
+                    },
                     "调整等待顺序",
                     machine.name
                 )
@@ -95,20 +155,24 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
             })
             if (changed) {
                 TextLink("还原") {
-                    order = positions.indices.toList()
+                    order = (0 until itemCount).toList()
                     dragging = null
                     offset = 0f
                 }
             }
         }
     ) {
+        ReorderModeSwitch(mode, locked = changed) { mode = it }
+        if (changed) {
+            PageNote("切换调整方式前，请先确认调整或点按“还原”。", top = 8.dp)
+        }
         if (positions.flatMap { it.registrations }.any { it.alsoQueuesAtPairedMachine }) {
+            Spacer(Modifier.padding(top = 4.dp))
             NoticeBox(null, PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE, NoticeTone.INFO)
         }
         Spacer(Modifier.padding(top = 4.dp))
         order.forEachIndexed { slot, original ->
-            key(original) {
-                val position = positions[original]
+            key(mode, original) {
                 val lifted = dragging == original
                 val moved = slot != original
                 Box(
@@ -117,48 +181,95 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
                         .graphicsLayer { translationY = if (lifted) offset else 0f }
                         .padding(top = 8.dp)
                 ) {
-                    ReorderRow(
-                        name = managementPositionName(machine, positions[slot].index),
-                        former = "原 ${machine.id}${position.index}",
-                        moved = moved,
-                        lifted = lifted,
-                        registrations = position.registrations,
-                        handle = Modifier.pointerInput(original, signature) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    dragging = original
-                                    offset = 0f
-                                },
-                                onDragEnd = {
-                                    dragging = null
-                                    offset = 0f
-                                },
-                                onDragCancel = {
-                                    dragging = null
-                                    offset = 0f
-                                },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    offset += amount.y
-                                    val current = order.indexOf(original)
-                                    if (offset > 0 && current < order.lastIndex) {
-                                        val below = heights[order[current + 1]] ?: Int.MAX_VALUE
-                                        if (offset > below / 2f) {
-                                            order = order.toMutableList().apply { add(current + 1, removeAt(current)) }
-                                            offset -= below
-                                        }
-                                    } else if (offset < 0 && current > 0) {
-                                        val above = heights[order[current - 1]] ?: Int.MAX_VALUE
-                                        if (-offset > above / 2f) {
-                                            order = order.toMutableList().apply { add(current - 1, removeAt(current)) }
-                                            offset += above
-                                        }
+                    val handle = Modifier.pointerInput(original, signature, mode) {
+                        detectDragGestures(
+                            onDragStart = {
+                                dragging = original
+                                offset = 0f
+                            },
+                            onDragEnd = {
+                                dragging = null
+                                offset = 0f
+                            },
+                            onDragCancel = {
+                                dragging = null
+                                offset = 0f
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                offset += amount.y
+                                val current = order.indexOf(original)
+                                if (offset > 0 && current < order.lastIndex) {
+                                    val below = heights[order[current + 1]] ?: Int.MAX_VALUE
+                                    if (offset > below / 2f) {
+                                        order = order.toMutableList().apply { add(current + 1, removeAt(current)) }
+                                        offset -= below
+                                    }
+                                } else if (offset < 0 && current > 0) {
+                                    val above = heights[order[current - 1]] ?: Int.MAX_VALUE
+                                    if (-offset > above / 2f) {
+                                        order = order.toMutableList().apply { add(current - 1, removeAt(current)) }
+                                        offset += above
                                     }
                                 }
-                            )
-                        }
-                    )
+                            }
+                        )
+                    }
+                    if (mode == ManagementReorderMode.POSITIONS) {
+                        val position = positions[original]
+                        ReorderRow(
+                            name = managementPositionName(machine, positions[slot].index),
+                            former = "原 ${machine.id}${position.index}",
+                            moved = moved,
+                            lifted = lifted,
+                            registrations = position.registrations,
+                            handle = handle
+                        )
+                    } else {
+                        val unit = units[original]
+                        ReorderRow(
+                            name = managementReorderUnitLabel(units, order, slot),
+                            former = "原 ${machine.id}${unit.formerPosition}",
+                            moved = moved,
+                            lifted = lifted,
+                            registrations = unit.registrations,
+                            handle = handle
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+/** 整个位置 | 单份登记, drawn as the group switcher of 排队状态; [locked] while an adjustment waits. */
+@Composable
+private fun ReorderModeSwitch(
+    mode: ManagementReorderMode,
+    locked: Boolean,
+    onSelect: (ManagementReorderMode) -> Unit
+) {
+    Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DisabledBackground).padding(3.dp)) {
+        listOf(
+            ManagementReorderMode.POSITIONS to "整个位置",
+            ManagementReorderMode.REGISTRATIONS to "单份登记"
+        ).forEach { (value, label) ->
+            val on = value == mode
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                    .background(if (on) CardBackground else Color.Transparent)
+                    .clickable(enabled = !on && !locked) { onSelect(value) }
+                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (!on && locked) TertiaryText else PrimaryText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
+                    maxLines = 1
+                )
             }
         }
     }

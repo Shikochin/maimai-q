@@ -52,12 +52,22 @@ class BindingState(val token: String, val binding: AccountBinding) {
     var submitting by mutableStateOf(false)
 }
 
-/** The account the app is signed in to when a code of another one is scanned (design 3.7). */
-private fun switchingNotice(signedInNickname: String?): String? =
+/**
+ * The account the app is signed in to when a code of another one is scanned (design 3.7), or the
+ * profile it keeps without an account (plan 第八章, 1.4.0).
+ */
+private fun switchingNotice(signedInNickname: String?, keptNickname: String? = null): String? =
     signedInNickname?.let { "当前已登录“$it”。完成后，移动端将改为登录这份资料的玩家账户。" }
+        ?: keptNickname?.let { "此设备当前记住的是“$it”。完成后，将改为登录这份资料的玩家账户。" }
 
 @Composable
-fun BindingScreen(state: BindingState, signedInNickname: String?, onBack: () -> Unit, onSubmit: () -> Unit) {
+fun BindingScreen(
+    state: BindingState,
+    signedInNickname: String?,
+    onBack: () -> Unit,
+    onSubmit: () -> Unit,
+    keptNickname: String? = null
+) {
     val binding = state.binding
     FullPage(
         title = "绑定玩家账户",
@@ -74,7 +84,7 @@ fun BindingScreen(state: BindingState, signedInNickname: String?, onBack: () -> 
     ) {
         // The website writes 等待分配 while the profile has no number yet.
         ProfileSummaryCard(binding.qqNumber ?: binding.nickname, binding.nickname, null, binding.publicPlayerId ?: "等待分配", binding.qqNumber)
-        switchingNotice(signedInNickname)?.let { NoticeBox(null, it, NoticeTone.INFO) }
+        switchingNotice(signedInNickname, keptNickname)?.let { NoticeBox(null, it, NoticeTone.INFO) }
         SectionLabel("设置密码")
         InputField(
             value = state.password,
@@ -126,7 +136,7 @@ class CreationCallbacks(
 )
 
 @Composable
-fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: CreationCallbacks) {
+fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: CreationCallbacks, keptNickname: String? = null) {
     when (state.outcome) {
         CreationOutcome.SUBMIT_ERROR -> {
             ResultPage(
@@ -209,7 +219,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
     ) {
         when (state.step) {
             CreationStep.IDENTITY -> {
-                switchingNotice(signedInNickname)?.let { NoticeBox(null, it, NoticeTone.INFO) }
+                switchingNotice(signedInNickname, keptNickname)?.let { NoticeBox(null, it, NoticeTone.INFO) }
                 SectionLabel("玩家昵称")
                 InputField(
                     value = draft.nickname,

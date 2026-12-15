@@ -114,6 +114,8 @@ internal fun ManagementProfilesTab(state: ManagementState) {
     val openedOrder = rememberSaveable(normalizedQuery, orderGeneration, profiles.isEmpty()) {
         ArrayList(profiles.sortedByDescending { it.updatedAtMillis }.map { it.id })
     }
+    // 上次加入排队 counts from when the list was read (log categories 五).
+    val listedAtMillis = remember(profiles) { System.currentTimeMillis() }
     val shown = remember(profiles, normalizedQuery, openedOrder) {
         managementProfilesInOpenedOrder(profiles, openedOrder).filter { profile ->
             normalizedQuery.isEmpty() ||
@@ -186,6 +188,7 @@ internal fun ManagementProfilesTab(state: ManagementState) {
                                 last = index == shown.lastIndex,
                                 endpoint = state.endpoint,
                                 readsContact = readsContact,
+                                nowMillis = listedAtMillis,
                                 onClick = { state.open(ManagementPage.Profile(profile.id)) }
                             )
                         }
@@ -212,16 +215,20 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
     var deleteVisible by remember { mutableStateOf(false) }
     var signOutVisible by remember { mutableStateOf(false) }
     var unbindVisible by remember { mutableStateOf(false) }
+    var forgetVisible by remember { mutableStateOf(false) }
     // What a switch was set to while the terminal is waited for and the data read again after
     // it, so that it does not spring back meanwhile; the profile's own value otherwise.
     var visitedRequested by remember(profile.id, profile.visitedVenuesPublic) { mutableStateOf<Boolean?>(null) }
     var editingRequested by remember(profile.id, profile.terminalEditingAllowed) { mutableStateOf<Boolean?>(null) }
+    // 允许操作现场队列 (玩家操作现场队列, 1.4.0): the same list as 不允许操作的玩家 in 设置, done by the server.
+    var queueActionsRequested by remember(profile.id, profile.playerQueueActionsBlocked) { mutableStateOf<Boolean?>(null) }
     // A refused change shows the profile's own value again; a done one is replaced by the read
     // data when it arrives (the remember keys above).
     LaunchedEffect(state.banner) {
         if (state.banner?.kind == BannerKind.FAILURE) {
             visitedRequested = null
             editingRequested = null
+            queueActionsRequested = null
         }
     }
     val visitedShown = visitedRequested ?: profile.visitedVenuesPublic
@@ -318,6 +325,19 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     }
                 }
                 RowDivider()
+                // Hidden where the server does not keep the list.
+                profile.playerQueueActionsBlocked?.let { blocked ->
+                    SwitchRow(
+                        PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH,
+                        PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH_TEXT,
+                        queueActionsRequested ?: !blocked,
+                        enabled = !state.serverUnreachable
+                    ) { allowed ->
+                        queueActionsRequested = allowed
+                        state.setPlayerQueueActionsBlocked(profile.id, profile.nickname, blocked = !allowed)
+                    }
+                    RowDivider()
+                }
                 val unbindReason = managementAdditionReason(capabilities.playerAccountUnbind)
                 val unbindable = capabilities.profileEditAll && !pending
                 Row(
@@ -336,6 +356,21 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     )
                     RowChevron(18.dp)
                 }
+            }
+        } else {
+            // 在此设备上记住这份资料 (1.4.0): devices keep this profile without an account. Shown
+            // only while some do, from a server that counts them.
+            val keptOn = profile.memoryDeviceCount ?: 0
+            if (keptOn > 0) {
+                RowGroup {
+                    ProfileDetailRow("在所有设备上取消记住", "$keptOn 台设备", capabilities.profileResetPassword && !pending) {
+                        forgetVisible = true
+                    }
+                }
+                PageNote(
+                    "当前有 $keptOn 台设备记住了这份玩家资料。取消后，这些设备不再显示这份资料的登记，也不再接收排队通知。",
+                    top = 6.dp
+                )
             }
         }
 
@@ -389,6 +424,24 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                 }
             })
             SheetTextButton("取消") { signOutVisible = false }
+        }
+    }
+
+    if (forgetVisible) {
+        AppSheet(onDismiss = { forgetVisible = false }) {
+            SheetTitle("在所有设备上取消记住？")
+            SheetText("确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。")
+            SheetPrimary("在所有设备上取消记住", onClick = {
+                forgetVisible = false
+                // Done by the server alone: green at once.
+                state.direct(
+                    ManagementOperationLabel("在所有设备上取消记住", profile.nickname, "已在所有设备上取消记住这份玩家资料。")
+                ) { api ->
+                    val count = api.forgetProfileEverywhere(profile.id)
+                    joinDetail(profile.nickname, count?.let { "$it 台设备" }.orEmpty())
+                }
+            })
+            SheetTextButton("取消") { forgetVisible = false }
         }
     }
 
@@ -726,6 +779,8 @@ private fun ProfileListRow(
     first: Boolean,
     last: Boolean,
     readsContact: Boolean,
+    /** For 上次加入排队 (log categories 五, 1.4.0). */
+    nowMillis: Long,
     onClick: () -> Unit
 ) {
     val shape = when {
@@ -768,6 +823,12 @@ private fun ProfileListRow(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    lastJoinedQueueLine(profile.lastUsedAtMillis, nowMillis, MANAGEMENT_VENUE_ZONE),
+                    color = SecondaryText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
                 val pills = buildList {
                     if (profile.webAccountBound) add("已绑定玩家账户" to false)

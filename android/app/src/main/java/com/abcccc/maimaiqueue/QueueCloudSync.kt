@@ -24,6 +24,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
@@ -118,6 +119,7 @@ internal data class PlayerProfileUpdateCommand(
     val notificationPreferences: QueueNotificationPreferences =
         QueueNotificationPreferences(),
     val terminalEditingAllowed: Boolean? = null,
+    val terminalOperationAllowed: Boolean? = null,
     val visitedVenuesPublic: Boolean? = null,
     val setupVersion: Int = 0,
     val expectedRevision: Long = 1L
@@ -323,6 +325,8 @@ internal fun decidePlayerProfileUpdate(
         profile.notificationPreferences == command.notificationPreferences &&
         (command.terminalEditingAllowed == null ||
             profile.terminalEditingAllowed == command.terminalEditingAllowed) &&
+        (command.terminalOperationAllowed == null ||
+            profile.terminalOperationAllowed == command.terminalOperationAllowed) &&
         (command.visitedVenuesPublic == null ||
             profile.visitedVenuesPublic == command.visitedVenuesPublic) &&
         profile.setupVersion == command.setupVersion
@@ -363,6 +367,8 @@ internal fun decidePlayerProfileUpdate(
                 notificationPreferences = command.notificationPreferences,
                 terminalEditingAllowed = command.terminalEditingAllowed
                     ?: profile.terminalEditingAllowed,
+                terminalOperationAllowed = command.terminalOperationAllowed
+                    ?: profile.terminalOperationAllowed,
                 visitedVenuesPublic = command.visitedVenuesPublic
                     ?: profile.visitedVenuesPublic,
                 setupVersion = command.setupVersion,
@@ -399,6 +405,25 @@ internal interface QueueCommandClient {
      * or cannot be reached; the join flow then falls back to the server's mobile sessions.
      */
     suspend fun fetchOnSiteCodes(expectedVenueId: String?): OnSiteCodes? = null
+    /**
+     * 终端操作前扫码认证 (contract 十一): asks the server for a code a player confirms on a phone.
+     * Anything but a code or NOT_REQUIRED, such as no answer or a server before 1.4.0, is
+     * [OperationConfirmationStart.Unavailable]: the terminal then goes on without it.
+     */
+    suspend fun createOperationConfirmation(
+        expectedVenueId: String?,
+        request: OperationConfirmationRequest
+    ): OperationConfirmationStart = OperationConfirmationStart.Unavailable
+
+    /** Where a code stands; null when the server could not be asked. */
+    suspend fun fetchOperationConfirmationStatus(
+        expectedVenueId: String?,
+        confirmationId: String
+    ): OperationConfirmationStatus? = null
+
+    /** Closing the dialog withdraws the code. */
+    suspend fun cancelOperationConfirmation(expectedVenueId: String?, confirmationId: String): Boolean = false
+
     /** [checkIn]: opened from 扫码签到, so that completing it also checks the registration in. */
     suspend fun createPlayerAccountBindingSession(
         expectedVenueId: String?,
@@ -624,6 +649,39 @@ internal class HttpQueueStatePublisher(
         )
     }
 
+    /**
+     * The events whose diagram the server has taken, by connection: a diagram goes up once (the
+     * server keeps the first it gets), the newest first and at most [MAX_LAYOUTS_PER_UPLOAD] an
+     * upload, so that coming back after a long time offline never makes one upload too big.
+     */
+    private val uploadedLayouts = mutableMapOf<String, MutableSet<String>>()
+
+    private fun layoutsToUpload(
+        configuration: QueueConnectionConfiguration,
+        auditLogs: List<AuditLogEntry>
+    ): Set<String> = synchronized(uploadedLayouts) {
+        val uploaded = uploadedLayouts[configuration.endpoint].orEmpty()
+        auditLogs.asSequence()
+            .filter { it.layout != null && it.id !in uploaded }
+            .sortedByDescending(AuditLogEntry::timestampMillis)
+            .take(MAX_LAYOUTS_PER_UPLOAD)
+            .mapTo(mutableSetOf(), AuditLogEntry::id)
+    }
+
+    private fun noteLayoutsUploaded(configuration: QueueConnectionConfiguration, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        synchronized(uploadedLayouts) {
+            val uploaded = uploadedLayouts.getOrPut(configuration.endpoint) { mutableSetOf() }
+            uploaded += ids
+            // The terminal keeps 1,000 entries; forgetting older ids only sends a few again.
+            if (uploaded.size > 2_000) {
+                val keep = uploaded.toList().takeLast(1_000)
+                uploaded.clear()
+                uploaded += keep
+            }
+        }
+    }
+
     override suspend fun publish(
         state: PersistedQueueState,
         auditLogs: List<AuditLogEntry>,
@@ -691,6 +749,7 @@ internal class HttpQueueStatePublisher(
         playerProfiles: List<PlayerProfile>,
         installationIdentity: TerminalInstallationIdentity?
     ) {
+        val layoutEventIds = layoutsToUpload(configuration, auditLogs)
         val body = buildQueueSyncSnapshot(
             state = state,
             terminalId = terminalIdentity.terminalId,
@@ -703,7 +762,8 @@ internal class HttpQueueStatePublisher(
             terminalName = installationIdentity?.terminalName,
             privateExtras = privateUploadExtras?.let { provider ->
                 runCatching { provider(state, auditLogs) }.getOrNull()
-            }
+            },
+            layoutEventIds = layoutEventIds
         ).toString().toByteArray(Charsets.UTF_8)
         val connection = (URL(configuration.endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -724,6 +784,7 @@ internal class HttpQueueStatePublisher(
         try {
             connection.outputStream.use { it.write(body) }
             requireSuccessfulResponse(connection)
+            noteLayoutsUploaded(configuration, layoutEventIds)
         } finally {
             connection.disconnect()
         }
@@ -732,6 +793,7 @@ internal class HttpQueueStatePublisher(
     private companion object {
         const val LOG_TAG = "QueueCloudSync"
         const val MAX_ERROR_BODY_LENGTH = 4_096
+        const val MAX_LAYOUTS_PER_UPLOAD = 20
     }
 }
 
@@ -1125,6 +1187,111 @@ internal class HttpQueueCommandClient(
         }
     }
 
+    override suspend fun createOperationConfirmation(
+        expectedVenueId: String?,
+        request: OperationConfirmationRequest
+    ): OperationConfirmationStart = withContext(Dispatchers.IO) {
+        runCatching {
+            val requestConfiguration = configuration
+            withSchemaFallback(requestConfiguration, expectedVenueId) { schemaVersion ->
+                val body = request.toJson().toString().toByteArray(Charsets.UTF_8)
+                val connection = openConnection(
+                    terminalEndpoint(requestConfiguration, "/queue-terminal/operation-confirmations"),
+                    "POST",
+                    requestConfiguration.token,
+                    schemaVersion,
+                    expectedVenueId
+                ).apply {
+                    doOutput = true
+                    setFixedLengthStreamingMode(body.size)
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                try {
+                    connection.outputStream.use { it.write(body) }
+                    requireSuccessfulResponse(connection)
+                    parseOperationConfirmationStart(
+                        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    )
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            Log.w(LOG_TAG, "Operation confirmation creation failed", error)
+            OperationConfirmationStart.Unavailable
+        }
+    }
+
+    override suspend fun fetchOperationConfirmationStatus(
+        expectedVenueId: String?,
+        confirmationId: String
+    ): OperationConfirmationStatus? = withContext(Dispatchers.IO) {
+        runCatching {
+            val requestConfiguration = configuration
+            withSchemaFallback(requestConfiguration, expectedVenueId) { schemaVersion ->
+                val connection = openConnection(
+                    terminalEndpoint(
+                        requestConfiguration,
+                        "/queue-terminal/operation-confirmations/${URLEncoder.encode(confirmationId, "UTF-8")}"
+                    ),
+                    "GET",
+                    requestConfiguration.token,
+                    schemaVersion,
+                    expectedVenueId
+                )
+                try {
+                    requireSuccessfulResponse(connection)
+                    parseOperationConfirmationStatus(
+                        JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    )
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            Log.w(LOG_TAG, "Operation confirmation status failed", error)
+            null
+        }
+    }
+
+    override suspend fun cancelOperationConfirmation(
+        expectedVenueId: String?,
+        confirmationId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val requestConfiguration = configuration
+            withSchemaFallback(requestConfiguration, expectedVenueId) { schemaVersion ->
+                val body = "{}".toByteArray(Charsets.UTF_8)
+                val connection = openConnection(
+                    terminalEndpoint(
+                        requestConfiguration,
+                        "/queue-terminal/operation-confirmations/${URLEncoder.encode(confirmationId, "UTF-8")}/cancel"
+                    ),
+                    "POST",
+                    requestConfiguration.token,
+                    schemaVersion,
+                    expectedVenueId
+                ).apply {
+                    doOutput = true
+                    setFixedLengthStreamingMode(body.size)
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                try {
+                    connection.outputStream.use { it.write(body) }
+                    requireSuccessfulResponse(connection)
+                    true
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            false
+        }
+    }
+
     override suspend fun createPlayerAccountBindingSession(
         expectedVenueId: String?,
         profileId: String,
@@ -1326,6 +1493,7 @@ private fun parseSyncedPlayerProfile(source: JSONObject?): PlayerProfile? {
             notificationPreferences = readNotificationPreferences(source),
             webAccountBound = source.optBoolean("web_account_bound", false),
             terminalEditingAllowed = source.optBoolean("terminal_editing_allowed", true),
+            terminalOperationAllowed = source.optBoolean("terminal_operation_allowed", true),
             visitedVenuesPublic = source.optBoolean("visited_venues_public", true),
             webProfileRevision = source.optLong("web_profile_revision", 0L)
                 .coerceAtLeast(0L),
@@ -1410,6 +1578,7 @@ internal fun parseRemoteTerminalCommands(response: String): List<RemoteTerminalC
                 PROFILE_DELETE_COMMAND -> parsePlayerProfileDelete(source)
                 QUEUE_OPERATION_COMMAND -> parseQueueOperation(source)
                 MANAGEMENT_QUEUE_ACTION_COMMAND -> parseManagementQueueAction(source)
+                PLAYER_QUEUE_ACTION_COMMAND -> parsePlayerQueueAction(source)
                 MOBILE_REGISTRATION_COMMAND -> parseMobileDeviceRegistration(source)
                 TERMINAL_POLICY_COMMAND -> parseTerminalPolicyUpdate(source)
                 REGISTRATION_AVAILABILITY_COMMAND -> parseRegistrationAvailability(source)
@@ -1451,6 +1620,11 @@ private fun parsePlayerProfileUpdate(command: JSONObject?): PlayerProfileUpdateC
             notificationPreferences = readNotificationPreferences(payload),
             terminalEditingAllowed = if (payload.has("terminal_editing_allowed")) {
                 payload.getBoolean("terminal_editing_allowed")
+            } else {
+                null
+            },
+            terminalOperationAllowed = if (payload.has("terminal_operation_allowed")) {
+                payload.getBoolean("terminal_operation_allowed")
             } else {
                 null
             },
@@ -1852,63 +2026,91 @@ private fun parseManagementQueueAction(
             RemoteQueueOperationSource.valueOf(payload.getString("operation_source")) ==
                 RemoteQueueOperationSource.MANAGEMENT_APP
         )
-        ManagementQueueActionCommand(
-            commandId = command.getString("command_id"),
-            operationClient = payload.optionalNonBlankString("operation_client"),
-            createdAtMillis = command.getLong("created_at"),
-            queueId = payload.getString("queue_id"),
-            queueRevision = payload.getLong("queue_revision"),
-            machineConfigurationRevision = payload.getLong(
-                "machine_configuration_revision"
-            ),
-            expectedPolicyRevision = payload.optionalNonNegativeLong(
-                "expected_management_policy_revision"
-            ),
-            action = ManagementQueueAction.valueOf(payload.getString("action")),
-            machineId = payload.getString("machine_id"),
-            machineStableId = payload.getString("machine_stable_id"),
-            expectedPlayingRegistrationIds = payload.getJSONArray(
-                "expected_playing_registration_ids"
-            ).registrationIds(),
-            expectedWaitingPositionRegistrationIds = payload.getJSONArray(
-                "expected_waiting_positions"
-            ).registrationIdGroups(),
-            registrationIds = payload.optJSONArray("registration_ids")
-                ?.registrationIds().orEmpty(),
-            profileId = payload.optionalNonBlankString("profile_id"),
-            friendProfileId = payload.optionalNonBlankString("friend_profile_id"),
-            displayId = payload.optionalNonBlankString("display_id"),
-            preference = payload.optionalNonBlankString("preference")
-                ?.let(PlayPreference::valueOf),
-            targetMachineId = payload.optionalNonBlankString("target_machine_id"),
-            targetMachineStableId = payload.optionalNonBlankString(
-                "target_machine_stable_id"
-            ),
-            sourcePositionIndex = payload.optionalNonNegativeInt("source_position_index"),
-            destinationPositionIndex = payload.optionalNonNegativeInt(
-                "destination_position_index"
-            ),
-            desiredWaitingPositionRegistrationIds = payload.optJSONArray(
-                "desired_waiting_positions"
-            )?.registrationIdGroups(),
-            desiredRegistrationOrder = payload.optJSONArray("desired_registration_order")
-                ?.registrationIds(),
-            noShowResolution = payload.optionalNonBlankString("no_show_resolution")
-                ?.let(NoShowResolution::valueOf),
-            startNextWhenPlayingBecomesEmpty = payload.optBoolean(
-                "start_next_when_playing_becomes_empty",
-                true
-            ),
-            advanceWhenPlayingEmpty = payload.optBoolean("advance_when_playing_empty", false),
-            reason = payload.optionalNonBlankString("reason"),
-            alsoQueuesAtPairedMachine = if (payload.has("also_queues_at_paired_machine")) {
-                payload.getBoolean("also_queues_at_paired_machine")
-            } else {
-                null
-            },
-            count = payload.optionalNonNegativeInt("count")
-        )
+        readManagementQueueAction(command, payload)
     }.getOrNull()?.takeIf(::isValidManagementQueueActionCommand)
+}
+
+/** The contents of a management queue action, which PLAYER_QUEUE_ACTION shares (1.4.0). */
+private fun readManagementQueueAction(command: JSONObject, payload: JSONObject): ManagementQueueActionCommand =
+    ManagementQueueActionCommand(
+        commandId = command.getString("command_id"),
+        operationClient = payload.optionalNonBlankString("operation_client"),
+        createdAtMillis = command.getLong("created_at"),
+        queueId = payload.getString("queue_id"),
+        queueRevision = payload.getLong("queue_revision"),
+        machineConfigurationRevision = payload.getLong(
+            "machine_configuration_revision"
+        ),
+        expectedPolicyRevision = payload.optionalNonNegativeLong(
+            "expected_management_policy_revision"
+        ),
+        action = ManagementQueueAction.valueOf(payload.getString("action")),
+        machineId = payload.getString("machine_id"),
+        machineStableId = payload.getString("machine_stable_id"),
+        expectedPlayingRegistrationIds = payload.getJSONArray(
+            "expected_playing_registration_ids"
+        ).registrationIds(),
+        expectedWaitingPositionRegistrationIds = payload.getJSONArray(
+            "expected_waiting_positions"
+        ).registrationIdGroups(),
+        registrationIds = payload.optJSONArray("registration_ids")
+            ?.registrationIds().orEmpty(),
+        profileId = payload.optionalNonBlankString("profile_id"),
+        friendProfileId = payload.optionalNonBlankString("friend_profile_id"),
+        displayId = payload.optionalNonBlankString("display_id"),
+        preference = payload.optionalNonBlankString("preference")
+            ?.let(PlayPreference::valueOf),
+        targetMachineId = payload.optionalNonBlankString("target_machine_id"),
+        targetMachineStableId = payload.optionalNonBlankString(
+            "target_machine_stable_id"
+        ),
+        sourcePositionIndex = payload.optionalNonNegativeInt("source_position_index"),
+        destinationPositionIndex = payload.optionalNonNegativeInt(
+            "destination_position_index"
+        ),
+        desiredWaitingPositionRegistrationIds = payload.optJSONArray(
+            "desired_waiting_positions"
+        )?.registrationIdGroups(),
+        desiredRegistrationOrder = payload.optJSONArray("desired_registration_order")
+            ?.registrationIds(),
+        noShowResolution = payload.optionalNonBlankString("no_show_resolution")
+            ?.let(NoShowResolution::valueOf),
+        startNextWhenPlayingBecomesEmpty = payload.optBoolean(
+            "start_next_when_playing_becomes_empty",
+            true
+        ),
+        advanceWhenPlayingEmpty = payload.optBoolean("advance_when_playing_empty", false),
+        reason = payload.optionalNonBlankString("reason"),
+        alsoQueuesAtPairedMachine = if (payload.has("also_queues_at_paired_machine")) {
+            payload.getBoolean("also_queues_at_paired_machine")
+        } else {
+            null
+        },
+        count = payload.optionalNonNegativeInt("count")
+    )
+
+private const val PLAYER_QUEUE_ACTION_COMMAND = "PLAYER_QUEUE_ACTION"
+
+/** 玩家操作现场队列 (1.4.0): a management queue action sent by a player, who is named. */
+private fun parsePlayerQueueAction(command: JSONObject?): PlayerQueueActionCommand? {
+    if (command == null || command.optString("type") != PLAYER_QUEUE_ACTION_COMMAND) return null
+    val payload = command.optJSONObject("payload") ?: return null
+    return runCatching {
+        check(
+            RemoteQueueOperationSource.valueOf(payload.getString("operation_source")) ==
+                RemoteQueueOperationSource.WEBSITE_REMOTE
+        )
+        val action = readManagementQueueAction(command, payload)
+        check(action.action in PLAYER_QUEUE_ACTIONS && isValidManagementQueueActionCommand(action))
+        PlayerQueueActionCommand(
+            commandId = action.commandId,
+            operationClient = payload.optionalNonBlankString("operation_client"),
+            action = action,
+            actorProfileId = payload.getString("actor_profile_id").also { check(isUuid(it)) },
+            actorName = payload.getString("actor_name").trim().also { check(it.isNotEmpty()) },
+            actorRegistrationId = payload.optionalNonBlankString("actor_registration_id")
+        )
+    }.getOrNull()
 }
 
 private fun JSONArray.registrationIds(): List<String> = buildList {
@@ -2078,6 +2280,7 @@ private fun parseMobileDeviceRegistration(
                 null
             },
             allowsPassing = if (payload.has("allows_passing")) payload.getBoolean("allows_passing") else null,
+            operationClient = payload.optionalNonBlankString("operation_client"),
             rememberPreference = payload.optBoolean("remember_preference", false)
         ).also { parsed ->
             check((mode == "NEW") == (parsed.newProfile != null))
@@ -2545,7 +2748,8 @@ internal fun buildQueueSyncSnapshot(
     venueId: String? = null,
     terminalName: String? = null,
     /** The private parts of the management additions; null leaves them out. */
-    privateExtras: TerminalPrivateUploadExtras? = null
+    privateExtras: TerminalPrivateUploadExtras? = null,
+    layoutEventIds: Set<String> = emptySet()
 ): JSONObject = buildPublicQueueSnapshot(
     state = state,
     terminalId = terminalId,
@@ -2554,7 +2758,8 @@ internal fun buildQueueSyncSnapshot(
     displaySettings = displaySettings,
     schemaVersion = schemaVersion,
     venueId = venueId,
-    terminalName = terminalName
+    terminalName = terminalName,
+    layoutEventIds = layoutEventIds
 ).apply {
     put("schema_version", schemaVersion)
     val syncableProfiles = playerProfilesForCloudSync(playerProfiles)
@@ -2611,6 +2816,8 @@ internal fun buildQueueSyncSnapshot(
                         if (schemaVersion >= 8) {
                             put("web_account_bound", profile.webAccountBound)
                             put("terminal_editing_allowed", profile.terminalEditingAllowed)
+                            // Only the player sets it; the server corrects a stale value.
+                            put("terminal_operation_allowed", profile.terminalOperationAllowed)
                             put("visited_venues_public", profile.visitedVenuesPublic)
                             put("web_profile_revision", profile.webProfileRevision)
                         }
@@ -2676,6 +2883,9 @@ internal fun buildQueueSyncSnapshot(
                 .forEach { contact ->
                     contactsByRegistrationKey.putIfAbsent(contact.registrationKey, contact)
                 }
+            val currentByKey = state.machines.values.asSequence()
+                .flatMap { machine -> machine.queue.allRegistrations.asSequence() }
+                .associateBy(Registration::key)
             contactsByRegistrationKey.values
                 .take(MAX_PRIVATE_CONTACTS_PER_SNAPSHOT)
                 .forEach { contact ->
@@ -2686,6 +2896,14 @@ internal fun buildQueueSyncSnapshot(
                         )
                         put("profile_id", contact.profileId)
                         put("qq_number", contact.qqNumber)
+                        // 玩家操作现场队列 (1.4.0): when the terminal last saw this player on site,
+                        // and when a no-show voided it; the server judges the remote operations by them.
+                        currentByKey[contact.registrationKey]?.let { registration ->
+                            registration.onSiteConfirmedAtMillis?.let { put("on_site_confirmed_at", it) }
+                            registration.onSiteConfirmationVoidedAtMillis?.let {
+                                put("on_site_confirmation_voided_at", it)
+                            }
+                        }
                     })
                 }
         }
@@ -2779,7 +2997,9 @@ internal fun buildPublicQueueSnapshot(
     displaySettings: QueuePublicDisplaySettings = QueuePublicDisplaySettings(),
     schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     venueId: String? = null,
-    terminalName: String? = null
+    terminalName: String? = null,
+    /** The events whose diagram this upload carries (see [HttpQueueStatePublisher]). */
+    layoutEventIds: Set<String> = emptySet()
 ): JSONObject = JSONObject().apply {
     require(schemaVersion in LEGACY_SCHEMA_VERSION..CURRENT_SCHEMA_VERSION)
     put("schema_version", schemaVersion)
@@ -2809,6 +3029,11 @@ internal fun buildPublicQueueSnapshot(
     // 1.1.0: this terminal shows the on-site codes and checks in an online registration whose
     // player read one (S7, design T1, T2).
     put("on_site_code_supported", true)
+    // 1.4.0: this terminal carries out PLAYER_QUEUE_ACTION (玩家操作现场队列) and asks players
+    // who require it to confirm on their phone before an operation of their registration
+    // (终端操作前扫码认证); the server offers neither to older terminals.
+    put("player_queue_actions_supported", true)
+    put("operation_confirmation_supported", true)
     // The events say what the players concerned are told (player_notices), in four kinds.
     put("player_notices_supported", true)
     // How long an online registration may wait for its check-in, and how many turns it may miss
@@ -2997,7 +3222,8 @@ internal fun buildPublicQueueSnapshot(
                             state.queueId,
                             event.copy(playerNotices = playerNotices),
                             displaySettings,
-                            schemaVersion
+                            schemaVersion,
+                            includeLayout = event.id in layoutEventIds
                         )
                     )
                 }
@@ -3030,7 +3256,9 @@ internal fun buildPublicQueueEvent(
     queueId: String,
     event: AuditLogEntry,
     displaySettings: QueuePublicDisplaySettings,
-    schemaVersion: Int
+    schemaVersion: Int,
+    /** Sends the diagram too; done once per event, as it is the bulk of one (plan 三). */
+    includeLayout: Boolean = false
 ): JSONObject {
     val machineId = event.category.name.removePrefix("MACHINE_")
         .takeIf { it != event.category.name }
@@ -3091,6 +3319,22 @@ internal fun buildPublicQueueEvent(
                 }
             }
         )
+        // The visual log (1.4.0; servers before it leave these out). Optional on every schema
+        // version: a server that does not know them takes the event as before.
+        put("operation", event.operation ?: auditLogOperation(event.title))
+        event.parentId?.let { put("parent_event_id", it) }
+        // 玩家操作现场队列 (1.4.0): who did it from a phone or a computer; the management app
+        // links the nickname to the profile. The server shows neither to players.
+        event.actorProfileId?.let { put("actor_profile_id", it) }
+        event.actorName?.let { put("actor_name", it) }
+        if (event.subjects.isNotEmpty()) {
+            put("subjects", auditSubjectsToJson(event.subjects) { publicRegistrationId(queueId, it) })
+        }
+        if (includeLayout) {
+            event.layout?.let { layout ->
+                put("layout", auditLayoutToJson(layout) { publicRegistrationId(queueId, it) })
+            }
+        }
         if (event.playerNotices.isNotEmpty()) {
             put(
                 "player_notices",

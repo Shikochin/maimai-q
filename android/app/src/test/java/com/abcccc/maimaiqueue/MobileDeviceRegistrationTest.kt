@@ -443,7 +443,9 @@ class MobileDeviceRegistrationTest {
                 placement = RegistrationPlacement.ADVANCE_IF_UNAMBIGUOUS
             ),
             origin = QueueActionOrigin.MOBILE_DEVICE,
-            atMillis = appliedAtMillis
+            atMillis = appliedAtMillis,
+            // Made with the terminal's own code, the registration counts as its player on site.
+            presence = PresenceRules(creation = true)
         ) as QueueActionExecution.Applied
 
         assertEquals(direct.state.queues, mobile.state.queues)

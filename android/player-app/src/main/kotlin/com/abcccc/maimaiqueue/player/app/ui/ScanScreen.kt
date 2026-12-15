@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -157,7 +158,12 @@ class ScanSheetCallbacks(
     val onSwitchVenue: (ScanSheet.OtherVenue) -> Unit,
     val onSignIn: (ScanSheet.SignInFirst) -> Unit,
     val onOpenInBrowser: (ScanSheet.SignInFirst) -> Unit,
-    val onClose: (rescan: Boolean) -> Unit
+    val onClose: (rescan: Boolean) -> Unit,
+    /** 确认在现场终端操作 (1.4.0): 确认, 登录玩家账户, 重试 and 返回队列. */
+    val onConfirmOperation: (ScanSheet.OperationConfirmation) -> Unit = {},
+    val onOperationSignIn: (ScanSheet.OperationConfirmation) -> Unit = {},
+    val onRetryOperation: (ScanSheet.OperationConfirmation) -> Unit = {},
+    val onLeaveOperation: () -> Unit = {}
 )
 
 /** C2, C2-a and C2-c (mockup 五), and the sheet for a venue that does not answer. */
@@ -199,7 +205,95 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
                 SheetPrimary("重新扫码", onClick = { callbacks.onClose(true) })
                 SheetTextButton("关闭") { callbacks.onClose(false) }
             }
+            is ScanSheet.OperationConfirmation -> OperationConfirmationContent(sheet, callbacks)
         }
+    }
+}
+
+/**
+ * 确认在现场终端操作 (mockup scan-check-in part 三 item 4; the website's OperationConfirmationPage):
+ * the registration, its position and the operation, which 确认 lets the terminal go on with.
+ */
+@Composable
+private fun OperationConfirmationContent(sheet: ScanSheet.OperationConfirmation, callbacks: ScanSheetCallbacks) {
+    val copy = com.abcccc.maimaiqueue.player.OperationConfirmationRequest
+    when (val step = sheet.step) {
+        OperationConfirmationStep.Loading -> {
+            SheetTitle(copy.TITLE)
+            PageNote("正在读取，请稍候。")
+            SheetTextButton("取消", callbacks.onLeaveOperation)
+        }
+        OperationConfirmationStep.SignIn -> {
+            SheetTitle(copy.TITLE)
+            SheetText(copy.SIGN_IN_TEXT)
+            SheetPrimary("登录玩家账户", onClick = { callbacks.onOperationSignIn(sheet) })
+            SheetTextButton("取消", callbacks.onLeaveOperation)
+        }
+        is OperationConfirmationStep.Ready -> {
+            val request = step.request
+            SheetTitle(copy.TITLE)
+            RowGroup(top = 14.dp) {
+                OperationConfirmationRow("登记", request.displayName, danger = false)
+                RowDivider()
+                OperationConfirmationRow("位置", request.positionLabel, danger = false)
+                RowDivider()
+                OperationConfirmationRow("操作", request.operationLabel, danger = request.operation == copy.LEAVE_QUEUE)
+            }
+            if (request.canConfirm) {
+                PageNote(copy.NOTE)
+            } else {
+                SheetNotice(request.refusal ?: copy.REFUSAL_TEXT, danger = true)
+            }
+            if (step.error.isNotEmpty()) SheetNotice(step.error, danger = true)
+            if (request.canConfirm) {
+                SheetPrimary("确认", onClick = { callbacks.onConfirmOperation(sheet) }, enabled = !step.submitting)
+            }
+            SheetTextButton("取消", callbacks.onLeaveOperation)
+        }
+        OperationConfirmationStep.Done -> {
+            Box(Modifier.padding(top = 18.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(com.abcccc.maimaiqueue.SuccessBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Check, null, tint = com.abcccc.maimaiqueue.SuccessText, modifier = Modifier.size(30.dp))
+                }
+            }
+            Text(
+                copy.CONFIRMED_TITLE,
+                color = com.abcccc.maimaiqueue.PrimaryText,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 16.dp).fillMaxWidth()
+            )
+            PageNote(copy.CONFIRMED_TEXT, centred = true, top = 8.dp)
+            SheetTextButton("返回队列", callbacks.onLeaveOperation)
+        }
+        is OperationConfirmationStep.Failed -> {
+            SheetTitle(copy.TITLE)
+            SheetText(step.text)
+            if (step.retry) SheetPrimary("重试", onClick = { callbacks.onRetryOperation(sheet) })
+            SheetTextButton("返回队列", callbacks.onLeaveOperation)
+        }
+    }
+}
+
+/** A row of 确认在现场终端操作: its name on the left, the value on the right; 退出排队 in red. */
+@Composable
+private fun OperationConfirmationRow(label: String, value: String, danger: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = com.abcccc.maimaiqueue.SecondaryText, fontSize = 15.sp, lineHeight = 20.sp)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            color = if (danger) com.abcccc.maimaiqueue.Destructive else com.abcccc.maimaiqueue.PrimaryText,
+            fontSize = 15.sp,
+            fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Normal,
+            lineHeight = 20.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

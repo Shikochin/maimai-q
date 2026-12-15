@@ -240,12 +240,20 @@ class OnlineJoinCallbacks(
 
 /** The website's notice about the check-in, before the registration is created and after. */
 @Composable
-private fun CheckInNotice(rule: OnlineCheckInRule, created: Boolean, self: Boolean, top: Dp = 12.dp, end: String = "") {
+private fun CheckInNotice(
+    rule: OnlineCheckInRule,
+    created: Boolean,
+    self: Boolean,
+    top: Dp = 12.dp,
+    end: String = "",
+    // The player's own profile is only kept on this phone (1.4.0): the check-in binds first.
+    kept: Boolean = false
+) {
     val turn = OnlineCheckInCopy.turnNotice(rule)
     NoticeBox(
         OnlineCheckInCopy.noticeTitle(rule),
         (if (created) "" else "创建后，这份登记会显示为“线上登记·待签到”。") +
-            OnlineCheckInCopy.how(rule, signedIn = self) + OnlineCheckInCopy.expiryText(rule) + turn +
+            OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept) + OnlineCheckInCopy.expiryText(rule) + turn +
             "完成签到后，这份登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。" + end,
         NoticeTone.ONLINE,
         top = top,
@@ -328,6 +336,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
                 created = true,
                 self = self,
                 top = 18.dp,
+                kept = view?.profileKept == true,
                 end = if (state.lookup?.profile?.setupComplete == false) "到场后须先在终端补全玩家资料，才能签到。" else ""
             )
             val tick = join.reminderTick
@@ -382,7 +391,7 @@ private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallback
             keyboardType = KeyboardType.Number,
             autoFocus = true
         )
-        FieldHelp(join.state.error.ifEmpty { "没有找到资料时，请先在现场终端的玩家资料库中创建并绑定 QQ。" }, error = join.state.error.isNotEmpty())
+        FieldHelp(join.state.error.ifEmpty { "没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ。" }, error = join.state.error.isNotEmpty())
         if (context != null) MachineChoices(join, context, "选择机台")
     }
 }
@@ -423,7 +432,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
             view.ownAvatarUrl(profile.profileId, profile.publicPlayerId)
         )
         MachineChoices(join, context, "排队机台")
-        CheckInNotice(context.state.onlineCheckIn, created = false, self = self)
+        CheckInNotice(context.state.onlineCheckIn, created = false, self = self, kept = view?.profileKept == true)
         if (!profile.setupComplete) {
             PageNote("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在终端补全资料，才能签到。")
         }

@@ -55,6 +55,10 @@ enum class PlayerNoticeKind(val category: PlayerNoticeCategory, val topic: Strin
     PAIR_FORMED(PlayerNoticeCategory.REGISTRATION, "pair"),
     PAIR_RELEASED(PlayerNoticeCategory.REGISTRATION, "pair"),
     ORDER_CHANGED(PlayerNoticeCategory.REGISTRATION, "order"),
+    /** 玩家操作现场队列: another player ended the round this registration was playing. */
+    ROUND_ENDED(PlayerNoticeCategory.REGISTRATION, "turn"),
+    /** 玩家操作现场队列: 推进至此位置 counted this registration as having played. */
+    ROUND_RECORDED(PlayerNoticeCategory.REGISTRATION, "order"),
     RENAMED(PlayerNoticeCategory.REGISTRATION, "name"),
     MACHINE_STOPPED(PlayerNoticeCategory.VENUE, "venue"),
     MACHINE_RESTORED(PlayerNoticeCategory.VENUE, "venue"),
@@ -91,6 +95,11 @@ internal class PlayerNoticeContext(
     val eventType: PublicQueueEventType? = null,
     /** The registration whose own player asked for the change, from whichever client. */
     val actorKey: Int? = null,
+    /**
+     * The player who did this to other players' registrations from a phone or a computer
+     * (玩家操作现场队列), as the notices name them: “北川”在移动端. Null for everything else.
+     */
+    val remoteOperator: String? = null,
     /** The waiting position of a registration before and after the change, such as A1. */
     val positionBefore: (Int) -> String? = { null },
     val positionAfter: (Int) -> String? = { null },
@@ -178,13 +187,14 @@ private fun removalNotice(
         is QueueAction.RemoveCurrentRoundAndStartNext -> before.playing.any { it.key == old.key }
         else -> false
     }
-    val operator = context.source.noticeOperator
+    val operator = context.remoteOperator ?: context.source.noticeOperator
+    val reporter = context.remoteOperator ?: "现场玩家"
     return when {
         action is QueueAction.TransferRegistrations && old.key in action.registrationKeys -> null
         old.key in noShowKeys -> notice(
             PlayerNoticeKind.NO_SHOW_REMOVED,
             "未到场，登记已移除",
-            "轮到这份登记时，现场玩家报告未到场，这份登记已移除。$REJOIN"
+            "轮到这份登记时，${reporter}报告未到场，这份登记已移除。$REJOIN"
         )
         action is QueueAction.LeaveQueue && old.key == action.registrationKey -> notice(
             PlayerNoticeKind.LEFT,
@@ -242,6 +252,7 @@ private fun keptRegistrationNotices(
     val key = new.key
     val action = context.action
     val tail = " ${context.machineLabel} 的队尾"
+    val reporter = context.remoteOperator ?: "现场玩家"
     fun notice(kind: PlayerNoticeKind, title: String, text: String, quiet: Boolean = false, laterText: String? = null) {
         add(PlayerNotice(key, kind, title, text, laterText, quiet))
     }
@@ -262,13 +273,47 @@ private fun keptRegistrationNotices(
         (undone || action is QueueAction.ReturnPlayingToWaitingFront)
     if (withdrawn) {
         val position = context.positionAfter(key)
-        val laterText = "这份登记已由游玩位置 ${context.machineId} 撤回至等待顺序。"
+        val operator = context.remoteOperator?.takeIf { !undone }
+        val laterText = if (operator != null) {
+            "${operator}将这份登记由游玩位置 ${context.machineId} 撤回至等待顺序。"
+        } else {
+            "这份登记已由游玩位置 ${context.machineId} 撤回至等待顺序。"
+        }
         notice(
             PlayerNoticeKind.WITHDRAWN,
             "登记已撤回至等待顺序",
-            position?.let { "这份登记已由游玩位置 ${context.machineId} 撤回，当前在位置 $it。" } ?: laterText,
+            position?.let {
+                if (operator != null) {
+                    "${operator}将这份登记由游玩位置 ${context.machineId} 撤回，当前在位置 $it。"
+                } else {
+                    "这份登记已由游玩位置 ${context.machineId} 撤回，当前在位置 $it。"
+                }
+            } ?: laterText,
             laterText = laterText.takeIf { position != null }
         )
+    }
+    // 玩家操作现场队列: what another player did from a phone to this registration's round.
+    context.remoteOperator?.takeIf { !undone && key !in noShowKeys }?.let { operator ->
+        val roundEnded = wasPlaying && !isPlaying &&
+            (action is QueueAction.FinishRound || action is QueueAction.EndRoundOnly)
+        val recorded = action is QueueAction.AdvanceToWaitingPosition &&
+            key !in action.registrationKeys && new.lastPlayedAtMillis != old.lastPlayedAtMillis
+        if (roundEnded) {
+            notice(
+                PlayerNoticeKind.ROUND_ENDED,
+                "本轮已结束",
+                "本轮已由${operator}结束，这份登记已回到队尾。"
+            )
+        } else if (recorded) {
+            val target = (action as QueueAction.AdvanceToWaitingPosition).registrationKeys
+                .firstOrNull()?.let(context.positionBefore)
+            notice(
+                PlayerNoticeKind.ROUND_RECORDED,
+                "已按实际进度补记轮次",
+                "${operator}将队列推进至" + (target?.let { "位置 $it" } ?: "指定位置") +
+                    "，这份登记已按已经完成游玩处理，回到队尾。"
+            )
+        }
     }
 
     // No-show and the states that postpone a registration: at most one of them happened.
@@ -278,25 +323,25 @@ private fun keptRegistrationNotices(
             PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> notice(
                 PlayerNoticeKind.NO_SHOW_MOVED,
                 "未到场，已移至队尾",
-                "轮到这份登记时，现场玩家报告未到场。这份登记已移至$tail。"
+                "轮到这份登记时，${reporter}报告未到场。这份登记已移至$tail。"
             )
             else -> if (new.absenceStatus == QueueAbsenceStatus.DEFER_ONE_ROUND) {
                 notice(
                     PlayerNoticeKind.NO_SHOW_DEFERRED,
                     "未到场，已暂缓一次",
-                    "轮到这份登记时，现场玩家报告未到场。这份登记保持当前顺序，跳过这次机会后，暂缓自动解除。"
+                    "轮到这份登记时，${reporter}报告未到场。这份登记保持当前顺序，跳过这次机会后，暂缓自动解除。"
                 )
             } else if ((action as? QueueAction.MarkNoShow)?.resolution == NoShowResolution.MOVE_TO_TAIL) {
                 notice(
                     PlayerNoticeKind.NO_SHOW_MOVED,
                     "未到场，已移至队尾",
-                    "轮到这份登记时，现场玩家报告未到场。这份登记已移至$tail。"
+                    "轮到这份登记时，${reporter}报告未到场。这份登记已移至$tail。"
                 )
             } else {
                 notice(
                     PlayerNoticeKind.NO_SHOW_PASSED,
                     "未到场，本次机会已跳过",
-                    "轮到这份登记时，现场玩家报告未到场。本次机会已跳过，这份登记保持当前顺序。" +
+                    "轮到这份登记时，${reporter}报告未到场。本次机会已跳过，这份登记保持当前顺序。" +
                         "请尽快回到 ${context.machineLabel} 附近。"
                 )
             }

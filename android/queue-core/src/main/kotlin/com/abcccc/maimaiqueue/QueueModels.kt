@@ -141,7 +141,17 @@ data class Registration(
      * play in this round, in their real order (see [allowsPassing]). Set when the round
      * starts and cleared when the registration leaves the playing position.
      */
-    val passedOverKeys: List<Int> = emptyList()
+    val passedOverKeys: List<Int> = emptyList(),
+    /**
+     * The last time the terminal saw this player on site (玩家操作现场队列, plan 2.2): the
+     * registration was made on the terminal with a player profile or through the terminal's code,
+     * the terminal checked it in, or it played a round that the terminal or another player ended.
+     * Cleared by a no-show ([onSiteConfirmationVoidedAtMillis]). Uploaded privately; the server
+     * lets the player operate the queue remotely for a while after it.
+     */
+    val onSiteConfirmedAtMillis: Long? = null,
+    /** When this registration was last recorded as a no-show: on-site confirmations before it no longer count. */
+    val onSiteConfirmationVoidedAtMillis: Long? = null
 ) {
     val canEnterPlayingPosition: Boolean
         get() = absenceStatus == QueueAbsenceStatus.NONE && !requiresOnSiteCheckIn

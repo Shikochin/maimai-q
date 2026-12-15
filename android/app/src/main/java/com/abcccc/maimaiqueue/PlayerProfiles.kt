@@ -83,6 +83,12 @@ data class PlayerProfile(
         QueueNotificationPreferences(),
     val webAccountBound: Boolean = false,
     val terminalEditingAllowed: Boolean = true,
+    /**
+     * 允许现场终端操作登记 (1.4.0), set by the player in the account and never on the terminal:
+     * when false, the player confirms on a phone before the terminal changes the play
+     * preference, moves, postpones or takes out the registration of this profile (contract 十).
+     */
+    val terminalOperationAllowed: Boolean = true,
     val visitedVenuesPublic: Boolean = true,
     val webProfileRevision: Long = 0L,
     val setupVersion: Int = 0,
@@ -220,6 +226,10 @@ internal fun normalizeRecentUsageTimestamps(
 
 val PlayerProfile.canEditOnTerminal: Boolean
     get() = !webAccountBound || terminalEditingAllowed
+
+/** The registrations of this profile ask for 扫码认证 before the terminal operates on them. */
+val PlayerProfile.requiresOperationConfirmation: Boolean
+    get() = webAccountBound && !terminalOperationAllowed
 
 /**
  * Whether the profile must be completed in the editor before it can be used to create or claim
@@ -479,4 +489,39 @@ fun ProfilePlayPreference.toPlayPreferenceOrNull(): PlayPreference? = when (this
 fun PlayPreference.toProfilePlayPreference(): ProfilePlayPreference = when (this) {
     PlayPreference.SOLO -> ProfilePlayPreference.SOLO
     PlayPreference.OPEN_TO_JOIN -> ProfilePlayPreference.OPEN_TO_JOIN
+}
+
+/**
+ * When a profile last joined the queue, as the profile libraries of the terminal and the
+ * management side write it under each profile (log categories 五, 1.4.0): 刚刚, N 分钟前,
+ * N 小时前, 昨天, N 天前, then the date. [lastUsedAtMillis] is set each time the profile creates
+ * a registration.
+ */
+internal fun lastJoinedQueueLine(
+    lastUsedAtMillis: Long?,
+    nowMillis: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): String {
+    if (lastUsedAtMillis == null || lastUsedAtMillis <= 0L) return "尚未加入排队"
+    return "上次加入排队：" + lastJoinedAgoText(lastUsedAtMillis, nowMillis, zone)
+}
+
+internal fun lastJoinedAgoText(
+    timeMillis: Long,
+    nowMillis: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): String {
+    val minutes = (nowMillis - timeMillis).coerceAtLeast(0L) / 60_000L
+    if (minutes < 1) return "刚刚"
+    if (minutes < 60) return "$minutes 分钟前"
+    if (minutes < 24 * 60) return "${minutes / 60} 小时前"
+    val then = java.time.Instant.ofEpochMilli(timeMillis).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(then, today)
+    return when {
+        days <= 1L -> "昨天"
+        days < 30L -> "$days 天前"
+        then.year == today.year -> "${then.monthValue} 月 ${then.dayOfMonth} 日"
+        else -> "${then.year} 年 ${then.monthValue} 月 ${then.dayOfMonth} 日"
+    }
 }
