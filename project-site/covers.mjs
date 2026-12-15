@@ -55,6 +55,26 @@ export const covers = {
     card(124, 58, 186, 68) + T(138, 77, 'maimai Q', 10.5, { w: 600, c: C.sec }) + T(138, 98, '现在轮到本人游玩', 14, { w: 600 }) + T(138, 116, '右侧·机台 B·游玩位置 B', 11, { c: C.sec }),
   // 1.2.0: the player app offers a newer version.
   'app-update': card(48, 30, 235, 130) + T(66, 58, '发现新版本 1.2.1', 16, { w: 600 }) + T(66, 84, '登记不受影响。', 12.5, { c: C.sec }) + button(66, 104, 199, '下载更新'),
+  // 1.4.0: 结束本轮 on a player's phone (the round phone of a player's operation on the terminal).
+  'operate-queue': card(48, 26, 235, 138) + T(66, 52, '游玩位置 A', 14, { w: 600 }) + T(66, 74, '已游玩 24 分钟', 11.5, { c: C.sec }) +
+    `<circle cx="257" cy="56" r="14" fill="#248A4B"/>` + R(251.5, 46.5, 11, 19, 2.4, '#fff') + R(253.5, 49.5, 7, 12, .8, '#248A4B') +
+    R(66, 96, 199, 46, 12, C.blue) + I('end', 132, 119, 17, '#fff') + T(148, 119, '结束本轮', 14.5, { w: 600, c: '#fff' }),
+  // 1.4.0: the terminal shows a code, the player confirms on the phone.
+  'scan-confirm': code(36, 43, 104) + arrow(172, 95, C.blue) + card(204, 52, 100, 86) + `<circle cx="254" cy="84" r="17" fill="${C.blue}"/>` + I('check', 254, 84, 18, '#fff', 2.6) + mid(254, 120, '确认', 13, { w: 600 }),
+  // 1.4.0: a profile without an account, kept on this device.
+  'remembered-profile': card(48, 30, 235, 130) + disc(86, 68, 21, '北', AV[1]) + T(118, 59, '北川', 15, { w: 600 }) + T(118, 79, '玩家编号 451907', 11, { c: C.sec }) +
+    R(66, 106, 199, 38, 11, C.blue) + mid(165.5, 125, '在此设备上记住这份资料', 12.5, { w: 600, c: '#fff' }),
+  // 1.4.0: an entry of the operation log opened: the positions just after it.
+  'operation-log': [[33, '游玩位置 B', 'Noa', '允许他人加入', 'play'], [81, '位置 B1', 'Yuki', '单人游玩'], [129, '位置 B2', '北川', '未到场 1 次', 'noshow']].map(([y, label, name, state, k]) =>
+    R(36.5, y + .5, 258, 39, 10, k === 'play' ? C.soft : C.pos, k === 'play' ? C.softline : C.line) + T(46, y + 20, label, 10.5, { w: 600, c: k === 'play' ? C.blue : C.sec }) +
+    R(122, y + 3, 168, 34, 8, k === 'noshow' ? '#FFEFEE' : '#fff') + T(130, y + 13.5, name, 12, { w: 500 }) + T(130, y + 28, state, 9.5, { w: k === 'noshow' ? 500 : 400, c: k === 'noshow' ? '#C9342C' : C.sec })).join(''),
+  // 1.4.0: the website's home page: the big scan button, 加入排队 and 操作日志 under it.
+  'web-home': R(30, 40, 271, 52, 14, C.blue) + I('scan', 92, 66, 19, '#fff') + T(108, 66, '扫描终端上的二维码', 15, { w: 600, c: '#fff' }) +
+    R(30.5, 102.5, 130, 43, 12, '#E8F7F4', '#BFE6DF') + I('plus', 71, 124, 14, '#087F73', 2.2) + T(82, 124, '加入排队', 13, { w: 600, c: '#087F73' }) +
+    R(170, 102, 131, 44, 12, C.soft) + I('log', 212, 124, 14, C.blue) + T(223, 124, '操作日志', 13, { w: 600, c: C.blue }),
+  // 1.4.0: 调整等待顺序 by single registration in the management app; a fixed pair moves as one row.
+  'management-reorder': card(48, 16, 235, 158) + [[30, '1', 'Rin'], [76, '2、3', 'Mika·Kai'], [122, '4', 'Noa']].map(([y, n, name], i) =>
+    R(60.5, y + .5, 210, 37, 10, '#fff', i === 1 ? C.blue : C.line, i === 1 ? 1.5 : 1) + T(72, y + 19, n, 12, { w: 600, c: i === 1 ? C.blue : C.ter }) + T(108, y + 19, name, 13.5, { w: 500 }) + T(256, y + 19, '≡', 15, { c: C.ter, a: 'end' })).join(''),
   groups: R(22, 56, 287, 78, 18, '#E8E8ED') + R(27, 61, 136, 68, 14, C.card) + mid(95, 84, '1F', 18, { w: 600 }) + mid(95, 110, '机台 A、B', 12, { c: C.sec }) + mid(236, 84, '2F', 18, { w: 600, c: C.sec }) + mid(236, 110, '机台 C、D', 12, { c: C.sec })
 }
 for (const name of Object.keys(covers)) covers[name] = cover(covers[name])
