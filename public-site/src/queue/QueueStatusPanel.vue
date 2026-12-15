@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ChevronRight,
   CircleCheck,
-  EllipsisVertical,
   Info,
   MapPin,
   Pencil,
@@ -19,6 +18,7 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MobileRegistrationFlow from './MobileRegistrationFlow.vue'
+import MoreIconText from './MoreIconText.vue'
 import MobileProfileCreationFlow from './MobileProfileCreationFlow.vue'
 import PlayerAccountDialog from './PlayerAccountDialog.vue'
 import FriendPairFlow from './FriendPairFlow.vue'
@@ -33,12 +33,41 @@ import RegistrationRenameForm from './RegistrationRenameForm.vue'
 import SoloPassTickBox from './SoloPassTickBox.vue'
 import QueueMachineCard from './QueueMachineCard.vue'
 import QueueLogPage from './QueueLogPage.vue'
+import QueueLogList from './QueueLogList.vue'
+import QueueLogEntryDialog from './QueueLogEntryDialog.vue'
 import QueueVenuePage from './QueueVenuePage.vue'
 import QueueInstallPage from './QueueInstallPage.vue'
+import QueuePullRefresh from './QueuePullRefresh.vue'
 import QueueScanPage from './QueueScanPage.vue'
+import PlayerQueuePositionActions from './PlayerQueuePositionActions.vue'
+import PlayerQueueActionDialog from './PlayerQueueActionDialog.vue'
+import OperationConfirmationPage from './OperationConfirmationPage.vue'
+import {
+  CONFIRMING_OPERATION_NOTICE,
+  ON_SITE_CONFIRMED_TEXT,
+  ON_SITE_CONFIRMED_TITLE,
+  QUEUE_CHANGED_TEXT,
+  SUBMITTED_NOTICE,
+  accessGate,
+  collectRegistrationExtras,
+  nextWaitingGroup,
+  playerQueueActionBody,
+  playerQueueActionOutcome,
+  playerQueueActionRun,
+  positionActions,
+  readPlayerQueueAccess,
+  sendPlayerQueueAction,
+  successTitle,
+  takeOnSiteConfirmed
+} from './playerQueueActions.js'
 import { leavePage, openPage, pageRoute, replacePage, returnToHome } from './pageRoute.js'
 import { applySiteUpdate, installOffered, isStandalone, siteUpdateWaiting } from './pwa.js'
 import PushSwitch from './PushSwitch.vue'
+import KeptBindingGuide from './KeptBindingGuide.vue'
+import {
+  BIND_ACCOUNT, KEPT_CARD_FOOT, KEPT_PREFERENCE_NOTE, keptEndedCard, PROFILE_MEMORY_API_URL,
+  PROFILE_MEMORY_CSRF_COOKIE, readKeptProfile, readKeptQueue
+} from './keptProfile.js'
 import './ui.css'
 import {
   PAIRED_QUEUE_LEAD_MINUTES,
@@ -155,15 +184,18 @@ import {
   defaultMachineDefinitions,
   defaultMachineStableId,
   eventOutcomeTitle,
-  eventTypeLabel,
   hasRestartedOnlineCheckInWindow,
   machineGameTypeLabel,
   machineRoundTimeLabel,
   machineServerLabel,
   machineSummary,
+  logEntryTimeText,
   noShowResultLabel,
   normalizeInternalId,
   normalizeLogEvent,
+  LOG_SOURCE_FILTER_DEFINITIONS,
+  logGroupDefinitions,
+  logSourceMatches,
   normalizePairedMachineId,
   normalizeQqNumber,
   normalizeSnapshotFields,
@@ -264,16 +296,9 @@ const REFRESH_INTERVAL = 10000
 const ONLINE_COMMAND_POLL_INTERVAL = 1500
 const SELF_STORAGE_KEY = 'maimai-q:marked-registration:v1'
 const MAX_SELF_REGISTRATION_HISTORY = 24
-const logSourceDefinitions = [
-  { value: 'ALL', label: '全部来源' },
-  { value: 'ON_SITE_TERMINAL', label: '现场终端' },
-  { value: 'QQ_BOT', label: 'QQ Bot' },
-  { value: 'SYSTEM_AUTOMATIC', label: '系统自动' },
-  { value: 'MOBILE_APP', label: '移动端' },
-  { value: 'WEBSITE_REMOTE', label: '网页端' },
-  { value: 'MOBILE_DEVICE', label: '移动设备' },
-  { value: 'MANAGEMENT_APP', label: '管理端' }
-]
+// 来源 and 类别 of 操作日志 (docs/plans/log-categories-titles-2026-12.md 一, 1.4.0), 全部 first.
+const logSourceDefinitions = [{ value: 'ALL', label: '全部' }, ...LOG_SOURCE_FILTER_DEFINITIONS]
+const logGroupFilters = [{ value: 'ALL', label: '全部' }, ...logGroupDefinitions(false)]
 
 const machines = ref(defaultMachineDefinitions.slice(0, 2).map(createEmptyMachine))
 const machineGroups = ref([{ id: DEFAULT_MACHINE_GROUP_ID, name: '分组 1' }])
@@ -299,6 +324,10 @@ const testQueueId = ref(null)
 const capturedAt = ref(null)
 const queueId = ref(null)
 const machineConfigurationRevision = ref(1)
+// 玩家操作现场队列 (playerQueueActions.js): the queue's revision and the registrations' flags
+// queueSnapshot.js does not keep, both as the terminal uploaded them.
+const queueRevision = ref(null)
+const registrationExtras = ref(new Map())
 const hasSnapshot = ref(false)
 const loading = ref(true)
 const refreshing = ref(false)
@@ -331,6 +360,17 @@ const playerAccount = ref(null)
 const playerAccountQueueState = ref(null)
 const accountSelfIdentity = ref(null)
 const playerAccountSessionReady = ref(false)
+// 在此设备上记住这份资料 (1.4.0, keptProfile.js): the profile this browser keeps without an account
+// ({ profile, venue, csrf_token }), its registrations as the account's queue reports them, and
+// why it ended when the server says so ({ bound, message, qq }, A7). 我的排队 follows it as it
+// follows an account; the operations stay the account's.
+const keptProfile = ref(null)
+const keptQueueState = ref(null)
+const keptProfileEnded = ref(null)
+const keptBindingGuideVisible = ref(false)
+// The profile whose registrations 我的排队 shows: the account's, or the kept one.
+const selfProfile = computed(() => playerAccount.value?.profile || keptProfile.value?.profile || null)
+const profileKept = computed(() => !playerAccount.value && Boolean(keptProfile.value))
 const currentLogs = ref([])
 const currentLogsQueueId = ref(null)
 const currentLogsNextCursor = ref(null)
@@ -346,7 +386,11 @@ const registrationLogsCursor = ref(null)
 const registrationLogsLoading = ref(false)
 const registrationLogsError = ref(false)
 const logFilter = ref('ALL')
+const logGroupFilter = ref('ALL')
 const logSourceFilter = ref('ALL')
+// One entry of 操作日志 or of a registration's 查看日志 opened (操作日志可视化, mockup W2): the entry
+// and the queue whose log it was read from.
+const openedLogEntry = ref(null)
 const markedSelfLogs = ref([])
 const selfStorageAvailable = ref(true)
 const currentTime = ref(Date.now())
@@ -442,7 +486,7 @@ function clearOperationFeedback() {
 function retrySafeRefresh() {
   // A retry only reads authoritative state; it never repeats a queued command.
   loadQueue()
-  if (playerAccount.value) refreshLoggedInPlayerQueue()
+  if (selfProfile.value) refreshLoggedInPlayerQueue()
 }
 
 // Back in front: a phone pauses the timers of a page it puts away (the home-screen app above
@@ -458,12 +502,26 @@ function refreshOnReturn(event) {
   refreshTimer = window.setInterval(() => loadQueue(true), REFRESH_INTERVAL)
 }
 
-// 刷新 in 更多, only when opened from the home screen: there the browser has no reload of its own.
-// It reloads the whole site, as the browser's own reload does.
+// 刷新页面 under 这台设备 on 机厅与系统, only when opened from the home screen: there the browser
+// has no reload of its own (it was in ⋮ 更多 until 2026-12-15).
 const openedFromHomeScreen = isStandalone()
-function reloadSite() {
-  moreMenuOpen.value = false
-  window.location.reload()
+
+// 下拉刷新 (maintainer 2026-12-15) on the queue and the log: reads them again at once (loadQueue
+// also reads the log while it is open).
+const pullRefreshOffered = computed(() => (
+  !operationConfirmationToken.value && (pageRoute.name === 'home' || pageRoute.name === 'log' || !knownPage.value)
+))
+async function pullRefresh() {
+  currentTime.value = Date.now()
+  // A read already under way (the regular one every few seconds) brings the queue anew: the
+  // spinner waits for it instead of starting nothing.
+  if (refreshing.value) {
+    await new Promise((resolve) => {
+      const stop = watch(refreshing, (running) => { if (!running) { stop(); resolve() } })
+    })
+    return
+  }
+  await loadQueue(true)
 }
 
 const totalRegistrationCount = computed(() => queueTotalRegistrationCount(machines.value))
@@ -781,9 +839,9 @@ const capturedTimeText = computed(() => {
 const registrationLocations = computed(() => queueRegistrationLocations(machines.value))
 
 const markedSelfResolution = computed(() => {
-  // Logged-in accounts are resolved only by server-issued registration IDs.
+  // Logged-in accounts and kept profiles are resolved only by server-issued registration IDs.
   // QQ/nickname matching remains available only for the legacy local marker.
-  if (playerAccount.value) {
+  if (selfProfile.value) {
     return queueAccountSelfResolution(registrationLocations.value, accountRegistrationIds())
   }
   const identity = markedSelf.value
@@ -816,7 +874,7 @@ const markedSelfResolution = computed(() => {
 
 const markedSelfLocation = computed(() => markedSelfResolution.value.location)
 const markedSelfAmbiguous = computed(() => markedSelfResolution.value.ambiguous)
-const activeSelfIdentity = computed(() => playerAccount.value ? accountSelfIdentity.value : markedSelf.value)
+const activeSelfIdentity = computed(() => selfProfile.value ? accountSelfIdentity.value : markedSelf.value)
 const accountSessionActive = computed(() => Boolean(playerAccount.value))
 
 const markedSelfLastEvent = computed(() => {
@@ -867,21 +925,21 @@ const onlineJoinPostApplyEvent = computed(() => {
     )) || null
 })
 
+// 机台 lists only that machine's entries; those of the venue (no machine) are under 全部 alone.
 const filteredLogs = computed(() => {
   const machineFiltered = logFilter.value === 'ALL'
     ? currentLogs.value
-    : logFilter.value === 'SYSTEM'
-      ? currentLogs.value.filter((event) => !event.machineId)
-      : currentLogs.value.filter((event) => {
-          if (event.machineStableId) return event.machineStableId === logFilter.value
-          const selectedMachine = machines.value.find(
-            (machine) => machine.stableId === logFilter.value
-          )
-          return event.machineId === selectedMachine?.id
-        })
-  return logSourceFilter.value === 'ALL'
-    ? machineFiltered
-    : machineFiltered.filter((event) => event.operationSource === logSourceFilter.value)
+    : currentLogs.value.filter((event) => {
+        if (event.machineStableId) return event.machineStableId === logFilter.value
+        const selectedMachine = machines.value.find(
+          (machine) => machine.stableId === logFilter.value
+        )
+        return Boolean(event.machineId) && event.machineId === selectedMachine?.id
+      })
+  return machineFiltered.filter((event) => (
+    (logGroupFilter.value === 'ALL' || event.operationGroup === logGroupFilter.value) &&
+    logSourceMatches(event.operationSource, logSourceFilter.value)
+  ))
 })
 
 const logMachineFilters = computed(() => [
@@ -889,8 +947,7 @@ const logMachineFilters = computed(() => [
   ...machines.value.map((machine) => ({
     value: machine.stableId,
     label: `机台 ${machine.id}`
-  })),
-  { value: 'SYSTEM', label: '机厅' }
+  }))
 ])
 
 const onlineJoinMachineGroups = computed(() => {
@@ -1028,6 +1085,8 @@ function applyServerData(data) {
   }
   machines.value = normalizedMachines
   machineConfigurationRevision.value = nextMachineConfigurationRevision
+  queueRevision.value = Number.isSafeInteger(data.revision) ? data.revision : null
+  registrationExtras.value = collectRegistrationExtras(data)
   machineGroups.value = layout.groups
   defaultMachineGroupId.value = layout.defaultGroupId
   const availableGroupIds = new Set(layout.groups.map((group) => group.id))
@@ -1036,7 +1095,7 @@ function applyServerData(data) {
   }
   const machineIds = new Set(normalizedMachines.map((machine) => machine.id))
   const machineStableIds = new Set(normalizedMachines.map((machine) => machine.stableId))
-  if (!['ALL', 'SYSTEM'].includes(logFilter.value) && !machineStableIds.has(logFilter.value)) {
+  if (logFilter.value !== 'ALL' && !machineStableIds.has(logFilter.value)) {
     logFilter.value = 'ALL'
   }
   if (!machineIds.has(onlineJoinMachineId.value)) {
@@ -1068,6 +1127,10 @@ function applyServerData(data) {
   reconcileMarkedSelfIdentity()
 }
 
+// A reading asked for while another is in flight (requestQueueReload) runs once that one ends,
+// so that the readings after an operation are not lost to one the clock started before it.
+let queueReloadQueued = false
+
 async function loadQueue(silent = false) {
   if (refreshing.value) return
   refreshing.value = true
@@ -1083,7 +1146,7 @@ async function loadQueue(silent = false) {
     })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     applyServerData(await response.json())
-    if (playerAccount.value) await refreshLoggedInPlayerQueue()
+    if (selfProfile.value) await refreshLoggedInPlayerQueue()
     await refreshMarkedSelfLogs()
     if (pageRoute.name === 'log') await loadCurrentLogs(true)
   } catch {
@@ -1092,7 +1155,17 @@ async function loadQueue(silent = false) {
     window.clearTimeout(timeout)
     loading.value = false
     refreshing.value = false
+    if (queueReloadQueued) {
+      queueReloadQueued = false
+      loadQueue(true)
+    }
   }
+}
+
+/** Reads the queue now, or as soon as the reading in flight ends rather than not at all. */
+function requestQueueReload() {
+  if (refreshing.value) queueReloadQueued = true
+  else loadQueue(true)
 }
 
 function normalizeClientVersion(value) {
@@ -1165,14 +1238,13 @@ function closeVersionDialog() {
 }
 
 function syncAccountSelfIdentity() {
-  const account = playerAccount.value
-  const state = playerAccountQueueState.value
-  if (!account || !state) {
+  const profile = selfProfile.value
+  const state = playerAccount.value ? playerAccountQueueState.value : keptQueueState.value
+  if (!profile || !state) {
     accountSelfIdentity.value = null
     return
   }
   const registrations = Array.isArray(state.registrations) ? state.registrations : []
-  const profile = account.profile || {}
   const registrationIds = registrations
     .map((registration) => registration?.registration_id)
     .filter((registrationId) => typeof registrationId === 'string' && registrationId)
@@ -1200,6 +1272,13 @@ function handlePlayerAccountSession(account) {
     markedSelfLogs.value = []
     return
   }
+  // A browser keeps a profile or is signed in, never both: signing in ended what it kept.
+  if (keptProfile.value || keptProfileEnded.value) {
+    keptProfile.value = null
+    keptQueueState.value = null
+    keptProfileEnded.value = null
+    accountSelfIdentity.value = null
+  }
   if (accountChanged) {
     playerAccountQueueState.value = null
     accountSelfIdentity.value = null
@@ -1215,8 +1294,56 @@ function handlePlayerAccountQueueState(state) {
   if (state && playerAccountDialogVisible.value) loadQueue(true)
 }
 
+// The profile this browser keeps, from the account page (W1, W3) or read below: the mark of
+// 我的排队 gives way to it (W1 says so), and its registrations are read at once.
+function handleKeptProfile(kept) {
+  const previous = keptProfile.value?.profile?.public_player_id || keptProfile.value?.profile?.qq_number || ''
+  keptProfile.value = kept || null
+  if (!kept) {
+    keptQueueState.value = null
+    accountSelfIdentity.value = null
+    markedSelfLogs.value = []
+    return
+  }
+  keptProfileEnded.value = null
+  if (markedSelf.value) clearMarkedSelf()
+  if ((kept.profile?.public_player_id || kept.profile?.qq_number || '') !== previous) {
+    keptQueueState.value = null
+    accountSelfIdentity.value = null
+  }
+  refreshKeptQueue()
+}
+
+// The memory ended (bound elsewhere, QQ changed, profile gone, forgotten from 管理端): 我的排队
+// says why, with 登录 and the QQ filled in (A7).
+function handleKeptProfileEnded(ended) {
+  keptProfileEnded.value = { ...ended, qq: keptProfile.value?.profile?.qq_number || '' }
+  handleKeptProfile(null)
+}
+
+async function refreshKeptQueue() {
+  if (!keptProfile.value) return
+  const result = await readKeptQueue()
+  if (!keptProfile.value) return
+  if (result.queue) {
+    keptQueueState.value = result.queue
+    syncAccountSelfIdentity()
+  } else if (result.ended) {
+    handleKeptProfileEnded(result.ended)
+  } else if (result.unavailable) {
+    // A test whose terminal lacks the profile: kept, read again after it.
+    keptQueueState.value = null
+    syncAccountSelfIdentity()
+  } else if (result.gone) {
+    handleKeptProfile(null)
+  }
+}
+
 async function refreshLoggedInPlayerQueue() {
-  if (!playerAccount.value) return
+  if (!playerAccount.value) {
+    await refreshKeptQueue()
+    return
+  }
   try {
     const response = await fetch(`${PLAYER_ACCOUNT_API_URL}/queue`, {
       credentials: 'include',
@@ -1242,7 +1369,10 @@ async function refreshLoggedInPlayerSession() {
       cache: 'no-store',
       headers: { Accept: 'application/json' }
     })
-    if (response.status === 401) return
+    if (response.status === 401) {
+      await refreshKeptProfile()
+      return
+    }
     if (!response.ok) return
     const payload = await response.json()
     if (!payload?.account) return
@@ -1253,6 +1383,14 @@ async function refreshLoggedInPlayerSession() {
   } finally {
     playerAccountSessionReady.value = true
   }
+}
+
+// Nobody is signed in: the profile this browser keeps, if any, or why it no longer does.
+async function refreshKeptProfile() {
+  const result = await readKeptProfile()
+  if (result?.kept) handleKeptProfile(result.kept)
+  else if (result?.ended) handleKeptProfileEnded(result.ended)
+  else if (result && !result.unavailable && !result.failed) handleKeptProfile(null)
 }
 
 function openPlayerAccount(focusRegistrationId = '') {
@@ -1331,6 +1469,42 @@ async function loadCurrentLogs(reset = true) {
   }
 }
 
+// The queue right after one entry (GET /api/queue-logs/<event_id>, its layout): null where the
+// server has none (an entry of an older terminal).
+async function fetchLogEntryLayout(event, targetQueueId) {
+  if (!event?.eventId) throw new Error('日志编号无效')
+  const url = new URL(QUEUE_LOG_API_URL, window.location.href)
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${encodeURIComponent(event.eventId)}`
+  if (targetQueueId) url.searchParams.set('queue_id', targetQueueId)
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 5000)
+  try {
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = await response.json()
+    return data?.log?.layout ?? null
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+// A row of 操作日志 or of 查看日志 opens its entry over the page.
+function openLogEntry(event, targetQueueId) {
+  openedLogEntry.value = { event, queueId: targetQueueId || queueId.value }
+}
+
+function closeLogEntry() {
+  openedLogEntry.value = null
+}
+
+function loadOpenedLogEntry(event) {
+  return fetchLogEntryLayout(event, openedLogEntry.value?.queueId)
+}
+
 // Opens the log of the registration whose details are open, in the same details.
 function openRegistrationLog() {
   const detail = selectedDetail.value
@@ -1406,7 +1580,7 @@ function closeRegistrationLog() {
 }
 
 async function refreshMarkedSelfLogs() {
-  if (playerAccount.value && !accountSelfIdentity.value) {
+  if (selfProfile.value && !accountSelfIdentity.value) {
     markedSelfLogs.value = []
     return
   }
@@ -1465,7 +1639,7 @@ function restoreMarkedSelf() {
 }
 
 function requestMarkAsSelf(registration) {
-  if (accountSessionActive.value) return
+  if (selfProfile.value) return
   if (!registration.registrationId || !queueId.value) return
   const nextIdentity = {
     queueId: queueId.value,
@@ -1540,9 +1714,12 @@ function isSameMarkedPlayer(first, second) {
   return normalizePlayerNickname(first?.displayId) === normalizePlayerNickname(second?.displayId)
 }
 
+// The registrations of the account, or of the kept profile: they are 我的排队. Only an account's
+// can be operated (accountQueueRegistrationFor).
 function accountRegistrationIds() {
-  return Array.isArray(playerAccountQueueState.value?.registrations)
-    ? playerAccountQueueState.value.registrations
+  const state = playerAccount.value ? playerAccountQueueState.value : keptQueueState.value
+  return Array.isArray(state?.registrations)
+    ? state.registrations
       .map((registration) => registration.registration_id)
       .filter((registrationId) => typeof registrationId === 'string' && registrationId)
     : []
@@ -1550,7 +1727,7 @@ function accountRegistrationIds() {
 
 function knownSelfRegistrationIds(identity = accountSelfIdentity.value || markedSelf.value) {
   const accountIds = accountRegistrationIds()
-  if (playerAccount.value) return [...new Set(accountIds)]
+  if (selfProfile.value) return [...new Set(accountIds)]
   if (!identity) return [...new Set(accountIds)]
   return [...new Set([
     ...accountIds,
@@ -1626,7 +1803,7 @@ function reconcileSelectedDetail() {
 }
 
 function reconcileMarkedSelfIdentity() {
-  if (playerAccount.value) return
+  if (selfProfile.value) return
   const identity = markedSelf.value
   const location = markedSelfResolution.value.location
   if (!identity || !location?.registration.registrationId || !queueId.value) return
@@ -2091,6 +2268,7 @@ function detailCheckInLimitParts(detail) {
     restarted: hasRestartedOnlineCheckInWindow(detail.registration),
     tellsHowToCheckIn: isMarkedRegistration(detail.registration),
     signedIn: accountSessionActive.value,
+    profileKept: profileKept.value,
     rule: onlineCheckIn.value,
     skippedTurns: detail.registration.temporaryAwaySkippedTurns
   })
@@ -2487,6 +2665,7 @@ function openRegistrationFromPosition(registration) {
 function closeDetail() {
   resetDetailAction()
   selectedDetail.value = null
+  playerQueueAction.value = null
 }
 
 // What the three texts of 我的排队 read of the page (queueSnapshot.js).
@@ -2500,6 +2679,7 @@ function queueSelfState() {
     onlineCheckIn: onlineCheckIn.value,
     ambiguous: markedSelfAmbiguous.value,
     accountSessionActive: accountSessionActive.value,
+    profileKept: profileKept.value,
     queueId: queueId.value,
     lastEvent: markedSelfLastEvent.value,
     partnerText: markedSelfPartnerText.value
@@ -2529,6 +2709,30 @@ function markedSelfTone() {
 
 function logMachineLabel(event) {
   return queueLogMachineLabel(machines.value, event)
+}
+
+// 机台·来源 of a log row: an entry of no machine is the venue's (机厅, as the 范围 filter says).
+function logRowMeta(event) {
+  return `${event.machineId ? logMachineLabel(event) : '机厅'}·${operationSourceLabel(event.operationSource)}`
+}
+
+// The second line of an opened entry: 今天 22:46·右侧·机台 B·现场终端, without a machine where the
+// entry has none.
+function logEntryMeta(event) {
+  return [
+    logEntryTimeText(event.occurredAt, currentTime.value),
+    event.machineId ? logMachineLabel(event) : '',
+    operationSourceLabel(event.operationSource)
+  ].filter(Boolean).join('·')
+}
+
+// The player's own registrations (those of 与我有关) carry the blue outline in a log row's tiles,
+// as on the queue page.
+const selfLogRegistrationIds = computed(() => knownSelfRegistrationIds())
+
+function isSelfLogSubject(subject) {
+  const ids = selfLogRegistrationIds.value
+  return ids.length > 0 && subject.registrationIds.some((registrationId) => ids.includes(registrationId))
 }
 
 function eventIsMarkedSelf(event) {
@@ -2700,7 +2904,7 @@ function invalidateOnlineJoinConfirmation(message) {
 async function openOnlineJoin() {
   if (!onlineRegistrationAvailable.value) return
   if (!playerAccountSessionReady.value) await refreshLoggedInPlayerSession()
-  const desiredAudience = playerAccount.value?.profile?.qq_number ? 'SELF' : 'OTHER'
+  const desiredAudience = selfProfile.value?.qq_number ? 'SELF' : 'OTHER'
   const canResumeCurrentResult = onlineJoinAudience.value === desiredAudience &&
     ['PENDING', 'REJECTED', 'UNKNOWN'].includes(onlineJoinStep.value)
   if (canResumeCurrentResult) {
@@ -2710,7 +2914,7 @@ async function openOnlineJoin() {
   resetOnlineJoin(desiredAudience)
   onlineJoinVisible.value = true
   if (desiredAudience === 'SELF') {
-    onlineJoinQq.value = playerAccount.value.profile.qq_number
+    onlineJoinQq.value = selfProfile.value.qq_number
     onlineJoinStep.value = 'SELF_LOADING'
     queryOnlineProfile()
   }
@@ -2842,12 +3046,12 @@ async function queryOnlineProfile() {
 }
 
 function retryOwnOnlineJoin() {
-  if (!playerAccount.value?.profile?.qq_number) {
+  if (!selfProfile.value?.qq_number) {
     beginOtherOnlineJoin()
     return
   }
   onlineJoinAudience.value = 'SELF'
-  onlineJoinQq.value = playerAccount.value.profile.qq_number
+  onlineJoinQq.value = selfProfile.value.qq_number
   onlineJoinError.value = ''
   onlineJoinStep.value = 'SELF_LOADING'
   queryOnlineProfile()
@@ -2921,7 +3125,7 @@ function existingOnlineRegistrationText() {
 }
 
 function markOnlinePlayerAsSelf(registration = null, allowReplacementPrompt = true) {
-  if (playerAccount.value) return true
+  if (selfProfile.value) return true
   const profile = onlineJoinProfile.value
   const targetQueueId = onlineJoinQueueId.value || queueId.value
   if (!profile || !targetQueueId) return false
@@ -2962,7 +3166,7 @@ function openExistingOnlineRegistration(registration = null) {
 
   // Anonymous self lookups retain the existing local marker behavior. A lookup
   // made for someone else must never turn that person's registration into ours.
-  if (onlineJoinAudience.value === 'SELF' && !playerAccount.value &&
+  if (onlineJoinAudience.value === 'SELF' && !selfProfile.value &&
     !markOnlinePlayerAsSelf(registration)) {
     closeOnlineJoin()
     return
@@ -3250,8 +3454,6 @@ const PAGE_NAMES = ['home', 'mine', 'join', 'account', 'log', 'venue', 'install'
 const knownPage = computed(() => PAGE_NAMES.includes(pageRoute.name))
 // Every page but the queue has the white background of the terminal's pages; 扫码 is the camera.
 const pageIsWhite = computed(() => knownPage.value && !['home', 'scan'].includes(pageRoute.name))
-const moreMenuOpen = ref(false)
-const moreMenuPosition = ref({ top: '64px', right: '14px' })
 const myCardElement = ref(null)
 const myCardVisible = ref(true)
 const joinUnavailableVisible = ref(false)
@@ -3265,7 +3467,7 @@ const siteUpdateAvailable = siteUpdateWaiting
 let myCardObserver = null
 
 const accountInitial = computed(() => (
-  Array.from(String(playerAccount.value?.profile?.nickname || '').trim())[0] || '玩'
+  Array.from(String(selfProfile.value?.nickname || '').trim())[0] || '玩'
 ))
 
 // The terminal's top bar sentence: 2 台机台·当前共 15 份登记.
@@ -3348,12 +3550,32 @@ const machineCardText = {
   closingSoon: () => businessHoursClosingSoon.value && !businessHoursClosingGrace.value
 }
 
-// 扫码 (docs/mockups/web-scan-2026-12.html): the button beside 登录, 扫码签到 on 我的排队 and the
-// row of 加入排队 open the same page; a code read there opens in this page (QueueScanPage.vue).
+// 扫码 (docs/mockups/web-scan-2026-12.html): the big button of the home page, 扫码签到 on 我的排队
+// and the row of 加入排队 open the same page; a code read there opens in this page
+// (QueueScanPage.vue).
 function openScan() {
-  moreMenuOpen.value = false
   openPage('scan')
 }
+
+// The big button's words (maintainer 2026-12-15: “第一个就可以”, of 扫描终端上的二维码 and
+// 扫描终端二维码), and the sentence under it.
+const SCAN_MAIN_ACTION = '扫描终端上的二维码'
+const SCAN_MAIN_LINE = '到店后用于加入排队或签到。'
+// While the own online registration waits for its check-in (and 我的排队 offers 扫码签到), the
+// big button says 扫码签到, and the sentence under it when the check-in is due.
+const scanCheckInDue = computed(() => myCard.value?.action === SCAN_CHECK_IN_ACTION)
+const scanCheckInLine = computed(() => {
+  const registration = markedSelfLocation.value?.registration
+  const minutes = onlineCheckIn.value.minutes
+  const startedAt = Number.isFinite(registration?.onlineCheckInStartedAt)
+    ? registration.onlineCheckInStartedAt
+    : registration?.createdAt
+  const due = Number.isFinite(startedAt) && startedAt > 0 ? startedAt + minutes * 60 * 1000 : 0
+  if (due <= currentTime.value) return `须在 ${minutes} 分钟内、轮到游玩之前扫描现场终端上的二维码完成签到。`
+  const at = new Date(due)
+  const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  return `须在 ${clock} 前、轮到游玩之前扫描现场终端上的二维码完成签到。`
+})
 
 // The row under 也可以 on 加入排队, in the words of the player app's join choice (JoinSheets.kt):
 // a player already at the venue joins by scanning, without checking in.
@@ -3364,20 +3586,14 @@ const SCAN_JOIN_ROW = {
 
 function runMyCardAction() {
   if (myCard.value?.action === SCAN_CHECK_IN_ACTION) openScan()
+  else if (myCard.value?.action === BIND_ACCOUNT) keptBindingGuideVisible.value = true
+  else if (myCard.value?.action === KEPT_SIGN_IN_ACTION) openPage('account')
   else clearMarkedSelf()
 }
 
-function toggleMoreMenu(event) {
-  if (moreMenuOpen.value) {
-    moreMenuOpen.value = false
-    return
-  }
-  const rect = event.currentTarget.getBoundingClientRect()
-  moreMenuPosition.value = {
-    top: `${Math.round(rect.bottom + 6)}px`,
-    right: `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`
-  }
-  moreMenuOpen.value = true
+function scanKeptBindingCode() {
+  keptBindingGuideVisible.value = false
+  openScan()
 }
 
 // ---------------------------------------------------------------- 我的排队
@@ -3445,6 +3661,8 @@ function selfSummary(location) {
 
 const MARKED_SELF_ACTION = '取消标记'
 const SCAN_CHECK_IN_ACTION = '扫码签到'
+// A7: the kept profile ended; 登录 opens the sign-in with its QQ.
+const KEPT_SIGN_IN_ACTION = '登录'
 const MARKED_SELF_FOOT = '标记仅保存在此浏览器中。'
 const MARKED_SELF_SESSION_FOOT = '标记仅在本次浏览期间保留。'
 // How long the outcome of a registration that left the queue stays on the card of a signed-in
@@ -3453,26 +3671,41 @@ const SELF_OUTCOME_SHOWN_MS = 30 * 60 * 1000
 
 const myCard = computed(() => {
   if (!hasSnapshot.value) return null
+  // A7: what this browser kept was bound elsewhere, or is gone.
+  if (!selfProfile.value && keptProfileEnded.value) {
+    const ended = keptEndedCard(keptProfileEnded.value)
+    return {
+      tone: 'gray',
+      name: '',
+      title: ended.title,
+      lines: [],
+      foot: ended.text,
+      action: KEPT_SIGN_IN_ACTION,
+      opens: false
+    }
+  }
   const location = markedSelfLocation.value
-  const marked = !accountSessionActive.value && Boolean(markedSelf.value)
+  const marked = !selfProfile.value && Boolean(markedSelf.value)
+  const kept = profileKept.value
   const markedFoot = selfStorageAvailable.value ? MARKED_SELF_FOOT : MARKED_SELF_SESSION_FOOT
   if (location) {
     const summary = selfSummary(location)
     const registration = location.registration
     const lines = [summary.wait, summary.place].filter(Boolean)
     let footStrong = ''
-    let foot = marked ? markedFoot : ''
-    let action = marked ? MARKED_SELF_ACTION : ''
+    // A kept profile is told where its operations are (W2), in place of the mark's sentence.
+    let foot = marked ? markedFoot : kept ? KEPT_CARD_FOOT : ''
+    let action = marked ? MARKED_SELF_ACTION : kept ? BIND_ACCOUNT : ''
     if (!terminalOnline.value) {
       foot = markedSelfStatusDetail()
     } else if (!location.machine.operational) {
       foot = `停止原因：${stopReasonLabel(location.machine.stopReason, location.machine.stopReasonDetail)}。登记顺序仍然保留。`
     } else if (registration.onlineRegistrationPendingCheckIn) {
       footStrong = `须在 ${onlineCheckIn.value.minutes} 分钟内、轮到游玩之前完成签到。`
-      foot = onlineCheckInHow(onlineCheckIn.value, accountSessionActive.value)
+      foot = onlineCheckInHow(onlineCheckIn.value, accountSessionActive.value, kept)
       // 扫码签到 opens the scan page (docs/mockups/web-scan-2026-12.html); a marked registration
-      // still has 取消标记为自己 on its own page.
-      action = SCAN_CHECK_IN_ACTION
+      // still has 取消标记为自己 on its own page. A kept profile binds first (A3).
+      action = kept ? BIND_ACCOUNT : SCAN_CHECK_IN_ACTION
     }
     return {
       tone: summary.tone,
@@ -3491,7 +3724,7 @@ const myCard = computed(() => {
   if (markedSelfAmbiguous.value) {
     return {
       tone: 'gray',
-      name: accountSessionActive.value ? playerAccount.value?.profile?.nickname || '玩家账户' : markedSelf.value?.displayId || '',
+      name: selfProfile.value ? selfProfile.value.nickname || '玩家账户' : markedSelf.value?.displayId || '',
       title: markedSelfStatusTitle(),
       lines: [],
       foot: markedSelfStatusDetail(),
@@ -3499,13 +3732,13 @@ const myCard = computed(() => {
       opens: false
     }
   }
-  if (accountSessionActive.value) {
+  if (selfProfile.value) {
     const event = markedSelfLastEvent.value
     const at = parseDate(event?.occurredAt)
     if (!event || !at || currentTime.value - at.getTime() > SELF_OUTCOME_SHOWN_MS) return null
     return {
       tone: 'gray',
-      name: playerAccount.value?.profile?.nickname || '',
+      name: selfProfile.value.nickname || '',
       title: eventOutcomeTitle(event),
       lines: [],
       foot: event.detail,
@@ -3575,7 +3808,6 @@ function syncOwnDetail() {
 function openOwnRegistration() {
   const location = markedSelfLocation.value
   if (!location) return
-  moreMenuOpen.value = false
   showMachineGroup(location.machine)
   if (pageRoute.name === 'mine') {
     replacePage('mine')
@@ -3716,6 +3948,8 @@ const ownOperations = computed(() => {
       operations.push({ key: 'postpone', icon: 'postpone', label: '延后游玩', off: reason('postpone'), run: openOwnPostpone })
     }
   }
+  // 结束本轮 while the own registration plays (玩家操作现场队列, P1): between 更改游玩偏好 and 退出排队.
+  if (ownEndRoundOperation.value) operations.push(ownEndRoundOperation.value)
   operations.push({
     key: 'leave',
     icon: 'leave-queue',
@@ -3740,6 +3974,222 @@ const ownRunNotice = computed(() => {
   const run = queueCommandRun.value
   const registrationId = ownDetail.value?.registration.registrationId
   return run && registrationId && run.registrationId === registrationId ? detailActionNoticeText.value : ''
+})
+
+// --- 玩家操作现场队列 (1.4.0; playerQueueActions.js, mockups W1–W5) -------------------------------
+
+// What the account's queue says of these operations, or null where none is offered: signed out,
+// not queueing, switched off by the venue, or a server or terminal without the feature (plan 2.4).
+const playerQueueAccess = computed(() => (
+  accountSessionActive.value && queueRevision.value !== null
+    ? readPlayerQueueAccess(playerAccountQueueState.value?.queue)
+    : null
+))
+
+function playerQueueView(machine, registrations, isPlaying) {
+  return positionActions({
+    access: playerQueueAccess.value,
+    machine,
+    registrations,
+    isPlaying,
+    extras: registrationExtras.value,
+    nowMillis: currentTime.value,
+    terminalOnline: terminalOnline.value,
+    busy: playerQueueActionRun.value !== null,
+    closingGrace: businessHoursClosingGrace.value
+  })
+}
+
+// The parts the position dialog adds over the registrations (W1, W2, W4).
+const selectedPositionActions = computed(() => {
+  const detail = selectedDetail.value
+  return detail?.kind === 'position' ? playerQueueView(detail.machine, detail.registrations, detail.isPlaying) : null
+})
+
+// 结束本轮 on 我的排队 while the own registration plays (P1); grey for the same reasons as on the
+// position, which a tap shows under the buttons.
+const ownEndRoundOperation = computed(() => {
+  const registration = ownAccountRegistration.value
+  const detail = ownDetail.value
+  if (!registration || registration.position !== 'PLAYING' || !detail?.machine?.playing.length) return null
+  const machine = detail.machine
+  const view = playerQueueView(machine, machine.playing, true)
+  if (!view?.endRound) return null
+  const reason = view.gate?.text || view.endRound.reason
+  return {
+    key: 'end-round',
+    icon: 'end-round',
+    label: '结束本轮',
+    off: !view.endRound.enabled,
+    run: () => {
+      if (!view.endRound.enabled) {
+        detailActionError.value = reason
+        return
+      }
+      startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true, fromOwn: true })
+    }
+  }
+})
+
+// The confirmation open now: the steps taken (the last is shown) and what the player saw when
+// it was opened, which must still hold when it is sent (plan 4.1): the machine, the chosen
+// registrations, the playing ones and those who would enter next.
+const playerQueueAction = ref(null)
+
+function registrationIdsOf(registrations) {
+  return registrations.map((registration) => registration.registrationId)
+}
+
+function sameRegistrationIds(first, second) {
+  return first.length === second.length && first.every((id, index) => id === second[index])
+}
+
+function startPlayerQueueAction(kind, { machine = null, registrations = null, isPlaying = null, fromOwn = false } = {}) {
+  const detail = selectedDetail.value
+  const targetMachine = machine || detail?.machine
+  const targetRegistrations = registrations || detail?.registrations
+  if (!targetMachine || !targetRegistrations?.length || playerQueueActionRun.value) return
+  detailActionError.value = ''
+  playerQueueAction.value = {
+    steps: [{ kind }],
+    fromOwn,
+    machineId: targetMachine.id,
+    isPlaying: Boolean(isPlaying ?? detail?.isPlaying),
+    registrations: targetRegistrations,
+    registrationIds: registrationIdsOf(targetRegistrations),
+    playingIds: registrationIdsOf(targetMachine.playing),
+    nextIds: registrationIdsOf(nextWaitingGroup(targetMachine, registrationExtras.value))
+  }
+}
+
+function startPositionCorrection() {
+  const action = selectedPositionActions.value?.correction?.action
+  startPlayerQueueAction(action === 'ADVANCE_TO_WAITING_POSITION' ? 'advance' : 'withdraw')
+}
+
+function scanFromPosition() {
+  closeDetail()
+  openScan()
+}
+
+// What the open confirmation shows, from the queue as the page holds it now; the registrations
+// as they were seen when one of them has left meanwhile (the send then says the queue changed).
+const playerQueueActionView = computed(() => {
+  const action = playerQueueAction.value
+  if (!action) return null
+  const machine = machines.value.find(({ id }) => id === action.machineId)
+  if (!machine) return null
+  const all = [...machine.playing, ...machine.waitingPositions.flatMap((position) => position.registrations)]
+  const current = action.registrationIds.map((id) => all.find((registration) => registration.registrationId === id)).filter(Boolean)
+  const next = nextWaitingGroup(machine, registrationExtras.value)
+  // Named as the terminal names it, without ·固定组合 (the row of P5 and the sentence above it).
+  const nextIndex = next.length
+    ? machine.waitingPositions.findIndex((position) => position.registrations.some((registration) => registration.registrationId === next[0].registrationId))
+    : -1
+  return {
+    step: action.steps[action.steps.length - 1],
+    machine,
+    registrations: current.length === action.registrationIds.length ? current : action.registrations,
+    isPlaying: action.isPlaying,
+    next,
+    nextName: nextIndex >= 0 ? `位置 ${machine.id}${nextIndex + 1}` : '',
+    pairedMachineName: machine.pairedMachineId ? machineNameById(machine.pairedMachineId) : '',
+    // 移除本轮玩家的登记并开始下一轮 is not offered over the player's own registration (positionActions).
+    removeCurrent: playerQueueView(machine, machine.playing, true)?.endRound?.removeCurrent !== false,
+    unchanged: current.length === action.registrationIds.length &&
+      sameRegistrationIds(registrationIdsOf(machine.playing), action.playingIds) &&
+      sameRegistrationIds(registrationIdsOf(next), action.nextIds)
+  }
+})
+
+const playerQueueAllowDefer = computed(() => (
+  playerAccountQueueState.value?.queue?.queue_rules?.allow_defer_one_round !== false
+))
+const playerQueueBusy = computed(() => playerQueueActionRun.value !== null)
+
+function goPlayerQueueAction(kind, extra = {}) {
+  const action = playerQueueAction.value
+  if (action) playerQueueAction.value = { ...action, steps: [...action.steps, { kind, ...extra }] }
+}
+
+// 取消 and 返回: one step back; from the first, back to the position (or 我的排队).
+function backPlayerQueueAction() {
+  const action = playerQueueAction.value
+  if (!action) return
+  playerQueueAction.value = action.steps.length > 1 ? { ...action, steps: action.steps.slice(0, -1) } : null
+}
+
+// Sent from the queue as the page holds it now, after checking that what the player confirmed
+// still holds; the page goes back to the queue and the banner follows the terminal (W5).
+function submitPlayerQueueAction({ action, resolution = null }) {
+  const pinned = playerQueueAction.value
+  const view = playerQueueActionView.value
+  if (!pinned || playerQueueActionRun.value) return
+  playerQueueAction.value = null
+  if (!pinned.fromOwn) closeDetail()
+  const gate = accessGate(playerQueueAccess.value, { terminalOnline: terminalOnline.value })
+  if (!playerQueueAccess.value || gate) {
+    addOperationFeedback('error', '操作未完成', gate?.text || QUEUE_CHANGED_TEXT, true)
+    return
+  }
+  if (!view?.unchanged || queueRevision.value === null) {
+    addOperationFeedback('error', '操作未完成', QUEUE_CHANGED_TEXT, true)
+    return
+  }
+  sendPlayerQueueAction({
+    accountApiUrl: PLAYER_ACCOUNT_API_URL,
+    commandApiBase: QUEUE_ONLINE_COMMAND_API_BASE,
+    csrfHeaders: detailAccountCsrfHeaders,
+    body: playerQueueActionBody({
+      action,
+      machine: view.machine,
+      queueId: queueId.value,
+      queueRevision: queueRevision.value,
+      machineConfigurationRevision: machineConfigurationRevision.value,
+      registrationIds: pinned.registrationIds,
+      noShowResolution: resolution
+    }),
+    title: successTitle(action, { startsNext: pinned.nextIds.length > 0, resolution })
+  })
+}
+
+// While the terminal has not answered: a blue banner in place of the others, without 关闭.
+const playerQueueRunBanner = computed(() => {
+  const run = playerQueueActionRun.value
+  return run ? { title: '等待现场终端处理', detail: run.confirming ? CONFIRMING_OPERATION_NOTICE : SUBMITTED_NOTICE } : null
+})
+
+// The terminal uploads its new queue a moment after it has done the command, so one reading at
+// once often still gets the old queue: it is read again 1.5, 2.5 and 4 seconds later, each after
+// the one before, as the player app does (VenueRepository.refreshAfterChange), besides the reading
+// every 10 seconds. None of them is lost to a reading in flight (requestQueueReload).
+const QUEUE_FOLLOW_UP_DELAYS_MS = [1500, 2500, 4000]
+let queueFollowUpTimer = null
+
+function refreshQueueAfterChange() {
+  if (queueFollowUpTimer) window.clearTimeout(queueFollowUpTimer)
+  queueFollowUpTimer = null
+  requestQueueReload()
+  const followUp = (index) => {
+    if (index >= QUEUE_FOLLOW_UP_DELAYS_MS.length) {
+      queueFollowUpTimer = null
+      return
+    }
+    queueFollowUpTimer = window.setTimeout(() => {
+      requestQueueReload()
+      followUp(index + 1)
+    }, QUEUE_FOLLOW_UP_DELAYS_MS[index])
+  }
+  followUp(0)
+}
+
+watch(playerQueueActionOutcome, (outcome) => {
+  if (!outcome) return
+  if (outcome.kind === 'success' || outcome.kind === 'pending') addOperationFeedback(outcome.kind, outcome.title, outcome.detail)
+  else addOperationFeedback(outcome.kind, outcome.title, outcome.detail, true)
+  if (outcome.loginRequired) handlePlayerAccountSession(null)
+  else refreshLoggedInPlayerQueue()
+  refreshQueueAfterChange()
 })
 
 const ownPostponeCards = computed(() => {
@@ -3906,7 +4356,6 @@ const OWN_PAGE_MODES = {
 }
 
 watch(() => pageRoute.path, (path, previousPath = '') => {
-  moreMenuOpen.value = false
   const [name, sub = ''] = pageRoute.segments
   const [previousName, previousSub = ''] = String(previousPath).split('/')
   onlineJoinVisible.value = name === 'join'
@@ -3937,7 +4386,7 @@ watch(() => pageRoute.path, (path, previousPath = '') => {
     return
   }
   // Signed in on the account page from 加入排队: the join starts again with the own profile.
-  if (name === 'join' && previousName === 'account' && accountSessionActive.value &&
+  if (name === 'join' && previousName === 'account' && selfProfile.value &&
     onlineJoinAudience.value === 'OTHER' && onlineJoinStep.value === 'LOOKUP') {
     openOnlineJoin()
   }
@@ -3955,14 +4404,13 @@ watch(markedSelfLocation, () => {
 
 // ---------------------------------------------------------------- 加入排队
 function startJoin(machine = null) {
-  moreMenuOpen.value = false
   if (!onlineRegistrationAvailable.value) {
     closeDetail()
     joinUnavailableVisible.value = true
     return
   }
-  // A signed-in player already in the queue is told so first, as the terminal does.
-  if (accountSessionActive.value && markedSelfLocation.value) {
+  // A signed-in player (or a kept profile) already in the queue is told so first, as the terminal does.
+  if (selfProfile.value && markedSelfLocation.value) {
     closeDetail()
     alreadyQueuedVisible.value = true
     return
@@ -4095,12 +4543,15 @@ const terminalLastReportText = computed(() => {
 })
 
 const logPageText = {
-  fullTimeText: (value) => fullTimeText(value),
-  machineLabel: (event) => logMachineLabel(event),
-  eventTypeLabel: (type) => eventTypeLabel(type),
-  sourceLabel: (source) => operationSourceLabel(source),
-  isSelf: (event) => eventIsMarkedSelf(event)
+  rowMeta: (event) => logRowMeta(event),
+  isSelf: (event) => eventIsMarkedSelf(event),
+  isSelfSubject: (subject) => isSelfLogSubject(subject)
 }
+
+// The opened entry goes with the page it was opened on.
+watch(() => `${pageRoute.name}/${pageRoute.segments.join('/')}`, () => {
+  openedLogEntry.value = null
+})
 
 onBeforeUnmount(() => {
   if (myCardObserver) myCardObserver.disconnect()
@@ -4111,14 +4562,32 @@ function closeAccountPage() {
   leavePage('')
 }
 
-// Escape closes what lies on top: a menu or a dialog. Pages are left with 返回 or the browser.
+// 确认在现场终端操作 (终端操作前扫码认证): the token of ?operation_confirmation=, while its page is
+// shown. Leaving the page drops the parameter, so that a reload shows the queue.
+const operationConfirmationToken = ref('')
+
+function leaveOperationConfirmation() {
+  operationConfirmationToken.value = ''
+  const url = new URL(window.location.href)
+  url.searchParams.delete('operation_confirmation')
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+// Signed in from its page: back to it, which reads the confirmation again.
+watch(playerAccount, (account) => {
+  if (account && operationConfirmationToken.value && pageRoute.name === 'account') closeAccountPage()
+})
+
+// Escape closes what lies on top: a dialog. Pages are left with 返回 or the browser.
 function handleKeydown(event) {
   if (event.key !== 'Escape') return
-  if (moreMenuOpen.value) moreMenuOpen.value = false
+  if (openedLogEntry.value) closeLogEntry()
   else if (alreadyQueuedVisible.value) alreadyQueuedVisible.value = false
+  else if (keptBindingGuideVisible.value) keptBindingGuideVisible.value = false
   else if (joinUnavailableVisible.value) joinUnavailableVisible.value = false
   else if (onlineJoinClosingWarning.value) onlineJoinClosingWarning.value = null
   else if (pendingSelfRegistration.value) pendingSelfRegistration.value = null
+  else if (playerQueueAction.value) backPlayerQueueAction()
   else if (pageRoute.name === 'mine' && ownConfirmation.value) cancelOwnConfirmation()
   else if (pageRoute.name === 'home' && selectedDetail.value) {
     if (selectedDetail.value.kind === 'registrationLog') closeRegistrationLog()
@@ -4133,6 +4602,8 @@ onMounted(async () => {
   onSiteMachine.value = onSiteCode.value ? query.get('machine') || '' : ''
   mobileProfileCreationToken.value = query.get('player_profile_creation') || ''
   playerAccountBindingToken.value = query.get('account_binding') || ''
+  // 确认在现场终端操作: shown over the queue, which loads as usual behind it.
+  operationConfirmationToken.value = query.get('operation_confirmation') || ''
   if (playerAccountBindingToken.value) {
     const url = new URL(window.location.href)
     url.searchParams.delete('account_binding')
@@ -4144,6 +4615,8 @@ onMounted(async () => {
     await nextTick()
     return
   }
+  // Back from the on-site code of a player already queueing (contract 五.2).
+  if (takeOnSiteConfirmed()) addOperationFeedback('success', ON_SITE_CONFIRMED_TITLE, ON_SITE_CONFIRMED_TEXT)
   restoreMarkedSelf()
   await loadQueue()
   await refreshLoggedInPlayerSession()
@@ -4178,6 +4651,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', refreshOnReturn)
   if (onlineCommandTimer) window.clearTimeout(onlineCommandTimer)
   clearOperationFeedback()
+  if (queueFollowUpTimer) window.clearTimeout(queueFollowUpTimer)
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>
@@ -4189,35 +4663,54 @@ onBeforeUnmount(() => {
   <div v-else class="q-app" :class="{ 'q-white': pageIsWhite }">
     <div class="q-shell">
 
+      <!-- 下拉刷新 on the queue and the log (the player app's 排队状态 and 操作日志 tabs). -->
+      <QueuePullRefresh v-if="pullRefreshOffered" :refresh="pullRefresh" />
+      <!-- ============================================================ 确认在现场终端操作 -->
+      <OperationConfirmationPage v-if="operationConfirmationToken && (pageRoute.name === 'home' || !knownPage)"
+        :token="operationConfirmationToken" :account-api-url="PLAYER_ACCOUNT_API_URL" :signed-in="accountSessionActive"
+        :csrf-headers="detailAccountCsrfHeaders" @login="openPage('account')" @leave="leaveOperationConfirmation" />
+
       <!-- ============================================================ 首页 -->
-      <template v-if="pageRoute.name === 'home' || !knownPage">
+      <template v-else-if="pageRoute.name === 'home' || !knownPage">
+        <!-- 首页的操作入口 (docs/mockups/web-home-actions-2026-12.html, maintainer 2026-12-15, 己):
+             信息 i (机厅与系统) and the account at the top right, one big 扫码 button that turns
+             扫码签到 while the own online registration waits for its check-in, and under it 加入排队
+             (the online registration's green) and 操作日志 in fixed places. ⋮ is gone. -->
         <header class="q-top">
           <div class="q-top-row">
             <h1>{{ venueHeading?.name || '排队登记' }}</h1>
             <div class="q-top-actions">
-              <button class="q-login-btn q-scan-btn" type="button" @click="openScan">
-                <OperationIcon name="scan" :size="17" />扫码
+              <button class="q-info-btn" type="button" aria-label="机厅与系统" @click="openPage('venue')">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><circle class="q-info-dot" cx="12" cy="7.8" r=".6" />
+                </svg>
               </button>
-              <button v-if="accountSessionActive" class="q-account-btn" type="button" aria-label="打开玩家账户"
+              <button v-if="selfProfile" class="q-account-btn" type="button" aria-label="打开玩家账户"
                 @click="openPage('account')">
                 <span class="q-avatar" :style="{ width: '36px', height: '36px', fontSize: '16px' }">
-                  <img v-if="playerAccount?.profile?.avatar_url" :src="playerAccount.profile.avatar_url" alt="" />
+                  <img v-if="selfProfile.avatar_url" :src="selfProfile.avatar_url" alt="" />
                   <template v-else>{{ accountInitial }}</template>
                 </span>
               </button>
               <button v-else class="q-login-btn" type="button" @click="openPage('account')">登录</button>
             </div>
           </div>
-          <div class="q-top-row q-top-second">
-            <p>{{ topCountLine }}</p>
-            <div class="q-btn-group">
-              <button class="q-g-main" :class="{ 'is-off': !onlineRegistrationAvailable }" type="button" @click="startJoin()">
-                <Plus :size="17" aria-hidden="true" />加入排队
-              </button>
-              <button class="q-g-more" type="button" aria-label="更多" @click="toggleMoreMenu">
-                <EllipsisVertical :size="18" aria-hidden="true" />
-              </button>
-            </div>
+          <p class="q-top-count">{{ topCountLine }}</p>
+          <div class="q-main-act">
+            <button class="q-main-btn" type="button" @click="openScan">
+              <!-- 扫码签到 carries the check-in icon, as on 我的排队 (an iconed operation shows its icon on
+                   every button for it; maintainer 2026-12-15: “改成签到的logo吧”). -->
+              <OperationIcon :name="scanCheckInDue ? 'check-in' : 'scan'" :size="22" />{{ scanCheckInDue ? SCAN_CHECK_IN_ACTION : SCAN_MAIN_ACTION }}
+            </button>
+            <p>{{ scanCheckInDue ? scanCheckInLine : SCAN_MAIN_LINE }}</p>
+          </div>
+          <div class="q-sub-acts">
+            <button class="q-join-btn" :class="{ 'is-off': !onlineRegistrationAvailable }" type="button" @click="startJoin()">
+              <Plus :size="17" aria-hidden="true" />加入排队
+            </button>
+            <button class="q-log-btn" type="button" @click="openPage('log')">
+              <OperationIcon name="log" :size="17" />操作日志
+            </button>
           </div>
         </header>
 
@@ -4246,7 +4739,10 @@ onBeforeUnmount(() => {
             <span v-else>请按照现场顺序排队，并留意其他玩家的安排。</span>
           </div>
         </div>
-        <div v-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
+        <div v-if="playerQueueRunBanner" class="q-result t-blue" role="status">
+          <div><b>{{ playerQueueRunBanner.title }}</b><p>{{ playerQueueRunBanner.detail }}</p></div>
+        </div>
+        <div v-else-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
           <div>
             <b>{{ latestFeedback.title }}</b>
             <p>{{ latestFeedback.detail }}</p>
@@ -4258,7 +4754,7 @@ onBeforeUnmount(() => {
         </div>
 
         <button v-if="myCard" ref="myCardElement" class="q-my" :class="`t-${myCard.tone}`" type="button"
-          :aria-label="`我的排队：${myCard.name}`" @click="myCard.opens ? openOwnRegistration() : null">
+          :aria-label="`我的排队：${myCard.name || myCard.title}`" @click="myCard.opens ? openOwnRegistration() : null">
           <span class="q-my-main">
             <span class="q-my-left">
               <span class="q-my-label">我的排队</span>
@@ -4306,20 +4802,6 @@ onBeforeUnmount(() => {
           <span><span class="q-my-label">我的排队</span><b>{{ myCard.name }}{{ myCard.place ? `·${myCard.place}` : '' }}</b></span>
           <span class="q-float-right"><b>{{ myCard.title }}</b><ChevronRight :size="18" aria-hidden="true" /></span>
         </button>
-
-        <template v-if="moreMenuOpen">
-          <div class="q-menu-dim" @click="moreMenuOpen = false"></div>
-          <div class="q-menu" :style="moreMenuPosition" role="menu">
-            <button type="button" role="menuitem" @click="moreMenuOpen = false; openPage('log')">
-              <span class="q-menu-icon"><OperationIcon name="log" :size="18" />操作日志</span>
-            </button>
-            <button type="button" role="menuitem" @click="moreMenuOpen = false; openPage('venue')">机厅与系统</button>
-            <button v-if="installOffered" type="button" role="menuitem" @click="moreMenuOpen = false; openPage('install')">
-              添加到主屏幕<small>从主屏幕打开，断网时也能打开页面。</small>
-            </button>
-            <button v-if="openedFromHomeScreen" type="button" role="menuitem" @click="reloadSite">刷新</button>
-          </div>
-        </template>
       </template>
 
       <!-- ============================================================ 自己的登记 -->
@@ -4329,7 +4811,10 @@ onBeforeUnmount(() => {
             <ArrowLeft :size="18" aria-hidden="true" />返回
           </button>
         </div>
-        <div v-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
+        <div v-if="playerQueueRunBanner" class="q-result t-blue" role="status">
+          <div><b>{{ playerQueueRunBanner.title }}</b><p>{{ playerQueueRunBanner.detail }}</p></div>
+        </div>
+        <div v-else-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
           <div>
             <b>{{ latestFeedback.title }}</b>
             <p>{{ latestFeedback.detail }}</p>
@@ -4354,16 +4839,18 @@ onBeforeUnmount(() => {
 
         <!-- 自己的登记 -->
         <div v-else-if="!pageRoute.segments[1]" class="q-page">
-          <div class="q-reg-top">
-            <span class="q-avatar" :style="{ width: '56px', height: '56px', fontSize: '22px' }">
-              <img v-if="accountSessionActive && playerAccount?.profile?.avatar_url" :src="playerAccount.profile.avatar_url" alt="" />
-              <template v-else>{{ Array.from(ownDetail.registration.displayId)[0] }}</template>
+          <!-- As the terminal's registration sheet: a profile with its own avatar shows it on top and
+               the heading is centred under it; without one there is no avatar (no initial in its
+               place) and the heading keeps to the left (maintainer, 2026-12-15). -->
+          <div class="q-reg-top" :class="{ 'is-left': !selfProfile?.avatar_url }">
+            <span v-if="selfProfile?.avatar_url" class="q-avatar" :style="{ width: '56px', height: '56px', fontSize: '22px' }">
+              <img :src="selfProfile.avatar_url" alt="" />
             </span>
             <button v-if="ownAccountRegistration && detailRenameOffered(ownDetail)" class="q-pencil" type="button"
               :aria-label="REGISTRATION_RENAME_ENTRY_LABEL" @click="openOwnRename">
               <Pencil :size="18" aria-hidden="true" />
             </button>
-            <h2>{{ ownDetail.registration.displayId }}</h2>
+            <h2 :class="{ 'has-pencil': ownAccountRegistration && detailRenameOffered(ownDetail) }">{{ ownDetail.registration.displayId }}</h2>
             <div class="q-chips">
               <span class="q-chip">{{ registrationTypeLabel(ownDetail.registration) }}</span>
               <span v-if="ownDetail.registration.alsoQueuesAtPairedMachine && !ownDetail.registration.skipsPairedMachineThisRound && ownDetail.machine.pairedMachineId"
@@ -4405,6 +4892,10 @@ onBeforeUnmount(() => {
             <p v-if="detailActionError && !detailActionMode" class="q-ops-reason" role="alert">{{ detailActionError }}</p>
             <p v-if="ownRunNotice" class="q-ops-reason" role="status">{{ ownRunNotice }}</p>
           </template>
+          <div v-else-if="profileKept" class="q-card">
+            <p>{{ KEPT_CARD_FOOT }}</p>
+            <button class="q-secondary" type="button" @click="keptBindingGuideVisible = true">{{ BIND_ACCOUNT }}</button>
+          </div>
           <template v-else-if="!accountSessionActive">
             <div class="q-card">
               <p>登录玩家账户后，可以在这里更改游玩偏好、转至、延后游玩或退出排队。</p>
@@ -4427,13 +4918,9 @@ onBeforeUnmount(() => {
             <button class="q-secondary" type="button" @click="loadRegistrationLogs(true)">重新读取</button>
           </div>
           <p v-else-if="!registrationLogs.length" class="q-hint">这份登记还没有日志</p>
-          <div v-else class="q-log">
-            <div v-for="event in registrationLogs" :key="event.eventId" class="q-le">
-              <p class="q-le-meta">{{ fullTimeText(event.occurredAt) }}·{{ logMachineLabel(event) }}</p>
-              <p class="q-le-title"><b>{{ event.title }}</b></p>
-              <p class="q-le-tags"><span class="q-chip">{{ eventTypeLabel(event.type) }}</span><span class="q-chip">{{ operationSourceLabel(event.operationSource) }}</span></p>
-              <p class="q-le-detail">{{ event.detail }}</p>
-            </div>
+          <div v-else class="lv-list">
+            <QueueLogList :logs="registrationLogs" :now-millis="currentTime" :meta="logRowMeta" :is-self="isSelfLogSubject" :day-heading-when-single="false"
+              @open="(event) => openLogEntry(event, queueId)" />
           </div>
           <button v-if="registrationLogsCursor && registrationLogs.length" class="q-secondary" style="margin-top: 14px" type="button"
             :disabled="registrationLogsLoading" @click="loadRegistrationLogs(false)">
@@ -4557,11 +5044,11 @@ onBeforeUnmount(() => {
 
           <template v-if="onlineJoinStep === 'SELF_LOADING'">
             <div class="q-spinner"></div>
-            <p class="q-intro" style="text-align: center; margin-top: 12px">将使用当前登录的玩家资料，不会显示完整玩家资料库。</p>
+            <p class="q-intro" style="text-align: center; margin-top: 12px">{{ profileKept ? '将使用此设备记住的玩家资料，不会显示完整玩家资料库。' : '将使用当前登录的玩家资料，不会显示完整玩家资料库。' }}</p>
           </template>
 
           <template v-else-if="onlineJoinStep === 'SELF_ERROR'">
-            <div class="q-status t-warn"><b class="q-status-title">暂时无法确认本人资料</b><span>{{ onlineJoinError }}</span></div>
+            <div class="q-status t-warn"><b class="q-status-title">暂时无法确认本人资料</b><span><MoreIconText :text="onlineJoinError" /></span></div>
             <div class="q-button-stack">
               <button class="q-primary" type="button" :disabled="onlineJoinLoading" @click="retryOwnOnlineJoin">重新读取本人资料</button>
               <button class="q-secondary" type="button" @click="beginOtherOnlineJoin">为他人创建线上登记</button>
@@ -4569,7 +5056,7 @@ onBeforeUnmount(() => {
           </template>
 
           <form v-else-if="onlineJoinStep === 'LOOKUP'" @submit.prevent="queryOnlineProfile">
-            <div v-if="!accountSessionActive" class="q-card">
+            <div v-if="!selfProfile" class="q-card">
               <h4>登录玩家账户</h4>
               <p>登录后使用本人的玩家资料加入，到现场扫码即可签到。</p>
               <button class="q-secondary" type="button" @click="openPage('account')">登录玩家账户</button>
@@ -4578,10 +5065,10 @@ onBeforeUnmount(() => {
             <label class="q-label" for="q-online-qq">QQ 号</label>
             <input id="q-online-qq" class="q-input" :value="onlineJoinQq" inputmode="numeric" autocomplete="off" maxlength="12"
               placeholder="输入玩家资料绑定的 QQ 号" @input="handleOnlineJoinQqInput" />
-            <p class="q-hint">没有找到资料时，请先在现场终端的玩家资料库中创建并绑定 QQ。</p>
+            <p class="q-hint"><MoreIconText text="没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ。" /></p>
             <div class="q-note"><p>为他人创建线上登记时，{{ onlineCheckInForOtherText(onlineCheckIn) }}</p></div>
-            <p v-if="onlineJoinError" class="q-hint is-warn" role="alert">{{ onlineJoinError }}</p>
-            <template v-if="!accountSessionActive">
+            <p v-if="onlineJoinError" class="q-hint is-warn" role="alert"><MoreIconText :text="onlineJoinError" /></p>
+            <template v-if="!selfProfile">
               <p class="q-group-label">也可以</p>
               <div class="q-list">
                 <button type="button" class="q-li" @click="openScan">
@@ -4647,7 +5134,7 @@ onBeforeUnmount(() => {
             <template v-else>
               <div class="q-note">
                 <p>本次将使用“{{ profilePreferenceText(onlineJoinProfile.defaultPreference) }}”。</p>
-                <p>这是玩家资料中的默认游玩偏好；加入排队以后，可以在“我的排队”中更改游玩偏好。</p>
+                <p>{{ onlineJoinAudience === 'SELF' && profileKept ? KEPT_PREFERENCE_NOTE : '这是玩家资料中的默认游玩偏好；加入排队以后，可以在“我的排队”中更改游玩偏好。' }}</p>
               </div>
               <SoloPassTickBox v-if="onlineJoinSoloByDefault && onlineJoinPassingAvailable" v-model="onlineJoinPassing" class="is-plain"
                 :disabled="onlineJoinLoading"
@@ -4658,7 +5145,7 @@ onBeforeUnmount(() => {
             <div class="q-section"><b>签到</b></div>
             <div class="q-status t-green">
               <b class="q-status-title">{{ onlineCheckInNoticeTitle(onlineCheckIn) }}</b>
-              <span>创建后，这份登记会显示为“线上登记·待签到”。请在创建线上登记后的 {{ onlineCheckIn.minutes }} 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<strong>{{ onlineCheckInTurnNotice(onlineCheckIn) }}</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF') }}完成签到后，这份登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。</span>
+              <span>创建后，这份登记会显示为“线上登记·待签到”。请在创建线上登记后的 {{ onlineCheckIn.minutes }} 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<strong>{{ onlineCheckInTurnNotice(onlineCheckIn) }}</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF', onlineJoinAudience === 'SELF' && profileKept) }}完成签到后，这份登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。</span>
               <span v-if="!onlineJoinProfile.setupComplete"><br>这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在终端补全资料，才能签到。</span>
             </div>
             <template v-if="onlineJoinAudience === 'SELF'">
@@ -4675,7 +5162,7 @@ onBeforeUnmount(() => {
               <span>线上登记只代表排队意向，不代表本人已到场。请把机台和签到规则告知对方，并由对方本人到现场完成签到。</span>
             </div>
             <div class="q-fixed"><div>
-              <p v-if="onlineJoinError || onlineJoinBlockedReason" class="q-sum is-warn">{{ onlineJoinError || onlineJoinBlockedReason }}</p>
+              <p v-if="onlineJoinError || onlineJoinBlockedReason" class="q-sum is-warn"><MoreIconText :text="onlineJoinError || onlineJoinBlockedReason" /></p>
               <p v-else-if="selectedOnlineJoinMachine" class="q-sum">“{{ onlineJoinProfile.nickname }}”将加入 <b>{{ selectedOnlineJoinMachine.name }}</b>，新登记预计等待 <b>{{ onlineJoinWaitSummary || '暂时无法估算' }}</b>。</p>
               <button class="q-primary" :class="{ 'is-off': !onlineJoinCanSubmit }" type="button"
                 :disabled="onlineJoinLoading" @click="onlineJoinCanSubmit ? submitOnlineJoin() : (onlineJoinError = onlineJoinBlockedReason)">
@@ -4729,7 +5216,7 @@ onBeforeUnmount(() => {
             <div v-if="!onlineJoinPostApplyEvent" class="q-status t-green">
               <b class="q-status-title">线上登记仍待现场签到</b>
               <span v-if="onlineJoinResultPlace">{{ onlineJoinResultPlace }}</span>
-              <span><strong>须在 {{ onlineCheckIn.minutes }} 分钟内、轮到游玩之前完成签到。</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF') }}</span>
+              <span><strong>须在 {{ onlineCheckIn.minutes }} 分钟内、轮到游玩之前完成签到。</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF', onlineJoinAudience === 'SELF' && profileKept) }}</span>
             </div>
             <div class="q-fixed"><div>
               <button class="q-primary" type="button" @click="finishOnlineJoin">{{ onlineJoinAudience === 'SELF' ? '查看我的排队' : '返回队列' }}</button>
@@ -4744,33 +5231,44 @@ onBeforeUnmount(() => {
         :section="pageRoute.segments[1] || ''"
         :capabilities="capabilities"
         :testing="testData"
+        :marked-self-name="markedSelf?.displayId || ''"
+        :login-qq="keptProfileEnded?.bound ? keptProfileEnded.qq : ''"
         @close="closeAccountPage"
         @bound="handlePlayerAccountBound"
         @session="handlePlayerAccountSession"
         @queue-state="handlePlayerAccountQueueState"
+        @kept="handleKeptProfile"
       >
-        <template #push><PushSwitch :api-url="PLAYER_ACCOUNT_API_URL" /></template>
+        <!-- A kept profile's browser is notified through the memory's own subscriptions. -->
+        <template #push="{ kept }">
+          <PushSwitch v-if="kept" key="kept" :api-url="PROFILE_MEMORY_API_URL" :key-url="PLAYER_ACCOUNT_API_URL"
+            :csrf-cookie="PROFILE_MEMORY_CSRF_COOKIE" />
+          <PushSwitch v-else key="account" :api-url="PLAYER_ACCOUNT_API_URL" />
+        </template>
       </PlayerAccountDialog>
       <QueueLogPage v-else-if="pageRoute.name === 'log'"
         :logs="filteredLogs" :loading="logsLoading" :loading-more="logsLoadingMore" :error="logsError"
-        :has-more="Boolean(currentLogsNextCursor)" :machine-filters="logMachineFilters" :source-filters="logSourceDefinitions"
-        :machine-filter="logFilter" :source-filter="logSourceFilter" :all-logs-count="currentLogs.length"
-        :text="logPageText"
-        @back="leavePage('')" @machine-filter="(value) => (logFilter = value)" @source-filter="(value) => (logSourceFilter = value)"
+        :has-more="Boolean(currentLogsNextCursor)" :machine-filters="logMachineFilters" :group-filters="logGroupFilters"
+        :source-filters="logSourceDefinitions" :machine-filter="logFilter" :group-filter="logGroupFilter"
+        :source-filter="logSourceFilter" :all-logs-count="currentLogs.length"
+        :now-millis="currentTime" :text="logPageText" @open="(event) => openLogEntry(event, currentLogsQueueId)"
+        @back="leavePage('')" @machine-filter="(value) => (logFilter = value)" @group-filter="(value) => (logGroupFilter = value)"
+        @source-filter="(value) => (logSourceFilter = value)"
         @reload="loadCurrentLogs(true)" @more="loadCurrentLogs(false)" />
       <QueueVenuePage v-else-if="pageRoute.name === 'venue'"
         :venue="venueHeading" :terminal-status="terminalStatusLabel" :last-report="terminalLastReportText" :machine-count="machines.length"
         :closes-at="venueClosesAtText"
         :caption="clientVersionCaption" :rows="clientVersionRows" :loading="clientVersionsLoading" :error="clientVersionsError"
         :has-versions="Boolean(clientVersions)" :mobile-download-url="mobileDownloadUrl"
-        @back="leavePage('')" @reload-page="reloadPage" @reload="loadClientVersions" />
+        :install-offered="installOffered" :from-home-screen="openedFromHomeScreen"
+        @back="leavePage('')" @reload-page="reloadPage" @reload="loadClientVersions" @install="openPage('install')" />
       <QueueInstallPage v-else-if="pageRoute.name === 'install'" @back="leavePage('')" />
       <QueueScanPage v-else-if="pageRoute.name === 'scan'" @back="leavePage('')" />
     </div>
 
     <!-- ============================================================ 弹窗 -->
     <!-- Read-only details over the queue, as the terminal's dialogs. -->
-    <div v-if="selectedDetail && pageRoute.name === 'home' && !isOwnDetail" class="q-dim" @click.self="closeDetail">
+    <div v-if="selectedDetail && pageRoute.name === 'home' && !isOwnDetail && !playerQueueAction" class="q-dim" @click.self="closeDetail">
       <section class="q-dialog" role="dialog" aria-modal="true" :aria-label="selectedDetail.title">
         <!-- 另一机台的预览 -->
         <template v-if="selectedDetail.kind === 'pairedPreview' && selectedPairedPreview">
@@ -4800,13 +5298,9 @@ onBeforeUnmount(() => {
           <p v-if="registrationLogsLoading && !registrationLogs.length">正在读取日志</p>
           <p v-else-if="registrationLogsError && !registrationLogs.length">暂时无法读取日志</p>
           <p v-else-if="!registrationLogs.length">这份登记还没有日志</p>
-          <div v-else class="q-log">
-            <div v-for="event in registrationLogs" :key="event.eventId" class="q-le">
-              <p class="q-le-meta">{{ fullTimeText(event.occurredAt) }}·{{ logMachineLabel(event) }}</p>
-              <p class="q-le-title"><b>{{ event.title }}</b></p>
-              <p class="q-le-tags"><span class="q-chip">{{ eventTypeLabel(event.type) }}</span><span class="q-chip">{{ operationSourceLabel(event.operationSource) }}</span></p>
-              <p class="q-le-detail">{{ event.detail }}</p>
-            </div>
+          <div v-else class="lv-list">
+            <QueueLogList :logs="registrationLogs" :now-millis="currentTime" :meta="logRowMeta" :is-self="isSelfLogSubject" :day-heading-when-single="false"
+              @open="(event) => openLogEntry(event, queueId)" />
           </div>
           <button v-if="registrationLogsCursor && registrationLogs.length" class="q-secondary is-gap" type="button"
             :disabled="registrationLogsLoading" @click="loadRegistrationLogs(false)">{{ registrationLogsLoading ? '正在读取' : '查看更早的日志' }}</button>
@@ -4854,13 +5348,18 @@ onBeforeUnmount(() => {
               <span v-if="selectedDetail.commonPlayPreview" class="q-chip">预计与“{{ selectedDetail.commonPlayPreview.displayId }}”共同游玩</span>
             </div>
           </div>
-          <div class="q-list">
-            <button v-for="registration in selectedDetail.registrations" :key="registration.registrationId || registration.displayId"
-              class="q-li" type="button" @click="openRegistrationFromPosition(registration)">
-              <span class="q-li-main"><b>{{ registration.displayId }}</b><span>{{ registrationLabel(registration, selectedDetail.machine) }}</span></span>
-              <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
-            </button>
-          </div>
+          <!-- 玩家操作现场队列 (W1, W2, W4): above and below the registrations where offered. -->
+          <PlayerQueuePositionActions :actions="selectedPositionActions" @scan="scanFromPosition"
+            @end-round="startPlayerQueueAction('endRound')" @remove="startPlayerQueueAction('remove')"
+            @correction="startPositionCorrection" @no-show="startPlayerQueueAction('noShow')">
+            <div class="q-list">
+              <button v-for="registration in selectedDetail.registrations" :key="registration.registrationId || registration.displayId"
+                class="q-li" type="button" @click="openRegistrationFromPosition(registration)">
+                <span class="q-li-main"><b>{{ registration.displayId }}</b><span>{{ registrationLabel(registration, selectedDetail.machine) }}</span></span>
+                <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
+              </button>
+            </div>
+          </PlayerQueuePositionActions>
           <p v-if="!selectedDetail.isPlaying && positionEstimateUncertain(selectedDetail.estimate, selectedDetail.registrations, selectedDetail.machine, selectedDetail.estimateUncertain)" class="q-hint">
             {{ uncertainEstimateNote('这个位置', selectedDetail.estimateUpper) }}
           </p>
@@ -4900,7 +5399,7 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="earlierThanAheadNote(selectedDetail)" class="q-hint">{{ earlierThanAheadNote(selectedDetail) }}</p>
           <p v-if="registrationOnlineMissingNote(selectedDetail)" class="q-hint">{{ registrationOnlineMissingNote(selectedDetail) }}</p>
-          <template v-if="!accountSessionActive && selectedDetail.registration.registrationId">
+          <template v-if="!selfProfile && selectedDetail.registration.registrationId">
             <button class="q-secondary" style="margin-top: 12px" type="button" @click="markAndOpenOwn(selectedDetail.registration)">标记为自己</button>
             <p class="q-hint" style="text-align: center">标记使用的昵称、QQ 号和登记信息仅保存在此浏览器中。</p>
           </template>
@@ -4910,6 +5409,23 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
+
+    <!-- The confirmations of 玩家操作现场队列 (W3), over the position (or 我的排队) they came from. -->
+    <div v-if="playerQueueAction && playerQueueActionView && pageRoute.name === (playerQueueAction.fromOwn ? 'mine' : 'home')"
+      class="q-dim" @click.self="playerQueueAction = null">
+      <PlayerQueueActionDialog :step="playerQueueActionView.step" :machine="playerQueueActionView.machine"
+        :registrations="playerQueueActionView.registrations" :playing="playerQueueActionView.isPlaying"
+        :operator-name="playerQueueAccess?.operatorName || ''" :next="playerQueueActionView.next" :next-name="playerQueueActionView.nextName"
+        :closing-grace="businessHoursClosingGrace" :extras="registrationExtras" :allow-defer="playerQueueAllowDefer"
+        :paired-machine-name="playerQueueActionView.pairedMachineName" :remove-current="playerQueueActionView.removeCurrent" :busy="playerQueueBusy"
+        :registration-line="(registration) => registrationLabel(registration, playerQueueActionView.machine)"
+        @go="goPlayerQueueAction" @back="backPlayerQueueAction" @send="submitPlayerQueueAction" />
+    </div>
+
+    <!-- One entry of 操作日志 or of 查看日志 (mockup W2); over the registration's log where it was opened there. -->
+    <QueueLogEntryDialog v-if="openedLogEntry" :key="openedLogEntry.event.eventId || openedLogEntry.event.cursor"
+      :event="openedLogEntry.event" :meta="logEntryMeta(openedLogEntry.event)" :load="loadOpenedLogEntry"
+      @close="closeLogEntry" />
 
     <!-- Last confirmations of the own registration's operations. -->
     <div v-if="pageRoute.name === 'mine' && ownAccountRegistration && ownConfirmation" class="q-dim" @click.self="cancelOwnConfirmation">
@@ -4959,6 +5475,10 @@ onBeforeUnmount(() => {
         <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="alreadyQueuedVisible = false">取消</button></div>
       </section>
     </div>
+
+    <!-- 绑定玩家账户, for the profile this browser keeps (A5) -->
+    <KeptBindingGuide v-if="keptBindingGuideVisible && keptProfile" :nickname="keptProfile.profile.nickname"
+      @scan="scanKeptBindingCode" @close="keptBindingGuideVisible = false" />
 
     <!-- 更换“我的排队”标记 -->
     <div v-if="pendingSelfRegistration" class="q-dim" @click.self="pendingSelfRegistration = null">

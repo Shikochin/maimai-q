@@ -10,8 +10,15 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { TEST_NOTICE_LINE } from './testNotice.js'
 import { NOTIFICATION_KINDS, notificationSettings } from './notificationKinds.js'
 import MobileProfileSettings from './MobileProfileSettings.vue'
+import MoreIconText from './MoreIconText.vue'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
 import { leavePage, openPage } from './pageRoute.js'
+import KeptBindingGuide from './KeptBindingGuide.vue'
+import {
+  BIND_ACCOUNT, FORGET_KEPT, FORGET_KEPT_TITLE, KEEP_ACTION, KEEP_NOTE_TEXT, KEEP_NOTE_TITLE, KEEP_REPLACES_MARK,
+  KEEP_SCAN_ACTION, KEPT_ACCOUNT_LINE, KEPT_NOTIFICATIONS_NOTE, KEPT_PROFILE_NOTE, forgetKeptProfile, forgetKeptText,
+  keptBindingOtherProfileNote, readKeptProfile, rememberProfile
+} from './keptProfile.js'
 
 // The host passes props this page no longer reads (the queue it showed before 1.2.0); they are
 // not attributes of the page either.
@@ -24,9 +31,15 @@ const props = defineProps({
   // The status page's `capabilities`; kept for the host, not read here.
   capabilities: { type: Object, default: () => ({}) },
   // The page shows a test sync: nothing done here is kept.
-  testing: { type: Boolean, default: false }
+  testing: { type: Boolean, default: false },
+  // The nickname of the registration marked as 我的排队 in this browser, if there is one: keeping a
+  // profile cancels the mark, and the sign-in says so (W1).
+  markedSelfName: { type: String, default: '' },
+  // The QQ to sign in with, when the host knows it (a kept profile that was bound elsewhere, A7).
+  loginQq: { type: String, default: '' }
 })
-const emit = defineEmits(['close', 'bound', 'session', 'queue-state'])
+// `kept`: the profile this browser keeps now (1.4.0), or null once it keeps none.
+const emit = defineEmits(['close', 'bound', 'session', 'queue-state', 'kept'])
 
 const SECTIONS = ['profile', 'notifications', 'privacy', 'password']
 // The fields each settings page saves; a page saves only its own, so that an edit left unsaved
@@ -34,7 +47,7 @@ const SECTIONS = ['profile', 'notifications', 'privacy', 'password']
 const SECTION_FIELDS = {
   profile: ['nickname', 'gender', 'default_preference', 'qq_number', 'qq_visibility'],
   notifications: ['notification_enabled', ...NOTIFICATION_KINDS.map((kind) => kind.field)],
-  privacy: ['visited_venues_public', 'terminal_editing_allowed']
+  privacy: ['visited_venues_public', 'terminal_editing_allowed', 'terminal_operation_allowed']
 }
 const GENDER_OPTIONS = [['MALE', '男'], ['FEMALE', '女'], ['UNDISCLOSED', '不愿透露']]
 const PREFERENCE_OPTIONS = [['SOLO', '单人游玩'], ['OPEN_TO_JOIN', '允许他人加入'], ['ASK_EVERY_TIME', '每次询问']]
@@ -82,11 +95,20 @@ const avatarError = ref('')
 const avatarNotice = ref('')
 const avatarLoadFailed = ref(false)
 const csrfToken = ref('')
+// 在此设备上记住这份资料 (1.4.0): what the browser keeps ({ profile, venue, csrf_token }), and what
+// the sign-in's lookup said of a QQ without an account: whether it can be kept, and its card.
+const kept = ref(null)
+const lookupCanRemember = ref(false)
+const lookupProfile = ref(null)
+const forgetVisible = ref(false)
+const bindingGuideVisible = ref(false)
 
 // The page shown: binding, its check-in, the sign-in, or the account and its pages.
 const page = computed(() => {
   if (props.bindingToken && !bindingCompleted.value) return 'binding'
   if (bindingCheckIn.value) return 'checkIn'
+  // A kept profile has its page and the page of its notices; nothing else can be changed.
+  if (!account.value && kept.value) return props.section === 'notifications' ? 'keptNotifications' : 'kept'
   if (!account.value) return 'login'
   return SECTIONS.includes(props.section) ? props.section : 'home'
 })
@@ -112,6 +134,10 @@ function createProfileDraft(profile) {
     qq_visibility: profile.qq_visibility || 'PUBLIC_WEBSITE',
     ...notificationSettings(profile),
     terminal_editing_allowed: profile.terminal_editing_allowed === true,
+    // 终端操作前扫码认证 (1.4.0): only where the server keeps it, on unless switched off.
+    ...('terminal_operation_allowed' in profile
+      ? { terminal_operation_allowed: profile.terminal_operation_allowed !== false }
+      : {}),
     visited_venues_public: profile.visited_venues_public !== false
   }
 }
@@ -134,6 +160,19 @@ function setAccount(nextAccount) {
   avatarLoadFailed.value = false
   resetDrafts()
   emit('session', nextAccount)
+}
+
+function setKept(nextKept) {
+  kept.value = nextKept
+  avatarLoadFailed.value = false
+  emit('kept', nextKept)
+}
+
+// What the browser keeps, once nobody is signed in; a memory that ended is the host's to tell.
+async function loadKept() {
+  const result = await readKeptProfile()
+  if (result?.kept) setKept(result.kept)
+  else if (!result?.unavailable && !result?.failed) setKept(null)
 }
 
 function clearAccountSession() {
@@ -184,6 +223,9 @@ async function load() {
       const response = await accountRequest(`/bindings/${encodeURIComponent(props.bindingToken)}`)
       binding.value = response
       qq.value = response.profile?.qq_number || ''
+      // A browser that keeps another profile is told which one gives way.
+      const result = await readKeptProfile()
+      kept.value = result?.kept || null
       return
     }
     const response = await accountRequest()
@@ -194,6 +236,8 @@ async function load() {
   } catch (loadError) {
     if (!props.bindingToken && loadError.code === 'ACCOUNT_LOGIN_REQUIRED') {
       setAccount(null)
+      if (props.loginQq) qq.value = props.loginQq
+      await loadKept()
     } else {
       error.value = loadError.message
     }
@@ -212,6 +256,7 @@ async function login() {
       body: JSON.stringify({ qq: qq.value.trim(), password: password.value })
     })
     csrfToken.value = response.csrf_token || ''
+    if (kept.value) setKept(null)
     setAccount(response.account)
     password.value = ''
     await loadQueueState()
@@ -242,6 +287,9 @@ async function lookupLoginAccount() {
       password.value = ''
     } else {
       lookupState.value = ['PROFILE', 'NONE'].includes(response.state) ? response.state : null
+      // An older server says neither: the page then only tells how to bind.
+      lookupCanRemember.value = lookupState.value === 'PROFILE' && response.can_remember === true
+      lookupProfile.value = response.profile || null
       loginStep.value = 'UNBOUND'
     }
   } catch (lookupError) {
@@ -249,6 +297,48 @@ async function lookupLoginAccount() {
   } finally {
     submitting.value = false
   }
+}
+
+// 在此设备上记住这份资料: back to the queue, whose 我的排队 now follows this profile (W1).
+async function remember() {
+  if (submitting.value || !lookupCanRemember.value) return
+  submitting.value = true
+  error.value = ''
+  try {
+    const response = await rememberProfile(qq.value.trim())
+    setKept(response)
+    loginStep.value = 'QQ'
+    emit('close')
+  } catch (rememberError) {
+    error.value = rememberError.message
+  } finally {
+    submitting.value = false
+  }
+}
+
+// 取消记住 (A6): the page becomes the sign-in, as after 退出登录.
+async function forget() {
+  if (submitting.value) return
+  submitting.value = true
+  error.value = ''
+  try {
+    await forgetKeptProfile(kept.value?.csrf_token || '')
+    forgetVisible.value = false
+    qq.value = ''
+    loginStep.value = 'QQ'
+    setKept(null)
+    emit('queue-state', null)
+  } catch (forgetError) {
+    forgetVisible.value = false
+    error.value = forgetError.message
+  } finally {
+    submitting.value = false
+  }
+}
+
+function scanBindingCode() {
+  bindingGuideVisible.value = false
+  openPage('scan')
 }
 
 function resetLoginStep() {
@@ -279,6 +369,8 @@ async function completeBinding() {
       { method: 'POST', body: JSON.stringify({ password: password.value }) }
     )
     csrfToken.value = response.csrf_token || ''
+    // The browser is signed in now: what it kept gave way to the account.
+    if (kept.value) setKept(null)
     setAccount(response.account)
     bindingCompleted.value = true
     password.value = ''
@@ -466,7 +558,7 @@ function hasUnsavedForm() {
 function goBack() {
   if (avatarSubmitting.value) return
   if (hasUnsavedForm() && !window.confirm(UNSAVED_LEAVE_CONFIRMATION)) return
-  if (SECTIONS.includes(page.value)) {
+  if (SECTIONS.includes(page.value) || page.value === 'keptNotifications') {
     leavePage('account')
     return
   }
@@ -488,17 +580,38 @@ const notificationsSummary = computed(() => (
   account.value?.profile?.notification_enabled === false ? '已关闭' : '已开启'
 ))
 
-const accountSubtitle = computed(() => {
-  const profile = account.value?.profile
+function profileSubtitle(profile) {
   if (!profile) return ''
   return `玩家编号 ${profile.public_player_id || '等待分配'}·QQ ${profile.qq_number}`
+}
+
+const accountSubtitle = computed(() => profileSubtitle(account.value?.profile))
+
+// The kept profile's notices, shown and not changed (principle 2).
+const keptSettings = computed(() => notificationSettings(kept.value?.profile))
+const keptNotificationsSummary = computed(() => (
+  kept.value?.profile?.notification_enabled === false ? '已关闭' : '已开启'
+))
+
+// W1 offers to keep the profile of a QQ without an account.
+const keepOffered = computed(() => lookupState.value === 'PROFILE' && lookupCanRemember.value)
+
+// The binding of a profile other than the kept one ends what the browser keeps.
+const bindingReplacesKept = computed(() => {
+  const keptProfile = kept.value?.profile
+  const bound = binding.value?.profile
+  if (!keptProfile || !bound) return ''
+  const same = keptProfile.public_player_id && bound.public_player_id
+    ? keptProfile.public_player_id === bound.public_player_id
+    : keptProfile.qq_number === bound.qq_number
+  return same ? '' : keptBindingOtherProfileNote(keptProfile.nickname)
 })
 
 const unboundNote = computed(() => {
   if (lookupState.value === 'PROFILE') {
     return {
       title: '这个 QQ 仅绑定了本地玩家资料',
-      text: '请在现场终端的玩家资料库中打开这份资料，选择“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。'
+      text: '请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。'
     }
   }
   if (lookupState.value === 'NONE') {
@@ -509,7 +622,7 @@ const unboundNote = computed(() => {
   }
   return {
     title: '这个 QQ 尚未绑定玩家账户',
-    text: '请先在现场终端打开对应的玩家资料，选择“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。'
+    text: '请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。'
   }
 })
 
@@ -558,6 +671,7 @@ onMounted(() => {
           <p class="q-intro account-intro-after-card">
             请核对这是本人的现场玩家资料。设置密码后，这份资料将绑定玩家账户；之后使用 QQ 和密码登录。{{ binding.check_in ? '绑定后自动完成现场签到。' : '' }}
           </p>
+          <p v-if="bindingReplacesKept" class="q-hint">{{ bindingReplacesKept }}</p>
           <label class="q-label" for="account-binding-password">设置密码</label>
           <input id="account-binding-password" v-model="password" class="q-input" type="password" autocomplete="new-password"
             minlength="8" maxlength="128" placeholder="至少 8 个字符" required />
@@ -628,11 +742,36 @@ onMounted(() => {
           <p class="q-label">登录 QQ</p>
           <div class="q-qq-row">
             <b>{{ qq }}</b>
-            <button type="button" class="q-text-btn account-change-qq" @click="resetLoginStep">更换 QQ</button>
+            <button type="button" class="q-text-btn account-change-qq" :disabled="submitting" @click="resetLoginStep">更换 QQ</button>
           </div>
-          <div class="q-status t-warn account-unbound">
+          <!-- W1: a profile without an account can be kept in this browser (1.4.0). -->
+          <template v-if="keepOffered">
+            <div class="q-status t-warn account-unbound">
+              <b class="q-status-title">{{ KEEP_NOTE_TITLE }}</b>
+              <span>{{ KEEP_NOTE_TEXT }}</span>
+            </div>
+            <div v-if="lookupProfile" class="account-player-card account-keep-card">
+              <div class="account-player-top">
+                <span class="q-avatar" :style="{ width: '44px', height: '44px', fontSize: '18px' }">
+                  <img v-if="lookupProfile.avatar_url && !avatarLoadFailed" :src="lookupProfile.avatar_url" alt=""
+                    @error="avatarLoadFailed = true" />
+                  <template v-else>{{ avatarInitial(lookupProfile) }}</template>
+                </span>
+                <span>
+                  <b>{{ lookupProfile.nickname }}</b>
+                  <small>玩家编号 {{ lookupProfile.public_player_id || '等待分配' }}</small>
+                </span>
+              </div>
+            </div>
+            <p v-if="markedSelfName" class="q-hint account-keep-mark">{{ KEEP_REPLACES_MARK }}</p>
+            <div class="q-fixed"><div class="q-button-stack account-keep-actions">
+              <button class="q-primary" type="button" :disabled="submitting" @click="remember">{{ KEEP_ACTION }}</button>
+              <button class="q-secondary" type="button" :disabled="submitting" @click="openPage('scan')">{{ KEEP_SCAN_ACTION }}</button>
+            </div></div>
+          </template>
+          <div v-else class="q-status t-warn account-unbound">
             <b class="q-status-title">{{ unboundNote.title }}</b>
-            <span>{{ unboundNote.text }}</span>
+            <span><MoreIconText :text="unboundNote.text" /></span>
           </div>
         </template>
         <div v-if="!loading && error && !['QQ', 'PASSWORD'].includes(loginStep)" class="q-hint account-error" role="alert">{{ error }}</div>
@@ -680,6 +819,44 @@ onMounted(() => {
         <button class="q-secondary" type="button" :disabled="submitting || avatarSubmitting" @click="logout">
           {{ submitting ? '正在退出' : '退出登录' }}
         </button>
+      </template>
+
+      <!-- W3: the profile this browser keeps (1.4.0), with nothing to edit. -->
+      <template v-else-if="page === 'kept'">
+        <div class="q-acc-head">
+          <span class="q-avatar" :style="{ width: '64px', height: '64px', fontSize: '26px' }">
+            <img v-if="kept.profile.avatar_url && !avatarLoadFailed" :src="kept.profile.avatar_url" alt=""
+              @error="avatarLoadFailed = true" />
+            <template v-else>{{ avatarInitial(kept.profile) }}</template>
+          </span>
+          <h2>{{ kept.profile.nickname }}</h2>
+          <p>{{ profileSubtitle(kept.profile) }}</p>
+          <p>{{ KEPT_ACCOUNT_LINE }}</p>
+        </div>
+        <p class="q-hint account-kept-note">{{ KEPT_PROFILE_NOTE }}</p>
+        <div class="q-list">
+          <button class="q-li" type="button" @click="openSection('notifications')">
+            <span class="q-li-main"><b>排队通知</b></span>
+            <span class="q-value">{{ keptNotificationsSummary }}</span>
+            <ChevronRight class="account-chev" :size="16" aria-hidden="true" />
+          </button>
+          <button class="q-li" type="button" @click="bindingGuideVisible = true">
+            <span class="q-li-main"><b>{{ BIND_ACCOUNT }}</b></span>
+            <ChevronRight class="account-chev" :size="16" aria-hidden="true" />
+          </button>
+        </div>
+        <p v-if="error" class="q-hint account-error" role="alert">{{ error }}</p>
+        <button class="q-secondary account-forget" type="button" :disabled="submitting" @click="forgetVisible = true">{{ FORGET_KEPT }}</button>
+      </template>
+
+      <!-- 排队通知 of a kept profile: shown, not changed; this browser's push can be turned on. -->
+      <template v-else-if="page === 'keptNotifications'">
+        <h1 class="q-page-title">排队通知</h1>
+        <div class="account-notification-settings">
+          <MobileProfileSettings :settings="keptSettings" :show-visibility="false" :show-heading="false" read-only />
+        </div>
+        <p class="q-hint">{{ KEPT_NOTIFICATIONS_NOTE }}</p>
+        <slot name="push" :kept="true" />
       </template>
 
       <!-- 资料设置 -->
@@ -734,7 +911,7 @@ onMounted(() => {
         </div>
         <!-- 这台设备: the switch of web push on this device (pwa.js), given by the host once push
              works; nothing is shown before (docs/mockups/web-account-2026-12.html). -->
-        <slot name="push" />
+        <slot name="push" :kept="false" />
         <p v-if="profileError" class="q-hint account-error" role="alert">{{ profileError }}</p>
         <p v-if="profileNotice" class="q-hint account-notice" role="status">{{ profileNotice }}</p>
         <div class="q-fixed"><div>
@@ -757,6 +934,12 @@ onMounted(() => {
             @click="profileDraft.terminal_editing_allowed = !profileDraft.terminal_editing_allowed">
             <span class="q-li-main"><b>允许现场终端编辑资料</b><span>关闭后，终端只能查看资料；QQ 始终只能在网页修改。</span></span>
             <span class="q-switch" :class="{ 'is-on': profileDraft.terminal_editing_allowed }" aria-hidden="true"></span>
+          </button>
+          <button v-if="profileDraft.terminal_operation_allowed !== undefined" class="q-li account-switch-row" type="button" role="switch"
+            :aria-checked="profileDraft.terminal_operation_allowed ? 'true' : 'false'"
+            @click="profileDraft.terminal_operation_allowed = !profileDraft.terminal_operation_allowed">
+            <span class="q-li-main"><b>允许现场终端操作登记</b><span>关闭后，在终端上更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证。</span></span>
+            <span class="q-switch" :class="{ 'is-on': profileDraft.terminal_operation_allowed }" aria-hidden="true"></span>
           </button>
         </div>
         <p v-if="profileError" class="q-hint account-error" role="alert">{{ profileError }}</p>
@@ -789,6 +972,19 @@ onMounted(() => {
       <!-- The account could not be read. -->
       <div v-else-if="error" class="q-status t-warn" role="alert"><b class="q-status-title">暂时无法读取账户信息</b><span>{{ error }}</span></div>
     </div>
+
+    <KeptBindingGuide v-if="bindingGuideVisible && kept" :nickname="kept.profile.nickname"
+      @scan="scanBindingCode" @close="bindingGuideVisible = false" />
+
+    <!-- A6 取消记住这份玩家资料？ -->
+    <div v-if="forgetVisible && kept" class="q-dim" @click.self="forgetVisible = false">
+      <section class="q-dialog" role="alertdialog" aria-modal="true" :aria-label="FORGET_KEPT_TITLE">
+        <h2 class="q-dialog-title">{{ FORGET_KEPT_TITLE }}</h2>
+        <p>{{ forgetKeptText(kept.profile.nickname) }}</p>
+        <button class="q-danger" type="button" :disabled="submitting" @click="forget">{{ FORGET_KEPT }}</button>
+        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="forgetVisible = false">返回</button></div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -814,6 +1010,14 @@ p.q-label { margin-bottom: 6px; }
 .account-change-qq { min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 500; }
 .account-forgot { display: block; margin-top: 10px; min-height: 32px; font-weight: 500; }
 .account-unbound { margin-top: 12px; }
+/* W1: the kept profile's card has only its top row. */
+.account-keep-card { margin-top: 12px; padding-bottom: 12px; }
+.account-keep-card .account-player-top { padding-bottom: 0; border-bottom: 0; }
+.account-keep-mark { margin-top: 10px; }
+.account-keep-actions { margin-top: 0; }
+/* W3. */
+.account-kept-note { margin: 0 2px 12px; }
+.account-forget { margin-top: 16px; }
 /* 绑定玩家账户: the profile as the player card of 加入排队. */
 .account-player-card { margin-top: 4px; padding: 12px 14px 4px; border-radius: 16px; background: var(--q-card); box-shadow: inset 0 0 0 1px var(--q-sep); }
 .account-player-top { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--q-line); }

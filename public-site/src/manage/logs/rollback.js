@@ -96,6 +96,28 @@ export function logEntryRollbackable(entry, rollback, currentQueueId) {
 }
 
 /**
+ * The entry a rollback from [entry] goes back to: the entry itself, or for an entry another one
+ * caused (an outcome under its main entry, the visual log) that main entry, on which the terminal
+ * keeps the state of the operation and its outcomes (docs/plans/log-visualisation-2026-12.md, 二.8).
+ */
+export function rollbackPointOf(entry) {
+  return entry.parentEventId && entry.parentEventId !== entry.eventId ? { ...entry, eventId: entry.parentEventId } : entry
+}
+
+/**
+ * Why [entry], which cannot be rolled back to (logEntryRollbackable), cannot (M3 of the visual
+ * log; managementRollbackBlockedSentence): REGISTRATION_CLOSED while registration is not open
+ * (closing clears the saved states); NOT_SAVED for an entry of this opening the terminal kept no
+ * state of (已开始新的队列, past the 500 it keeps, or from before an update); BEFORE_OPENING for
+ * one of an earlier opening, as every opening starts a new queue id (or one the server does not say).
+ */
+export function rollbackBlockKind(entry, overview) {
+  if (overview && overview.registrationOpen === false) return 'REGISTRATION_CLOSED'
+  const currentQueueId = overview?.queueId ?? null
+  return entry.queueId && currentQueueId && entry.queueId === currentQueueId ? 'NOT_SAVED' : 'BEFORE_OPENING'
+}
+
+/**
  * How many operations of the same queue came after the entry at [index] of [logs] (newest first):
  * the public entries above it (managementOperationsAfter). Null where the list cannot tell
  * ([complete] false: filtered by source, or a day other than today), and where the list shows none
@@ -140,8 +162,12 @@ export function refreshedLogs(current, currentNext, page) {
   if (!fresh.length || page.nextCursor == null) return { logs: fresh, nextCursor: page.nextCursor }
   const cursors = new Set(fresh.map((entry) => entry.cursor))
   if (!current.some((entry) => cursors.has(entry.cursor))) return { logs: fresh, nextCursor: page.nextCursor }
-  const lowest = Math.min(...fresh.map((entry) => entry.cursor))
-  const older = current.filter((entry) => entry.cursor < lowest)
+  // Below the page by the list's own order (the server's: by when each entry happened, since
+  // 1.4.0), not by cursor: an entry that reached the server late has a higher cursor than the
+  // entries around it, and a cursor test dropped it from the list on every refresh.
+  let lastHeld = -1
+  current.forEach((entry, index) => { if (cursors.has(entry.cursor)) lastHeld = index })
+  const older = current.slice(lastHeld + 1).filter((entry) => !cursors.has(entry.cursor))
   return older.length ? { logs: [...fresh, ...older], nextCursor: currentNext } : { logs: fresh, nextCursor: page.nextCursor }
 }
 

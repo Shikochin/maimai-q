@@ -98,23 +98,36 @@ html.dark .q-app, html.dark .q-tokens {
 .q-shell { max-width: 640px; margin: 0 auto; padding-top: env(safe-area-inset-top); }
 .q-wide .q-shell { max-width: 1120px; }
 
-/* ---------------------------------------------------------------- top bar (two rows) */
+/* ---------------------------------------------------------------- top bar */
 .q-top { padding: 14px 16px 12px; }
+/* 下拉刷新 (QueuePullRefresh.vue): a space above the page that follows the finger, with a spinner
+   once letting go would read again, and while it reads. */
+.q-pull { display: flex; justify-content: center; align-items: center; overflow: hidden; transition: height .2s; }
+.q-pull.is-moving { transition: none; }
+.q-pull-spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--q-soft); border-top-color: var(--q-blue); animation: q-spin .9s linear infinite; }
 .q-top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .q-top h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
-.q-top-second { margin-top: 8px; }
-.q-top-second p { margin: 0; font-size: 13px; color: var(--q-muted); }
 .q-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 600; overflow: hidden; background: var(--q-blue); }
 .q-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .q-account-btn { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
 .q-login-btn { flex: none; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--q-card); box-shadow: inset 0 0 0 1px var(--q-sep); color: var(--q-blue); font-size: 14px; font-weight: 600; }
-/* 扫码 beside 登录 (docs/mockups/web-scan-2026-12.html): the same white button, the icon first. */
 .q-top-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-.q-scan-btn { display: flex; align-items: center; gap: 4px; padding: 0 14px 0 12px; }
-.q-btn-group { flex: none; display: flex; height: 44px; border-radius: 12px; overflow: hidden; }
-.q-btn-group .q-g-main { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 10px; background: var(--q-blue); color: #fff; font-size: 15px; font-weight: 600; }
-.q-btn-group .q-g-main.is-off { background: var(--q-dis); color: var(--q-tert); }
-.q-btn-group .q-g-more { width: 44px; display: flex; align-items: center; justify-content: center; background: var(--q-soft); color: var(--q-blue); box-shadow: inset 1px 0 0 var(--q-card); }
+/* 首页的操作入口 (docs/mockups/web-home-actions-2026-12.html, 2026-12-15): 信息 i for 机厅与系统 at
+   the top right, one big 扫码 button with a sentence under it, then 加入排队 (the online
+   registration's green) and 操作日志 side by side in fixed places. */
+.q-info-btn { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--q-soft); color: var(--q-blue); }
+.q-info-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.q-info-btn .q-info-dot { fill: currentColor; }
+.q-top-count { margin: 2px 0 0; font-size: 13px; color: var(--q-muted); }
+.q-main-act { margin-top: 12px; }
+/* The icon 8 from the words (maintainer 2026-12-15: “扫码icon间距略大一点点”). */
+.q-main-btn { width: 100%; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--q-blue); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap; }
+.q-main-act p { margin: 6px 2px 0; font-size: 12px; line-height: 1.5; color: var(--q-muted); }
+.q-sub-acts { display: flex; gap: 8px; margin-top: 10px; }
+.q-sub-acts > button { flex: 1 1 0; min-width: 0; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.q-join-btn { background: var(--q-online-bg); color: var(--q-online); box-shadow: inset 0 0 0 1px var(--q-online-line); }
+.q-join-btn.is-off { background: var(--q-dis); color: var(--q-tert); box-shadow: none; }
+.q-log-btn { background: var(--q-soft); color: var(--q-blue); }
 
 /* ---------------------------------------------------------------- notices and results */
 .q-notice { margin: 0 12px 10px; border-radius: 12px; padding: 10px 12px 10px 14px; display: flex; align-items: center; gap: 12px; }
@@ -144,6 +157,7 @@ html.dark .q-app, html.dark .q-tokens {
 .q-my { display: block; width: calc(100% - 24px); margin: 0 12px 12px; border-radius: 14px; padding: 10px 12px 10px 14px; text-align: left; }
 .q-my-main { display: flex; align-items: center; gap: 10px; }
 .q-my-left { flex: none; max-width: 46%; min-width: 0; }
+.q-my-left:only-child { flex: 1; max-width: none; }
 .q-my-label { display: block; font-size: 11px; font-weight: 500; }
 .q-my-name { display: block; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .q-my-outcome { display: block; font-size: 15px; font-weight: 600; margin-top: 4px; }
@@ -185,8 +199,9 @@ html.dark .q-app, html.dark .q-tokens {
 .q-groups button.is-on b { color: var(--q-text); }
 .q-machines { display: grid; gap: 12px; margin: 0 12px; }
 .q-wide .q-machines { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
-.q-machine { background: var(--q-card); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--q-line); padding: 12px 10px 10px; }
-.q-m-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 0 4px 8px; }
+/* 14 on every side (maintainer 2026-12-15: the edges looked a little crowded at 12/10/10). */
+.q-machine { background: var(--q-card); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--q-line); padding: 14px; }
+.q-m-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 0 4px 12px; }
 .q-m-title { display: flex; align-items: center; flex-wrap: wrap; font-size: 18px; line-height: 1.3; text-align: left; }
 .q-m-title .q-remark { color: var(--q-muted); font-weight: 400; margin-right: 1px; }
 .q-m-title b { font-weight: 600; margin-left: 1px; }
@@ -360,6 +375,8 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-reg-top.is-left .q-chips { justify-content: flex-start; }
 .q-reg-top .q-sub { margin: 0 0 8px; font-size: 13px; color: var(--q-muted); }
 .q-pencil { position: absolute; right: -6px; top: 0; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--q-blue); }
+/* A left-aligned heading (no avatar) keeps clear of the pencil and sits on its centre line. */
+.q-reg-top.is-left h2.has-pencil { padding-right: 40px; min-height: 44px; display: flex; align-items: center; margin-top: -4px; margin-bottom: 2px; }
 .q-log-link { display: flex; justify-content: flex-end; }
 .q-log-link button { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--q-blue); font-size: 13px; font-weight: 500; }
 .q-ops { display: flex; justify-content: center; padding: 8px 0 4px; }
@@ -390,11 +407,6 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-dialog .q-primary, .q-dialog .q-danger { margin-top: 6px; }
 .q-dialog .q-secondary.is-gap { margin-top: 8px; }
 .q-dialog-close { display: flex; justify-content: center; padding: 4px 0 2px; }
-.q-menu-dim { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .12); }
-.q-menu { position: fixed; right: 14px; z-index: 31; width: 248px; background: var(--q-card); border-radius: 14px; box-shadow: var(--q-shadow); padding: 6px 0; }
-.q-menu button { display: block; width: 100%; padding: 11px 16px; font-size: 15px; text-align: left; }
-.q-menu button + button { border-top: 1px solid var(--q-line); }
-.q-menu small { display: block; font-size: 12px; color: var(--q-muted); margin-top: 2px; }
 .q-pv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 6px; }
 .q-pv-box { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--q-sep); padding: 10px 12px; }
 .q-pv-box.is-on { background: var(--q-soft); box-shadow: inset 0 0 0 1px var(--q-blue-line); }
@@ -412,14 +424,77 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-chip-row::-webkit-scrollbar { display: none; }
 .q-fchip { flex: none; font-size: 13px; padding: 6px 12px; border-radius: 100px; background: var(--q-page); color: var(--q-text); white-space: nowrap; min-height: 32px; }
 .q-fchip.is-on { background: var(--q-soft); color: var(--q-blue); font-weight: 600; }
-.q-log { margin-top: 8px; }
-.q-le { padding: 10px 0; border-bottom: 1px solid var(--q-line); }
-.q-le p { margin: 0; }
-.q-le-meta { font-size: 12px; color: var(--q-muted); }
-.q-le-meta em { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--q-blue); background: var(--q-soft); border-radius: 6px; padding: 1px 6px; }
-.q-le-title b { font-size: 15px; font-weight: 600; }
-.q-le-tags { display: flex; gap: 6px; margin: 4px 0 2px; }
-.q-le-detail { font-size: 13px; color: var(--q-muted); }
+/* The visual 操作日志 (1.4.0; docs/plans/log-visualisation-2026-12.md, mockup frames W1 and W2 of
+   tmp/claude-work/ui-review/log-visualisation-2026-12.html). The parts are shared with the web
+   management console (QueueLogList, QueueLogRow, QueueLogTiles, QueueLogDiagram,
+   QueueLogEntryLayout); these are the website's sizes, the console's are in manage/manage.css. */
+.q-app .lv-day { margin: 16px 0 0; font-size: 12px; font-weight: 600; color: var(--q-muted); line-height: 17px; }
+.q-app .lv-row { display: flex; gap: 8px; width: 100%; padding: 10px 0; border-bottom: 1px solid var(--q-line); text-align: left; }
+.q-app .lv-time { width: 38px; flex: none; font-size: 12px; font-weight: 500; color: var(--q-tert); line-height: 21px; }
+.q-app .lv-icon { width: 20px; flex: none; height: 21px; display: flex; align-items: center; color: var(--q-text); }
+.q-app .lv-body { display: block; flex: 1; min-width: 0; }
+.q-app .lv-title { display: block; font-size: 15px; font-weight: 600; line-height: 21px; }
+.q-app .lv-sentence { display: block; margin-top: 2px; font-size: 13px; color: var(--q-muted); line-height: 19px; }
+.q-app .lv-meta { display: block; margin-top: 4px; font-size: 12px; color: var(--q-tert); line-height: 17px; }
+.q-app .lv-mine { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--q-blue); background: var(--q-soft); border-radius: 6px; padding: 1px 6px; }
+/* The chevron in the faint grey of the mockup (#c7c7cc; the radio ring's grey, also in dark). */
+.q-app .lv-go { flex: none; align-self: center; color: var(--q-radio); }
+/* Name tiles: the colours of the queue page (docs/ui-guide.md); a fixed pair in one tile. */
+.q-app .lv-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.q-app .lv-tile { display: inline-flex; padding: 3px 8px; border-radius: 6px; background: var(--q-page); color: var(--q-text); font-size: 13px; font-weight: 500; line-height: 17px; white-space: nowrap; }
+.q-app .lv-tile.is-play { background: var(--q-soft); color: var(--q-blue); }
+.q-app .lv-tile.is-online { background: var(--q-online-bg); color: var(--q-online); }
+.q-app .lv-tile.is-postponed { background: var(--q-absence-bg); color: var(--q-absence); }
+.q-app .lv-tile.is-noshow { background: var(--q-noshow-bg); color: var(--q-noshow); }
+.q-app .lv-tile.is-new { background: var(--q-card); box-shadow: inset 0 0 0 1.5px var(--q-success); }
+.q-app .lv-tile.is-removed { background: var(--q-red-soft); color: var(--q-red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.q-app .lv-tile.is-ended { background: var(--q-dis); color: var(--q-tert); }
+.q-app .lv-tile.is-self { box-shadow: inset 0 0 0 1.5px var(--q-blue); }
+.q-app .lv-divider { width: 1px; margin: 0 6px; background: currentColor; opacity: .25; }
+/* What the operation caused, one step in under a thin line. */
+.q-app .lv-sub { display: block; margin-top: 8px; padding-left: 9px; box-shadow: inset 2px 0 0 var(--q-line); }
+.q-app .lv-sub-title { display: block; font-size: 13px; font-weight: 600; color: var(--q-muted); line-height: 18px; }
+.q-app .lv-sub .lv-tiles { margin-top: 4px; }
+/* One entry opened (W2). */
+.q-app .q-dialog.lv-dialog { padding: 22px 20px 8px; }
+.q-app .lv-dialog-title { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 20px; font-weight: 600; line-height: 27px; }
+.q-app .lv-dialog-title .operation-icon { position: relative; top: 3px; }
+.q-app .lv-dialog .lv-dialog-meta { margin: 4px 0 0; font-size: 13px; color: var(--q-muted); line-height: 19px; }
+.q-app .lv-dialog .lv-dialog-sentence { margin: 8px 0 0; font-size: 14px; color: var(--q-muted); line-height: 21px; }
+.q-app .lv-label { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; font-size: 12px; font-weight: 600; color: var(--q-muted); line-height: 16px; }
+.q-app .lv-label::after { content: ""; flex: 1; height: 1px; background: var(--q-line); }
+.q-app .lv-wait { margin: 8px 0 0; font-size: 13px; color: var(--q-tert); line-height: 19px; }
+.q-app .lv-old { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--q-page); font-size: 12px; color: var(--q-tert); line-height: 17px; }
+.q-app .lv-dialog .q-dialog-close { margin-top: 6px; }
+/* 这项操作刚完成时: the queue page's positions a size smaller. */
+.q-app .lv-machine-name { margin: 10px 0 0; font-size: 15px; font-weight: 600; color: var(--q-text); line-height: 20px; }
+.q-app .lv-pos { display: flex; align-items: center; gap: 5px; min-height: 52px; margin-top: 6px; padding: 3px; border-radius: 12px; background: var(--q-position); box-shadow: inset 0 0 0 1px var(--q-sep); }
+.q-app .lv-pos.is-playing { background: var(--q-soft); box-shadow: inset 0 0 0 1px var(--q-blue-line); }
+.q-app .lv-pos.is-departed { padding: 2px; background: transparent; box-shadow: none; border: 1px dashed #b9b9be; }
+html.dark .q-app .lv-pos.is-departed { border-color: #636366; }
+.q-app .lv-pos-label { width: 88px; flex: none; padding-left: 7px; }
+.q-app .lv-pos-label b { display: block; font-size: 12px; font-weight: 600; color: var(--q-muted); line-height: 16px; white-space: nowrap; }
+.q-app .lv-pos.is-playing .lv-pos-label b { color: var(--q-blue); }
+.q-app .lv-pos-label span { display: block; margin-top: 1px; font-size: 11px; font-weight: 500; color: var(--q-blue); line-height: 15px; }
+.q-app .lv-pos-tiles { flex: 1; display: flex; gap: 5px; min-width: 0; }
+.q-app .lv-pos-empty { padding-left: 8px; font-size: 13px; color: var(--q-tert); line-height: 20px; }
+.q-app .lv-ptile { flex: 1; min-width: 0; max-width: 150px; padding: 5px 8px; border-radius: 10px; background: color-mix(in srgb, var(--q-card) 90%, transparent); }
+.q-app .lv-ptile b { display: block; font-size: 15px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+.q-app .lv-ptile span { display: block; margin-top: 1px; font-size: 12px; color: var(--q-muted); line-height: 16px; white-space: nowrap; }
+.q-app .lv-ptile.is-dim b { color: var(--q-muted); }
+.q-app .lv-ptile.is-dim span { color: var(--q-tert); }
+.q-app .lv-ptile.is-new { box-shadow: inset 0 0 0 1.5px var(--q-success); }
+.q-app .lv-ptile.is-postponed { background: var(--q-absence-bg); }
+.q-app .lv-ptile.is-postponed span { color: var(--q-absence); font-weight: 500; }
+.q-app .lv-ptile.is-online { background: var(--q-online-bg); }
+.q-app .lv-ptile.is-online span { color: var(--q-online); font-weight: 500; }
+.q-app .lv-ptile.is-noshow { background: var(--q-noshow-bg); }
+.q-app .lv-ptile.is-noshow span { color: var(--q-noshow); font-weight: 500; }
+.q-app .lv-ptile.is-ended { background: var(--q-dis); }
+.q-app .lv-ptile.is-ended b, .q-app .lv-ptile.is-ended span { color: var(--q-tert); }
+.q-app .lv-ptile.is-removed { background: var(--q-red-soft); }
+.q-app .lv-ptile.is-removed b { color: var(--q-red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.q-app .lv-ptile.is-removed span { color: var(--q-red); font-weight: 500; }
 
 /* ---------------------------------------------------------------- account */
 .q-acc-head { text-align: center; padding: 6px 0 16px; }
@@ -436,6 +511,10 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-rows .q-r-button { width: 100%; align-items: center; text-align: left; }
 .q-rows .q-r-button > b { flex: 1; min-width: 0; }
 .q-r-chev { flex: none; color: var(--q-tert); transition: transform .15s; }
+/* An action row (这台设备 on 机厅与系统): the action in the text colour, a sentence under it. */
+.q-rows .q-r-action { width: 100%; align-items: center; text-align: left; }
+.q-rows .q-r-action > span { flex: 1; min-width: 0; color: var(--q-text); font-size: 14px; font-weight: 500; }
+.q-rows .q-r-action small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--q-muted); }
 .q-r-chev.is-open { transform: rotate(180deg); }
 .q-r-more { padding: 2px 0 12px; border-bottom: 1px solid var(--q-line); font-size: 13px; }
 .q-r-line { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
@@ -457,7 +536,6 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-op-sub { margin-top: -4px; font-size: 12px; line-height: 1.35; color: var(--q-muted); }
 .q-op.is-off .q-op-sub { color: var(--q-tert); }
 /* 操作日志 carries its icon wherever it appears. */
-.q-menu-icon { display: flex; align-items: center; gap: 8px; }
 .q-hint.is-red { color: var(--q-red); }
 .q-input.is-error { box-shadow: inset 0 0 0 1px var(--q-red); }
 .q-gender { margin-left: 4px; font-size: 14px; }
@@ -483,15 +561,13 @@ html[data-page-move="back"]::view-transition-new(root) { animation-name: q-page-
 @keyframes q-page-up { from { transform: translateX(-30%); } }
 /* Dialogs, the 更多 menu and the floating 我的排队 come in; they leave at once. */
 .q-dim { animation: q-fade-in .18s ease-out; }
-.q-menu { animation: q-menu-in .16s cubic-bezier(.2, .8, .2, 1); transform-origin: top right; }
 .q-dim > .q-dialog { animation: q-dialog-in .24s cubic-bezier(.2, .8, .2, 1); }
 .q-float { animation: q-float-in .24s cubic-bezier(.2, .8, .2, 1); }
 @keyframes q-fade-in { from { opacity: 0; } }
 @keyframes q-dialog-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 @keyframes q-float-in { from { opacity: 0; transform: translateY(12px); } }
-@keyframes q-menu-in { from { opacity: 0; transform: scale(.94); } }
 @media (prefers-reduced-motion: reduce) {
-  .q-dim, .q-dim > .q-dialog, .q-menu, .q-float { animation: none; }
+  .q-dim, .q-dim > .q-dialog, .q-float { animation: none; }
   .q-switch::after { transition: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }

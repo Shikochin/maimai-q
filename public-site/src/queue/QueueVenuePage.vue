@@ -1,8 +1,10 @@
 <script setup>
-// 机厅与系统, a page of its own from 更多 (1.2.0 redraw, docs/mockups/web-account-2026-12.html):
-// the venue first, then one row for each part of the system; a row opens to show its lines,
-// its notice and what can be done (刷新页面, 下载安卓移动端).
-import { ArrowLeft, ChevronDown } from '@lucide/vue'
+// 机厅与系统, a page of its own (1.2.0 redraw, docs/mockups/web-account-2026-12.html): the venue
+// first, then one row for each part of the system; a row opens to show its lines, its notice and
+// what can be done (刷新页面, 下载安卓移动端). Opened from 信息 i on the home page since 1.4.0, which
+// also moved 添加到主屏幕 and 刷新页面 here from ⋮ 更多, under 这台设备
+// (docs/mockups/web-home-actions-2026-12.html).
+import { ArrowLeft, ChevronDown, ChevronRight } from '@lucide/vue'
 import { ref } from 'vue'
 
 defineProps({
@@ -16,10 +18,13 @@ defineProps({
   loading: { type: Boolean, default: false },
   error: { type: Boolean, default: false },
   hasVersions: { type: Boolean, default: false },
-  mobileDownloadUrl: { type: String, default: '' }
+  mobileDownloadUrl: { type: String, default: '' },
+  // 这台设备: 添加到主屏幕 where the browser offers it, 刷新页面 when opened from the home screen.
+  installOffered: { type: Boolean, default: false },
+  fromHomeScreen: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['back', 'reload-page', 'reload'])
+const emit = defineEmits(['back', 'reload-page', 'reload', 'install'])
 const openRow = ref('')
 
 function currentVersion(row) {
@@ -73,6 +78,20 @@ function toggle(row) {
       </div>
       <p class="q-hint">移动端安装包、QQ Bot 恢复等说明点按对应一行查看。</p>
       <button v-if="error" class="q-secondary" style="margin-top: 12px" type="button" :disabled="loading" @click="emit('reload')">重新获取</button>
+    </template>
+
+    <template v-if="installOffered || fromHomeScreen">
+      <p class="q-group-label">这台设备</p>
+      <div class="q-rows">
+        <button v-if="installOffered" class="q-r q-r-action" type="button" @click="emit('install')">
+          <span>添加到主屏幕<small>从主屏幕打开，断网时也能打开页面。</small></span>
+          <ChevronRight class="q-r-chev" :size="16" aria-hidden="true" />
+        </button>
+        <button v-if="fromHomeScreen" class="q-r q-r-action" type="button" @click="emit('reload-page')">
+          <span>刷新页面</span>
+          <ChevronRight class="q-r-chev" :size="16" aria-hidden="true" />
+        </button>
+      </div>
     </template>
   </div>
 </template>

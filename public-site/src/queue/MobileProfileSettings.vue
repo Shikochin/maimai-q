@@ -6,7 +6,9 @@ defineProps({
   settings: { type: Object, required: true },
   showVisibility: { type: Boolean, default: true },
   // The small heading 排队通知; a page of that title leaves it out (玩家账户 › 排队通知).
-  showHeading: { type: Boolean, default: true }
+  showHeading: { type: Boolean, default: true },
+  // Shown and not changed: a profile kept in this browser without an account (1.4.0).
+  readOnly: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['change'])
@@ -31,13 +33,13 @@ function update(key, value) {
   <p v-if="showHeading" class="q-label">排队通知</p>
   <div class="q-list profile-settings-switches">
     <button type="button" class="q-li" role="switch" :aria-checked="settings.notification_enabled ? 'true' : 'false'"
-      @click="update('notification_enabled', !settings.notification_enabled)">
+      :disabled="readOnly" @click="update('notification_enabled', !settings.notification_enabled)">
       <span class="q-li-main"><b>{{ NOTIFICATIONS_SWITCH_TITLE }}</b><span>{{ NOTIFICATIONS_OFF_LINE }}</span></span>
       <span class="q-switch" :class="{ 'is-on': settings.notification_enabled }" aria-hidden="true"></span>
     </button>
     <!-- The four kinds as tick boxes under the switch (web-account-2026-12.html). -->
     <button v-for="kind in NOTIFICATION_KINDS" :key="kind.field" type="button" class="q-li profile-settings-kind" role="checkbox"
-      :aria-checked="settings[kind.field] ? 'true' : 'false'" :disabled="!settings.notification_enabled"
+      :aria-checked="settings[kind.field] ? 'true' : 'false'" :disabled="readOnly || !settings.notification_enabled"
       @click="update(kind.field, !settings[kind.field])">
       <span class="q-box" :class="{ 'is-on': settings[kind.field] }" aria-hidden="true"><Check v-if="settings[kind.field]" :size="15" :stroke-width="3" /></span>
       <span class="q-li-main"><b>{{ kind.title }}</b><span>{{ kind.line }}</span></span>

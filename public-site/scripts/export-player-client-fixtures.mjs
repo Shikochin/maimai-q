@@ -391,6 +391,9 @@ for (const restarted of [false, true]) {
           add('actions.onlineCheckInLimitText', { restarted, tellsHowToCheckIn, rule, skippedTurns, signedIn },
             actions.onlineCheckInLimitText({ restarted, tellsHowToCheckIn, signedIn, rule: actions.normalizeOnlineCheckIn(rule), skippedTurns }))
         }
+        // A profile kept on this device (1.4.0).
+        add('actions.onlineCheckInLimitText', { restarted, tellsHowToCheckIn, rule, skippedTurns, signedIn: false, profileKept: true },
+          actions.onlineCheckInLimitText({ restarted, tellsHowToCheckIn, signedIn: false, profileKept: true, rule: actions.normalizeOnlineCheckIn(rule), skippedTurns }))
       }
     }
   }
@@ -400,7 +403,7 @@ for (const source of [null, { minutes: 45, skipped_turns: 1, scan: true }, { min
   add('actions.onlineCheckInTexts', { rule: source }, [
     actions.onlineCheckInNoticeTitle(rule), actions.onlineCheckInExpiryText(rule), actions.onlineCheckInExistingText(rule),
     actions.onlineCheckInHow(rule), actions.onlineCheckInHow(rule, false), actions.onlineCheckInForOtherText(rule),
-    actions.onlineCheckInStateText(0), actions.onlineCheckInStateText(1)
+    actions.onlineCheckInStateText(0), actions.onlineCheckInStateText(1), actions.onlineCheckInHow(rule, false, true)
   ])
 }
 for (const [operation, mode] of Object.entries(actions.QUEUE_ACTION_MODE_BY_OPERATION)) {
@@ -1145,9 +1148,66 @@ for (const [source, index] of [
 for (const source of [
   null,
   { cursor: '7', eventId: 'e', occurredAt: 5, machineId: 'B', machineStableId: 'C'.repeat(32), machineName: '  ', type: '', title: '', detail: null, operationSource: 'qq_bot', registration_ids: ['a', 1, null] },
-  { machine_name: '甲 · 乙', title: '机台 A · 游玩位置', detail: '甲 ·  乙', type: 'no_show_removed', registration_ids: 'a' }
+  { machine_name: '甲 · 乙', title: '机台 A · 游玩位置', detail: '甲 ·  乙', type: 'no_show_removed', registration_ids: 'a' },
+  // The visual log (1.4.0).
+  {
+    event_id: 'm', title: '本轮已结束', registration_ids: ['a', 'b'], operation: 'end_round', has_layout: true,
+    subjects: [
+      { registration_ids: ['a'], names: ['机台甲玩家'], outcome: 'ended' },
+      { registration_ids: ['b', 'c'], names: ['Rin', 'Mika · 二'], outcome: 'UNCHANGED' },
+      { registration_ids: ['d'], names: [], outcome: 'NEW' },
+      { registration_ids: ['e'], names: ['甲'], outcome: 'SOMETHING' },
+      'x'
+    ]
+  },
+  { eventId: 'c', parentEventId: ' m ', operation: 'not valid', subjects: 'none', hasLayout: 'yes' }
 ]) {
   pageCase('snapshot.normalizeLogEvent', { source }, () => snapshotModule.normalizeLogEvent(source))
+}
+for (const source of [
+  null,
+  { machines: [] },
+  {
+    machines: [
+      {
+        machine_id: 'A', name: '左侧 · 机台 A',
+        positions: [
+          { label: '游玩位置 A', playing: true, previous: '原 A1', tiles: [{ registration_id: 'b', name: '公开昵称', state: '单人游玩', tone: 'normal', involved: true }] },
+          { label: '位置 A1', previous: '  ', tiles: [{ registration_id: 'c', name: 'Rin', state: '固定组合', tone: 'ODD' }, { name: '' }] },
+          { label: '原游玩位置 A', departed: true, tiles: [{ registrationId: 'a', name: '机台甲玩家', state: '本轮已结束', tone: 'ENDED', involved: true }] },
+          { label: '', tiles: [] }
+        ]
+      },
+      { machine_id: 'B', name: '', positions: [] }
+    ]
+  }
+]) {
+  pageCase('snapshot.normalizeLogLayout', { source }, () => snapshotModule.normalizeLogLayout(source))
+}
+{
+  const nestEvents = [
+    { eventId: 'c1', parentEventId: 'm', title: '未到场记录已清除' },
+    { eventId: 'm', parentEventId: null, title: '本轮已结束' },
+    { eventId: 'x', parentEventId: 'gone', title: '登记已自动转至 右侧·机台 B' },
+    { eventId: 'self', parentEventId: 'self', title: '自身' }
+  ].map((event) => snapshotModule.normalizeLogEvent(event))
+  pageCase('snapshot.nestLogEvents', { events: nestEvents }, () => snapshotModule.nestLogEvents(nestEvents))
+  const olderOnMachine = snapshotModule.normalizeLogEvent({ registration_ids: ['a'], machine_id: 'A' })
+  for (const event of [...nestEvents, olderOnMachine, snapshotModule.normalizeLogEvent({ registration_ids: ['a'] }), snapshotModule.normalizeLogEvent({})]) {
+    pageCase('snapshot.logEntryDetailKind', { event }, () => snapshotModule.logEntryDetailKind(event))
+  }
+}
+for (const operation of [null, 'END_ROUND', 'ADVANCE_TO_POSITION', 'REGISTRATION_ADDED', 'OTHER', 'x']) {
+  pageCase('snapshot.logOperationIcon', { operation }, () => snapshotModule.logOperationIcon(operation))
+}
+// NOW is 2026-11-28 18:42 in Shanghai (a Saturday).
+for (const value of [
+  null, NOW, NOW - 18 * 3600000, NOW - 19 * 3600000, NOW - 43 * 3600000, NOW - 3 * 86400000,
+  Date.UTC(2025, 11, 31, 15, 59), Date.UTC(2025, 11, 31, 16, 0), NOW + 6 * 3600000
+]) {
+  pageCase('snapshot.logDayLabel', { value }, () => snapshotModule.logDayLabel(value, NOW))
+  pageCase('snapshot.logClockText', { value }, () => snapshotModule.logClockText(value))
+  pageCase('snapshot.logEntryTimeText', { value }, () => snapshotModule.logEntryTimeText(value, NOW))
 }
 for (const [reason, detail] of [
   [null, null], ['NOT_POWERED_ON', null], ['network_disconnected', ''], ['MAINTENANCE', '细节'],

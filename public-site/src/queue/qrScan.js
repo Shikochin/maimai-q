@@ -5,7 +5,8 @@
 //   ?account_binding=<token>                        绑定玩家账户
 //   ?player_profile_creation=<token>                创建玩家账户
 //   ?mobile_registration=<token>                    使用移动设备登记 of older terminals
-// Maintainer 2026-12-05 (“按推荐实现”): all four are opened, and only on this website's own
+//   ?operation_confirmation=<token>                 确认在现场终端操作 (1.4.0)
+// Maintainer 2026-12-05 (“按推荐实现”): all of them are opened, and only on this website's own
 // address; a code of another venue is named as such and not opened, anything else is unreadable.
 
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/
@@ -13,7 +14,7 @@ const TOKEN = /^[A-Za-z0-9_-]{32,128}$/
 const ON_SITE_CODE = /^\d{1,15}\.[A-Za-z0-9_-]{16}$/
 const MACHINE_ID = /^[A-Za-z0-9]{1,8}$/
 // When a link carries more than one, the first wins, as in the player app.
-const KINDS = ['mobile_registration', 'player_profile_creation', 'account_binding', 'on_site']
+const KINDS = ['mobile_registration', 'player_profile_creation', 'account_binding', 'on_site', 'operation_confirmation']
 
 // The terminal's link in [text]: { parameter, value, machine, origin }, or null.
 export function parseTerminalLink(text) {

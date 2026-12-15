@@ -122,12 +122,19 @@ export function onlineCheckInTurnNotice(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, ski
 
 // Where and how to check in, for a player who is not at the venue. [signedIn]: said to the player
 // in their own account, which the scan needs; otherwise to anybody.
-export function onlineCheckInHow(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, signedIn = true) {
+export function onlineCheckInHow(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, signedIn = true, profileKept = false) {
   if (!rule.scan) return '请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。'
+  if (profileKept) return KEPT_PROFILE_CHECK_IN
   return signedIn
     ? '请到现场扫描终端首页的二维码完成签到。'
     : '请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。'
 }
+
+// A profile kept on this device without an account (1.4.0): the scan check-in is for bound
+// profiles only (2026-11-30), so the terminal binds first and checks in after (plan 第八章 A3).
+export const KEPT_PROFILE_CHECK_IN_TITLE = '签到前需要绑定玩家账户'
+export const KEPT_PROFILE_CHECK_IN_STEPS = '请在现场终端点按这份登记并选择“扫码签到”，再用此设备扫描终端上的二维码，绑定后自动完成签到。'
+export const KEPT_PROFILE_CHECK_IN = `${KEPT_PROFILE_CHECK_IN_TITLE}。${KEPT_PROFILE_CHECK_IN_STEPS}`
 
 // 为他人创建线上登记: who checks the registration in.
 export function onlineCheckInForOtherText(rule = ONLINE_CHECK_IN_BEFORE_1_1_0) {
@@ -162,14 +169,15 @@ export function onlineCheckInLimitParts({
   tellsHowToCheckIn = false,
   signedIn = true,
   rule = ONLINE_CHECK_IN_BEFORE_1_1_0,
-  skippedTurns = 0
+  skippedTurns = 0,
+  profileKept = false
 } = {}) {
   return {
     before: restarted
       ? `这份登记的 ${rule.minutes} 分钟签到时限已重新开始计时。请在本次时限内完成现场签到，超过时限仍未签到的登记会自动移除。`
       : `请在创建线上登记后的 ${rule.minutes} 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。`,
     highlighted: onlineCheckInTurnNotice(rule, skippedTurns),
-    after: tellsHowToCheckIn ? onlineCheckInHow(rule, signedIn) : ''
+    after: tellsHowToCheckIn ? onlineCheckInHow(rule, signedIn, profileKept) : ''
   }
 }
 

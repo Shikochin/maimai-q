@@ -1,8 +1,11 @@
 <script setup>
+import { computed } from 'vue'
 // The icons of the key queue operations, chosen by the maintainer on 2026-11-28 (mockups
 // docs/mockups/operation-icons-mockup.html and operation-icons-final.html). The path
-// data is the same as the terminal's (app/src/main/java/com/abcccc/maimaiqueue/OperationIcons.kt),
-// so the two cannot differ; only the operations the website offers are here.
+// data is the same as the terminal's (android/ui-common/src/main/java/com/abcccc/maimaiqueue/
+// OperationIcons.kt), so the two cannot differ. Here are the operations the website offers and,
+// since the visual 操作日志 (1.4.0, docs/plans/log-visualisation-2026-12.md), every other one,
+// because each entry of the log carries the icon of its operation.
 //
 // Rules the maintainer set with them: only key operations have an icon (暂缓一次, 轮空一次, 暂时离开
 // and 移至队尾 stay text only), and an operation that has one shows it on every button and title
@@ -43,6 +46,33 @@ const ICONS = {
   'dissolve-pair': {
     paths: ['M14.6 9.4l1.4-1.4a3.3 3.3 0 0 1 4.7 4.7l-1.4 1.4M9.4 14.6L8 16a3.3 3.3 0 0 1-4.7-4.7l1.4-1.4M4 4l16 16']
   },
+  // 结束本轮: the return arrow (↵), drawn 1 lower than the mockup's, as everywhere (the maintainer,
+  // 2026-11-28: its weight is in the long line at the top right).
+  'end-round': { paths: ['M20.2 4.4 v12 H3.4 M8.7 11.1 l-5.3 5.3 l5.3 5.3'] },
+  // 进入游玩位置: start.
+  'enter-playing': {
+    paths: ['M7.5 4.8 v14.4 a1 1 0 0 0 1.5 0.86 l11.2 -7.2 a1 1 0 0 0 0 -1.72 L9 3.94 a1 1 0 0 0 -1.5 0.86 z']
+  },
+  // 移除登记: a person and a minus.
+  'remove-registration': {
+    circles: [[9, 8, 3.4]],
+    paths: ['M2.8 20 v-0.8 a5.2 5.2 0 0 1 5.2 -5.2 h2 a5.2 5.2 0 0 1 5.2 5.2 v0.8 M17 11 h5']
+  },
+  // 推进至此位置: skip to the next.
+  'advance-to-position': {
+    paths: ['M5.5 5.8 v12.4 a0.8 0.8 0 0 0 1.25 0.66 l8.6 -6.2 a0.8 0.8 0 0 0 0 -1.32 L6.75 5.14 A0.8 0.8 0 0 0 5.5 5.8 z M18.5 5 v14']
+  },
+  // 撤回至等待顺序: an arrow put back into the middle of the waiting order.
+  'return-to-waiting': { paths: ['M11 6 h10 M11 12 h10 M11 18 h10 M2.5 12 h5.5 M6 9.5 L8.5 12 L6 14.5'] },
+  // 补入至游玩位置: the same, put in at the top.
+  'move-into-playing': { paths: ['M11 6 h10 M11 12 h10 M11 18 h10 M2.5 6 h5.5 M6 3.5 L8.5 6 L6 8.5'] },
+  // 未到场: a person and a question mark.
+  'no-show': {
+    circles: [[9, 8, 3.4]],
+    paths: [
+      'M2.8 20 v-0.8 a5.2 5.2 0 0 1 5.2 -5.2 h2.4 M17.2 10.2 a2.4 2.4 0 1 1 3.3 2.2 c-0.7 0.3 -1.1 0.9 -1.1 1.6 v0.5 M19.4 18.3 v0.1'
+    ]
+  },
   // 扫码: four corners and a line, the player app's 扫码 tab (AppIcons.ScanTab; the website's
   // scan button since 2026-12-05, docs/mockups/web-scan-2026-12.html).
   scan: {
@@ -55,7 +85,8 @@ const props = defineProps({
   size: { type: Number, default: 18 }
 })
 
-const icon = ICONS[props.name]
+// Follows the name: a button may change its operation (扫码 → 扫码签到 on the home page).
+const icon = computed(() => ICONS[props.name])
 </script>
 
 <template>

@@ -2,6 +2,7 @@
 import { ArrowLeft, Check, RefreshCw, Smartphone, TriangleAlert, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import MobileProfileSettings from './MobileProfileSettings.vue'
+import MoreIconText from './MoreIconText.vue'
 import { notificationSettings } from './notificationKinds.js'
 
 const props = defineProps({
@@ -202,7 +203,7 @@ onBeforeUnmount(() => {})
           <input id="creation-password-again" v-model="draft.password_confirmation" class="q-input" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="再次输入账户密码" />
           <p class="q-hint">创建玩家账户后，QQ 号会显示在网页端的登记详情中，现场终端默认不能编辑这份玩家资料；之后可以登录账户更改这两项设置。</p>
           <MobileProfileSettings :settings="draft" :show-visibility="false" @change="updateSetting" />
-          <p v-if="errorDetail" class="q-hint is-red" role="alert">{{ errorDetail }}</p>
+          <p v-if="errorDetail" class="q-hint is-red" role="alert"><MoreIconText :text="errorDetail" /></p>
           <div class="q-fixed"><div>
             <button class="q-primary" :class="{ 'is-off': !formValid }" type="submit" :disabled="submitting">确认创建并绑定</button>
           </div></div>
@@ -220,7 +221,7 @@ onBeforeUnmount(() => {})
         <template v-else>
           <div class="q-status t-warn">
             <b class="q-status-title">{{ step === 'SUBMIT_ERROR' ? '暂时无法确认创建结果' : '无法继续创建玩家账户' }}</b>
-            <span>{{ step === 'SUBMIT_ERROR' ? resultDetail : errorDetail }}</span>
+            <span><MoreIconText :text="step === 'SUBMIT_ERROR' ? resultDetail : errorDetail" /></span>
           </div>
           <div class="q-button-stack">
             <button class="q-primary" type="button" @click="initialize">重新打开</button>

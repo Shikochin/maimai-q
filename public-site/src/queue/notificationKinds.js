@@ -8,7 +8,7 @@ export const NOTIFICATION_KINDS = [
     title: '登记变动',
     line: '未到场、移除、转至其他机台、延后的结果，以及现场对这份登记的其他更改。'
   },
-  { field: 'notify_venue', title: '机台和登记排队', line: '所在机台停止、恢复使用，以及登记排队关闭。' }
+  { field: 'notify_venue', title: '机台和登记排队', line: '所在机台停止、恢复使用，登记排队关闭，以及现场终端离线。' }
 ]
 
 export const NOTIFICATIONS_LINE = '排队通知显示在移动端上；QQ Bot 恢复后，也会以私信发送。'

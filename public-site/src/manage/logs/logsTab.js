@@ -1,20 +1,22 @@
-// The helpers of 操作日志 (ManagementLogsTab.kt): the sources the list can be filtered by, an
-// entry's time and its source in words.
+// The helpers of 操作日志 (ManagementLogsTab.kt): the filters of the list, an entry's time and its
+// source in words.
 import { clock } from '../format.js'
+import { LOG_SOURCE_FILTER_DEFINITIONS, logGroupDefinitions, operationSourceLabel } from '../../queue/queueSnapshot.js'
 
-/** The sources, in the order of the website and the player app (logSourceDefinitions). */
-export const LOG_SOURCES = [
-  ['ALL', '全部来源'],
-  ['ON_SITE_TERMINAL', '现场终端'],
-  ['QQ_BOT', 'QQ Bot'],
-  ['SYSTEM_AUTOMATIC', '系统自动'],
-  ['MOBILE_APP', '移动端'],
-  ['WEBSITE_REMOTE', '网页端'],
-  ['MOBILE_DEVICE', '移动设备'],
-  ['MANAGEMENT_APP', '管理端'],
-  // management-additions-api 一: commands sent from the web management console.
-  ['MANAGEMENT_WEB', '网页端管理端']
-]
+/**
+ * 机台, 类别 and 来源 (docs/plans/log-categories-titles-2026-12.md 一, 1.4.0), each starting with
+ * 全部, as the app's (LogFilters.kt): [value, name, the line under it in the sheet].
+ */
+export const LOG_SOURCES = [['ALL', '全部', null], ...LOG_SOURCE_FILTER_DEFINITIONS.map((item) => [item.value, item.label, item.description])]
+export const LOG_GROUPS = [['ALL', '全部', null], ...logGroupDefinitions(true).map((item) => [item.value, item.label, item.description])]
+
+/**
+ * 机台: 全部 and the machines of the venue, by their internal id (log categories 六), so that a
+ * filter keeps its machine when the venue reorders or renames them; the server filters by it.
+ */
+export function logMachineChoices(machines) {
+  return [['ALL', '全部', null], ...(machines || []).map((machine) => [machine.stableId || machine.id, machine.name || `机台 ${machine.id}`, null])]
+}
 
 /** How many entries one reading brings, as the app's. */
 export const LOG_PAGE_SIZE = 50
@@ -28,8 +30,14 @@ export function logTime(millis, nowMillis = Date.now()) {
   return today ? clock(millis) : `${time.getMonth() + 1}/${time.getDate()} ${clock(millis)}`
 }
 
+/** The machine of an entry in words (左侧·机台 A), or '' where it has none. */
+export function logMachineWord(entry) {
+  return entry.machineName || (entry.machineId ? `机台 ${entry.machineId}` : '')
+}
+
+/** The source of an entry in words: one 管理端, 系统, 网页端或移动端 for a scan join before 1.4.0. */
 export function logSourceWord(value) {
-  const found = LOG_SOURCES.find(([key]) => key === value && value !== 'ALL')
-  if (found) return found[1]
-  return String(value || '').trim() ? value : '未知来源'
+  if (!String(value || '').trim()) return '未知来源'
+  const known = ['ON_SITE_TERMINAL', 'QQ_BOT', 'SYSTEM_AUTOMATIC', 'MOBILE_APP', 'WEBSITE_REMOTE', 'MOBILE_DEVICE', 'MANAGEMENT_APP', 'MANAGEMENT_WEB']
+  return known.includes(value) ? operationSourceLabel(value) : value
 }

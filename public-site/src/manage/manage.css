@@ -80,6 +80,14 @@ svg.m-icon { display: block; flex: none; }
 
 /* ---- full page (FullPage) ---- */
 .m-page { min-height: 100vh; min-height: 100dvh; background: var(--page); padding: env(safe-area-inset-top) 16px 24px; }
+/* 查看测试数据 (1.4.0): over every tab and page; it keeps clear of the notch, they need not. */
+.m-test-line {
+  position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: env(safe-area-inset-top) 4px 0 16px; background: var(--warnBg); color: var(--warn);
+}
+.m-test-line span { flex: 1; min-width: 0; padding: 8px 0; font-size: 11.18px; font-weight: 500; line-height: 18px; }
+.m-test-line button { flex: none; padding: 10px 12px; border-radius: 8px; font-size: 11.18px; font-weight: 600; color: var(--blue); }
+@media (max-width: 899px) { .m-app.is-testing :is(.m-tab-main, .m-page) { padding-top: 0; } }
 .m-page.has-bottom { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
 .m-back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin-left: -6px; padding-right: 8px; color: var(--blue); font-size: 12.9px; font-weight: 500; border-radius: 10px; }
 .m-page-step { font-size: 10.32px; color: var(--text3); line-height: 16px; margin-top: 2px; }
@@ -324,3 +332,64 @@ svg.m-icon { display: block; flex: none; }
 }
 .m-app.is-offline :is(.m-header-button, .m-bar-button) { background: var(--disabled); color: var(--text3); box-shadow: none; }
 .m-app.is-offline .m-switch { opacity: .45; }
+
+/* ---- 操作日志 drawn as the visual log (docs/plans/log-visualisation-2026-12.md; mockup frames M1–M3
+   of tmp/claude-work/ui-review/log-visualisation-2026-12.html, in the phone's sizes as the other
+   tabs): the shared parts of src/queue (QueueLogList, QueueLogRow, QueueLogTiles, QueueLogDiagram,
+   QueueLogEntryLayout); the website draws the same parts in its own sizes (queue/ui.css). ---- */
+.lv-day { margin: 14px 0 0 4px; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 16px; }
+.lv-group { margin-top: 8px; background: var(--card); border-radius: 16px; overflow: hidden; }
+.lv-row { position: relative; display: flex; gap: 6px; width: 100%; padding: 11px 10px 11px 12px; text-align: left; }
+.lv-row + .lv-row::before { content: ""; position: absolute; left: 68px; right: 0; top: 0; height: 1px; background: var(--hair); }
+.lv-time { width: 34px; flex: none; font-size: 9.46px; font-weight: 500; color: var(--text3); line-height: 17px; }
+.lv-icon { width: 18px; flex: none; height: 17px; display: flex; align-items: center; color: var(--text); }
+.lv-body { display: block; flex: 1; min-width: 0; }
+.lv-title { display: block; font-size: 12.04px; font-weight: 600; line-height: 17px; }
+.lv-sentence { display: block; margin-top: 3px; font-size: 10.32px; color: var(--text2); line-height: 15px; }
+.lv-meta { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 9.46px; color: var(--text3); line-height: 14px; }
+.lv-go { flex: none; align-self: center; color: var(--faint); }
+.lv-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.lv-tile { display: inline-flex; padding: 3px 7px; border-radius: 6px; background: var(--page); color: var(--text); font-size: 11.18px; font-weight: 500; line-height: 15px; white-space: nowrap; }
+.lv-tile.is-play { background: var(--soft); color: var(--blue); }
+.lv-tile.is-online { background: var(--onlineBg); color: var(--online); }
+.lv-tile.is-postponed { background: var(--absenceBg); color: var(--absence); }
+.lv-tile.is-noshow { background: var(--noshowBg); color: var(--noshow); }
+.lv-tile.is-new { background: #fff; box-shadow: inset 0 0 0 1.5px var(--success); }
+.lv-tile.is-removed { background: var(--redBg); color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lv-tile.is-ended { background: var(--disabled); color: var(--text3); }
+.lv-divider { width: 1px; margin: 0 6px; background: currentColor; opacity: .25; }
+.lv-sub { display: block; margin-top: 8px; padding-left: 9px; box-shadow: inset 2px 0 0 var(--hair); }
+.lv-sub-title { display: block; font-size: 11.18px; font-weight: 600; color: var(--text2); line-height: 16px; }
+.lv-sub .lv-tiles { margin-top: 4px; }
+/* An entry opened (M2, M3): 这项操作刚完成时 as a section label, the queue a size smaller. */
+.lv-label { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 16px; }
+.lv-label::after { content: ""; flex: 1; height: 1px; background: var(--sectionLine); }
+.lv-wait { margin: 8px 0 0; font-size: 10.32px; color: var(--text3); line-height: 16px; }
+.lv-old { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--page); font-size: 10.32px; color: var(--text3); line-height: 16px; }
+.lv-machine-name { margin: 10px 0 0; font-size: 12.9px; font-weight: 600; line-height: 18px; }
+.lv-pos { display: flex; align-items: center; gap: 5px; min-height: 46px; margin-top: 6px; padding: 3px; border-radius: 12px; background: var(--pos); box-shadow: inset 0 0 0 1px var(--sep); }
+.lv-pos.is-playing { background: var(--soft); box-shadow: inset 0 0 0 1px var(--playBorder); }
+.lv-pos.is-departed { padding: 2px; background: transparent; box-shadow: none; border: 1px dashed #b9b9be; }
+.lv-pos-label { width: 80px; flex: none; padding-left: 7px; }
+.lv-pos-label b { display: block; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 14px; white-space: nowrap; }
+.lv-pos.is-playing .lv-pos-label b { color: var(--blue); }
+.lv-pos-label span { display: block; margin-top: 1px; font-size: 9.46px; font-weight: 500; color: var(--blue); line-height: 13px; }
+.lv-pos-tiles { flex: 1; display: flex; gap: 5px; min-width: 0; }
+.lv-pos-empty { padding-left: 8px; font-size: 11.18px; color: var(--text3); line-height: 17px; }
+.lv-ptile { flex: 1; min-width: 0; max-width: 150px; padding: 5px 8px; border-radius: 10px; background: rgba(255, 255, 255, .9); }
+.lv-ptile b { display: block; font-size: 12.9px; font-weight: 500; line-height: 17px; white-space: nowrap; }
+.lv-ptile span { display: block; margin-top: 1px; font-size: 10.32px; color: var(--text2); line-height: 14px; white-space: nowrap; }
+.lv-ptile.is-dim b { color: var(--text2); }
+.lv-ptile.is-dim span { color: var(--text3); }
+.lv-ptile.is-new { box-shadow: inset 0 0 0 1.5px var(--success); }
+.lv-ptile.is-postponed { background: var(--absenceBg); }
+.lv-ptile.is-postponed span { color: var(--absence); font-weight: 500; }
+.lv-ptile.is-online { background: var(--onlineBg); }
+.lv-ptile.is-online span { color: var(--online); font-weight: 500; }
+.lv-ptile.is-noshow { background: var(--noshowBg); }
+.lv-ptile.is-noshow span { color: var(--noshow); font-weight: 500; }
+.lv-ptile.is-ended { background: var(--disabled); }
+.lv-ptile.is-ended b, .lv-ptile.is-ended span { color: var(--text3); }
+.lv-ptile.is-removed { background: var(--redBg); }
+.lv-ptile.is-removed b { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lv-ptile.is-removed span { color: var(--red); font-weight: 500; }

@@ -1,9 +1,12 @@
 <script setup>
-// 调整等待顺序 (ManagementReorderPage; mockup m_reorder): every waiting position of the machine as
-// a row with its new and its former name; the three lines on the right drag the whole position
-// (pointer events: mouse, pen and touch), so registrations of a position and fixed pairs stay
-// together. 确认调整等待顺序 sends REPLACE_WAITING_POSITIONS with the positions in the new order;
-// 还原 puts them back.
+// 调整等待顺序 (ManagementReorderPage; mockup m_reorder): two ways, chosen at the top. 整个位置:
+// every waiting position of the machine as a row with its new and its former name; the three
+// lines on the right drag the whole position (pointer events: mouse, pen and touch), so
+// registrations of a position and fixed pairs stay together; 确认调整等待顺序 sends
+// REPLACE_WAITING_POSITIONS. 单份登记 (1.4.0): every waiting registration as a row, numbered in the
+// waiting order; the two of a fixed pair are one row, since the terminal keeps them side by side;
+// 确认调整等待顺序 sends REPLACE_REGISTRATION_ORDER and the terminal groups the new order into
+// positions again. 还原 puts either back. The way cannot be changed while an adjustment waits.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BarButton from '../components/BarButton.vue'
 import FullPage from '../components/FullPage.vue'
@@ -23,8 +26,43 @@ const PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE = '已允许系统在两台�
 const overview = computed(() => state.overview)
 const machine = computed(() => overview.value?.machines.find((item) => item.id === props.page.machineId) || null)
 const positions = computed(() => (machine.value ? machine.value.waitingPositions.filter((position) => position.registrations.length) : []))
-// Starts again when the terminal's order changes underneath.
-const signature = computed(() => JSON.stringify(positions.value.map((position) => position.registrations.map((registration) => registration.registrationId))))
+const units = computed(() => reorderUnits(positions.value))
+const mode = ref('POSITIONS')
+const items = computed(() => (mode.value === 'POSITIONS' ? positions.value : units.value))
+// Starts again when the terminal's order changes underneath, or the way changes.
+const signature = computed(() => mode.value + JSON.stringify(positions.value.map((position) => position.registrations.map((registration) => registration.registrationId))))
+
+/** The waiting registrations in their order, a fixed pair as one unit (managementReorderUnits). */
+function reorderUnits(list) {
+  const result = []
+  for (const position of list) {
+    let previous = null
+    for (const registration of position.registrations) {
+      const pairId = registration.fixedPair ? registration.fixedPairId : null
+      const last = previous && previous.registrations[0]
+      if (previous && pairId && previous.registrations.length === 1 && last.fixedPair && last.fixedPairId === pairId) {
+        previous.registrations.push(registration)
+      } else {
+        previous = { registrations: [registration], formerPosition: position.index }
+        result.push(previous)
+      }
+    }
+  }
+  return result
+}
+
+/** The numbers in the waiting order the unit at [slot] takes: “3”, or “3、4” for a pair. */
+function unitLabel(slot) {
+  let first = 1
+  for (let index = 0; index < slot; index++) first += units.value[order.value[index]].registrations.length
+  const size = units.value[order.value[slot]].registrations.length
+  return Array.from({ length: size }, (_, index) => first + index).join('、')
+}
+
+function selectMode(value) {
+  if (value === mode.value || changed.value) return
+  mode.value = value
+}
 
 const order = ref([])
 const dragging = ref(null)
@@ -35,7 +73,7 @@ let lastY = 0
 
 function startOver() {
   stopFollowing()
-  order.value = positions.value.map((_, index) => index)
+  order.value = items.value.map((_, index) => index)
   dragging.value = null
   offset.value = 0
 }
@@ -46,7 +84,12 @@ const busy = computed(() => Boolean(machine.value) && isPending(machine.value.id
 const reason = computed(() => {
   if (!overview.value) return ''
   if (!overview.value.capabilities.queueReorder) return QUEUE_NO_EDIT_REASON
-  if (positions.value.length < 2) return '等待位置少于 2 个，不需要调整顺序。'
+  if (mode.value === 'POSITIONS' && positions.value.length < 2) return '等待位置少于 2 个，不需要调整顺序。'
+  if (mode.value === 'REGISTRATIONS' && units.value.length < 2) {
+    return machine.value.waitingPositions.reduce((sum, position) => sum + position.registrations.length, 0) >= 2
+      ? '等待中只有一组固定组合，不需要调整顺序。'
+      : '等待中的登记少于 2 份，不需要调整顺序。'
+  }
   return ''
 })
 const pairedNotice = computed(() => positions.value.some((position) =>
@@ -129,12 +172,23 @@ function restore() {
 function confirm() {
   if (!changed.value || reason.value || busy.value || !canOperate() || !machine.value) return
   queueAction(
-    {
-      action: 'REPLACE_WAITING_POSITIONS',
-      machine: machine.value,
-      desiredWaitingPositions: order.value.map((index) => positions.value[index].registrations.map((registration) => registration.registrationId)),
-      reason: '管理端调整等待位置顺序'
-    },
+    mode.value === 'POSITIONS'
+      ? {
+          action: 'REPLACE_WAITING_POSITIONS',
+          machine: machine.value,
+          desiredWaitingPositions: order.value.map((index) => positions.value[index].registrations.map((registration) => registration.registrationId)),
+          reason: '管理端调整等待位置顺序'
+        }
+      : {
+          // The playing registrations stay in front, as the terminal and the server require.
+          action: 'REPLACE_REGISTRATION_ORDER',
+          machine: machine.value,
+          desiredRegistrationOrder: [
+            ...machine.value.playing.map((registration) => registration.registrationId),
+            ...order.value.flatMap((index) => units.value[index].registrations.map((registration) => registration.registrationId))
+          ],
+          reason: '管理端调整登记顺序'
+        },
     '调整等待顺序',
     machine.value.name
   )
@@ -146,22 +200,37 @@ function confirm() {
   <FullPage v-if="!overview || !machine" title="调整等待顺序">
     <PageNote :text="overview ? '这台机台已不在当前配置中。' : '正在读取'" centred style="margin-top: 40px" />
   </FullPage>
-  <FullPage v-else title="调整等待顺序" :subtitle="`${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。`">
+  <FullPage v-else title="调整等待顺序" :subtitle="mode === 'POSITIONS'
+    ? `${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。`
+    : `${machine.name}。按住右侧的横线拖动单份登记；固定组合的两份登记一起移动。确认后，现场终端将按新的顺序重新分为等待位置。`">
+    <div class="q-ro-seg" role="radiogroup" aria-label="调整方式">
+      <button v-for="[value, label] in [['POSITIONS', '整个位置'], ['REGISTRATIONS', '单份登记']]" :key="value" type="button"
+        role="radio" :aria-checked="mode === value" :class="{ 'is-on': mode === value }"
+        :disabled="mode !== value && changed" @click="selectMode(value)">{{ label }}</button>
+    </div>
+    <PageNote v-if="changed" text="切换调整方式前，请先确认调整或点按“还原”。" style="margin-top: 8px" />
+    <div v-if="pairedNotice" class="q-ro-space"></div>
     <NoticeBox v-if="pairedNotice" :text="PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE" tone="info" />
     <div class="q-ro-space"></div>
     <div class="q-ro-list" :class="{ 'is-dragging': dragging !== null }">
-      <div v-for="(original, slot) in order" :key="original" :ref="(element) => { if (element) slots[original] = element }"
+      <div v-for="(original, slot) in order" :key="mode + original" :ref="(element) => { if (element) slots[original] = element }"
         class="q-ro-slot" :class="{ 'is-lifted': dragging === original }"
         :style="dragging === original ? { transform: `translateY(${offset}px)` } : null">
         <div class="q-ro-row" :class="{ 'is-lifted': dragging === original }">
-          <div class="q-ro-key">
+          <div v-if="mode === 'POSITIONS'" class="q-ro-key">
             <b :class="{ 'is-moved': slot !== original }">{{ positionNameOf(machine, positions[slot].index) }}</b>
             <span>原 {{ machine.id }}{{ positions[original].index }}</span>
           </div>
-          <div class="q-ro-names">
-            <span v-for="registration in positions[original].registrations" :key="registration.registrationId">{{ registration.displayId }}</span>
+          <div v-else class="q-ro-key">
+            <b :class="{ 'is-moved': slot !== original }">{{ unitLabel(slot) }}</b>
+            <span>原 {{ machine.id }}{{ units[original].formerPosition }}</span>
           </div>
-          <button type="button" class="q-ro-handle" :aria-label="`拖动${positionNameOf(machine, positions[slot].index)}`"
+          <div class="q-ro-names">
+            <span v-for="registration in items[original].registrations" :key="registration.registrationId">{{ registration.displayId }}</span>
+          </div>
+          <button type="button" class="q-ro-handle" :aria-label="mode === 'POSITIONS'
+            ? `拖动${positionNameOf(machine, positions[slot].index)}`
+            : `拖动${items[original].registrations.map((registration) => `“${registration.displayId}”`).join('、')}`"
             @pointerdown="onDown($event, original)" @keydown="onKey($event, original)">
             <Icon name="drag" :size="22" />
           </button>
@@ -180,6 +249,13 @@ function confirm() {
 
 <style scoped>
 .q-ro-space { height: 4px; }
+.q-ro-seg { margin-top: 12px; display: flex; width: 100%; border-radius: 14px; background: var(--disabled); padding: 3px; }
+.q-ro-seg button {
+  flex: 1 1 0; min-width: 0; border-radius: 11px; padding: 6px 4px; text-align: center;
+  font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); white-space: nowrap;
+}
+.q-ro-seg button.is-on { background: #fff; }
+.q-ro-seg button:disabled:not(.is-on) { color: var(--text3); cursor: default; }
 .q-ro-list.is-dragging { user-select: none; -webkit-user-select: none; }
 .q-ro-slot { position: relative; padding-top: 8px; }
 .q-ro-slot.is-lifted { z-index: 1; }

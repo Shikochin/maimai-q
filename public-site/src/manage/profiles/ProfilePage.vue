@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import Avatar from '../components/Avatar.vue'
+import PageNote from '../components/PageNote.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
 import SheetNotice from '../components/SheetNotice.vue'
@@ -16,6 +17,7 @@ import SwitchRow from '../components/SwitchRow.vue'
 import * as api from '../api.js'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
 import { canOperate, direct, isPending, joinDetail, open, state, track } from '../store.js'
+import { setProfileBlocked } from '../settings/playerQueueActions.js'
 import ProfileDetailRow from './ProfileDetailRow.vue'
 import ProfileFullPage from './ProfileFullPage.vue'
 import ProfileGonePage from './ProfileGonePage.vue'
@@ -38,7 +40,10 @@ const signOutUpdated = computed(() => capabilities.value.playerAccountSignOut ==
 const unbindUpdated = computed(() => capabilities.value.playerAccountUnbind === true)
 const mark = computed(() => (profile.value ? genderMark(profile.value.gender) : null))
 
-/** delete | signOut | unbind, or null. */
+// Devices that keep this unbound profile (1.4.0); the row is shown only while some do.
+const keptOn = computed(() => (profile.value && !profile.value.webAccountBound ? profile.value.memoryDeviceCount || 0 : 0))
+
+/** delete | signOut | unbind | forget, or null. */
 const sheet = ref(null)
 
 // What a switch was set to while the terminal is waited for and the data read again after it, so
@@ -47,16 +52,21 @@ const visitedRequested = ref(null)
 const editingRequested = ref(null)
 watch([() => profile.value?.id, () => profile.value?.visitedVenuesPublic], () => { visitedRequested.value = null })
 watch([() => profile.value?.id, () => profile.value?.terminalEditingAllowed], () => { editingRequested.value = null })
+// 允许操作现场队列 (玩家操作现场队列, 1.4.0): the same as 不允许操作的玩家 in 设置, done by the server.
+const queueActionsRequested = ref(null)
+watch([() => profile.value?.id, () => profile.value?.playerQueueActionsBlocked], () => { queueActionsRequested.value = null })
 // A refused change shows the profile's own value again; a done one is replaced by the read data
 // when it arrives (the watches above).
 watch(() => state.banner, (banner) => {
   if (banner?.kind === 'FAILURE') {
     visitedRequested.value = null
     editingRequested.value = null
+    queueActionsRequested.value = null
   }
 })
 const visitedShown = computed(() => visitedRequested.value ?? profile.value?.visitedVenuesPublic)
 const editingShown = computed(() => editingRequested.value ?? profile.value?.terminalEditingAllowed)
+const queueActionsShown = computed(() => queueActionsRequested.value ?? profile.value?.playerQueueActionsBlocked === false)
 
 const qqValue = computed(() => [profile.value.qqNumber ?? '未填写', qqVisibilityWord(profile.value.qqVisibility)].filter((part) => part !== null).join('·'))
 
@@ -72,6 +82,11 @@ function setVisited(value) {
 function setEditing(value) {
   editingRequested.value = value
   submitProfile(profile.value, { terminalEditingAllowed: value })
+}
+
+function setQueueActionsAllowed(value) {
+  queueActionsRequested.value = value
+  setProfileBlocked(profile.value, !value)
 }
 
 function showSheet(kind, allowed) {
@@ -102,6 +117,20 @@ function signOutEverywhere() {
     { operation: '在所有设备上退出登录', subject: current.nickname, success: '已在所有设备上退出登录。' },
     async () => {
       const count = await api.signOutEverywhere(current.id)
+      return joinDetail(current.nickname, count === null ? '' : `${count} 台设备`)
+    }
+  )
+}
+
+function forgetEverywhere() {
+  const current = profile.value
+  sheet.value = null
+  if (!current) return
+  // Done by the server alone: green at once.
+  direct(
+    { operation: '在所有设备上取消记住', subject: current.nickname, success: '已在所有设备上取消记住这份玩家资料。' },
+    async () => {
+      const count = await api.forgetProfileEverywhere(current.id)
       return joinDetail(current.nickname, count === null ? '' : `${count} 台设备`)
     }
   )
@@ -156,9 +185,21 @@ function unbind() {
         <ProfileDetailRow label="修改密码" :enabled="accountEditable" @click="openField(PROFILE_FIELD_PASSWORD)" />
         <ProfileDetailRow label="在所有设备上退出登录" :value="profile.accountSessionCount > 0 ? `${profile.accountSessionCount} 台设备` : ''" :enabled="accountEditable && signOutUpdated"
           :reason="accountEditable && !signOutUpdated ? TERMINAL_NOT_UPDATED : null" reason-title="暂不能在所有设备上退出登录" @click="showSheet('signOut', accountEditable && signOutUpdated)" />
+        <!-- Hidden where the server does not keep the list. -->
+        <SwitchRow v-if="profile.playerQueueActionsBlocked !== null" title="允许操作现场队列"
+          description="关闭后，这名玩家不能在移动端和网页端操作现场队列；本人的登记仍可以正常操作。"
+          :checked="queueActionsShown" :enabled="canOperate()" @change="setQueueActionsAllowed" />
         <ProfileDetailRow label="解除玩家账户绑定" danger :enabled="editable && unbindUpdated"
           :reason="editable && !unbindUpdated ? TERMINAL_NOT_UPDATED : null" reason-title="暂不能解除玩家账户绑定" @click="showSheet('unbind', editable && unbindUpdated)" />
       </RowGroup>
+    </template>
+
+    <!-- 在此设备上记住这份资料 (1.4.0): devices keep this profile without an account. -->
+    <template v-else-if="keptOn > 0">
+      <RowGroup>
+        <ProfileDetailRow label="在所有设备上取消记住" :value="`${keptOn} 台设备`" :enabled="accountEditable" @click="showSheet('forget', accountEditable)" />
+      </RowGroup>
+      <PageNote :text="`当前有 ${keptOn} 台设备记住了这份玩家资料。取消后，这些设备不再显示这份资料的登记，也不再接收排队通知。`" class="m-profile-kept-note" />
     </template>
 
     <RowGroup>
@@ -182,6 +223,13 @@ function unbind() {
     <SheetTextButton text="取消" @click="sheet = null" />
   </AppSheet>
 
+  <AppSheet v-if="profile && sheet === 'forget'" label="在所有设备上取消记住？" @close="sheet = null">
+    <SheetTitle title="在所有设备上取消记住？" />
+    <SheetText :text="`确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。`" />
+    <SheetPrimary text="在所有设备上取消记住" :enabled="accountEditable" @click="forgetEverywhere" />
+    <SheetTextButton text="取消" @click="sheet = null" />
+  </AppSheet>
+
   <AppSheet v-if="profile && sheet === 'unbind'" label="解除玩家账户绑定？" @close="sheet = null">
     <SheetTitle title="解除玩家账户绑定？" />
     <SheetText :text="`确认后，“${profile.nickname}”的玩家资料会保留为本地玩家资料，玩家账户和现有登录会话会失效。`" />
@@ -198,5 +246,6 @@ function unbind() {
 .m-profile-head-detail { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; text-align: center; }
 .m-profile-delete { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; font-size: 12.9px; color: var(--red); }
 .m-profile-delete:disabled { color: var(--text3); }
+.m-profile-kept-note { margin-top: 5px; }
 .m-profile-end { height: 8px; }
 </style>

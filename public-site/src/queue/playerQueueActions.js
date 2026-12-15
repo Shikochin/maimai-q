@@ -1,0 +1,726 @@
+// 玩家操作现场队列 on the website (1.4.0; docs/plans/remote-player-operations-2026-12.md 二.4, 三,
+// 四, 5.2, 七; contract docs/plans/remote-player-operations-contract-2026-12.md 五, 六; mockups W1–W5
+// of tmp/claude-work/ui-review/remote-operations/web): a signed-in player queueing here, who has
+// confirmed being on site, may end the round, record a no-show, remove registrations, advance to
+// a waiting position and return the playing registrations to the waiting order of other players.
+//
+// What may be done where follows the terminal's position menu, as the web management console
+// ports it (src/manage/queue/positionSheet.js, queueTab.js); this site cannot import the console,
+// so the rules and their sentences are ported here word for word. Change them only together with
+// the terminal and the console. The request is the console's MANAGEMENT_QUEUE_ACTION
+// (src/manage/api.js terminalQueueAction) with the fields of contract 六.
+import { ref } from 'vue'
+import {
+  CONFIRMING_OPERATION_NOTICE,
+  UNKNOWN_OPERATION_DETAIL,
+  UNKNOWN_OPERATION_TITLE,
+  fetchWithTimeout,
+  isConnectionLost,
+  retryWhileConnectionLost
+} from './commandDelivery.js'
+import { parseDate } from './queueSnapshot.js'
+
+export { CONFIRMING_OPERATION_NOTICE }
+
+// --- sentences (plan 七, contract 五, 六) --------------------------------------------------------
+
+export const ON_SITE_CONFIRMATION_TITLE = '在现场扫码后可以操作'
+export const ON_SITE_CONFIRMATION_TEXT = '扫描现场终端上的二维码后，可以操作现场队列。'
+export const BLOCKED_TEXT = '管理员已停用这个账户操作现场队列的功能。'
+export const TERMINAL_OFFLINE_TEXT = '现场终端离线，暂不能操作现场队列。'
+export const ROUND_JUST_STARTED_TEXT = '这一轮刚刚开始，请稍后再结束本轮。'
+export const OWN_POSITION_TEXT = '不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。'
+export const OWN_REMOVAL_TEXT = '移除本人的登记，请使用“退出排队”。'
+export const OWN_NO_SHOW_TEXT = '这个位置中有本人的登记，不能记录为未到场。'
+const UNAVAILABLE_TEXT = '当前不能操作现场队列，请刷新后查看。'
+export const QUEUE_CHANGED_TEXT = '现场队列已经更新，请刷新后重试。'
+/** While a request of this page waits for the terminal (queueCommandChain.js's own sentence). */
+export const SUBMITTED_NOTICE = '操作已提交，正在等待现场终端确认。'
+/** After ON_SITE_CONFIRMED (contract 五.2). */
+export const ON_SITE_CONFIRMED_TITLE = '已在现场确认'
+export const ON_SITE_CONFIRMED_TEXT = '现在可以操作现场队列。'
+
+// After ON_SITE_CONFIRMED the code's page goes back to the queue (MobileRegistrationFlow.vue),
+// which then shows the banner above; this tab's storage carries it across the reload.
+const ON_SITE_CONFIRMED_KEY = 'maimai-q:on-site-confirmed'
+
+export function rememberOnSiteConfirmed() {
+  try {
+    window.sessionStorage.setItem(ON_SITE_CONFIRMED_KEY, '1')
+  } catch {
+    // Without storage the queue opens without the banner.
+  }
+}
+
+/** Whether the queue was opened just after ON_SITE_CONFIRMED; reading it clears it. */
+export function takeOnSiteConfirmed() {
+  try {
+    const confirmed = window.sessionStorage.getItem(ON_SITE_CONFIRMED_KEY) === '1'
+    window.sessionStorage.removeItem(ON_SITE_CONFIRMED_KEY)
+    return confirmed
+  } catch {
+    return false
+  }
+}
+
+/** The line every confirmation adds (plan 七). */
+export function operatorNote(name) {
+  return `操作日志会写明由“${name}”操作。`
+}
+
+/** The line of a removal's confirmation; the group's wording is this site's (plan 七 asks for 这组玩家). */
+export function removalOperatorNote(name, group) {
+  return `操作日志和${group ? '这组玩家' : '这名玩家'}收到的通知会写明由“${name}”操作。`
+}
+
+/** The line of 推进至此位置 and 撤回至等待顺序. */
+export function affectedOperatorNote(name) {
+  return `操作日志和受影响的玩家收到的通知会写明由“${name}”操作。`
+}
+
+// The terminal's sentences (QueueTerminalUi.kt), as src/manage/queue/queueTexts.js and
+// sheetScope.js keep them.
+export const CORRECTION_SECTION_TITLE = '屏幕记录与现场不一致时'
+export const NO_SHOW_SECTION_TITLE = '玩家不在现场时'
+export const QUEUE_MACHINE_STOPPED_REASON = '当前机台已停止使用，恢复正常使用前只能移除登记或转至其他机台。'
+const DEFER_ONE_ROUND_USED_REASON = '这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。'
+const ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY = '线上登记第一次轮到时未到场，只能移除登记。'
+const ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = '线上登记第一次轮到时不提供。'
+export const PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE =
+  '自动转至当前机台的登记未到场时，不按所选方式处理：' +
+  '登记会回到原机台原来的等待顺序，未到场记录不会增加，系统在两台机台之间的安排同时取消。'
+export const CLOSING_GRACE_END_ROUND_NOTICE =
+  '闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。'
+
+/** The reminder on removing other players' registrations (maintainer, 2026-12-13/14). */
+export function removalReminder(group) {
+  return `除非已确认${group ? '这组玩家' : '这名玩家'}不会回来，或现场有明确要求，否则不应移除他人的登记。`
+}
+
+/** The line beside the 未到场 button on a removal, when the button can be used. */
+export function removalNoShowExplanation(group) {
+  return group
+    ? '这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。'
+    : '这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。'
+}
+
+function noShowMoveToTailFits(players, repeated) {
+  return repeated ? `${players}会回来，但需要一些时间。` : `${players}会稍晚回来，或无法确认是否回来。`
+}
+
+function noShowRemoveFits(players, broad) {
+  return broad ? `${players}不会回来，或无法确认是否回来。` : `已确认${players}不会回来。`
+}
+
+/** “小林”, or “Rin”和“Mika”. */
+export function quotedNames(registrations) {
+  return registrations.map((registration) => `“${registration.displayId}”`).join('和')
+}
+
+/** 游玩位置 A. */
+export function playingPositionName(machine) {
+  return `游玩位置 ${machine.id}`
+}
+
+/** The names of what an outcome did, as the terminal's banner titles them (QueueTerminalUi.kt). */
+export function successTitle(action, { startsNext = false, resolution = null } = {}) {
+  switch (action) {
+    case 'FINISH_ROUND': return startsNext ? '本轮已结束，下一轮已开始' : '本轮已结束'
+    case 'END_ROUND_ONLY': return '本轮已结束'
+    case 'REMOVE_CURRENT_ROUND_AND_START_NEXT': return '本轮登记已移除'
+    case 'MARK_NO_SHOW':
+      if (resolution === NO_SHOW_REMOVE) return '未到场，登记已移除'
+      if (resolution === NO_SHOW_MOVE_TO_TAIL) return '未到场，已移至队尾'
+      return '未到场，已暂缓一次'
+    case 'REMOVE_REGISTRATIONS': return '登记已移除'
+    case 'ADVANCE_TO_WAITING_POSITION': return '游玩位置已校正'
+    case 'RETURN_PLAYING_TO_WAITING_FRONT': return '登记已撤回至等待顺序'
+    default: return '操作已完成'
+  }
+}
+
+// --- who may act (contract 五) -------------------------------------------------------------------
+
+/** The ways of settling a no-show, as the terminal takes them (NO_SHOW_RESOLUTIONS). */
+export const NO_SHOW_DEFER = 'DEFER_ONE_ROUND'
+export const NO_SHOW_DEFER_GROUP = 'DEFER_GROUP_ONE_ROUND'
+export const NO_SHOW_MOVE_TO_TAIL = 'MOVE_TO_TAIL'
+export const NO_SHOW_REMOVE = 'REMOVE'
+
+/** The three ways of ending a round name no registration (contract 六). */
+const ROUND_ACTIONS = new Set(['FINISH_ROUND', 'REMOVE_CURRENT_ROUND_AND_START_NEXT', 'END_ROUND_ONLY'])
+
+/** The internal 3 minutes of plan 4.3, never shown. */
+const ROUND_JUST_STARTED_MILLIS = 180 * 1000
+/** 推进至此位置 after a round of more than 20 minutes, as the terminal (canAdvanceToPlaying). */
+const ADVANCE_AFTER_MINUTES = 20
+
+/**
+ * What the account's queue says of these operations (`queue.player_queue_actions`, contract 五),
+ * or null when none is offered: not available, or a server without the feature.
+ */
+export function readPlayerQueueAccess(queue) {
+  const source = queue?.player_queue_actions
+  if (!source || typeof source !== 'object' || source.available !== true) return null
+  const allowed = source.allowed === true
+  return {
+    allowed,
+    reason: allowed ? null : String(source.reason || '').trim().toUpperCase() || 'UNAVAILABLE',
+    reasonText: typeof source.reason_text === 'string' ? source.reason_text.trim() : '',
+    operatorName: String(source.operator_name || '').trim(),
+    registrationId: typeof source.registration_id === 'string' ? source.registration_id : null
+  }
+}
+
+/**
+ * Why nothing can be sent now, as the top of the position dialog shows it (plan 2.4, W4):
+ * { kind: 'scan', title, text } with 扫码, or { kind: 'reason', text }; null when the operations
+ * can be used. [terminalOnline] is the page's own reading of the queue, which may notice an
+ * offline terminal before the account's queue does; [busy] an operation of this page that waits
+ * for the terminal.
+ */
+export function accessGate(access, { terminalOnline = true, busy = false } = {}) {
+  if (!access) return null
+  if (access.reason === 'BLOCKED') return { kind: 'reason', text: BLOCKED_TEXT }
+  if (access.reason === 'TERMINAL_OFFLINE' || !terminalOnline) return { kind: 'reason', text: TERMINAL_OFFLINE_TEXT }
+  if (access.reason === 'ON_SITE_CONFIRMATION_REQUIRED') {
+    return { kind: 'scan', title: ON_SITE_CONFIRMATION_TITLE, text: ON_SITE_CONFIRMATION_TEXT }
+  }
+  if (!access.allowed) return { kind: 'reason', text: access.reasonText || UNAVAILABLE_TEXT }
+  if (busy) return { kind: 'reason', text: SUBMITTED_NOTICE }
+  return null
+}
+
+// --- what the public queue does not keep ---------------------------------------------------------
+
+/**
+ * The registrations' flags that queueSnapshot.js does not keep, by registration_id, read from
+ * the public snapshot as the terminal uploaded it: the group that enters next (next_group), 暂缓
+ * used before playing again (defer_one_round_used) and a checked-in online registration that has
+ * not played (online_registration_not_played). Older terminals leave them out.
+ */
+export function collectRegistrationExtras(data) {
+  const extras = new Map()
+  const sources = data?.machines
+  const machines = Array.isArray(sources) ? sources : sources && typeof sources === 'object' ? Object.values(sources) : []
+  const add = (registration) => {
+    if (!registration || typeof registration !== 'object') return
+    const id = registration.registration_id ?? registration.registrationId
+    if (typeof id !== 'string' || !id) return
+    const has = (key) => Object.prototype.hasOwnProperty.call(registration, key)
+    extras.set(id, {
+      nextGroup: has('next_group') ? registration.next_group === true : null,
+      deferOneRoundUsed: registration.defer_one_round_used === true,
+      onlineRegistrationNotPlayed: registration.online_registration_not_played === true
+    })
+  }
+  for (const machine of machines) {
+    if (!machine || typeof machine !== 'object') continue
+    const playing = Array.isArray(machine.playing) ? machine.playing : machine.playing?.registrations
+    if (Array.isArray(playing)) playing.forEach(add)
+    const waiting = machine.waiting_positions ?? machine.waitingPositions
+    if (!Array.isArray(waiting)) continue
+    for (const position of waiting) {
+      const registrations = Array.isArray(position) ? position : position?.registrations
+      if (Array.isArray(registrations)) registrations.forEach(add)
+    }
+  }
+  return extras
+}
+
+function extraOf(extras, registration) {
+  return extras?.get(registration.registrationId) || { nextGroup: null, deferOneRoundUsed: false, onlineRegistrationNotPlayed: false }
+}
+
+// --- the terminal's rules, as the console ports them (queueTab.js, positionSheet.js) -------------
+
+/** The machine's own waiting positions, as the terminal holds them (not the order shown with previews). */
+export function ownWaitingPositions(machine) {
+  return machine.ownWaitingPositions || machine.waitingPositions
+}
+
+function postponed(registration) {
+  return registration.temporarilyAway || registration.skipsOneTurn || registration.deferredOnce
+}
+
+function canEnterPlaying(registration) {
+  return !registration.onlineRegistrationPendingCheckIn && !postponed(registration)
+}
+
+/**
+ * Who enters the playing position next, in waiting order: the terminal's own group where the
+ * snapshot names it (next_group), less pending online registrations; otherwise the first waiting
+ * position whose registrations can all enter.
+ */
+export function nextWaitingGroup(machine, extras) {
+  const positions = ownWaitingPositions(machine)
+  const waiting = positions.flatMap((position) => position.registrations)
+  if (waiting.some((registration) => extraOf(extras, registration).nextGroup !== null)) {
+    return waiting.filter((registration) => extraOf(extras, registration).nextGroup === true && canEnterPlaying(registration))
+  }
+  const position = positions.find((candidate) => candidate.registrations.length > 0 && candidate.registrations.every(canEnterPlaying))
+  return position ? position.registrations : []
+}
+
+function canMarkNoShow(machine, registration, extras) {
+  if (!canEnterPlaying(registration)) return false
+  if (machine.playing.some((item) => item.registrationId === registration.registrationId)) return true
+  return nextWaitingGroup(machine, extras).some((item) => item.registrationId === registration.registrationId)
+}
+
+/** Why [registrations] cannot be recorded as absent because of their own state; empty when nothing stands in the way. */
+function noShowStateReason(registrations) {
+  const subject = registrations.length > 1 ? '这组玩家' : '这名玩家'
+  const away = registrations.some((registration) => registration.temporarilyAway)
+  const deferred = registrations.some((registration) => registration.deferredOnce)
+  const skips = registrations.some((registration) => registration.skipsOneTurn)
+  if (registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)) {
+    return `${subject}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。`
+  }
+  if ([away, deferred, skips].filter(Boolean).length > 1) {
+    return '这组登记中有暂缓一次、轮空一次或暂时离开的登记，本次不会进入游玩位置，不能记录为未到场。'
+  }
+  if (away) return `${subject}处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。`
+  if (skips) return `${subject}将轮空一次，本次会移至队尾，不能记录为未到场。`
+  if (deferred) return `${subject}将暂缓一次，本次机会会被跳过，不能记录为未到场。`
+  return ''
+}
+
+/**
+ * Why the 未到场 button for [registrations] cannot be used, or empty when it can (the terminal's
+ * noShowUnavailableReason): a stopped machine, a registration postponed or still to check in, or
+ * not their turn yet.
+ */
+export function noShowReason(machine, registrations, extras) {
+  if (!machine.operational) return QUEUE_MACHINE_STOPPED_REASON
+  const own = noShowStateReason(registrations)
+  if (own) return own
+  if (registrations.length && registrations.every((registration) => canMarkNoShow(machine, registration, extras))) return ''
+  return registrations.length > 1
+    ? '现在还未轮到这个位置中的玩家游玩，不能记录为未到场。'
+    : '现在还未轮到这名玩家游玩，不能记录为未到场。'
+}
+
+function startedMillis(machine) {
+  return parseDate(machine.playingStartedAt)?.getTime() ?? null
+}
+
+function playedMinutes(machine, nowMillis) {
+  if (!machine.playing.length) return null
+  const started = startedMillis(machine)
+  return started === null ? null : Math.max(0, Math.trunc((nowMillis - started) / 60000))
+}
+
+/** Whether the round began less than the internal 3 minutes ago (plan 4.3); false while its start is not known. */
+export function roundJustStarted(machine, nowMillis) {
+  const started = startedMillis(machine)
+  return started !== null && machine.playing.length > 0 && nowMillis - started < ROUND_JUST_STARTED_MILLIS
+}
+
+function sameIds(first, second) {
+  return first.length === second.length && first.every((id, index) => id === second[index])
+}
+
+/** The machine's own waiting position holding exactly [registrations], or null. */
+export function ownPositionOf(machine, registrations) {
+  const ids = registrations.map((registration) => registration.registrationId)
+  if (!ids.length || ids.some((id) => !id)) return null
+  return ownWaitingPositions(machine).find((position) => (
+    sameIds(position.registrations.map((registration) => registration.registrationId), ids)
+  )) || null
+}
+
+/** 推进至此位置 is offered (the terminal's canAdvanceToPlaying). */
+function canAdvanceTo(machine, position, registrations, extras, nowMillis) {
+  if (!position || !registrations.length || machine.capacity !== 2) return false
+  const played = playedMinutes(machine, nowMillis)
+  if (played === null) return false
+  const next = new Set(nextWaitingGroup(machine, extras).map((registration) => registration.registrationId))
+  const ids = new Set(registrations.map((registration) => registration.registrationId))
+  const sameAsNext = ids.size === next.size && [...ids].every((id) => next.has(id))
+  return played > ADVANCE_AFTER_MINUTES &&
+    ownWaitingPositions(machine)[0] !== position &&
+    !sameAsNext &&
+    registrations.every(canEnterPlaying)
+}
+
+/**
+ * What the position dialog offers (W1, W2, W4; plan 2.4 and 三), or null when nothing is shown:
+ * no access, or a waiting position that does not match one of the machine's own (a preview of
+ * the other machine of a pair rearranges them on screen). Every part carries enabled and, where a
+ * reason stands in the way of that part alone, the reason. Under a gate everything is grey and
+ * the descriptions stay as they are (W4).
+ *
+ * The player's own registration (access.registrationId) is never removed or recorded as absent
+ * here: 退出排队 removes it. So on the playing position that holds it, the end-round step does not
+ * offer 移除本轮玩家的登记并开始下一轮 (endRound.removeCurrent false), and during closing grace
+ * ([closingGrace]), where that removal is the only way to end the round, 结束本轮 is grey.
+ */
+export function positionActions({ access, machine, registrations, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace = false }) {
+  if (!access || !machine || !registrations.length) return null
+  const ownPosition = isPlaying ? null : ownPositionOf(machine, registrations)
+  if (!isPlaying && !ownPosition) return null
+  const gate = accessGate(access, { terminalOnline, busy })
+  const open = !gate
+  const group = registrations.length > 1
+  const stopped = !machine.operational
+  const own = Boolean(access.registrationId) && registrations.some((registration) => registration.registrationId === access.registrationId)
+
+  let endRound = null
+  if (isPlaying) {
+    let reason = ''
+    if (stopped) reason = QUEUE_MACHINE_STOPPED_REASON
+    else if (closingGrace && own) reason = OWN_REMOVAL_TEXT
+    else if (roundJustStarted(machine, nowMillis)) reason = ROUND_JUST_STARTED_TEXT
+    endRound = { enabled: open && !reason, reason: open ? reason : '', removeCurrent: !own }
+  }
+
+  const remove = {
+    title: group ? '移除这组登记' : '移除登记',
+    enabled: open && !own,
+    reason: open && own ? OWN_REMOVAL_TEXT : ''
+  }
+
+  let correction = null
+  if (isPlaying) {
+    correction = {
+      action: 'RETURN_PLAYING_TO_WAITING_FRONT',
+      title: '撤回至等待顺序',
+      icon: 'return-to-waiting',
+      description: group
+        ? `将整组按原顺序撤回等待顺序，${playingPositionName(machine)} 会保持空缺。`
+        : `将这份登记撤回等待顺序，${playingPositionName(machine)} 会保持空缺。`,
+      enabled: open && !stopped
+    }
+  } else if (canAdvanceTo(machine, ownPosition, registrations, extras, nowMillis)) {
+    correction = {
+      action: 'ADVANCE_TO_WAITING_POSITION',
+      title: '推进至此位置',
+      icon: 'advance-to-position',
+      description: '现场已经轮到此位置、此前未及时结束轮次时，按实际进度补记轮次并调整整个队列。',
+      enabled: open && !stopped && !own
+    }
+  }
+  // The reason of this part alone replaces its description, as the no-show panel's does (P3, P4).
+  if (correction && open && !correction.enabled) {
+    correction.description = stopped ? QUEUE_MACHINE_STOPPED_REASON : OWN_POSITION_TEXT
+  }
+
+  let noShow = null
+  if (!registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)) {
+    // A stopped machine says so first, as the correction's reason does.
+    const reason = own && !stopped ? OWN_NO_SHOW_TEXT : noShowReason(machine, registrations, extras)
+    noShow = {
+      title: group ? '这组玩家未到场' : '这名玩家未到场',
+      description: open && reason ? reason : group ? '由在场的其他玩家报告这组玩家未到场。' : '由在场的其他玩家报告这名玩家未到场。',
+      enabled: open && !reason
+    }
+  }
+
+  return { gate, group, own, endRound, remove, correction, noShow }
+}
+
+// --- the confirmations ----------------------------------------------------------------------------
+
+/**
+ * The no-show cards (P7), word for word as the console's NoShowChoices: { title, intro,
+ * playingNotice, pairedNotice, cards: [{ resolution, title, summary, facts, reason, destructive }] }.
+ */
+export function noShowChoices({ machine, registrations, playing, extras, allowDefer }) {
+  const group = registrations.length > 1
+  const removalOnly = registrations.some((registration) => extraOf(extras, registration).onlineRegistrationNotPlayed)
+  const machineRegistrations = [...machine.playing, ...ownWaitingPositions(machine).flatMap((position) => position.registrations)]
+  const partnerOf = (registration) => (registration.fixedPairId
+    ? machineRegistrations.find((other) => other.registrationId !== registration.registrationId && other.fixedPairId === registration.fixedPairId)
+    : null)
+  const deferUsed = registrations.some((registration) => extraOf(extras, registration).deferOneRoundUsed ||
+    (partnerOf(registration) && extraOf(extras, partnerOf(registration)).deferOneRoundUsed))
+  const label = playingPositionName(machine)
+  const fixedPair = group && registrations.length === 2 && registrations.every((registration) => registration.fixedPair)
+  const occurrence = (registrations.length === 1 ? registrations[0].noShowCount : 0) + 1
+  const anyPreviousNoShow = registrations.some((registration) => registration.noShowCount > 0)
+
+  let intro
+  if (group && removalOnly) {
+    intro = `组内有已完成签到、尚未游玩的线上登记。${ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}` +
+      (fixedPair ? '需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。' : '需要保留另一份登记时，请分别对两份登记记录未到场。')
+  } else if (removalOnly) {
+    intro = `这份线上登记已完成签到，尚未游玩。${ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}`
+  } else if (group && deferUsed) {
+    intro = '组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择整组移至队尾或移除整组登记。'
+  } else if (deferUsed) {
+    intro = '这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择移至队尾或移除登记。'
+  } else if (group && !anyPreviousNoShow) {
+    intro = '以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。'
+  } else if (group && !allowDefer) {
+    intro = '组内已有登记曾被记录为未到场。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
+  } else if (group) {
+    intro = '组内已有登记曾被记录为未到场。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
+  } else if (occurrence === 1) {
+    intro = '请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。'
+  } else if (!allowDefer) {
+    intro = '这是再次未到场。系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
+  } else {
+    intro = '这是再次未到场。确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
+  }
+
+  const players = group ? '这组玩家' : '玩家'
+  const registrationWord = group ? '这组登记' : '这份登记'
+  const whole = group ? '整组' : ''
+  let deferReason = ''
+  if (removalOnly) deferReason = ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
+  else if (deferUsed) deferReason = group ? '组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。' : DEFER_ONE_ROUND_USED_REASON
+  else if (!allowDefer) deferReason = '系统规则不允许暂缓一次。'
+
+  return {
+    group,
+    title: group ? '记录这组玩家未到场' : `第 ${occurrence} 次未到场`,
+    playingNotice: !playing ? '' : group
+      ? `这组登记当前处于${label}。确认处理后，整组会离开游玩位置，该位置将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`
+      : `这份登记当前处于${label}。确认处理后，它会离开游玩位置；如果该位置因此无人游玩，将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`,
+    intro,
+    pairedNotice: registrations.some((registration) => registration.alsoQueuesAtPairedMachine) ? PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE : '',
+    cards: [
+      {
+        resolution: group ? NO_SHOW_DEFER_GROUP : NO_SHOW_DEFER,
+        title: '暂缓一次',
+        summary: `${whole}跳过本次机会，位置不变`,
+        facts: [
+          ['适用', `${players}暂时不在，但很快就会回来。`],
+          ['处理后', playing
+            ? `${whole}离开${label} 并回到队首，跳过本次机会。`
+            : `${whole}跳过本次机会，${registrationWord}保持当前顺序；本轮由其余在场的登记重新组合。`],
+          ['之后', `跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。`]
+        ],
+        reason: deferReason,
+        destructive: false
+      },
+      {
+        resolution: NO_SHOW_MOVE_TO_TAIL,
+        title: group ? '整组移至队尾' : '移至队尾',
+        summary: `保留登记，${whole}移至队尾`,
+        facts: [
+          ['适用', noShowMoveToTailFits(players, anyPreviousNoShow)],
+          ['处理后', playing ? `${whole}离开${label} 并移至当前队尾。` : `${registrationWord}移至当前队尾。`],
+          ['之后', '按正常轮换再次轮到，不需要再操作。']
+        ],
+        reason: removalOnly ? ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE : '',
+        destructive: false
+      },
+      {
+        resolution: NO_SHOW_REMOVE,
+        title: group ? '移除整组' : '移除登记',
+        summary: `${whole}退出本次排队`,
+        facts: [
+          ['适用', noShowRemoveFits(players, anyPreviousNoShow || removalOnly)],
+          ['处理后', `从队列中移除${registrationWord}。`],
+          ['之后', '继续游玩时需要重新加入排队。']
+        ],
+        reason: '',
+        destructive: true
+      }
+    ]
+  }
+}
+
+/** 确认暂缓一次？ and the others of a no-show (the console's NoShowConfirm, the terminal's sentences). */
+export function noShowConfirmation({ machine, registrations, playing, resolution }) {
+  const group = registrations.length > 1
+  const subject = quotedNames(registrations)
+  const label = playingPositionName(machine)
+  const frontLabel = `位置 ${machine.id}1`
+  const isDefer = resolution === NO_SHOW_DEFER || resolution === NO_SHOW_DEFER_GROUP
+  const remove = resolution === NO_SHOW_REMOVE
+  let actionLabel
+  if (isDefer) actionLabel = '暂缓一次'
+  else if (resolution === NO_SHOW_MOVE_TO_TAIL) actionLabel = group ? '整组移至队尾' : '移至队尾'
+  else actionLabel = group ? '移除整组' : '移除登记'
+  let text
+  if (playing && isDefer) {
+    text = `${subject}会离开${label} 并回到${frontLabel}。未到场记录会增加一次；暂缓状态会在下一次安排游玩位置时处理，玩家不会立即重新进入本轮。`
+  } else if (playing && resolution === NO_SHOW_MOVE_TO_TAIL) {
+    text = `${subject}会离开${label}并移至队尾。未到场记录会增加一次；如果游玩位置因此无人游玩，将保持空缺，需要手动让下一组进入游玩位置。`
+  } else if (playing) {
+    text = `${subject}会离开${label}，登记会从队列中移除。如果游玩位置因此无人游玩，将保持空缺。`
+  } else if (isDefer) {
+    text = `${subject}的未到场记录会增加一次，本次机会会被跳过；登记保持真实顺序，并在跳过后自动解除暂缓。`
+  } else if (resolution === NO_SHOW_MOVE_TO_TAIL) {
+    text = `${subject}的未到场记录会增加一次，登记会移至队尾，之后按正常轮换参与游玩。`
+  } else {
+    text = `${subject}的本次未到场会被记录，登记会从队列中移除。`
+  }
+  return { title: `确认${actionLabel}？`, confirm: `确认${actionLabel}`, text, remove }
+}
+
+/** The sentences of 结束本轮游玩 (the console's EndRoundSheet; W3). [nextName] names where the next group waits. */
+export function endRoundTexts({ machine, next, nextName, closingGrace }) {
+  const label = playingPositionName(machine)
+  let main
+  if (closingGrace) main = '闭店收尾期间，请确认如何结束当前玩家的排队登记。'
+  else if (!next.length) main = `本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，结束本轮后，${label} 会保持空缺。`
+  else main = `本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，将立即由${nextName} 的玩家进入游玩位置，后续等待位置将依次前移。如果不希望其立即进入游玩位置，请选择“仅结束本轮”。`
+  let remove = `${quotedNames(machine.playing)}的登记会从 ${machine.name} 队列中移除，不会回到队尾。`
+  remove += next.length
+    ? `随后，${quotedNames(next)}将进入${label} 并开始下一轮。`
+    : `当前没有可以进入下一轮的登记，${label} 将保持空缺。`
+  remove += '被移除的玩家之后仍要游玩时，需要重新加入排队。'
+  return {
+    main,
+    remove,
+    endOnly: `确认后，${machine.name} 本轮玩家的登记会回到队尾，${label} 会保持空缺，需要手动开始下一轮。`
+  }
+}
+
+/**
+ * What a withdrawal adds where registrations of the position let the system arrange them between
+ * the two machines of a pair (PairedMachineQueueNotices.kt); empty otherwise.
+ */
+export function withdrawPairedNotice(registrations, pairedMachineName) {
+  if (!pairedMachineName) return ''
+  const affected = registrations.filter((registration) => registration.alsoQueuesAtPairedMachine && !registration.skipsPairedMachineThisRound)
+  if (!affected.length) return ''
+  const names = affected.slice(0, 3).map((registration) => `“${registration.displayId}”`).join('、')
+  const suffix = affected.length > 3 ? `等 ${affected.length} 份登记` : ''
+  const subject = affected.length === 1 ? '这份登记' : '这些登记'
+  return `${names}${suffix}已允许系统在当前机台和 ${pairedMachineName} 之间安排登记。` +
+    `撤回后，${subject}游玩一轮之前，不会被安排到另一机台。`
+}
+
+// --- sending (contract 六) -----------------------------------------------------------------------
+
+function createRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.random() * 16 | 0
+    return (character === 'x' ? random : (random & 0x3) | 0x8).toString(16)
+  })
+}
+
+/**
+ * The request of [action] on [machine] as the player sees it: the console's fields for the queue,
+ * the machine and its positions (the machine's own grouping), and the registrations of the chosen
+ * position, none for the three ways of ending a round.
+ */
+export function playerQueueActionBody({ action, machine, queueId, queueRevision, machineConfigurationRevision, registrationIds = [], noShowResolution = null }) {
+  const body = {
+    request_id: createRequestId(),
+    action,
+    machine_id: machine.id,
+    expected_queue_id: queueId,
+    expected_queue_revision: queueRevision,
+    expected_machine_configuration_revision: machineConfigurationRevision,
+    expected_machine_stable_id: machine.stableId,
+    expected_playing_registration_ids: machine.playing.map((registration) => registration.registrationId),
+    expected_waiting_positions: ownWaitingPositions(machine).map((position) => position.registrations.map((registration) => registration.registrationId)),
+    registration_ids: ROUND_ACTIONS.has(action) ? [] : registrationIds
+  }
+  if (action === 'MARK_NO_SHOW') body.no_show_resolution = noShowResolution
+  return body
+}
+
+/** The run of this page that waits for the terminal ({ action, confirming }), or null. */
+export const playerQueueActionRun = ref(null)
+/** The outcome of the last run: { kind: success | error | pending | unknown, title, detail, loginRequired, serial }. */
+export const playerQueueActionOutcome = ref(null)
+
+const NOT_DONE_TITLE = '操作未完成'
+const LOGIN_EXPIRED = '登录状态已失效，请重新登录。'
+const POLL_INTERVAL_MS = 1500
+// The server drops a command the terminal has not taken within 30 seconds (contract 六).
+const POLL_ATTEMPTS = 30
+let outcomeSerial = 0
+
+/** A refusal with the server's sentence: not to be sent again, whatever its status. */
+class ActionRefused extends Error {
+  constructor(message, code, httpStatus) {
+    super(message)
+    this.code = code
+    this.httpStatus = httpStatus
+  }
+}
+
+async function requestJson(url, options, fallback) {
+  const response = await fetchWithTimeout(url, { credentials: 'include', cache: 'no-store', ...options })
+  const payload = await response.json().catch(() => null)
+  if (response.ok) return payload || {}
+  // An answer of the server itself (TERMINAL_OFFLINE is a 503) is a refusal; a 5xx without one
+  // (a proxy) may not have reached it and is sent again.
+  if (response.status >= 500 && !(payload && (payload.code || payload.error))) {
+    const error = new Error(fallback)
+    error.status = response.status
+    throw error
+  }
+  throw new ActionRefused((payload && typeof payload.error === 'string' && payload.error.trim()) || fallback, payload?.code || null, response.status)
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => { window.setTimeout(resolve, milliseconds) })
+}
+
+function publish(outcome) {
+  outcomeSerial += 1
+  playerQueueActionOutcome.value = { loginRequired: false, ...outcome, serial: outcomeSerial }
+  return playerQueueActionOutcome.value
+}
+
+/**
+ * Sends [body] and follows the command until the terminal answers; the outcome is published in
+ * playerQueueActionOutcome. [title] is the green banner's title. The same request is sent again
+ * unchanged while it gets no answer (commandDelivery.js).
+ */
+export async function sendPlayerQueueAction({ accountApiUrl, commandApiBase, csrfHeaders, body, title }) {
+  if (playerQueueActionRun.value) return null
+  const run = { action: body.action, confirming: false }
+  playerQueueActionRun.value = run
+  const delivery = {
+    onConnectionLost: () => { playerQueueActionRun.value = { ...run, confirming: true } }
+  }
+  try {
+    let created
+    try {
+      created = await retryWhileConnectionLost(() => requestJson(`${accountApiUrl}/queue-actions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...csrfHeaders() },
+        body: JSON.stringify(body)
+      }, '暂时无法提交这次操作。'), delivery)
+    } catch (error) {
+      if (isConnectionLost(error)) return publish({ kind: 'unknown', title: UNKNOWN_OPERATION_TITLE, detail: UNKNOWN_OPERATION_DETAIL })
+      if (error.code === 'ACCOUNT_LOGIN_REQUIRED' || error.httpStatus === 401) {
+        return publish({ kind: 'error', title: NOT_DONE_TITLE, detail: LOGIN_EXPIRED, loginRequired: true })
+      }
+      return publish({ kind: 'error', title: NOT_DONE_TITLE, detail: error.message })
+    }
+    playerQueueActionRun.value = { ...run, confirming: false }
+    const commandId = created.command_id || body.request_id
+    let status = String(created.status || 'PENDING').toUpperCase()
+    let detail = created.result_detail || ''
+    for (let attempt = 0; status === 'PENDING' && attempt < POLL_ATTEMPTS; attempt += 1) {
+      await wait(POLL_INTERVAL_MS)
+      try {
+        const payload = await retryWhileConnectionLost(() => requestJson(
+          `${commandApiBase}/${encodeURIComponent(commandId)}`,
+          { headers: { Accept: 'application/json' } },
+          '暂时无法读取现场处理结果。'
+        ), delivery)
+        playerQueueActionRun.value = { ...run, confirming: false }
+        status = String(payload.status || 'PENDING').toUpperCase()
+        detail = payload.result_detail || ''
+      } catch (error) {
+        // A 404: the command is no longer this session's to read (signed out meanwhile, say), so
+        // reading again cannot tell what the terminal did, as with a lost connection.
+        if (isConnectionLost(error) || error.httpStatus === 404) {
+          return publish({ kind: 'unknown', title: UNKNOWN_OPERATION_TITLE, detail: UNKNOWN_OPERATION_DETAIL })
+        }
+        if (error.code === 'ACCOUNT_LOGIN_REQUIRED' || error.httpStatus === 401) {
+          return publish({ kind: 'unknown', title: UNKNOWN_OPERATION_TITLE, detail: UNKNOWN_OPERATION_DETAIL, loginRequired: true })
+        }
+        // Another failed reading says nothing about the command; it is read again.
+      }
+    }
+    if (status === 'APPLIED') return publish({ kind: 'success', title, detail: '现场终端已完成这次操作。' })
+    if (status === 'PENDING') return publish({ kind: 'pending', title: '等待现场终端处理', detail: '操作仍在等待现场终端处理，请稍后刷新查看。' })
+    return publish({ kind: 'error', title: NOT_DONE_TITLE, detail: detail || '现场终端没有执行这次操作。' })
+  } finally {
+    playerQueueActionRun.value = null
+  }
+}

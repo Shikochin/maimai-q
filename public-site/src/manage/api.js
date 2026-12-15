@@ -9,7 +9,7 @@
 //   GET /session after a reload.
 // - The server is the page's own origin (/api/…), unless VITE_QUEUE_MANAGEMENT_API_URL names a
 //   root for a split deployment. No server address is written into the code.
-import { MACHINE_ONLY_ACTIONS, parseCommandResult, parseCommandList, parseLogs, parseOverview, terminalSettingsMachineJson, businessHoursJson } from './model.js'
+import { MACHINE_ONLY_ACTIONS, parseCommandResult, parseCommandList, parseLogs, parseOverview, parsePlayerQueueActions, terminalSettingsMachineJson, businessHoursJson } from './model.js'
 
 const API_ROOT = (import.meta.env.VITE_QUEUE_MANAGEMENT_API_URL || '').trim().replace(/\/+$/, '')
 const MANAGEMENT = `${API_ROOT}/api/queue-management`
@@ -35,6 +35,13 @@ export class ManageNetworkError extends Error {
 
 let csrfToken = ''
 let unauthorizedHandler = null
+/** 查看测试数据 (1.4.0): the test sync every request names; null for the venue's own data. */
+let testSessionId = null
+let testEndedHandler = null
+/** The header that names the test a request belongs to (ManagementApi.kt's MANAGEMENT_TEST_SESSION_HEADER). */
+const TEST_SESSION_HEADER = 'X-Queue-Test-Session'
+/** The server's code for a request of a test that has ended. */
+export const TEST_SESSION_ENDED = 'TEST_SESSION_ENDED'
 
 export function setCsrfToken(token) {
   csrfToken = token || ''
@@ -45,6 +52,19 @@ export function onUnauthorized(handler) {
   unauthorizedHandler = handler
 }
 
+/** The test sync the requests name from now on (查看测试数据); null for the venue's data. */
+export function setTestSession(sessionId) {
+  testSessionId = sessionId || null
+}
+
+/**
+ * Called with the test named when the server says it has ended. Called after the request's own
+ * caller has heard of the refusal, so that an operation names itself in the banner first.
+ */
+export function onTestEnded(handler) {
+  testEndedHandler = handler
+}
+
 function requestId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
@@ -53,12 +73,15 @@ function requestId() {
   })
 }
 
-async function request(url, { method = 'GET', body, session = false } = {}) {
+async function request(url, { method = 'GET', body, session = false, venue = false } = {}) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json; charset=utf-8'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  // The sign-in and the notification settings are the venue's, test or not ([session], [venue]).
+  const named = session || venue ? null : testSessionId
+  if (named) headers[TEST_SESSION_HEADER] = named
   let response
   try {
     response = await fetch(url, {
@@ -89,6 +112,11 @@ async function request(url, { method = 'GET', body, session = false } = {}) {
     const error = new ManageApiError(response.status, message, data.code || null, data)
     // An ended session anywhere but at the sign-in itself sends the page back to 登录.
     if (response.status === 401 && !session && unauthorizedHandler) unauthorizedHandler(message, error.code)
+    // Never answered from the venue's data instead: the page goes back to it itself.
+    if (error.code === TEST_SESSION_ENDED && named && testEndedHandler) {
+      const handler = testEndedHandler
+      setTimeout(() => handler(named), 0)
+    }
     throw error
   }
   return data
@@ -132,16 +160,28 @@ export async function fetchOverview() {
  * every queue of that day (contract 八); [source] a log source or ALL; [registrationId] only the
  * entries of one registration (a registration's 查看日志).
  */
-export async function fetchLogs({ queueId, date = null, before = null, limit = 50, source = null, registrationId = null } = {}) {
+export async function fetchLogs({ queueId, date = null, before = null, limit = 50, source = null, machine = null, group = null, registrationId = null } = {}) {
   const parameters = {
     queue_id: date ? undefined : queueId,
     date: date || undefined,
     limit: Math.min(Math.max(limit, 1), 100),
     source: source && source !== 'ALL' ? source : undefined,
+    // 机台 and 类别 (log categories 一, 1.4.0).
+    machine: machine && machine !== 'ALL' ? machine : undefined,
+    group: group && group !== 'ALL' ? group : undefined,
     registration_id: registrationId?.trim() || undefined,
     before: before ?? undefined
   }
   return parseLogs(await request(`${MANAGEMENT}/logs${query(parameters)}`))
+}
+
+/**
+ * One entry of 操作日志 with the queue right after it (GET /logs/<event_id>, the visual log): the
+ * entry's layout as the server sends it, null where it has none (an entry of an older terminal).
+ */
+export async function fetchLogLayout(eventId) {
+  const data = await request(`${MANAGEMENT}/logs/${encodeURIComponent(eventId)}`)
+  return data?.log?.layout ?? null
 }
 
 export async function fetchCommand(commandId) {
@@ -378,6 +418,19 @@ export async function signOutEverywhere(profileId) {
   return Number.isInteger(count) && count >= 0 ? count : null
 }
 
+/**
+ * 在所有设备上取消记住 (1.4.0): done by the server at once ({ok, ended_count}); returns the number
+ * of devices, or null where it does not say (ManagementApi.forgetProfileEverywhere).
+ */
+export async function forgetProfileEverywhere(profileId) {
+  const answer = await request(`${MANAGEMENT}/profiles/${encodeURIComponent(profileId)}/forget-everywhere`, {
+    method: 'POST',
+    body: { request_id: requestId() }
+  })
+  const count = Number(answer.ended_count)
+  return Number.isInteger(count) && count >= 0 ? count : null
+}
+
 // --- settings ----------------------------------------------------------------------------------
 
 export async function updateTerminalPolicy({ expectedQueueId, expectedPolicyRevision, managementAppBound, allowOnlineRegistration, allowDeferOneRound, allowTemporaryLeave, oneBotSyncEnabled, reason = '' }) {
@@ -487,6 +540,31 @@ export async function checkTerminalUpdate() {
   }))
 }
 
+// --- 玩家操作现场队列 (1.4.0; docs/plans/remote-player-operations-contract-2026-12.md 二) ---------
+// Kept by the server itself, not the terminal: each call answers at once with the whole object
+// (parsePlayerQueueActions), nothing to follow.
+
+const PLAYER_QUEUE_ACTIONS = `${MANAGEMENT}/player-queue-actions`
+
+export async function fetchPlayerQueueActions() {
+  return parsePlayerQueueActions(await request(PLAYER_QUEUE_ACTIONS))
+}
+
+/** 保存: 409 SETTINGS_CHANGED where the settings changed since [expectedRevision] was read. */
+export async function updatePlayerQueueActions({ expectedRevision, enabled, validity }) {
+  return parsePlayerQueueActions(await request(PLAYER_QUEUE_ACTIONS, {
+    method: 'PUT',
+    body: { expected_revision: expectedRevision, enabled, validity }
+  }))
+}
+
+/** 不允许操作的玩家: adds ([blocked]) or removes the profile; both may be sent again. */
+export async function setPlayerQueueActionsBlocked(profileId, blocked) {
+  return parsePlayerQueueActions(await request(`${PLAYER_QUEUE_ACTIONS}/blocked/${encodeURIComponent(profileId)}`, {
+    method: blocked ? 'PUT' : 'DELETE'
+  }))
+}
+
 // --- rollback (contract 六) --------------------------------------------------------------------
 
 /** 查看回溯后的变化: a read-only command whose result_payload holds the changes. */
@@ -515,16 +593,17 @@ export async function fetchPushPublicKey() {
 
 /** {terminal_offline, command_failed, …} of this session's subscription, as the server sends it. */
 export function readPushSubscription() {
-  return request(`${MANAGEMENT}/push-subscription`)
+  return request(`${MANAGEMENT}/push-subscription`, { venue: true })
 }
 
 export function savePushSubscription({ subscription, terminalOffline, commandFailed }) {
   return request(`${MANAGEMENT}/push-subscription`, {
     method: 'PUT',
-    body: { subscription, terminal_offline: Boolean(terminalOffline), command_failed: Boolean(commandFailed) }
+    body: { subscription, terminal_offline: Boolean(terminalOffline), command_failed: Boolean(commandFailed) },
+    venue: true
   })
 }
 
 export function deletePushSubscription() {
-  return request(`${MANAGEMENT}/push-subscription`, { method: 'DELETE' })
+  return request(`${MANAGEMENT}/push-subscription`, { method: 'DELETE', venue: true })
 }

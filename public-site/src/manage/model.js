@@ -3,6 +3,7 @@
 // (ManagementApi.kt parseOverview and the rest), with the app's field names in camelCase, so that
 // the pages can follow the app's code line by line. Fields added by
 // docs/plans/management-additions-api-2026-12.md are optional and read the same way.
+import { normalizeLogSubjects } from '../queue/queueSnapshot.js'
 
 export const DEFAULT_MACHINE_GROUP_ID = '00000000000000000000000000000001'
 export const DEFAULT_MACHINE_GROUP_NAME = '分组 1'
@@ -483,7 +484,13 @@ function parseProfiles(source) {
     setupVersion: optInt(profile, 'setup_version', 0),
     // Sent by servers that count them (contract 五, 在所有设备上退出登录); null otherwise.
     accountSessionCount: profile.account_session_count === undefined || profile.account_session_count === null
-      ? null : optInt(profile, 'account_session_count', 0)
+      ? null : optInt(profile, 'account_session_count', 0),
+    // Devices that keep this profile without an account (1.4.0, 在此设备上记住这份资料); null from
+    // a server before it, and for a bound profile.
+    memoryDeviceCount: profile.memory_device_count === undefined || profile.memory_device_count === null
+      ? null : optInt(profile, 'memory_device_count', 0),
+    // In 不允许操作的玩家 (玩家操作现场队列, 1.4.0); null from a server before it.
+    playerQueueActionsBlocked: typeof profile.player_queue_actions_blocked === 'boolean' ? profile.player_queue_actions_blocked : null
   }))
 }
 
@@ -539,7 +546,14 @@ export function parseOverview(source) {
   const rollback = isObject(data.rollback) ? data.rollback : isObject(queue.rollback) ? queue.rollback : null
   const policyValue = (name, ruleName) => optBoolean(policy, name, queueRules[ruleName] ?? true)
   return {
-    testSession: isObject(data.test_session) ? { thisTerminal: optBoolean(data.test_session, 'this_terminal', false) } : null,
+    // 查看测试数据 (1.4.0): sessionId the test to name, ready once its terminal uploaded a queue,
+    // viewing whether this answer comes from it (ManagementTestSession).
+    testSession: isObject(data.test_session) ? {
+      thisTerminal: optBoolean(data.test_session, 'this_terminal', false),
+      sessionId: optionalString(data.test_session, 'session_id'),
+      ready: optBoolean(data.test_session, 'ready', false),
+      viewing: optBoolean(data.test_session, 'viewing', false)
+    } : null,
     venueName: optionalString(venue, 'name') || '未命名机厅',
     venueCode: optionalString(venue, 'code'),
     terminalName: optionalString(terminal, 'name'),
@@ -619,7 +633,42 @@ export function parseOverview(source) {
     logDates: Array.isArray(data.log_dates)
       ? [...new Set(data.log_dates.filter((date) => typeof date === 'string').map((date) => date.trim())
         .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`))))]
-      : []
+      : [],
+    // 玩家操作现场队列 (1.4.0, contract 二.4): the row of 设置; null from a server before it.
+    playerQueueActions: isObject(data.player_queue_actions) ? {
+      enabled: optBoolean(data.player_queue_actions, 'enabled', false),
+      validity: playerQueueActionValidity(data.player_queue_actions.validity),
+      terminalSupported: optBoolean(data.player_queue_actions, 'terminal_supported', false)
+    } : null
+  }
+}
+
+// --- 玩家操作现场队列 (1.4.0; docs/plans/remote-player-operations-contract-2026-12.md 一, 二) -----
+
+/** 有效时间, in the order of the settings page. */
+export const PLAYER_QUEUE_ACTION_VALIDITIES = ['HOURS_1', 'HOURS_2', 'HOURS_3', 'HOURS_5', 'TODAY', 'UNLIMITED']
+
+function playerQueueActionValidity(value) {
+  const text = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return PLAYER_QUEUE_ACTION_VALIDITIES.includes(text) ? text : 'HOURS_2'
+}
+
+/** The settings and 不允许操作的玩家 (GET and PUT /api/queue-management/player-queue-actions). */
+export function parsePlayerQueueActions(source) {
+  const data = isObject(source) ? source : {}
+  return {
+    enabled: optBoolean(data, 'enabled', false),
+    validity: playerQueueActionValidity(data.validity),
+    revision: optInt(data, 'revision', 0),
+    terminalSupported: optBoolean(data, 'terminal_supported', false),
+    blocked: Array.isArray(data.blocked) ? data.blocked.filter(isObject).map((profile) => ({
+      id: optString(profile, 'profile_id', ''),
+      publicPlayerId: optionalString(profile, 'public_player_id'),
+      nickname: optString(profile, 'nickname', '未命名玩家'),
+      qqNumber: optionalString(profile, 'qq_number'),
+      avatarUrl: optionalString(profile, 'avatar_url') || optionalString(profile, 'avatar'),
+      addedAtMillis: optionalLong(profile, 'added_at')
+    })).filter((profile) => profile.id) : []
   }
 }
 
@@ -664,6 +713,12 @@ export function parseCommandList(source) {
   }
 }
 
+/** An operation of the visual log (END_ROUND and the like), or null. */
+function logOperation(value) {
+  const text = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return /^[A-Z][A-Z_]*$/.test(text) ? text : null
+}
+
 /** parseLogs of ManagementApi.kt. */
 export function parseLogs(source) {
   const data = isObject(source) ? source : {}
@@ -683,7 +738,20 @@ export function parseLogs(source) {
     // SETTINGS / PLAYER_PROFILE / SYSTEM for the terminal's own records (contract 八).
     kind: optionalString(log, 'kind'),
     // MANAGEMENT for such a record; null for the public queue log.
-    visibility: optionalString(log, 'visibility')
+    visibility: optionalString(log, 'visibility'),
+    // The visual log (1.4.0, docs/plans/log-visualisation-2026-12.md), read as the website reads
+    // it (normalizeLogEvent), so that both draw their rows with the same parts: the operation
+    // (its icon), the entry that caused this one (it goes under that one), the name tiles, and
+    // whether the server keeps the queue right after it. occurredAt is the time those parts read.
+    occurredAt: optInt(log, 'occurred_at', 0) || null,
+    operation: logOperation(log.operation),
+    parentEventId: optionalString(log, 'parent_event_id'),
+    subjects: normalizeLogSubjects(log.subjects),
+    hasLayout: log.has_layout === true,
+    // The player who did it from a phone or a computer (玩家操作现场队列, contract 七): the
+    // detail's “由“北川”操作。” opens their profile.
+    actorProfileId: optionalString(log, 'actor_profile_id'),
+    actorName: optionalString(log, 'actor_name')
   })) : []
   const next = optInt(data, 'next_cursor', 0)
   return { logs, nextCursor: next > 0 ? next : null }

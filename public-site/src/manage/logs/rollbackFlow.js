@@ -45,6 +45,19 @@ export function createRollbackFlow() {
   return flow
 }
 
+/**
+ * The grey panel of an entry that cannot be rolled back to (M3 of the visual log,
+ * docs/plans/log-visualisation-2026-12.md 二.8), by rollbackBlockKind: one before this opening of
+ * registration, and one after it whose state the terminal did not keep (the terminal's own refusal,
+ * management-additions-api 六).
+ */
+export const ROLLBACK_BLOCKED_SENTENCES = {
+  BEFORE_OPENING: '只能回溯到本次开启登记排队之后的操作。',
+  NOT_SAVED: '现场终端没有保存这项操作时的排队状态，无法回溯。',
+  // ROLLBACK_REGISTRATION_CLOSED of the terminal (the same reason it gives a rollback command).
+  REGISTRATION_CLOSED: '登记排队未开启，无法回溯。'
+}
+
 /** What the panel of R2 says: why it cannot read (R2′), nothing to roll back, or what it would do. */
 export function rollbackSentence(online, after) {
   if (!online) return '现场终端离线，暂时无法读取回溯后的变化。'

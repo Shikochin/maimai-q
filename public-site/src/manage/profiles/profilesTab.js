@@ -6,6 +6,7 @@
 // does itself (direct).
 import * as api from '../api.js'
 import { back, state, track } from '../store.js'
+import { VENUE_ZONE } from '../logs/rollback.js'
 
 /** Field names of the page { kind: 'profileField', profileId, field }. */
 export const PROFILE_FIELD_NICKNAME = 'nickname'
@@ -164,4 +165,35 @@ export function isTopPage(page) {
 /** The profile [profileId] of the overview, or null when it is gone. */
 export function findProfile(profileId) {
   return state.overview?.profiles?.find((profile) => profile.id === profileId) || null
+}
+
+/**
+ * When a profile last joined the queue (docs/plans/log-categories-titles-2026-12.md 五, 1.4.0), as
+ * the app's lastJoinedQueueLine: 刚刚, N 分钟前, N 小时前, 昨天, N 天前, then the date, counted
+ * in the venue's time zone. lastUsedAtMillis is set each time the profile creates a registration.
+ */
+export function lastJoinedQueueLine(lastUsedAtMillis, nowMillis = Date.now()) {
+  if (!lastUsedAtMillis || lastUsedAtMillis <= 0) return '尚未加入排队'
+  return `上次加入排队：${lastJoinedAgoText(lastUsedAtMillis, nowMillis)}`
+}
+
+export function lastJoinedAgoText(timeMillis, nowMillis = Date.now()) {
+  const minutes = Math.floor(Math.max(0, nowMillis - timeMillis) / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} 小时前`
+  const then = venueDay(timeMillis)
+  const today = venueDay(nowMillis)
+  const days = Math.round((Date.UTC(today.year, today.month - 1, today.day) - Date.UTC(then.year, then.month - 1, then.day)) / 86_400_000)
+  if (days <= 1) return '昨天'
+  if (days < 30) return `${days} 天前`
+  if (then.year === today.year) return `${then.month} 月 ${then.day} 日`
+  return `${then.year} 年 ${then.month} 月 ${then.day} 日`
+}
+
+function venueDay(millis) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: VENUE_ZONE, year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(millis))
+  const part = (type) => Number(parts.find((item) => item.type === type)?.value)
+  return { year: part('year'), month: part('month'), day: part('day') }
 }

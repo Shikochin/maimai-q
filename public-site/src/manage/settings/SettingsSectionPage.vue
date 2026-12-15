@@ -1,8 +1,9 @@
 <script setup>
 // A full page of 设置 ({ kind: 'settings', section, itemId }; ManagementSettingsSectionPage):
 // [section] is businessHours, machines (with [itemId] a machine's letter, or 'new'), groups,
-// pairs, policy, capabilities, versions, terminalStatus, terminalNames or terminalSize. On wide
-// screens the page stands in the middle (B2, B3).
+// pairs, policy, capabilities, versions, terminalStatus, terminalNames, terminalSize,
+// playerQueueActions or playerQueueActionsBlocked (玩家操作现场队列, 1.4.0). On wide screens the
+// page stands in the middle (B2, B3).
 import { computed } from 'vue'
 import FullPage from '../components/FullPage.vue'
 import PageNote from '../components/PageNote.vue'
@@ -14,6 +15,8 @@ import GroupsPage from './GroupsPage.vue'
 import MachinePage from './MachinePage.vue'
 import MachinesPage from './MachinesPage.vue'
 import PairsPage from './PairsPage.vue'
+import PlayerQueueActionsBlockedPage from './PlayerQueueActionsBlockedPage.vue'
+import PlayerQueueActionsPage from './PlayerQueueActionsPage.vue'
 import PolicyPage from './PolicyPage.vue'
 import TerminalNamesPage from './TerminalNamesPage.vue'
 import TerminalSizePage from './TerminalSizePage.vue'
@@ -32,7 +35,9 @@ const SECTIONS = {
   versions: VersionsPage,
   terminalStatus: TerminalStatusPage,
   terminalNames: TerminalNamesPage,
-  terminalSize: TerminalSizePage
+  terminalSize: TerminalSizePage,
+  playerQueueActions: PlayerQueueActionsPage,
+  playerQueueActionsBlocked: PlayerQueueActionsBlockedPage
 }
 
 const section = computed(() => props.page?.section ?? null)

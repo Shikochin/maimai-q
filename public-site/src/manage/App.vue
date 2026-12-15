@@ -11,7 +11,7 @@ import UpdateNotice from './UpdateNotice.vue'
 import QueueSheetHost from './queue/QueueSheetHost.vue'
 import { PAGES, TABS } from './pages.js'
 import { forgetNotifications } from './settings/notifications.js'
-import { canOperate, checkSession, selectTab, signOut, state } from './store.js'
+import { TEST_VIEW_LEAVE, TEST_VIEW_LINE, canOperate, checkSession, leaveTest, selectTab, signOut, state } from './store.js'
 
 onMounted(checkSession)
 
@@ -31,7 +31,7 @@ async function leave() {
 
 <template>
   <LoginPage v-if="state.session === 'signedOut'" />
-  <div v-else-if="state.session === 'signedIn'" class="m-app is-wide-ready" :class="{ 'is-offline': !canOperate() }">
+  <div v-else-if="state.session === 'signedIn'" class="m-app is-wide-ready" :class="{ 'is-offline': !canOperate(), 'is-testing': state.testSessionId }">
     <nav class="m-side" aria-label="管理端">
       <div class="m-side-brand">maimai Q 管理端</div>
       <div class="m-side-venue">{{ venueName }}</div>
@@ -41,7 +41,12 @@ async function leave() {
       </button>
       <button type="button" class="m-side-out" @click="leave">退出登录</button>
     </nav>
-    <main class="m-main">
+    <!-- Everything a tab or page holds belongs to the data it was read from (查看测试数据, 1.4.0). -->
+    <main :key="state.testSessionId || 'venue'" class="m-main">
+      <div v-if="state.testSessionId" class="m-test-line" role="status">
+        <span>{{ TEST_VIEW_LINE }}</span>
+        <button type="button" @click="leaveTest()">{{ TEST_VIEW_LEAVE }}</button>
+      </div>
       <component :is="pageComponent" v-if="pageComponent" :key="pageKey" :page="page" />
       <div v-show="!pageComponent" class="m-tab-main">
         <UpdateNotice />

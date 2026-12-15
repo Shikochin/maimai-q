@@ -510,8 +510,176 @@ export function normalizeLogEvent(source) {
     ).toUpperCase(),
     registrationIds: Array.isArray(source?.registration_ids)
       ? source.registration_ids.map(String)
-      : []
+      : [],
+    // The visual log (1.4.0, docs/plans/log-visualisation-2026-12.md). Servers before it send
+    // none of these: the operation is then unknown, and the row shows its sentence.
+    operation: normalizeLogOperation(source?.operation),
+    parentEventId: normalizeLogText(source?.parent_event_id ?? source?.parentEventId),
+    subjects: normalizeLogSubjects(source?.subjects),
+    hasLayout: source?.has_layout === true || source?.hasLayout === true,
+    // 类别 of the log filters, as the server gives it (docs/plans/log-categories-titles-2026-12.md
+    // 二, 1.4.0); null from an older server.
+    operationGroup: normalizeLogOperation(source?.operation_group ?? source?.operationGroup)
   }
+}
+
+function normalizeLogText(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function normalizeLogOperation(value) {
+  const text = normalizeLogText(value)?.toUpperCase()
+  return text && /^[A-Z][A-Z_]*$/.test(text) ? text : null
+}
+
+const LOG_SUBJECT_OUTCOMES = new Set([
+  'UNCHANGED', 'PLAYING', 'PENDING_CHECK_IN', 'POSTPONED', 'NO_SHOW', 'NEW', 'REMOVED', 'ENDED'
+])
+
+// The name tiles of a log row: one registration, or the two of a fixed pair, each with what
+// became of it (the colour of its tile). A tile that does not read is left out.
+export function normalizeLogSubjects(source) {
+  if (!Array.isArray(source)) return []
+  return source.flatMap((item) => {
+    const ids = item?.registration_ids ?? item?.registrationIds
+    const names = item?.names
+    const outcome = String(item?.outcome || '').toUpperCase()
+    if (!Array.isArray(ids) || !Array.isArray(names) || ids.length === 0 ||
+      ids.length !== names.length || !LOG_SUBJECT_OUTCOMES.has(outcome)) return []
+    return [{
+      registrationIds: ids.map(String),
+      names: names.map((name) => formatMiddleDots(String(name))),
+      outcome
+    }]
+  })
+}
+
+const LOG_LAYOUT_TONES = new Set([
+  'NORMAL', 'NEW', 'POSTPONED', 'PENDING_CHECK_IN', 'NO_SHOW', 'REMOVED', 'ENDED'
+])
+
+// The queue right after an operation (这项操作刚完成时), as one entry of the log reads it; null
+// when there is none (an entry of a terminal before 1.4.0).
+export function normalizeLogLayout(source) {
+  const machines = Array.isArray(source?.machines) ? source.machines : []
+  const normalized = machines.flatMap((machine) => {
+    const name = formatMiddleDots(String(machine?.name ?? '').trim())
+    if (!name || !Array.isArray(machine?.positions)) return []
+    return [{
+      machineId: String(machine.machine_id ?? machine.machineId ?? ''),
+      name,
+      positions: machine.positions.flatMap((position) => {
+        const label = String(position?.label ?? '').trim()
+        if (!label) return []
+        return [{
+          label,
+          playing: position.playing === true,
+          departed: position.departed === true,
+          previous: normalizeLogText(position.previous),
+          tiles: (Array.isArray(position.tiles) ? position.tiles : []).flatMap((tile) => {
+            const tileName = formatMiddleDots(String(tile?.name ?? '').trim())
+            if (!tileName) return []
+            const tone = String(tile.tone || 'NORMAL').toUpperCase()
+            return [{
+              registrationId: String(tile.registration_id ?? tile.registrationId ?? ''),
+              name: tileName,
+              state: formatMiddleDots(String(tile.state ?? '').trim()),
+              tone: LOG_LAYOUT_TONES.has(tone) ? tone : 'NORMAL',
+              involved: tile.involved === true
+            }]
+          })
+        }]
+      })
+    }]
+  })
+  return normalized.length ? { machines: normalized } : null
+}
+
+// The rows of a log list: an entry caused by another one in the list goes under it (its
+// outcomes, plan 二.4); one whose cause is not listed (filtered out, or on an older page) is a
+// row of its own. Keeps the order of [events].
+export function nestLogEvents(events) {
+  const ids = new Set(events.map((event) => event.eventId).filter(Boolean))
+  const outcomes = new Map()
+  for (const event of events) {
+    if (event.parentEventId && event.parentEventId !== event.eventId && ids.has(event.parentEventId)) {
+      if (!outcomes.has(event.parentEventId)) outcomes.set(event.parentEventId, [])
+      outcomes.get(event.parentEventId).push(event)
+    }
+  }
+  return events
+    .filter((event) => !(event.parentEventId && event.parentEventId !== event.eventId && ids.has(event.parentEventId)))
+    .map((event) => ({ event, outcomes: outcomes.get(event.eventId) || [] }))
+}
+
+// The operations with an icon of their own (OperationIcons.kt): the row and the opened entry show
+// it; every other operation leaves the place of the icon empty (plan 二.3).
+const LOG_OPERATION_ICONS = new Set([
+  'END_ROUND', 'ENTER_PLAYING', 'CHECK_IN', 'POSTPONE', 'TRANSFER', 'CHANGE_PREFERENCE', 'FORM_PAIR',
+  'DISSOLVE_PAIR', 'LEAVE_QUEUE', 'REMOVE_REGISTRATION', 'NO_SHOW', 'RETURN_TO_WAITING',
+  'MOVE_INTO_PLAYING', 'ADVANCE_TO_POSITION'
+])
+
+export function logOperationIcon(operation) {
+  return LOG_OPERATION_ICONS.has(operation) ? operation : null
+}
+
+const LOG_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+function logDayStart(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+// The heading of a day in a log list: 今天, 昨天, 12 月 11 日 周五 (another year: 2025 年 12 月 11 日
+// 周五); null when the time does not read.
+export function logDayLabel(value, nowMillis) {
+  const date = parseDate(value)
+  if (!date) return null
+  const now = new Date(nowMillis)
+  const today = logDayStart(now)
+  const day = logDayStart(date)
+  if (day === today) return '今天'
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime()
+  if (day === yesterday) return '昨天'
+  const text = `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${LOG_WEEKDAYS[date.getDay()]}`
+  return date.getFullYear() === now.getFullYear() ? text : `${date.getFullYear()} 年 ${text}`
+}
+
+// The time of an opened entry: 今天 22:42, 昨天 21:00, 12 月 11 日 21:12 (without the weekday the
+// day heading has), 2025 年 12 月 31 日 23:59.
+export function logEntryTimeText(value, nowMillis) {
+  const day = logDayLabel(value, nowMillis)
+  if (!day) return ''
+  return `${day.replace(/ 周[一二三四五六日]$/, '')} ${logClockText(value)}`
+}
+
+// The time of a row (22:47), under its day.
+export function logClockText(value) {
+  const date = parseDate(value)
+  return date ? pairedQueueClockTime(date.getTime()) : ''
+}
+
+// A log list cut into days, newest first as it comes: [{ label, rows }].
+export function groupLogRowsByDay(rows, nowMillis) {
+  const groups = []
+  for (const row of rows) {
+    const label = logDayLabel(row.event.occurredAt, nowMillis) ?? '时间未记录'
+    const last = groups[groups.length - 1]
+    if (last && last.label === label) last.rows.push(row)
+    else groups.push({ label, rows: [row] })
+  }
+  return groups
+}
+
+// What opening an entry shows below its sentence: the diagram (read from the server), or the
+// note that an older terminal kept no positions, or nothing: an entry without registrations, or
+// one of the whole venue (已开始新的队列 names the registrations it did not load, which no
+// diagram shows, and nothing tells it apart from an older terminal's).
+export function logEntryDetailKind(event) {
+  if (event.hasLayout || event.parentEventId) return 'LAYOUT'
+  // The web management console's lists hold the terminal's own records too (kind), which never had positions.
+  if (!event.kind && event.machineId && event.registrationIds.length > 0 && event.subjects.length === 0) return 'OLD'
+  return 'NONE'
 }
 
 // The machines of a snapshot as the page shows them, with their groups.
@@ -996,6 +1164,8 @@ export function queueSelfStatusDetail(state) {
       restarted: hasRestartedOnlineCheckInWindow(registration),
       tellsHowToCheckIn: true,
       signedIn: state.accountSessionActive === true,
+      // A profile kept on this device without an account binds first (1.4.0).
+      profileKept: state.profileKept === true,
       rule: state.onlineCheckIn,
       skippedTurns: registration.temporaryAwaySkippedTurns
     })
@@ -1272,8 +1442,8 @@ export function eventTypeLabel(type) {
     ABSENCE_CHANGED: '暂缓一次、轮空一次或暂时离开',
     MACHINE_STOPPED: '机台停止使用',
     MACHINE_RESTORED: '机台恢复使用',
-    REGISTRATION_OPENED: '开放登记',
-    REGISTRATION_CLOSED: '关闭登记',
+    REGISTRATION_OPENED: '开启登记排队',
+    REGISTRATION_CLOSED: '关闭登记排队',
     QUEUE_RESTORED: '恢复队列',
     QUEUE_RESET: '新队列',
     OTHER: '队列变动'
@@ -1285,13 +1455,60 @@ export function operationSourceLabel(source) {
   return {
     ON_SITE_TERMINAL: '现场终端',
     QQ_BOT: 'QQ Bot',
-    SYSTEM_AUTOMATIC: '系统自动',
+    SYSTEM_AUTOMATIC: '系统',
     // 移动端: the player app's operations, as terminals from 1.1.0 report them.
     MOBILE_APP: '移动端',
     WEBSITE_REMOTE: '网页端',
-    MOBILE_DEVICE: '移动设备',
-    MANAGEMENT_APP: '管理端'
+    // A scan join before 1.4.0 did not say which client scanned (log categories 三).
+    MOBILE_DEVICE: '网页端或移动端',
+    // One 管理端 for the app and the web management console (log categories 三, 1.4.0).
+    MANAGEMENT_APP: '管理端',
+    MANAGEMENT_WEB: '管理端'
   }[source] || '现场终端'
+}
+
+/*
+ * The filters of 操作日志 on every client (docs/plans/log-categories-titles-2026-12.md 一,
+ * approved 2026-12-15): 机台, 类别 and 来源, each starting with 全部 (value ALL). The names and
+ * the lines under them are those of the apps (LogFilters.kt).
+ */
+export const LOG_GROUP_DEFINITIONS = [
+  { value: 'JOIN_LEAVE', label: '加入和离开', description: '包括创建登记、签到、退出排队和移除登记。' },
+  { value: 'PLAYING', label: '游玩位置', description: '包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。' },
+  { value: 'POSTPONE_NO_SHOW', label: '延后游玩和未到场', description: '包括暂缓一次、轮空一次、暂时离开和记录未到场。' },
+  { value: 'TRANSFER_ADJUST', label: '转至和调整', description: '包括转至、调整等待顺序、组成固定组合和更改游玩偏好。' },
+  { value: 'VENUE', label: '机厅', description: '包括开启和关闭登记排队，以及机台停止使用和恢复正常使用。' },
+  { value: 'PLAYER_PROFILE', label: '玩家资料', description: '包括创建、修改和删除玩家资料。' }
+]
+
+/** 类别 a client offers: 玩家资料 only where the terminal's own records are read (the management side). */
+export function logGroupDefinitions(withPlayerProfiles = false) {
+  return LOG_GROUP_DEFINITIONS.filter((group) => withPlayerProfiles || group.value !== 'PLAYER_PROFILE')
+}
+
+/**
+ * 来源 after 全部 (log categories 三). 管理端 lists the management app and the web console together;
+ * 移动端 and 网页端 also list the scan joins before 1.4.0. QQ Bot is not among them while the Bot is
+ * paused (maintainer 2026-12-15).
+ */
+export const LOG_SOURCE_FILTER_DEFINITIONS = [
+  { value: 'ON_SITE_TERMINAL', label: '现场终端', description: '在现场终端上操作。' },
+  { value: 'MOBILE_APP', label: '移动端', description: '在移动端上操作，包括在移动端扫描现场终端上的二维码加入排队。' },
+  { value: 'WEBSITE_REMOTE', label: '网页端', description: '在网页端上操作，包括扫描现场终端上的二维码后在网页上加入排队。' },
+  { value: 'MANAGEMENT_APP', label: '管理端', description: '机厅管理员在管理端或网页端管理端上操作。' },
+  { value: 'SYSTEM_AUTOMATIC', label: '系统', description: '系统按排队规则自动完成。' }
+]
+
+/** Whether an entry from operationSource is listed under the source filter (ALL is every one). */
+export function logSourceMatches(operationSource, filter) {
+  if (!filter || filter === 'ALL') return true
+  if (filter === 'MANAGEMENT_APP' || filter === 'MANAGEMENT_WEB') {
+    return operationSource === 'MANAGEMENT_APP' || operationSource === 'MANAGEMENT_WEB'
+  }
+  if (filter === 'MOBILE_APP' || filter === 'WEBSITE_REMOTE') {
+    return operationSource === filter || operationSource === 'MOBILE_DEVICE'
+  }
+  return operationSource === filter
 }
 
 export function hasRestartedOnlineCheckInWindow(registration) {

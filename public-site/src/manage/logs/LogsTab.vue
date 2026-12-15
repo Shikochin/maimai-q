@@ -6,7 +6,12 @@
 // again and put above what it holds. The server filters by source and pages by cursor, 50 at a
 // time. An entry of the current queue the terminal kept the state of opens 回溯排队状态 (R1–R6,
 // RollbackSheets.vue).
+// Since the visual log (docs/plans/log-visualisation-2026-12.md 二.8, mockups M1–M3) the rows are
+// those of the player app and the website (QueueLogList.vue: the time and the operation's icon,
+// the title, the name tiles, the outcomes under their entry, 机台·来源), under the heading of their
+// day, and every row opens its entry: what it cannot be rolled back to, it says why (M3).
 import { computed, onActivated, onDeactivated, reactive, watch } from 'vue'
+import QueueLogList from '../../queue/QueueLogList.vue'
 import AppSheet from '../components/AppSheet.vue'
 import Icon from '../components/Icon.vue'
 import RadioRow from '../components/RadioRow.vue'
@@ -17,16 +22,19 @@ import OfflineNotice from '../components/OfflineNotice.vue'
 import TabHeader from '../components/TabHeader.vue'
 import TextLink from '../components/TextLink.vue'
 import * as api from '../api.js'
-import { NOT_DONE_TITLE, canOperate, closeSheet, fail, failureText, joinDetail, onRefresh, openSheet, state } from '../store.js'
-import { LOG_PAGE_SIZE, LOG_SOURCES, logSourceWord, logTime } from './logsTab.js'
+import { NOT_DONE_TITLE, closeSheet, fail, failureText, onRefresh, state } from '../store.js'
+import { LOG_GROUPS, LOG_PAGE_SIZE, LOG_SOURCES, logMachineChoices, logMachineWord, logSourceWord } from './logsTab.js'
 import {
-  appendedLogs, distinctLogs, logDateLabel, logEntryRollbackable, operationsAfter, pastLogDates, refreshedLogs, venueToday
+  appendedLogs, distinctLogs, logDateLabel, logEntryRollbackable, operationsAfter, pastLogDates, refreshedLogs,
+  rollbackBlockKind, venueToday
 } from './rollback.js'
 import { createRollbackFlow } from './rollbackFlow.js'
 import RollbackSheets from './RollbackSheets.vue'
 
 const DATE_SHEET = 'logDate'
 const SOURCE_SHEET = 'logSource'
+const MACHINE_SHEET = 'logMachine'
+const GROUP_SHEET = 'logGroup'
 const ROLLBACK_SHEET = 'rollback'
 
 /** The list as the app's ManagementLogsList, made afresh for every queue and every visit of the tab. */
@@ -38,6 +46,9 @@ function newList() {
     loadingMore: false,
     failed: false,
     source: 'ALL',
+    /** 机台 (a machine ID) and 类别 (log categories 一, 1.4.0); the server filters. */
+    machine: 'ALL',
+    group: 'ALL',
     /**
      * The day (YYYY-MM-DD, the venue's) whose log is read: every queue of that day, today by
      * default (C7; 功能审查后的调整: today too is read by date, no longer the current queue alone).
@@ -68,13 +79,14 @@ async function load(reset) {
   if (list.loading || list.loadingMore) return
   if (reset) list.loading = true
   else list.loadingMore = true
-  const { source, date } = list
+  const { source, machine, group, date } = list
+  const filters = filterKey()
   const mine = generation
   try {
-    const page = await api.fetchLogs({ date, before: reset ? null : list.nextCursor, limit: LOG_PAGE_SIZE, source })
+    const page = await api.fetchLogs({ date, before: reset ? null : list.nextCursor, limit: LOG_PAGE_SIZE, source, machine, group })
     if (mine !== generation) return
     // A filter changed meanwhile reads again; this answer is of the old one.
-    if (source === list.source && date === list.date) {
+    if (filters === filterKey()) {
       // By cursor: a day's log can hold the same event twice (the server's rows).
       list.logs = reset ? distinctLogs(page.logs) : appendedLogs(list.logs, page.logs)
       list.nextCursor = page.nextCursor
@@ -87,8 +99,13 @@ async function load(reset) {
   }
   list.loading = false
   list.loadingMore = false
-  if (source !== list.source || date !== list.date) load(true)
+  if (filters !== filterKey()) load(true)
   else if (list.refreshWanted) readNewestAgain()
+}
+
+/** What the list is read for: a read that ends under other filters is of an old list. */
+function filterKey() {
+  return [list.source, list.machine, list.group, list.date].join('|')
 }
 
 /**
@@ -107,12 +124,13 @@ async function readNewestAgain() {
     return
   }
   list.loading = true
-  const { source, date } = list
+  const { source, machine, group, date } = list
+  const filters = filterKey()
   const mine = generation
   try {
-    const page = await api.fetchLogs({ date, before: null, limit: LOG_PAGE_SIZE, source })
+    const page = await api.fetchLogs({ date, before: null, limit: LOG_PAGE_SIZE, source, machine, group })
     if (mine !== generation) return
-    if (source === list.source && date === list.date) {
+    if (filters === filterKey()) {
       const merged = refreshedLogs(list.logs, list.nextCursor, page)
       list.logs = merged.logs
       list.nextCursor = merged.nextCursor
@@ -121,7 +139,7 @@ async function readNewestAgain() {
     if (mine !== generation) return
   }
   list.loading = false
-  if (source !== list.source || date !== list.date) load(true)
+  if (filters !== filterKey()) load(true)
   else if (list.refreshWanted) readNewestAgain()
 }
 
@@ -174,8 +192,20 @@ const pastDates = computed(() => pastLogDates(overview.value?.logDates || [], to
 // Today first, then the past days the server keeps (log_dates), and the day shown.
 const dateChoices = computed(() => [...new Set([today.value, ...pastDates.value, list.date])].filter(Boolean)
   .sort().reverse())
-const sourceChoice = computed(() => LOG_SOURCES.find(([key]) => key === list.source) || LOG_SOURCES[0])
-const filtering = computed(() => list.source !== 'ALL')
+const machineChoices = computed(() => logMachineChoices(overview.value?.machines))
+const choiceOf = (choices, key) => choices.find(([value]) => value === key) || choices[0]
+const sourceChoice = computed(() => choiceOf(LOG_SOURCES, list.source))
+const machineChoice = computed(() => choiceOf(machineChoices.value, list.machine))
+const groupChoice = computed(() => choiceOf(LOG_GROUPS, list.group))
+const filtering = computed(() => list.source !== 'ALL' || list.machine !== 'ALL' || list.group !== 'ALL')
+
+/** The three choice sheets (机台, 类别, 来源), by the sheet's kind. */
+const filterSheets = computed(() => ({
+  [MACHINE_SHEET]: { name: '机台', choices: machineChoices.value, key: 'machine' },
+  [GROUP_SHEET]: { name: '类别', choices: LOG_GROUPS, key: 'group' },
+  [SOURCE_SHEET]: { name: '来源', choices: LOG_SOURCES, key: 'source' }
+}))
+const openFilterSheet = computed(() => filterSheets.value[state.sheet?.kind] || null)
 
 function showSheet(kind) {
   // Choosing what is shown is no operation: it stays possible without a network.
@@ -193,15 +223,23 @@ function chooseDate(day) {
   load(true)
 }
 
-function chooseSource(key) {
+/** Chooses 机台, 类别 or 来源 ([field] of the list): the list is read again from the newest. */
+function chooseFilter(field, key) {
   closeSheet()
-  if (key === list.source) return
-  list.source = key
+  if (key === list[field]) return
+  list[field] = key
   list.logs = []
   list.nextCursor = null
   list.failed = false
   load(true)
 }
+
+// A machine that is gone from the venue takes its filter back to 全部, and the list is read again
+// (not only shown as 全部 while still filtered by the old machine).
+watch(machineChoices, (choices) => {
+  if (!overview.value || list.machine === 'ALL') return
+  if (!choices.some(([value]) => value === list.machine)) chooseFilter('machine', 'ALL')
+})
 
 // --- the entries and 回溯排队状态 (R1) ------------------------------------------------------------
 
@@ -220,10 +258,6 @@ function rollbackable(entry) {
   return rollbackOffered.value && logEntryRollbackable(entry, overview.value.rollback, overview.value.queueId)
 }
 
-function entryKey(entry) {
-  return `cursor-${entry.cursor}`
-}
-
 /**
  * How many operations came after [entry], from the list shown (managementOperationsAfter): the
  * list counts them only where it starts at the newest (all sources, today); 0 only where the
@@ -235,17 +269,33 @@ function afterEntry(entry) {
   return operationsAfter(list.logs, index, newestFirst, overview.value?.rollback?.latestEventId)
 }
 
-// Not on the 1-s clock (state.now): the list would be drawn again every second for a date that
-// changes once a day; it is drawn again with every reading anyway.
-function entryFacts(entry) {
-  return joinDetail(logTime(entry.occurredAtMillis), entry.machineName || (entry.machineId ? `机台 ${entry.machineId}` : ''))
+/** 机台·来源 of a row (M1): an entry of no machine is the venue's (机厅). */
+function rowMeta(entry) {
+  return `${logMachineWord(entry) || '机厅'}·${logSourceWord(entry.operationSource)}`
 }
 
-function openRollback(entry) {
-  if (!canOperate()) return
+/**
+ * The time the day headings (今天, 昨天) are counted from. Not the 1-s clock (state.now) itself:
+ * the list would be drawn again every second for headings that change once a day; this changes
+ * with the venue's day only.
+ */
+const headingNow = computed(() => {
+  void today.value
+  return Date.now()
+})
+
+/** Null where [entry] can be rolled back to, else why not (M3): asked anew as the queue changes. */
+function blockedKind(entry) {
+  return rollbackable(entry) ? null : rollbackBlockKind(entry, overview.value ?? null)
+}
+
+/**
+ * Every row opens its entry (decision 5 of the visual log): reading it is no operation, so it
+ * opens without a network too; 查看回溯后的变化 stays unavailable there (RollbackSheets).
+ */
+function openEntry(entry) {
   rollback.open(entry, afterEntry(entry))
-  openSheet({ kind: ROLLBACK_SHEET, eventId: entry.eventId })
-  if (state.sheet?.kind !== ROLLBACK_SHEET) rollback.close()
+  state.sheet = { kind: ROLLBACK_SHEET, eventId: entry.eventId }
 }
 
 // The list or the terminal's newest entry changed: the open rollback counts anew.
@@ -273,8 +323,14 @@ watch(() => rollback.entry, (entry) => {
       <button type="button" class="m-logs-chip is-date" @click="showSheet(DATE_SHEET)">
         {{ logDateLabel(list.date, today) }}<Icon name="chevron-down" :size="18" />
       </button>
-      <!-- 来源：… blue while it filters. -->
-      <button type="button" class="m-logs-chip" :class="{ 'is-on': filtering }" @click="showSheet(SOURCE_SHEET)">
+      <!-- 机台：… 类别：… 来源：… (log categories 一), each blue while it filters. -->
+      <button type="button" class="m-logs-chip" :class="{ 'is-on': list.machine !== 'ALL' }" @click="showSheet(MACHINE_SHEET)">
+        机台：{{ machineChoice[1] }}<Icon name="chevron-down" :size="18" />
+      </button>
+      <button type="button" class="m-logs-chip" :class="{ 'is-on': list.group !== 'ALL' }" @click="showSheet(GROUP_SHEET)">
+        类别：{{ groupChoice[1] }}<Icon name="chevron-down" :size="18" />
+      </button>
+      <button type="button" class="m-logs-chip" :class="{ 'is-on': list.source !== 'ALL' }" @click="showSheet(SOURCE_SHEET)">
         来源：{{ sourceChoice[1] }}<Icon name="chevron-down" :size="18" />
       </button>
     </div>
@@ -294,22 +350,9 @@ watch(() => rollback.entry, (entry) => {
       <p class="m-logs-empty-text">现场终端同步后发生的队列变动会显示在这里。</p>
     </div>
     <template v-else>
+      <!-- M1: the rows under their day, each a white card (.lv); every row opens its entry. -->
       <div class="m-logs-list">
-        <template v-for="entry in list.logs" :key="entryKey(entry)">
-          <!-- .le.tap: “›” on what the queue can be rolled back to (R1). -->
-          <button v-if="rollbackable(entry)" type="button" class="m-log-entry is-tap" :disabled="!canOperate()"
-            @click="openRollback(entry)">
-            <span class="m-log-head"><b>{{ entry.title }}</b><span>{{ logSourceWord(entry.operationSource) }}</span></span>
-            <span v-if="entry.detail.trim()" class="m-log-detail">{{ entry.detail }}</span>
-            <span class="m-log-facts">{{ entryFacts(entry) }}</span>
-            <Icon name="chevron" :size="18" class="m-log-chevron" />
-          </button>
-          <div v-else class="m-log-entry">
-            <span class="m-log-head"><b>{{ entry.title }}</b><span>{{ logSourceWord(entry.operationSource) }}</span></span>
-            <span v-if="entry.detail.trim()" class="m-log-detail">{{ entry.detail }}</span>
-            <span class="m-log-facts">{{ entryFacts(entry) }}</span>
-          </div>
-        </template>
+        <QueueLogList :logs="list.logs" :now-millis="headingNow" :meta="rowMeta" :icon-size="15" @open="openEntry" />
       </div>
       <div v-if="list.nextCursor !== null" class="m-logs-more">
         <TextLink :text="list.loadingMore ? '正在读取' : '查看更早的操作日志'" @click="list.loadingMore || load(false)" />
@@ -327,16 +370,18 @@ watch(() => rollback.entry, (entry) => {
     <SheetTextButton text="取消" @click="closeSheet" />
   </AppSheet>
 
-  <AppSheet v-if="state.sheet?.kind === SOURCE_SHEET" label="来源" @close="closeSheet">
-    <SheetTitle title="来源" />
+  <AppSheet v-if="openFilterSheet" :label="openFilterSheet.name" @close="closeSheet">
+    <SheetTitle :title="openFilterSheet.name" />
     <RowGroup class="m-logs-choices">
-      <RadioRow v-for="[key, word] in LOG_SOURCES" :key="key" :selected="key === sourceChoice[0]" :title="word"
-        @click="chooseSource(key)" />
+      <RadioRow v-for="[key, word, line] in openFilterSheet.choices" :key="key"
+        :selected="key === choiceOf(openFilterSheet.choices, list[openFilterSheet.key])[0]" :title="word" :description="line"
+        @click="chooseFilter(openFilterSheet.key, key)" />
     </RowGroup>
     <SheetTextButton text="取消" @click="closeSheet" />
   </AppSheet>
 
-  <RollbackSheets v-if="state.sheet?.kind === ROLLBACK_SHEET" :flow="rollback" :after-apply="readNewestAgain" />
+  <RollbackSheets v-if="state.sheet?.kind === ROLLBACK_SHEET" :flow="rollback" :after-apply="readNewestAgain"
+    :blocked="blockedKind" />
 </template>
 
 <style scoped>
@@ -357,18 +402,8 @@ watch(() => rollback.entry, (entry) => {
 .m-logs-empty { padding: 60px 24px; text-align: center; }
 .m-logs-empty-title { margin: 0; font-size: 12.04px; font-weight: 600; color: var(--text); }
 .m-logs-empty-text { margin: 6px 0 0; font-size: 9.89px; color: var(--text2); line-height: 14.19px; }
-/* The white log card (.log, no border); entries divided by hairlines from 14 on. */
-.m-logs-list { margin-top: 12px; background: var(--card); border-radius: 16px; overflow: hidden; }
-.m-log-entry { position: relative; display: block; width: 100%; padding: 11px 14px; text-align: left; }
-.m-log-entry + .m-log-entry::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--hair); }
-.m-log-entry.is-tap { padding-right: 34px; }
-.m-log-head { display: flex; align-items: flex-start; gap: 8px; }
-.m-log-head b { flex: 1; min-width: 0; font-size: 12.04px; font-weight: 600; line-height: 17.2px; }
-.m-log-head span { flex: none; padding-top: 3px; font-size: 9.46px; font-weight: 500; color: var(--text3); }
-.m-log-detail { display: block; padding-top: 2px; font-size: 10.32px; color: var(--text2); line-height: 14.62px; }
-.m-log-facts { display: block; padding-top: 3px; font-size: 9.46px; color: var(--text3); line-height: 12.9px; }
-/* The 18 chevron 8 from the edge, in the middle of the entry. */
-.m-log-chevron { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--faint); }
+/* The rows, their day headings and white cards are the visual log's (manage.css, .lv-). */
+.m-logs-list { margin-top: 2px; }
 .m-logs-more { padding-top: 8px; }
 .m-logs-end { height: 16px; }
 .m-logs-choices { --m-divider-inset: 48px; }

@@ -10,7 +10,7 @@ import OfflineNotice from '../components/OfflineNotice.vue'
 import TabHeader from '../components/TabHeader.vue'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
 import { canOperate, fail, joinDetail, onRefresh, open, state } from '../store.js'
-import { genderMark, needsCompletion, profileIdsByUpdate, profilesInOpenedOrder } from './profilesTab.js'
+import { genderMark, lastJoinedQueueLine, needsCompletion, profileIdsByUpdate, profilesInOpenedOrder } from './profilesTab.js'
 
 const query = ref('')
 const normalizedQuery = computed(() => query.value.trim().toLowerCase())
@@ -31,6 +31,12 @@ const openedOrder = ref([])
 watch([normalizedQuery, orderGeneration, () => profiles.value.length === 0], () => {
   openedOrder.value = profileIdsByUpdate(profiles.value)
 }, { immediate: true })
+
+// 上次加入排队 counts from when the list was read (log categories 五), not from the 1-s clock.
+const listedAt = computed(() => {
+  void profiles.value
+  return Date.now()
+})
 
 const shown = computed(() => profilesInOpenedOrder(profiles.value, openedOrder.value).filter((profile) =>
   !normalizedQuery.value ||
@@ -99,6 +105,7 @@ onBeforeUnmount(stopListening)
             <span v-if="genderMark(profile.gender)" class="m-profile-row-gender" :style="{ color: genderMark(profile.gender).color }">{{ genderMark(profile.gender).mark }}</span>
           </span>
           <span class="m-profile-row-detail">{{ detailLine(profile) }}</span>
+          <span class="m-profile-row-joined">{{ lastJoinedQueueLine(profile.lastUsedAtMillis, listedAt) }}</span>
           <span v-if="pills(profile).length" class="m-profile-row-pills">
             <span v-for="pill in pills(profile)" :key="pill.text" class="m-profile-pill" :class="{ 'is-warning': pill.warning }">{{ pill.text }}</span>
           </span>
@@ -126,6 +133,7 @@ onBeforeUnmount(stopListening)
 .m-profile-row-nickname { min-width: 0; font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-profile-row-gender { flex: none; font-size: 12.9px; font-weight: 500; line-height: 20px; margin-left: 9px; }
 .m-profile-row-detail { display: block; font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; }
+.m-profile-row-joined { display: block; font-size: 11.18px; color: var(--text2); line-height: 18px; }
 .m-profile-row-pills { display: flex; flex-wrap: wrap; gap: 4px 5px; margin-top: 4px; }
 .m-profile-pill {
   font-size: 9.46px; font-weight: 500; line-height: 13px; padding: 2px 6px; border-radius: 5px; white-space: nowrap;

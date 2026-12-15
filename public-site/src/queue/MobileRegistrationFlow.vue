@@ -14,11 +14,15 @@ import {
 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import MobileProfileSettings from './MobileProfileSettings.vue'
+import MoreIconText from './MoreIconText.vue'
 import PreferenceOptions from './PreferenceOptions.vue'
 import { avatarColor, firstCharacter } from './avatarColor.js'
 import { notificationSettings } from './notificationKinds.js'
 import OperationIcon from './OperationIcon.vue'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
+import { rememberOnSiteConfirmed } from './playerQueueActions.js'
+import { KEPT_PREFERENCE_NOTE, readKeptProfile, readKeptQueue } from './keptProfile.js'
+import { KEPT_PROFILE_CHECK_IN } from './queueActionAvailability.js'
 import PairedQueueTickBox from './PairedQueueTickBox.vue'
 import SoloPassTickBox from './SoloPassTickBox.vue'
 import { formatMiddleDots, normalizeMachineConfiguration } from './machineConfiguration.js'
@@ -131,6 +135,12 @@ const signInForm = reactive({
 const signedIn = ref(false)
 // The profile this browser remembered opened the confirm page directly.
 const rememberedUsed = ref(false)
+// A profile kept in this browser (1.4.0) joins as itself, as a signed-in one does: it becomes the
+// profile this browser chose last, which the server lists without a search. It cannot sign in
+// to check in (scan check-in is for bound profiles; the terminal binds first).
+const profileKept = ref(false)
+// The profile this browser keeps (1.4.0), to tell it from another one chosen after the scan.
+const keptProfileId = ref('')
 // The signed-in player's own profile opened the confirm page: there is no list to go back to.
 const accountProfileUsed = ref(false)
 // A signed-in player's registration that is already in the queue (the account API's).
@@ -480,6 +490,10 @@ async function initialize() {
       applyCommandResult(result)
       return
     }
+    const kept = await readKeptProfile()
+    profileKept.value = Boolean(kept?.kept?.profile?.profile_id)
+    keptProfileId.value = kept?.kept?.profile?.profile_id || ''
+    if (profileKept.value) rememberProfile(kept.kept.profile.profile_id)
     const loaded = await loadProfiles('')
     if (!loaded) return
     // A code without a machine: the profile comes first and its confirm page chooses the
@@ -528,6 +542,16 @@ async function continueWithProfiles() {
       // received its latest profile sync. Do not infer identity from QQ or
       // nickname; let the player explicitly choose a local profile instead.
       errorDetail.value = '当前登录的玩家资料暂未出现在当前机厅的玩家资料库中，请重新登录或手动选择玩家资料。'
+    }
+    // A kept profile already in the queue is told where, as a signed-in one is.
+    if (!accountProfile && profileKept.value) {
+      const keptQueue = await readKeptQueue()
+      const keptRegistration = keptQueue.queue?.registrations?.[0] || null
+      if (keptRegistration) {
+        alreadyQueuedRegistration.value = keptRegistration
+        step.value = 'ALREADY_QUEUED'
+        return
+      }
     }
     const rememberedProfile = accountProfile
       ? null
@@ -983,12 +1007,17 @@ function csrfHeaders() {
   return cookie ? { 'X-CSRF-Token': decodeURIComponent(cookie.slice('maimai_q_session_csrf='.length)) } : {}
 }
 
+// Whether the on-site request carries accepts_on_site_confirmed; cleared for an older server.
+let onSiteConfirmedAccepted = true
+
 // The terminal's on-site code: the server checks it, then checks in the signed-in player's
 // online registration, or opens a session for this page (S7).
 async function openOnSiteCode(syncAttempt = 0) {
   step.value = 'LOADING'
   errorDetail.value = ''
   onSiteSyncing.value = syncAttempt > 0
+  // Whether to offer 登录并签到 or to say how a kept profile checks in.
+  if (syncAttempt === 0) profileKept.value = Boolean((await readKeptProfile())?.kept?.profile?.profile_id)
   let payload
   try {
     payload = await requestJson(ON_SITE_API_URL, {
@@ -998,10 +1027,19 @@ async function openOnSiteCode(syncAttempt = 0) {
       body: JSON.stringify({
         request_id: createRequestId(),
         code: props.onSiteCode,
-        ...(props.onSiteMachine ? { machine_id: props.onSiteMachine } : {})
+        ...(props.onSiteMachine ? { machine_id: props.onSiteMachine } : {}),
+        // 玩家操作现场队列 (1.4.0, contract 五.2): a player already queueing is answered
+        // ON_SITE_CONFIRMED rather than the old answers.
+        ...(onSiteConfirmedAccepted ? { accepts_on_site_confirmed: true } : {})
       })
     })
   } catch (error) {
+    // A server before 1.4.0 refuses the field it does not know: asked once more without it.
+    if (onSiteConfirmedAccepted && error?.status === 400 && !error?.code) {
+      onSiteConfirmedAccepted = false
+      await openOnSiteCode(syncAttempt)
+      return
+    }
     // The player's online registration made a moment ago is not on the server yet (it waited
     // ON_SITE_SYNC_WAIT_SECONDS): asked again a little later, three times at most.
     if (error?.code === 'REGISTRATION_SYNCING' && syncAttempt < ON_SITE_SYNC_RETRIES) {
@@ -1033,6 +1071,12 @@ async function openOnSiteCode(syncAttempt = 0) {
     return
   }
   onSiteSyncing.value = false
+  // Confirmed on site: back to the queue, whose banner says so (W5's green banner).
+  if (payload.kind === 'ON_SITE_CONFIRMED') {
+    rememberOnSiteConfirmed()
+    leaveFlow('')
+    return
+  }
   const url = new URL(window.location.href)
   url.searchParams.delete('on_site')
   url.searchParams.delete('machine')
@@ -1319,7 +1363,7 @@ onBeforeUnmount(() => {
               <span class="q-li-main"><b>创建玩家资料</b><span>还没有玩家资料时，在这里创建。</span></span>
               <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
             </button>
-            <button v-if="onSiteCode && !signedIn" type="button" class="q-li" @click="beginSignIn">
+            <button v-if="onSiteCode && !signedIn && !profileKept" type="button" class="q-li" @click="beginSignIn">
               <span class="q-li-main"><b><OperationIcon name="check-in" :size="18" />登录并签到</b><span>已有线上登记的玩家，登录玩家账户后即可完成签到。</span></span>
               <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
             </button>
@@ -1390,7 +1434,7 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="rememberedUsed && !signedIn" class="scan-alt-links">
             <button class="q-link" type="button" @click="chooseOtherProfile">选择其他玩家资料</button>
-            <button v-if="onSiteCode" class="q-link" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="16" />登录并签到</button>
+            <button v-if="onSiteCode && !profileKept" class="q-link" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="16" />登录并签到</button>
           </p>
 
           <div class="q-section"><b>机台</b><span>{{ machineChosenOnPhone ? machineCaption : '已选择二维码所属的机台' }}</span></div>
@@ -1432,7 +1476,8 @@ onBeforeUnmount(() => {
           <template v-else>
             <div class="q-note">
               <p>本次将使用“{{ preferenceLabel(effectivePreference) }}”。</p>
-              <p>这是玩家资料中的默认游玩偏好；加入排队以后，可以在“我的排队”中更改游玩偏好。</p>
+              <p v-if="profileKept && draftMode !== 'NEW' && selectedProfile?.profileId === keptProfileId">{{ KEPT_PREFERENCE_NOTE }}</p>
+              <p v-else>这是玩家资料中的默认游玩偏好；加入排队以后，可以在“我的排队”中更改游玩偏好。</p>
             </div>
             <SoloPassTickBox v-if="passingForSoloDefault" v-model="allowsPassing" class="is-plain"
               :explanation-shown="draftMode !== 'NEW' && selectedProfile?.passingExplanationShown === true"
@@ -1453,7 +1498,11 @@ onBeforeUnmount(() => {
             <b class="q-status-title">{{ checkInOnlyTitle }}</b>
             <span>已经在排队的登记不受影响。</span>
           </div>
-          <div class="q-card">
+          <div v-if="profileKept" class="q-card">
+            <h4>已有线上登记</h4>
+            <p>{{ KEPT_PROFILE_CHECK_IN }}</p>
+          </div>
+          <div v-else class="q-card">
             <h4>已有线上登记</h4>
             <p>已有线上登记的玩家，登录玩家账户后即可完成签到。</p>
             <button class="q-primary" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="18" />登录并签到</button>
@@ -1471,6 +1520,7 @@ onBeforeUnmount(() => {
             <b>{{ alreadyQueuedStatus.title }}</b>
             <span>{{ alreadyQueuedStatus.line }}</span>
           </div>
+          <p v-if="profileKept && alreadyQueuedRegistration?.online_registration_pending_check_in" class="q-hint">{{ KEPT_PROFILE_CHECK_IN }}</p>
           <div class="q-fixed"><div>
             <button class="q-primary" type="button" @click="leaveFlow('#/mine')">查看我的排队</button>
           </div></div>
@@ -1507,7 +1557,7 @@ onBeforeUnmount(() => {
             <div class="q-status t-warn">
               <template v-if="signInForm.lookup === 'PROFILE'">
                 <b class="q-status-title">这个 QQ 仅绑定了本地玩家资料</b>
-                <span>请在现场终端的玩家资料库中打开这份资料，选择“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。</span>
+                <span><MoreIconText text="请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。" /></span>
               </template>
               <template v-else-if="signInForm.lookup === 'NONE'">
                 <b class="q-status-title">这个 QQ 尚未绑定玩家资料</b>
@@ -1515,7 +1565,7 @@ onBeforeUnmount(() => {
               </template>
               <template v-else>
                 <b class="q-status-title">这个 QQ 尚未绑定玩家账户</b>
-                <span>请先在现场终端打开对应的玩家资料，选择“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。</span>
+                <span><MoreIconText text="请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。" /></span>
               </template>
             </div>
             <div class="q-button-stack"><button class="q-secondary" type="button" @click="changeSignInQq">更换 QQ</button></div>
@@ -1539,7 +1589,11 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="step === 'SUBMIT_ERROR'" class="q-note"><p>重新提交不会创建重复的登记。</p></div>
           <p v-if="step === 'REJECTED'" class="q-hint">这次移动设备登记已经结束。如需重新登记，请在现场终端重新打开“使用移动设备登记”。</p>
-          <div v-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn" class="q-card">
+          <div v-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn && profileKept" class="q-card">
+            <h4>已有线上登记</h4>
+            <p>{{ KEPT_PROFILE_CHECK_IN }}</p>
+          </div>
+          <div v-else-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn" class="q-card">
             <h4>已有线上登记</h4>
             <p>已有线上登记的玩家，登录玩家账户后即可完成签到。</p>
             <button class="q-primary" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="18" />登录并签到</button>

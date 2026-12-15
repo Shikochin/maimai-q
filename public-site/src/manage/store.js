@@ -69,7 +69,12 @@ export const state = reactive({
   requestedTicks: {},
   now: Date.now(),
   /** A new version is ready (pwa.js); 重新载入 shows it. */
-  updateReady: false
+  updateReady: false,
+  /**
+   * 查看测试数据 (1.4.0): the test sync the page looks at, named in every request; null for the
+   * venue's own data, which the page always opens on.
+   */
+  testSessionId: null
 })
 
 /** Whether operations can be sent now: signed in, with the network, and the live queue shown. */
@@ -95,6 +100,7 @@ export function sentence(text) {
  * sentences for network failures, or [fallback].
  */
 export function failureText(error, fallback) {
+  if (isTestEnded(error)) return TEST_ENDED_DETAIL
   if (error instanceof ManageApiError) return error.message?.trim() || fallback
   if (error instanceof ManageNetworkError) return error.message
   return fallback
@@ -204,11 +210,39 @@ api.onUnauthorized((message, code) => {
 
 const SESSION_EXPIRED_CODE = 'MANAGEMENT_SESSION_EXPIRED'
 
-/** Counts the sessions, so that an operation followed in an ended one stops and says nothing. */
+/**
+ * Counts the sessions and the switches between the venue's data and a test (查看测试数据), so
+ * that an operation followed in an ended one stops and says nothing, and an answer that comes
+ * back for the other data is not shown.
+ */
 let sessionGeneration = 0
+
+/** Which session and data the page shows now (sessionGeneration), for what is read outside state. */
+export function dataGeneration() {
+  return sessionGeneration
+}
+
+let dataSwitchListeners = []
+
+/**
+ * Calls [listener] whenever the page leaves the data it showed (查看测试数据, 返回正式数据, the
+ * session ending), so that what a part keeps outside state (玩家操作现场队列's settings and an
+ * unsaved change of them) goes with it, as the overview and the pages do.
+ */
+export function onDataSwitched(listener) {
+  dataSwitchListeners.push(listener)
+  return () => { dataSwitchListeners = dataSwitchListeners.filter((item) => item !== listener) }
+}
+
+function dropKeptData() {
+  dataSwitchListeners.forEach((listener) => listener())
+}
 
 function endSession(message = '') {
   sessionGeneration += 1
+  dropKeptData()
+  state.testSessionId = null
+  api.setTestSession(null)
   api.setCsrfToken('')
   clearOfflineCopy()
   state.session = 'signedOut'
@@ -304,6 +338,54 @@ export async function signOut() {
   return true
 }
 
+// --- 查看测试数据 (1.4.0) ---------------------------------------------------------------------------
+
+/** The line over every tab and page while the page looks at a test sync. */
+export const TEST_VIEW_LINE = '正在查看测试数据，操作不会保留。'
+export const TEST_VIEW_LEAVE = '返回正式数据'
+/** The test the page looked at has ended: why a request was refused, and what the page did. */
+export const TEST_ENDED_DETAIL = '测试同步已经结束，这次操作没有执行，已返回正式数据。'
+
+/** The server refused a request of a test that has ended. */
+export function isTestEnded(error) {
+  return error instanceof ManageApiError && error.code === api.TEST_SESSION_ENDED
+}
+
+/** 查看测试数据: everything shown from now on is the test's [sessionId]. */
+export function viewTest(sessionId) {
+  if (!sessionId || state.testSessionId === sessionId) return
+  switchData(sessionId)
+}
+
+/**
+ * 返回正式数据, or the test looked at has [ended]: the venue's data again, with a banner saying
+ * so where nothing else is said (a refused operation says it in its own).
+ */
+export function leaveTest({ ended = false } = {}) {
+  if (!state.testSessionId) return
+  switchData(null)
+  if (ended && (!state.banner || state.banner.kind === 'RUNNING')) showBanner('SUCCESS', '测试同步已结束', '已返回正式数据。')
+}
+
+function switchData(sessionId) {
+  sessionGeneration += 1
+  dropKeptData()
+  state.testSessionId = sessionId
+  api.setTestSession(sessionId)
+  // Nothing of the other side stays: its pages and sheet, its queue, its operations followed.
+  state.overview = null
+  state.pages = []
+  state.sheet = null
+  state.pending = []
+  state.requestedTicks = {}
+  if (state.banner?.kind === 'RUNNING') state.banner = null
+  refresh()
+}
+
+api.onTestEnded((sessionId) => {
+  if (state.testSessionId === sessionId) leaveTest({ ended: true })
+})
+
 // --- the offline copy --------------------------------------------------------------------------
 
 /** The overview's JSON without profiles and QQ numbers (plan 二: only the queue is kept). */
@@ -386,11 +468,15 @@ function setOverview(raw) {
   state.offlineCopySavedAt = null
   state.serverUnreachable = false
   forgetShownTicks(state.overview)
-  saveOfflineCopy(raw)
+  // A test's queue is never kept as the venue's for 没有网络时.
+  if (!state.testSessionId) saveOfflineCopy(raw)
 }
 
+/** The overview read and shown; null when the page switched data meanwhile (not shown). */
 async function readOverview() {
+  const generation = sessionGeneration
   const raw = await api.fetchOverviewRaw()
+  if (generation !== sessionGeneration) return null
   setOverview(raw)
   return state.overview
 }
@@ -420,6 +506,8 @@ export async function refresh({ pulled = false } = {}) {
     if (error instanceof ManageNetworkError) {
       // The header says 暂时无法连接服务器。 already; no banner on every automatic refresh.
       state.serverUnreachable = true
+    } else if (isTestEnded(error)) {
+      // The page goes back to the venue's data, and says so (leaveTest).
     } else if (!(error instanceof ManageApiError && error.status === 401) && !state.pending.length && !state.banner) {
       fail(failureText(error, '暂时无法连接服务器。'), NOT_DONE_TITLE)
     }
@@ -540,8 +628,9 @@ export function track(label, keys, onDone, send, { reasonOnlyWhenRefused = false
         fail(joinDetail(label.operation, label.subject, failureText(error, SEND_FAILED)), NOT_DONE_TITLE)
       }
       removePending()
-      // Refused by the server (the queue moved on, say): show the queue it means.
-      if (!(error instanceof ManageNetworkError)) refresh()
+      // Refused by the server (the queue moved on, say): show the queue it means. A test that
+      // ended switches to the venue's data, which reads it already.
+      if (!(error instanceof ManageNetworkError) && !isTestEnded(error)) refresh()
       return
     }
     if (!live()) {

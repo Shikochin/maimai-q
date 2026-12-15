@@ -22,6 +22,7 @@ import { canOperate, closeSheet, isPending, open, signOut, state } from '../stor
 import { forgetNotifications, loadNotifications, notificationSummary } from './notifications.js'
 import SettingsPlainSwitchRow from './SettingsPlainSwitchRow.vue'
 import TerminalSettingsGroup from './TerminalSettingsGroup.vue'
+import { PLAYER_QUEUE_ACTIONS_TITLE, playerQueueActionsSummary } from './playerQueueActions.js'
 import {
   REGISTRATION_KEY, SETTINGS_PENDING_KEY, businessHoursSummary, machinesSummary, openSettingsSheet, pairsSummary,
   rememberVersionList, sendRegistrationOpen, settingsAccess, settingsSheet, submitSettingsPart, versionsSummary
@@ -124,6 +125,9 @@ async function leave() {
           :enabled="access.can(access.capabilities.registrationControl) && !registrationPending && canOperate()"
           @change="changeRegistration" />
         <DetailRow label="营业时间" :value="businessHoursSummary(settings.businessHours)" @click="settingsPage('businessHours')" />
+        <!-- 玩家操作现场队列 (1.4.0, M1): kept by the server; hidden where it does not have it. -->
+        <DetailRow v-if="overview.playerQueueActions" :label="PLAYER_QUEUE_ACTIONS_TITLE"
+          :value="playerQueueActionsSummary(overview.playerQueueActions)" @click="settingsPage('playerQueueActions')" />
         <SettingsPlainSwitchRow title="共同游玩预览" :checked="previewShown"
           :enabled="access.can(access.capabilities.commonPlayPreviewEdit) && !settingsPending && canOperate()"
           @change="changePreview" />

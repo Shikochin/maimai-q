@@ -11,8 +11,13 @@ import { openPage } from './pageRoute.js'
 import { inAppBrowser, isIos, isStandalone, readyServiceWorker } from './pwa.js'
 
 const props = defineProps({
-  // The player account API (…/api/player-account).
-  apiUrl: { type: String, required: true }
+  // The player account API (…/api/player-account), or that of a profile kept in this browser
+  // (…/api/player-profile-memory, 1.4.0), whose subscriptions are its own.
+  apiUrl: { type: String, required: true },
+  // Where the server's push key is read: the account API's, for both.
+  keyUrl: { type: String, default: '' },
+  // The cookie of the CSRF token the API checks.
+  csrfCookie: { type: String, default: 'maimai_q_session_csrf' }
 })
 
 const PUSH_LINES = {
@@ -38,18 +43,20 @@ function pushEnvironment() {
 }
 
 function csrfHeaders() {
+  const prefix = `${props.csrfCookie}=`
   const cookie = document.cookie.split(';').map((part) => part.trim())
-    .find((part) => part.startsWith('maimai_q_session_csrf='))
+    .find((part) => part.startsWith(prefix))
   if (!cookie) return {}
   try {
-    return { 'X-CSRF-Token': decodeURIComponent(cookie.slice('maimai_q_session_csrf='.length)) }
+    return { 'X-CSRF-Token': decodeURIComponent(cookie.slice(prefix.length)) }
   } catch {
     return {}
   }
 }
 
 async function request(path, options = {}) {
-  const response = await fetch(`${props.apiUrl}/push${path}`, {
+  const base = path === '/public-key' && props.keyUrl ? props.keyUrl : props.apiUrl
+  const response = await fetch(`${base}/push${path}`, {
     credentials: 'include',
     cache: 'no-store',
     ...options,
