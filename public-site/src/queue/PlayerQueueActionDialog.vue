@@ -3,13 +3,16 @@
 // plan 5.2): the sentences, choices and buttons of the terminal and the management console, with
 // the one line more that names who acts. [step].kind is endRound (结束本轮游玩, W3), endOnly (仅结束
 // 本轮？), removeCurrent (移除本轮玩家的登记并开始下一轮？), remove (P6), noShow (P7), noShowConfirm
-// ([step].resolution), advance (P8) or withdraw (P9). Emits `go` with the next step, `back`
-// (取消, 返回) and `send` with { action, resolution }.
+// ([step].resolution), advance (P8), withdraw (P9) or moveIntoPlaying (补入至游玩位置？, 1.4.1, the
+// management app's). One registration of another player (1.4.1) is a list of one: the singular
+// sentences follow from it. Emits `go` with the next step, `back` (取消, 返回) and `send` with
+// { action, resolution }.
 import { ChevronRight } from '@lucide/vue'
 import { computed } from 'vue'
 import OperationIcon from './OperationIcon.vue'
 import {
   CLOSING_GRACE_END_ROUND_NOTICE,
+  MOVE_INTO_PLAYING_CONFIRMATION_TEXT,
   OWN_REMOVAL_TEXT,
   affectedOperatorNote,
   endRoundTexts,
@@ -18,8 +21,10 @@ import {
   noShowReason,
   operatorNote,
   removalNoShowExplanation,
+  removalFixedPairNotice,
   removalOperatorNote,
   removalReminder,
+  withdrawConfirmationText,
   withdrawPairedNotice
 } from './playerQueueActions.js'
 
@@ -61,6 +66,7 @@ const removalNoShow = computed(() => (props.step.kind === 'remove' ? noShowReaso
 const removalNoShowShown = computed(() => props.step.kind === 'remove' &&
   !props.registrations.some((registration) => registration.onlineRegistrationPendingCheckIn))
 const withdrawNotice = computed(() => (props.step.kind === 'withdraw' ? withdrawPairedNotice(props.registrations, props.pairedMachineName) : ''))
+const removalPairNotice = computed(() => (props.step.kind === 'remove' ? removalFixedPairNotice(props.registrations) : ''))
 const removalNote = computed(() => removalOperatorNote(name.value, group.value))
 const title = computed(() => {
   switch (props.step.kind) {
@@ -72,6 +78,7 @@ const title = computed(() => {
     case 'noShowConfirm': return confirmation.value.title
     case 'advance': return '推进至此位置？'
     case 'withdraw': return '撤回至等待顺序？'
+    case 'moveIntoPlaying': return '补入至游玩位置？'
     default: return ''
   }
 })
@@ -139,6 +146,7 @@ function send(action, resolution = null) {
       <p>{{ group
         ? `确认后会同时移除这个位置中的 ${registrations.length} 份登记；玩家如需继续游玩，需要重新加入队尾。`
         : '确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。' }}</p>
+      <div v-if="removalPairNotice" class="pq-amber">{{ removalPairNotice }}</div>
       <div class="pq-amber">{{ removalReminder(group) }}</div>
       <div v-if="removalNoShowShown" class="pq-panel">
         <div class="pq-panel-row">
@@ -195,11 +203,21 @@ function send(action, resolution = null) {
 
     <template v-else-if="step.kind === 'withdraw'">
       <h2 class="q-dialog-title"><OperationIcon name="return-to-waiting" :size="22" />{{ title }}</h2>
-      <p>所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。</p>
+      <p>{{ withdrawConfirmationText(machine, registrations) }}</p>
       <div v-if="withdrawNotice" class="pq-amber">{{ withdrawNotice }}</div>
       <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
       <button class="q-danger" type="button" :disabled="busy" @click="send('RETURN_PLAYING_TO_WAITING_FRONT')">
         <OperationIcon name="return-to-waiting" :size="18" />确认撤回
+      </button>
+      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
+    </template>
+
+    <template v-else-if="step.kind === 'moveIntoPlaying'">
+      <h2 class="q-dialog-title"><OperationIcon name="move-into-playing" :size="22" />{{ title }}</h2>
+      <p>{{ MOVE_INTO_PLAYING_CONFIRMATION_TEXT }}</p>
+      <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
+      <button class="q-danger" type="button" :disabled="busy" @click="send('MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND')">
+        <OperationIcon name="move-into-playing" :size="18" />确认补入
       </button>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
     </template>

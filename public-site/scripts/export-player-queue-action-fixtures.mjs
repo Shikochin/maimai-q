@@ -64,6 +64,31 @@ const snapshots = structuredClone(pageScenarios.snapshots)
   })
   snapshots.flagged = flagged
 }
+// 1.4.1: the two registrations playing at machine A of busy as a fixed pair (撤回 of one of them).
+{
+  const pairs = structuredClone(snapshots.busy)
+  const machineA = (Array.isArray(pairs.machines) ? pairs.machines : Object.values(pairs.machines)).find((machine) => machine.id === 'A')
+  machineA.playing.forEach((registration) => {
+    registration.fixed_pair = true
+    registration.fixed_pair_id = 'pair-of-machine-a'
+  })
+  snapshots.pairs = pairs
+}
+// 1.4.1: one registration playing at machine A, and the terminal's next group of two paired
+// machines is a later waiting position (those ahead go to the other machine): 补入至游玩位置
+// is not offered, the terminal would refuse it (review 2026-12-16).
+{
+  const pairedNext = structuredClone(snapshots.flagged)
+  const machineA = (Array.isArray(pairedNext.machines) ? pairedNext.machines : Object.values(pairedNext.machines)).find((machine) => machine.id === 'A')
+  machineA.playing = machineA.playing.slice(0, 1)
+  machineA.waiting_positions.forEach((position, index) => {
+    position.registrations.forEach((registration) => {
+      delete registration.online_registration_not_played
+      registration.next_group = index === 3
+    })
+  })
+  snapshots.pairedNext = pairedNext
+}
 const SNAPSHOT_NAMES = Object.keys(snapshots)
 
 function readSnapshot(name) {
@@ -82,7 +107,10 @@ const ACCESS = {
   allowedOwnF: { available: true, allowed: true, operator_name: '固定甲', registration_id: 'f'.repeat(24) },
   // In the group that enters next at machine A of busy (位置 A1, with 柚子).
   allowedOwnC: { available: true, allowed: true, operator_name: '小雨', registration_id: 'c'.repeat(24) },
+  // 1.4.1: the terminal carries out 补入至游玩位置 for players (operations).
+  allowedMove: { available: true, allowed: true, operator_name: '北川', registration_id: null, operations: ['MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', ' finish_round ', 3, ''] },
   scan: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '北川' },
+  scanMove: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '北川', operations: ['MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND'] },
   blocked: { available: true, allowed: false, reason: 'blocked', operator_name: '北川' },
   offline: { available: true, allowed: false, reason: 'TERMINAL_OFFLINE', operator_name: '北川' },
   other: { available: true, allowed: false, reason: 'SOMETHING_NEW', reason_text: '  另一个原因。  ', operator_name: '北川' },
@@ -101,7 +129,7 @@ const plainActions = (result) => (result
       group: result.group,
       own: result.own,
       endRound: result.endRound
-        ? { enabled: result.endRound.enabled, reason: result.endRound.reason, removeCurrent: result.endRound.removeCurrent }
+        ? { enabled: result.endRound.enabled, reason: result.endRound.reason, removeCurrent: result.endRound.removeCurrent, description: result.endRound.description }
         : null,
       remove: { title: result.remove.title, enabled: result.remove.enabled, reason: result.remove.reason },
       correction: result.correction
@@ -110,6 +138,18 @@ const plainActions = (result) => (result
       noShow: result.noShow ? { title: result.noShow.title, description: result.noShow.description, enabled: result.noShow.enabled } : null
     }
   : null)
+
+const plainRegistrationActions = (result) => (result
+  ? {
+      gate: plainGate(result.gate),
+      remove: { title: result.remove.title, enabled: result.remove.enabled, reason: result.remove.reason },
+      correction: result.correction
+        ? { action: result.correction.action, title: result.correction.title, description: result.correction.description, enabled: result.correction.enabled }
+        : null,
+      noShow: result.noShow ? { title: result.noShow.title, description: result.noShow.description, enabled: result.noShow.enabled } : null
+    }
+  : null)
+const plainRoundButton = (result) => (result ? { enabled: result.enabled, reason: result.reason, gate: plainGate(result.gate) } : null)
 
 for (const key of Object.keys(ACCESS)) {
   const access = accessOf(key)
@@ -124,6 +164,17 @@ for (const name of SNAPSHOT_NAMES) {
   add('extras', { snapshot: name }, Object.fromEntries([...extras.entries()].sort(([a], [b]) => a.localeCompare(b))))
   for (const machine of machines) {
     add('nextWaitingGroup', { snapshot: name, machine: machine.id }, ids(actions.nextWaitingGroup(machine, extras)))
+    // 结束本轮 in place of 新登记预计等待 (1.4.1).
+    for (const key of ['none', 'allowed', 'allowedOwnA', 'scan', 'blocked', 'other']) {
+      for (const offset of key.startsWith('allowed') ? [0, -6 * MINUTE, 15 * MINUTE] : [0]) {
+        for (const [terminalOnline, busy] of key === 'allowed' ? [[true, false], [false, false], [true, true]] : [[true, false]]) {
+          for (const grace of key.startsWith('allowed') ? [closingGrace, !closingGrace] : [closingGrace]) {
+            add('machineRoundButton', { snapshot: name, machine: machine.id, access: key, now: offset, terminalOnline, busy, closingGrace: grace },
+              plainRoundButton(actions.machineRoundButton({ access: accessOf(key), machine, nowMillis: NOW + offset, terminalOnline, busy, closingGrace: grace })))
+          }
+        }
+      }
+    }
     const nextGroup = actions.nextWaitingGroup(machine, extras)
     const places = [[null, machine.playing], ...machine.waitingPositions.map((position, index) => [index, position.registrations])]
     for (const [index, registrations] of places) {
@@ -144,7 +195,7 @@ for (const name of SNAPSHOT_NAMES) {
           closingGrace: grace
         })))
       }
-      for (const key of ['allowed', 'allowedOwnA', 'allowedOwnC', 'allowedOwnF', 'scan', 'blocked', 'other']) {
+      for (const key of ['allowed', 'allowedOwnA', 'allowedOwnC', 'allowedOwnF', 'allowedMove', 'scan', 'blocked', 'other']) {
         // The times matter only where something is offered: a gate greys everything alike.
         for (const offset of key.startsWith('allowed') ? [0, -6 * MINUTE, 15 * MINUTE] : [0]) {
           for (const [terminalOnline, busy] of key === 'allowed' ? [[true, false], [false, false], [true, true]] : [[true, false]]) {
@@ -157,6 +208,43 @@ for (const name of SNAPSHOT_NAMES) {
       if (isPlaying) {
         for (const key of ['allowed', 'allowedOwnA']) positionCase(key, 0, true, false, !closingGrace)
       }
+      // One registration of another player (1.4.1): its menu, its sentences and its requests.
+      for (const [registrationIndex, registration] of registrations.entries()) {
+        const single = { ...base, registration: registrationIndex }
+        for (const key of ['none', 'allowed', 'allowedMove', 'allowedOwnA', 'allowedOwnC', 'scan', 'scanMove', 'blocked']) {
+          for (const [terminalOnline, busy] of key === 'allowed' ? [[true, false], [false, false], [true, true]] : [[true, false]]) {
+            add('registrationActions', { ...single, access: key, now: 0, terminalOnline, busy, closingGrace },
+              plainRegistrationActions(actions.registrationActions({
+                access: accessOf(key), machine, registration, isPlaying, extras, nowMillis: NOW, terminalOnline, busy, closingGrace
+              })))
+          }
+        }
+        if (isPlaying) add('withdrawRegistrationText', single, actions.withdrawRegistrationText(machine, registration))
+        add('withdrawConfirmationText', single, actions.withdrawConfirmationText(machine, [registration]))
+        add('removalFixedPairNotice', single, actions.removalFixedPairNotice([registration]))
+        add('noShowReason', single, actions.noShowReason(machine, [registration], extras))
+        add('noShowChoices', { ...single, allowDefer: true }, actions.noShowChoices({ machine, registrations: [registration], playing: isPlaying, extras, allowDefer: true }))
+        if (name === 'busy' || name === 'flagged' || name === 'pairs') {
+          const singleActions = isPlaying
+            ? ['REMOVE_REGISTRATIONS', 'MARK_NO_SHOW', 'RETURN_PLAYING_TO_WAITING_FRONT']
+            : ['REMOVE_REGISTRATIONS', 'MARK_NO_SHOW', 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND']
+          for (const action of singleActions) {
+            const body = actions.playerQueueActionBody({
+              action,
+              machine,
+              queueId: '44444444-5555-4666-8777-888888888888',
+              queueRevision: 41,
+              machineConfigurationRevision: 3,
+              registrationIds: [registration.registrationId],
+              noShowResolution: action === 'MARK_NO_SHOW' ? 'REMOVE' : null
+            })
+            body.request_id = 'request'
+            add('requestBody', { ...single, action }, JSON.parse(JSON.stringify(body)))
+          }
+        }
+      }
+      add('withdrawConfirmationText', base, actions.withdrawConfirmationText(machine, registrations))
+      add('removalFixedPairNotice', base, actions.removalFixedPairNotice(registrations))
       add('noShowReason', base, actions.noShowReason(machine, registrations, extras))
       for (const allowDefer of [true, false]) {
         add('noShowChoices', { ...base, allowDefer }, actions.noShowChoices({ machine, registrations, playing: isPlaying, extras, allowDefer }))
@@ -166,7 +254,7 @@ for (const name of SNAPSHOT_NAMES) {
       }
       const paired = machine.pairedMachineId ? machines.find((other) => other.id === machine.pairedMachineId)?.name ?? '' : ''
       add('withdrawPairedNotice', { ...base, paired }, actions.withdrawPairedNotice(registrations, paired))
-      for (const action of name === 'busy' || name === 'flagged'
+      for (const action of name === 'busy' || name === 'flagged' || name === 'pairs'
         ? ['FINISH_ROUND', 'REMOVE_REGISTRATIONS', 'MARK_NO_SHOW', 'ADVANCE_TO_WAITING_POSITION', 'RETURN_PLAYING_TO_WAITING_FRONT']
         : []) {
         const body = actions.playerQueueActionBody({
@@ -192,7 +280,7 @@ for (const name of SNAPSHOT_NAMES) {
   }
 }
 
-for (const action of ['FINISH_ROUND', 'END_ROUND_ONLY', 'REMOVE_CURRENT_ROUND_AND_START_NEXT', 'REMOVE_REGISTRATIONS', 'ADVANCE_TO_WAITING_POSITION', 'RETURN_PLAYING_TO_WAITING_FRONT', 'OTHER']) {
+for (const action of ['FINISH_ROUND', 'END_ROUND_ONLY', 'REMOVE_CURRENT_ROUND_AND_START_NEXT', 'REMOVE_REGISTRATIONS', 'ADVANCE_TO_WAITING_POSITION', 'RETURN_PLAYING_TO_WAITING_FRONT', 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', 'OTHER']) {
   for (const startsNext of [false, true]) add('successTitle', { action, startsNext, resolution: null }, actions.successTitle(action, { startsNext }))
 }
 for (const resolution of ['DEFER_ONE_ROUND', 'DEFER_GROUP_ONE_ROUND', 'MOVE_TO_TAIL', 'REMOVE']) {
@@ -208,6 +296,30 @@ for (const [name, group] of [['北川', false], ['北川', true]]) {
   ])
 }
 
+// The scan of 在现场扫码后可以操作 (1.4.1): what an answer means, and what is shown when an older
+// server answered without saying.
+const ON_SITE_ANSWERS = {
+  allowed140: { kind: 'ON_SITE_CONFIRMED', registration_id: 'a'.repeat(24), machine_id: 'A' },
+  allowed: { kind: 'ON_SITE_CONFIRMED', allowed: true, reason: null, reason_text: null, registration_id: 'a'.repeat(24), machine_id: 'A' },
+  offline: { kind: 'ON_SITE_CONFIRMED', allowed: false, reason: 'TERMINAL_OFFLINE', reason_text: ' 现场终端离线，暂不能使用移动设备操作队列。 ', registration_id: 'a'.repeat(24), machine_id: 'A' },
+  notQueued: { kind: 'ON_SITE_CONFIRMED', allowed: false, reason: 'NOT_QUEUED', reason_text: '本人当前没有正在排队的登记。', registration_id: null, machine_id: null },
+  silent: { kind: 'ON_SITE_CONFIRMED', allowed: false, reason: 'SOMETHING_NEW' }
+}
+for (const [key, answer] of Object.entries(ON_SITE_ANSWERS)) {
+  const result = actions.onSiteConfirmationResult(answer)
+  add('onSiteConfirmationResult', { answer: key }, result)
+  for (const access of ['none', 'allowed', 'scan', 'offline', 'blocked', 'other']) {
+    add('onSiteConfirmationOutcome', { answer: key, access }, actions.onSiteConfirmationOutcome(result, accessOf(access)))
+  }
+}
+for (const access of Object.keys(ACCESS)) {
+  add('onSiteConfirmationOutcome', { answer: null, access }, actions.onSiteConfirmationOutcome(null, accessOf(access)))
+}
+for (const message of ['这张二维码已经更换，请扫描终端上正在显示的二维码。', '  ', null]) {
+  add('onSiteConfirmationError', { message }, actions.onSiteConfirmationError(message))
+}
+add('copy', { name: 'moveIntoPlaying' }, [actions.MOVE_INTO_PLAYING_CONFIRMATION_TEXT])
+
 const hash = createHash('sha256').update(readFileSync(resolve(queueDirectory, SOURCE))).digest('hex')
 const lines = (items) => `[\n${items.map((item) => JSON.stringify(item)).join(',\n')}\n]`
 const output = `{
@@ -216,6 +328,7 @@ const output = `{
 "source": ${JSON.stringify({ [SOURCE]: hash })},
 "now": ${NOW},
 "access": ${JSON.stringify(ACCESS)},
+"on_site_answers": ${JSON.stringify(ON_SITE_ANSWERS)},
 "snapshots": ${JSON.stringify(snapshots)},
 "cases": ${lines(cases)}
 }
@@ -223,7 +336,7 @@ const output = `{
 if (process.argv.includes('--check')) {
   const current = existsSync(fixturesPath) ? readFileSync(fixturesPath, 'utf8') : ''
   if (current !== output) {
-    console.error(`player-client 的玩家操作现场队列对照数据已过期（${fixturesPath}）：请运行 node public-site/scripts/export-player-queue-action-fixtures.mjs，并同步修改 PlayerQueueActions.kt。`)
+    console.error(`player-client 的使用移动设备操作队列对照数据已过期（${fixturesPath}）：请运行 node public-site/scripts/export-player-queue-action-fixtures.mjs，并同步修改 PlayerQueueActions.kt。`)
     process.exit(1)
   }
   console.log(`对照数据是最新的：${cases.length} 条取值。`)

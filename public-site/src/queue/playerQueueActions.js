@@ -25,42 +25,106 @@ export { CONFIRMING_OPERATION_NOTICE }
 // --- sentences (plan 七, contract 五, 六) --------------------------------------------------------
 
 export const ON_SITE_CONFIRMATION_TITLE = '在现场扫码后可以操作'
-export const ON_SITE_CONFIRMATION_TEXT = '扫描现场终端上的二维码后，可以操作现场队列。'
-export const BLOCKED_TEXT = '管理员已停用这个账户操作现场队列的功能。'
-export const TERMINAL_OFFLINE_TEXT = '现场终端离线，暂不能操作现场队列。'
+export const ON_SITE_CONFIRMATION_TEXT = '扫描现场终端上的二维码后，可以使用移动设备操作队列。'
+export const BLOCKED_TEXT = '管理员已停用这个账户使用移动设备操作队列的功能。'
+export const TERMINAL_OFFLINE_TEXT = '现场终端离线，暂不能使用移动设备操作队列。'
 export const ROUND_JUST_STARTED_TEXT = '这一轮刚刚开始，请稍后再结束本轮。'
 export const OWN_POSITION_TEXT = '不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。'
 export const OWN_REMOVAL_TEXT = '移除本人的登记，请使用“退出排队”。'
 export const OWN_NO_SHOW_TEXT = '这个位置中有本人的登记，不能记录为未到场。'
-const UNAVAILABLE_TEXT = '当前不能操作现场队列，请刷新后查看。'
+const UNAVAILABLE_TEXT = '当前不能使用移动设备操作队列，请刷新后查看。'
 export const QUEUE_CHANGED_TEXT = '现场队列已经更新，请刷新后重试。'
+/** The title of a refusal, as the green banner's counterpart. */
+export const NOT_DONE_TITLE = '操作未完成'
 /** While a request of this page waits for the terminal (queueCommandChain.js's own sentence). */
 export const SUBMITTED_NOTICE = '操作已提交，正在等待现场终端确认。'
 /** After ON_SITE_CONFIRMED (contract 五.2). */
 export const ON_SITE_CONFIRMED_TITLE = '已在现场确认'
-export const ON_SITE_CONFIRMED_TEXT = '现在可以操作现场队列。'
+export const ON_SITE_CONFIRMED_TEXT = '现在可以使用移动设备操作队列。'
 
 // After ON_SITE_CONFIRMED the code's page goes back to the queue (MobileRegistrationFlow.vue),
-// which then shows the banner above; this tab's storage carries it across the reload.
+// which then shows the banner above; this tab's storage carries it across the reload. From 1.4.1
+// it carries { result, target }: what onSiteConfirmationResult made of the answer (null where the
+// server did not say, see onSiteConfirmationOutcome) and the page the scan was opened from.
 const ON_SITE_CONFIRMED_KEY = 'maimai-q:on-site-confirmed'
+// The scan of 在现场扫码后可以操作 (1.4.1, spec 二.5): set by the scan page just before it opens an
+// on-site code, read by the code's page, which then only confirms.
+const ON_SITE_CONFIRM_SCAN_KEY = 'maimai-q:on-site-confirm-scan'
 
-export function rememberOnSiteConfirmed() {
+function storeJson(key, value) {
   try {
-    window.sessionStorage.setItem(ON_SITE_CONFIRMED_KEY, '1')
+    window.sessionStorage.setItem(key, JSON.stringify(value))
   } catch {
     // Without storage the queue opens without the banner.
   }
 }
 
-/** Whether the queue was opened just after ON_SITE_CONFIRMED; reading it clears it. */
-export function takeOnSiteConfirmed() {
+function takeJson(key) {
   try {
-    const confirmed = window.sessionStorage.getItem(ON_SITE_CONFIRMED_KEY) === '1'
-    window.sessionStorage.removeItem(ON_SITE_CONFIRMED_KEY)
-    return confirmed
+    const text = window.sessionStorage.getItem(key)
+    window.sessionStorage.removeItem(key)
+    if (text === null) return null
+    if (text === '1') return {}
+    const value = JSON.parse(text)
+    return value && typeof value === 'object' ? value : null
   } catch {
-    return false
+    return null
   }
+}
+
+/** [confirmation]: { result, target }; none, as in 1.4.0, for a confirmation that allows. */
+export function rememberOnSiteConfirmed(confirmation = null) {
+  storeJson(ON_SITE_CONFIRMED_KEY, confirmation || { result: onSiteConfirmationResult({}), target: null })
+}
+
+/** { result, target } when the queue was opened just after a confirmation, or null; reading it clears it. */
+export function takeOnSiteConfirmed() {
+  const value = takeJson(ON_SITE_CONFIRMED_KEY)
+  if (!value) return null
+  return {
+    result: value.result && typeof value.result === 'object' ? value.result : value.result === null ? null : onSiteConfirmationResult({}),
+    target: value.target && typeof value.target === 'object' ? value.target : null
+  }
+}
+
+/** The scan page of 在现场扫码后可以操作 opens an on-site code: [target] is where to come back to. */
+export function rememberOnSiteConfirmScan(target) {
+  storeJson(ON_SITE_CONFIRM_SCAN_KEY, { target: target || null })
+}
+
+/** { target } when this on-site code was read by the scan of 在现场扫码后可以操作, or null; reading it clears it. */
+export function takeOnSiteConfirmScan() {
+  const value = takeJson(ON_SITE_CONFIRM_SCAN_KEY)
+  return value ? { target: value.target && typeof value.target === 'object' ? value.target : null } : null
+}
+
+/**
+ * What an ON_SITE_CONFIRMED answer means to the player (spec 二.5): { ok, title, text }. 1.4.0
+ * answered it only where the player may act, without `allowed`; from 1.4.1 a scan that only
+ * confirms is answered whether or not, with the reason in reason_text.
+ */
+export function onSiteConfirmationResult(answer) {
+  if (answer?.allowed !== false) return { ok: true, title: ON_SITE_CONFIRMED_TITLE, text: ON_SITE_CONFIRMED_TEXT }
+  const text = typeof answer.reason_text === 'string' ? answer.reason_text.trim() : ''
+  return { ok: false, title: NOT_DONE_TITLE, text: text || UNAVAILABLE_TEXT }
+}
+
+/**
+ * The result shown after the scan of 在现场扫码后可以操作: [result] as the code's page kept it, or,
+ * where an older server answered without saying (it opened a join), what the account's queue says
+ * now ([access], readPlayerQueueAccess).
+ */
+export function onSiteConfirmationOutcome(result, access) {
+  if (result) return result
+  if (access?.allowed) return onSiteConfirmationResult({})
+  const gate = accessGate(access)
+  return { ok: false, title: NOT_DONE_TITLE, text: gate?.kind === 'reason' ? gate.text : UNAVAILABLE_TEXT }
+}
+
+/** A refusal of the code's request in that scan (a stale code, say): its sentence. */
+export function onSiteConfirmationError(message) {
+  const text = typeof message === 'string' ? message.trim() : ''
+  return { ok: false, title: NOT_DONE_TITLE, text: text || UNAVAILABLE_TEXT }
 }
 
 /** The line every confirmation adds (plan 七). */
@@ -135,6 +199,7 @@ export function successTitle(action, { startsNext = false, resolution = null } =
     case 'REMOVE_REGISTRATIONS': return '登记已移除'
     case 'ADVANCE_TO_WAITING_POSITION': return '游玩位置已校正'
     case 'RETURN_PLAYING_TO_WAITING_FRONT': return '登记已撤回至等待顺序'
+    case 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND': return '登记已补入至游玩位置'
     default: return '操作已完成'
   }
 }
@@ -168,9 +233,17 @@ export function readPlayerQueueAccess(queue) {
     reason: allowed ? null : String(source.reason || '').trim().toUpperCase() || 'UNAVAILABLE',
     reasonText: typeof source.reason_text === 'string' ? source.reason_text.trim() : '',
     operatorName: String(source.operator_name || '').trim(),
-    registrationId: typeof source.registration_id === 'string' ? source.registration_id : null
+    registrationId: typeof source.registration_id === 'string' ? source.registration_id : null,
+    // The actions the terminal carries out for players (1.4.1): 补入至游玩位置 is offered only
+    // where it lists MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND; empty before 1.4.1.
+    operations: Array.isArray(source.operations)
+      ? source.operations.filter((item) => typeof item === 'string').map((item) => item.trim().toUpperCase()).filter(Boolean)
+      : []
   }
 }
+
+/** 补入至游玩位置 (1.4.1): only where the access's operations list it. */
+export const MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND = 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND'
 
 /**
  * Why nothing can be sent now, as the top of the position dialog shows it (plan 2.4, W4):
@@ -258,7 +331,16 @@ export function nextWaitingGroup(machine, extras) {
   if (waiting.some((registration) => extraOf(extras, registration).nextGroup !== null)) {
     return waiting.filter((registration) => extraOf(extras, registration).nextGroup === true && canEnterPlaying(registration))
   }
-  const position = positions.find((candidate) => candidate.registrations.length > 0 && candidate.registrations.every(canEnterPlaying))
+  return firstEnterableWaitingPosition(machine)
+}
+
+/**
+ * The machine's own first waiting position whose registrations can all enter: who enters next
+ * without the other machine of a pair (the terminal's queue.nextWaitingGroup()).
+ */
+function firstEnterableWaitingPosition(machine) {
+  const position = ownWaitingPositions(machine)
+    .find((candidate) => candidate.registrations.length > 0 && candidate.registrations.every(canEnterPlaying))
   return position ? position.registrations : []
 }
 
@@ -344,6 +426,35 @@ function canAdvanceTo(machine, position, registrations, extras, nowMillis) {
     registrations.every(canEnterPlaying)
 }
 
+/** The player's own registration plays on [machine]. */
+function ownPlaying(access, machine) {
+  return Boolean(access.registrationId) && machine.playing.some((registration) => registration.registrationId === access.registrationId)
+}
+
+/** [registrations] are exactly those who enter the playing position next (the terminal's nextGroupKeys). */
+function isNextGroup(machine, registrations, extras) {
+  const next = nextWaitingGroup(machine, extras).map((registration) => registration.registrationId)
+  if (!next.length || next.some((id) => !id)) return false
+  const ids = new Set(registrations.map((registration) => registration.registrationId))
+  const nextIds = new Set(next)
+  return ids.size === nextIds.size && [...ids].every((id) => nextIds.has(id))
+}
+
+/**
+ * 结束本轮 of [machine]'s playing position, wherever it is offered (the position, 位置 A1, the
+ * machine's heading): grey on a stopped machine, while the round has just started, and during
+ * closing grace over the player's own playing registration, which only 退出排队 removes.
+ * { enabled, reason, removeCurrent, description }; [description] is filled in by 位置 A1.
+ */
+function endRoundPart(access, machine, nowMillis, open, closingGrace) {
+  const own = ownPlaying(access, machine)
+  let reason = ''
+  if (!machine.operational) reason = QUEUE_MACHINE_STOPPED_REASON
+  else if (closingGrace && own) reason = OWN_REMOVAL_TEXT
+  else if (roundJustStarted(machine, nowMillis)) reason = ROUND_JUST_STARTED_TEXT
+  return { enabled: open && !reason, reason: open ? reason : '', removeCurrent: !own, description: '' }
+}
+
 /**
  * What the position dialog offers (W1, W2, W4; plan 2.4 and 三), or null when nothing is shown:
  * no access, or a waiting position that does not match one of the machine's own (a preview of
@@ -355,6 +466,10 @@ function canAdvanceTo(machine, position, registrations, extras, nowMillis) {
  * here: 退出排队 removes it. So on the playing position that holds it, the end-round step does not
  * offer 移除本轮玩家的登记并开始下一轮 (endRound.removeCurrent false), and during closing grace
  * ([closingGrace]), where that removal is the only way to end the round, 结束本轮 is grey.
+ *
+ * 位置 A1 (1.4.1, the terminal's showsRoundEndShortcut): the waiting position whose registrations
+ * are exactly those who enter next, while someone plays, offers 结束本轮 too, with the terminal's
+ * sentence (endRound.description); its rules, removeCurrent included, look at the playing position.
  */
 export function positionActions({ access, machine, registrations, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace = false }) {
   if (!access || !machine || !registrations.length) return null
@@ -368,11 +483,12 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
 
   let endRound = null
   if (isPlaying) {
-    let reason = ''
-    if (stopped) reason = QUEUE_MACHINE_STOPPED_REASON
-    else if (closingGrace && own) reason = OWN_REMOVAL_TEXT
-    else if (roundJustStarted(machine, nowMillis)) reason = ROUND_JUST_STARTED_TEXT
-    endRound = { enabled: open && !reason, reason: open ? reason : '', removeCurrent: !own }
+    endRound = endRoundPart(access, machine, nowMillis, open, closingGrace)
+  } else if (machine.playing.length && isNextGroup(machine, registrations, extras)) {
+    endRound = {
+      ...endRoundPart(access, machine, nowMillis, open, closingGrace),
+      description: `结束${playingPositionName(machine)} 中的本轮游玩，并选择本轮登记与下一轮的处理方式。此位置中的登记不会被视为本轮玩家。`
+    }
   }
 
   const remove = {
@@ -418,6 +534,96 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
   }
 
   return { gate, group, own, endRound, remove, correction, noShow }
+}
+
+/** 补入至游玩位置 is offered for [registration] (the terminal's canMoveIntoPlaying, spec 四). */
+function canMoveIntoPlaying(machine, registration, extras) {
+  // Next both by the machine's own order and by the pair's: the terminal refuses it otherwise,
+  // as when the registration ahead is to go to the other machine (review 2026-12-16).
+  return machine.capacity === 2 &&
+    machine.playing.length === 1 &&
+    canEnterPlaying(registration) &&
+    nextWaitingGroup(machine, extras).some((item) => item.registrationId === registration.registrationId) &&
+    firstEnterableWaitingPosition(machine).some((item) => item.registrationId === registration.registrationId)
+}
+
+/** What 撤回至等待顺序 does to [registration] alone of the playing position (the terminal's sentences). */
+export function withdrawRegistrationText(machine, registration) {
+  const label = playingPositionName(machine)
+  if (machine.playing.length < 2) return `将这份登记撤回等待顺序，${label} 会保持空缺。`
+  if (registration.fixedPair) return `只撤回这份登记；确认后会解除固定组合，另一份登记继续留在${label}。`
+  return `只撤回这份登记；另一份登记会继续留在${label}，双方游玩偏好保持不变。`
+}
+
+/**
+ * What another player's [registration] offers (1.4.1, spec 二.2 and 四; the terminal's
+ * registration menu), or null: no access, the player's own registration (its operations are the
+ * player's own), or a registration that is not [machine]'s own (a preview of the other machine of
+ * a pair). { gate, remove, correction, noShow }, each part as positionActions gives it; under a
+ * gate everything is grey and the descriptions stay as they are. [correction] is 撤回至等待顺序 on
+ * the playing position, or 补入至游玩位置 where the terminal offers it and the access's operations
+ * list it. [nowMillis] and [closingGrace] are taken as positionActions takes them; nothing of a
+ * single registration depends on them yet.
+ */
+export function registrationActions({ access, machine, registration, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace = false }) {
+  void nowMillis
+  void closingGrace
+  if (!access || !machine || !registration) return null
+  const id = registration.registrationId
+  if (!id || id === access.registrationId) return null
+  const held = isPlaying ? machine.playing : ownWaitingPositions(machine).flatMap((position) => position.registrations)
+  if (!held.some((item) => item.registrationId === id)) return null
+  const gate = accessGate(access, { terminalOnline, busy })
+  const open = !gate
+  const stopped = !machine.operational
+
+  const remove = { title: '移除登记', enabled: open, reason: '' }
+
+  let correction = null
+  if (isPlaying) {
+    correction = {
+      action: 'RETURN_PLAYING_TO_WAITING_FRONT',
+      title: '撤回至等待顺序',
+      icon: 'return-to-waiting',
+      description: withdrawRegistrationText(machine, registration),
+      enabled: open && !stopped
+    }
+  } else if (access.operations?.includes(MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND) && canMoveIntoPlaying(machine, registration, extras)) {
+    correction = {
+      action: MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
+      title: '补入至游玩位置',
+      icon: 'move-into-playing',
+      description: `现场实际为共同游玩时，将这份登记移入${playingPositionName(machine)}，并同步修正相关游玩偏好。`,
+      enabled: open && !stopped
+    }
+  }
+  if (correction && open && stopped) correction.description = QUEUE_MACHINE_STOPPED_REASON
+
+  let noShow = null
+  if (!registration.onlineRegistrationPendingCheckIn) {
+    const reason = noShowReason(machine, [registration], extras)
+    noShow = {
+      title: '这名玩家未到场',
+      description: open && reason ? reason : '由在场的其他玩家报告这名玩家未到场。',
+      enabled: open && !reason
+    }
+  }
+
+  return { gate, remove, correction, noShow }
+}
+
+/**
+ * 结束本轮 in place of [machine]'s 新登记预计等待 (1.4.1, spec 二.3; the management app's
+ * QueueRoundButton): while the player queues at the venue with these operations offered ([access]
+ * not null) and someone plays on [machine], { enabled, reason, gate } with the rules of the playing
+ * position's 结束本轮 ([reason] is empty under [gate], whose text then says why); null shows the
+ * estimate as before.
+ */
+export function machineRoundButton({ access, machine, nowMillis, terminalOnline, busy, closingGrace = false }) {
+  if (!access || !machine || !machine.playing.length) return null
+  const gate = accessGate(access, { terminalOnline, busy })
+  const part = endRoundPart(access, machine, nowMillis, !gate, closingGrace)
+  return { enabled: part.enabled, reason: part.reason, gate }
 }
 
 // --- the confirmations ----------------------------------------------------------------------------
@@ -572,6 +778,29 @@ export function endRoundTexts({ machine, next, nextName, closingGrace }) {
 }
 
 /**
+ * The sentence of 撤回至等待顺序？: the position's, or for one registration of two playing (1.4.1)
+ * what it does to that one alone.
+ */
+export function withdrawConfirmationText(machine, registrations) {
+  if (registrations.length === 1 && machine.playing.length > 1) return withdrawRegistrationText(machine, registrations[0])
+  return '所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。'
+}
+
+/** The sentence of 补入至游玩位置？ (the management app's, ManagementQueueSheets.kt). */
+export const MOVE_INTO_PLAYING_CONFIRMATION_TEXT =
+  '确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。'
+
+/**
+ * What removing one registration of a fixed pair adds (1.4.1, the management app's 移除这份登记？);
+ * empty otherwise.
+ */
+export function removalFixedPairNotice(registrations) {
+  return registrations.length === 1 && registrations[0].fixedPair
+    ? '固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。'
+    : ''
+}
+
+/**
  * What a withdrawal adds where registrations of the position let the system arrange them between
  * the two machines of a pair (PairedMachineQueueNotices.kt); empty otherwise.
  */
@@ -623,7 +852,6 @@ export const playerQueueActionRun = ref(null)
 /** The outcome of the last run: { kind: success | error | pending | unknown, title, detail, loginRequired, serial }. */
 export const playerQueueActionOutcome = ref(null)
 
-const NOT_DONE_TITLE = '操作未完成'
 const LOGIN_EXPIRED = '登录状态已失效，请重新登录。'
 const POLL_INTERVAL_MS = 1500
 // The server drops a command the terminal has not taken within 30 seconds (contract 六).

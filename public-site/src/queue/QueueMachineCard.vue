@@ -4,17 +4,22 @@
 // 新登记预计等待 on the right, then the playing position and the waiting positions as cards of
 // registration tiles, wrapping at phone width. The wording comes from the page (`text`), so the
 // rules stay where they are.
+//
+// While the player queues here with 玩家操作现场队列 offered and someone plays on this machine,
+// 结束本轮 takes the place of 新登记预计等待 (1.4.1, spec 二.3), drawn as the management app's
+// QueueRoundButton; grey, it still answers a tap so that the page can say why.
 import { ChevronRight } from '@lucide/vue'
+import OperationIcon from './OperationIcon.vue'
 
 const props = defineProps({
   machine: { type: Object, required: true },
   // Functions of the page: playingStatus, playingOvertime, positionLabel, positionRight,
   // registrationLabel, tileKind, isSelf, isNew, previewState, countLine, newWaitText,
-  // stoppedReason, closingGrace, closingSoon, stale.
+  // stoppedReason, closingGrace, closingSoon, stale, roundButton (machineRoundButton or null).
   text: { type: Object, required: true }
 })
 
-const emit = defineEmits(['machine', 'position', 'registration', 'preview'])
+const emit = defineEmits(['machine', 'position', 'registration', 'preview', 'round'])
 
 function remarkParts(name) {
   const index = name.lastIndexOf('·')
@@ -36,7 +41,11 @@ function remarkParts(name) {
         </button>
         <div class="q-m-count">{{ text.countLine(machine) }}</div>
       </div>
-      <div v-if="machine.operational && text.newWaitText(machine)" class="q-m-wait">
+      <button v-if="text.roundButton?.(machine)" class="q-m-round" :class="{ 'is-off': !text.roundButton(machine).enabled }"
+        type="button" :aria-disabled="text.roundButton(machine).enabled ? 'false' : 'true'" @click="emit('round', machine)">
+        <OperationIcon name="end-round" :size="16" />结束本轮
+      </button>
+      <div v-else-if="machine.operational && text.newWaitText(machine)" class="q-m-wait">
         <span>新登记预计等待</span>
         <b :class="{ 'is-soon': text.newWaitText(machine) === '很快可以游玩' }">{{ text.newWaitText(machine) }}</b>
       </div>

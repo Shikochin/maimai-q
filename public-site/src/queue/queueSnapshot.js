@@ -1459,12 +1459,24 @@ export function operationSourceLabel(source) {
     // 移动端: the player app's operations, as terminals from 1.1.0 report them.
     MOBILE_APP: '移动端',
     WEBSITE_REMOTE: '网页端',
-    // A scan join before 1.4.0 did not say which client scanned (log categories 三).
-    MOBILE_DEVICE: '网页端或移动端',
+    // A scan join before 1.4.0 did not say which client scanned (log categories 三); 移动设备
+    // names the website and the player app together (maintainer 2026-12-15).
+    MOBILE_DEVICE: '移动设备',
     // One 管理端 for the app and the web management console (log categories 三, 1.4.0).
     MANAGEMENT_APP: '管理端',
     MANAGEMENT_WEB: '管理端'
   }[source] || '现场终端'
+}
+
+// The sources 移动设备 stands for: the player app, the website, and a scan join before 1.4.0.
+const MOBILE_DEVICE_SOURCES = ['MOBILE_APP', 'WEBSITE_REMOTE', 'MOBILE_DEVICE']
+
+/**
+ * The source in a log row: 网页端 and 移动端 are one 移动设备 there (1.4.1, maintainer 2026-12-15:
+ * “区分这两者并没有必要”); an opened entry still says which (operationSourceLabel).
+ */
+export function operationSourceRowLabel(source) {
+  return MOBILE_DEVICE_SOURCES.includes(source) ? '移动设备' : operationSourceLabel(source)
 }
 
 /*
@@ -1488,13 +1500,13 @@ export function logGroupDefinitions(withPlayerProfiles = false) {
 
 /**
  * 来源 after 全部 (log categories 三). 管理端 lists the management app and the web console together;
- * 移动端 and 网页端 also list the scan joins before 1.4.0. QQ Bot is not among them while the Bot is
- * paused (maintainer 2026-12-15).
+ * 移动设备 the website, the player app and the scan joins before 1.4.0 (1.4.1). QQ Bot is not among
+ * them while the Bot is paused (maintainer 2026-12-15).
  */
 export const LOG_SOURCE_FILTER_DEFINITIONS = [
   { value: 'ON_SITE_TERMINAL', label: '现场终端', description: '在现场终端上操作。' },
-  { value: 'MOBILE_APP', label: '移动端', description: '在移动端上操作，包括在移动端扫描现场终端上的二维码加入排队。' },
-  { value: 'WEBSITE_REMOTE', label: '网页端', description: '在网页端上操作，包括扫描现场终端上的二维码后在网页上加入排队。' },
+  // 网页端 and 移动端 as one (1.4.1, maintainer 2026-12-15).
+  { value: 'MOBILE_DEVICE', label: '移动设备', description: '在网页端或移动端上操作，包括扫描现场终端上的二维码加入排队。' },
   { value: 'MANAGEMENT_APP', label: '管理端', description: '机厅管理员在管理端或网页端管理端上操作。' },
   { value: 'SYSTEM_AUTOMATIC', label: '系统', description: '系统按排队规则自动完成。' }
 ]
@@ -1505,9 +1517,7 @@ export function logSourceMatches(operationSource, filter) {
   if (filter === 'MANAGEMENT_APP' || filter === 'MANAGEMENT_WEB') {
     return operationSource === 'MANAGEMENT_APP' || operationSource === 'MANAGEMENT_WEB'
   }
-  if (filter === 'MOBILE_APP' || filter === 'WEBSITE_REMOTE') {
-    return operationSource === filter || operationSource === 'MOBILE_DEVICE'
-  }
+  if (MOBILE_DEVICE_SOURCES.includes(filter)) return MOBILE_DEVICE_SOURCES.includes(operationSource)
   return operationSource === filter
 }
 

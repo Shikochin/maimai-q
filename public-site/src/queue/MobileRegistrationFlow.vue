@@ -20,7 +20,7 @@ import { avatarColor, firstCharacter } from './avatarColor.js'
 import { notificationSettings } from './notificationKinds.js'
 import OperationIcon from './OperationIcon.vue'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
-import { rememberOnSiteConfirmed } from './playerQueueActions.js'
+import { onSiteConfirmationError, onSiteConfirmationResult, rememberOnSiteConfirmed, takeOnSiteConfirmScan } from './playerQueueActions.js'
 import { KEPT_PREFERENCE_NOTE, readKeptProfile, readKeptQueue } from './keptProfile.js'
 import { KEPT_PROFILE_CHECK_IN } from './queueActionAvailability.js'
 import PairedQueueTickBox from './PairedQueueTickBox.vue'
@@ -894,13 +894,16 @@ function retryResult() {
 }
 
 // Back to the queue, or to one of its pages (#/mine).
-function leaveFlow(hash = '') {
+// [replace]: in place of this page, so that 返回 does not open the code again.
+function leaveFlow(hash = '', replace = false) {
   const url = new URL(window.location.href)
   url.searchParams.delete('mobile_registration')
   url.searchParams.delete('on_site')
   url.searchParams.delete('machine')
   url.hash = hash
-  window.location.assign(`${url.pathname}${url.search}${url.hash}`)
+  const target = `${url.pathname}${url.search}${url.hash}`
+  if (replace) window.location.replace(target)
+  else window.location.assign(target)
 }
 
 function preferenceLabel(value) {
@@ -1009,6 +1012,17 @@ function csrfHeaders() {
 
 // Whether the on-site request carries accepts_on_site_confirmed; cleared for an older server.
 let onSiteConfirmedAccepted = true
+// The scan of 在现场扫码后可以操作 (1.4.1, spec 二.5): this code only confirms being on site, and
+// the queue comes back to the page the scan was opened from with the result; never a join or
+// 已在排队. A waiting online registration is still checked in, as by any scan.
+const onSiteConfirmScan = props.onSiteCode ? takeOnSiteConfirmScan() : null
+// Whether the request carries confirm_on_site; cleared for a server before 1.4.1.
+let onSiteConfirmOnly = Boolean(onSiteConfirmScan)
+
+function leaveConfirmScan(result) {
+  rememberOnSiteConfirmed({ result, target: onSiteConfirmScan.target })
+  leaveFlow(onSiteConfirmScan.target?.kind === 'mine' ? '#/mine' : '', true)
+}
 
 // The terminal's on-site code: the server checks it, then checks in the signed-in player's
 // online registration, or opens a session for this page (S7).
@@ -1030,13 +1044,17 @@ async function openOnSiteCode(syncAttempt = 0) {
         ...(props.onSiteMachine ? { machine_id: props.onSiteMachine } : {}),
         // 玩家操作现场队列 (1.4.0, contract 五.2): a player already queueing is answered
         // ON_SITE_CONFIRMED rather than the old answers.
-        ...(onSiteConfirmedAccepted ? { accepts_on_site_confirmed: true } : {})
+        ...(onSiteConfirmedAccepted ? { accepts_on_site_confirmed: true } : {}),
+        // Only with accepts_on_site_confirmed (1.4.1).
+        ...(onSiteConfirmedAccepted && onSiteConfirmOnly ? { confirm_on_site: true } : {})
       })
     })
   } catch (error) {
-    // A server before 1.4.0 refuses the field it does not know: asked once more without it.
-    if (onSiteConfirmedAccepted && error?.status === 400 && !error?.code) {
-      onSiteConfirmedAccepted = false
+    // A server refuses a field it does not know: one before 1.4.1 confirm_on_site, one before
+    // 1.4.0 accepts_on_site_confirmed too. Asked again without the newer field each time.
+    if ((onSiteConfirmOnly || onSiteConfirmedAccepted) && error?.status === 400 && !error?.code) {
+      if (onSiteConfirmOnly) onSiteConfirmOnly = false
+      else onSiteConfirmedAccepted = false
       await openOnSiteCode(syncAttempt)
       return
     }
@@ -1049,6 +1067,12 @@ async function openOnSiteCode(syncAttempt = 0) {
       return
     }
     onSiteSyncing.value = false
+    // Back with the reason; a join refused by a server before 1.4.1 kept the scan all the same,
+    // and the queue then says what may be done.
+    if (onSiteConfirmScan) {
+      leaveConfirmScan(JOIN_REFUSAL_CODES.has(error?.code) ? null : onSiteConfirmationError(error?.message))
+      return
+    }
     errorDetail.value = error?.message || '无法打开这次移动设备登记。'
     // Nobody signed in and no new registration possible: the code still checks in (server
     // 1.2.0, CHECK_IN_ONLY), so the page offers 登录并签到 under the reason.
@@ -1073,6 +1097,10 @@ async function openOnSiteCode(syncAttempt = 0) {
   onSiteSyncing.value = false
   // Confirmed on site: back to the queue, whose banner says so (W5's green banner).
   if (payload.kind === 'ON_SITE_CONFIRMED') {
+    if (onSiteConfirmScan) {
+      leaveConfirmScan(onSiteConfirmationResult(payload))
+      return
+    }
     rememberOnSiteConfirmed()
     leaveFlow('')
     return
@@ -1085,6 +1113,11 @@ async function openOnSiteCode(syncAttempt = 0) {
     url.searchParams.delete('mobile_registration')
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
     await followCheckIn(payload.command?.command_id)
+    return
+  }
+  // A server before 1.4.1 opened a join: not taken; the queue says what may be done now.
+  if (onSiteConfirmScan) {
+    leaveConfirmScan(null)
     return
   }
   // The page goes on as for the terminal's own link, which a reload opens again.

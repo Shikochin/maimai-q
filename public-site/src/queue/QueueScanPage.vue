@@ -8,10 +8,18 @@
 // The camera is open only while this page is shown and visible. Codes are read by the browser
 // (BarcodeDetector, Chrome on Android) or, where it has none (Safari on iPhone), by jsQR, which is
 // loaded only then.
+//
+// Opened from 在现场扫码后可以操作 (1.4.1, spec 二.5), [confirmTarget] names the page to come back
+// to: an on-site code read here then only confirms being on site (MobileRegistrationFlow.vue reads
+// the mark left here), and the queue comes back to that page. Other codes open as usual.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowLeft } from '@lucide/vue'
-import { readScannedText } from './qrScan.js'
+import { parseTerminalLink, readScannedText } from './qrScan.js'
+import { rememberOnSiteConfirmScan } from './playerQueueActions.js'
 
+const props = defineProps({
+  confirmTarget: { type: Object, default: null }
+})
 const emit = defineEmits(['back'])
 
 const TITLE = '扫描现场终端上的二维码'
@@ -174,6 +182,7 @@ function handleText(text) {
     state.value = 'READ'
     message.value = ''
     stopCamera()
+    if (props.confirmTarget && parseTerminalLink(text)?.parameter === 'on_site') rememberOnSiteConfirmScan(props.confirmTarget)
     // In place of the scan page: 返回 of the page it opens leads to the queue, not back here.
     window.location.replace(result.url)
     return true

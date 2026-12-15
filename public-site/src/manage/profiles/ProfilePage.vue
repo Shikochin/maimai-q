@@ -186,8 +186,8 @@ function unbind() {
         <ProfileDetailRow label="在所有设备上退出登录" :value="profile.accountSessionCount > 0 ? `${profile.accountSessionCount} 台设备` : ''" :enabled="accountEditable && signOutUpdated"
           :reason="accountEditable && !signOutUpdated ? TERMINAL_NOT_UPDATED : null" reason-title="暂不能在所有设备上退出登录" @click="showSheet('signOut', accountEditable && signOutUpdated)" />
         <!-- Hidden where the server does not keep the list. -->
-        <SwitchRow v-if="profile.playerQueueActionsBlocked !== null" title="允许操作现场队列"
-          description="关闭后，这名玩家不能在移动端和网页端操作现场队列；本人的登记仍可以正常操作。"
+        <SwitchRow v-if="profile.playerQueueActionsBlocked !== null" title="允许使用移动设备操作队列"
+          description="关闭后，这名玩家不能使用移动设备操作队列；本人的登记仍可以正常操作。"
           :checked="queueActionsShown" :enabled="canOperate()" @change="setQueueActionsAllowed" />
         <ProfileDetailRow label="解除玩家账户绑定" danger :enabled="editable && unbindUpdated"
           :reason="editable && !unbindUpdated ? TERMINAL_NOT_UPDATED : null" reason-title="暂不能解除玩家账户绑定" @click="showSheet('unbind', editable && unbindUpdated)" />

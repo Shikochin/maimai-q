@@ -44,18 +44,22 @@ import PlayerQueueActionDialog from './PlayerQueueActionDialog.vue'
 import OperationConfirmationPage from './OperationConfirmationPage.vue'
 import {
   CONFIRMING_OPERATION_NOTICE,
-  ON_SITE_CONFIRMED_TEXT,
-  ON_SITE_CONFIRMED_TITLE,
+  MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
+  ON_SITE_CONFIRMATION_TEXT,
+  ON_SITE_CONFIRMATION_TITLE,
   QUEUE_CHANGED_TEXT,
   SUBMITTED_NOTICE,
   accessGate,
   collectRegistrationExtras,
+  machineRoundButton,
   nextWaitingGroup,
+  onSiteConfirmationOutcome,
   playerQueueActionBody,
   playerQueueActionOutcome,
   playerQueueActionRun,
   positionActions,
   readPlayerQueueAccess,
+  registrationActions,
   sendPlayerQueueAction,
   successTitle,
   takeOnSiteConfirmed
@@ -201,6 +205,7 @@ import {
   normalizeSnapshotFields,
   normalizeSnapshotMachines,
   operationSourceLabel,
+  operationSourceRowLabel,
   pairedPreviewTileState,
   parseDate,
   positionLabel,
@@ -2644,6 +2649,7 @@ function openRegistration(
 function openRegistrationFromPosition(registration) {
   const detail = selectedDetail.value
   if (!detail || detail.kind !== 'position') return
+  onSiteConfirmNotice.value = null
   // The own registration is 我的排队, never a dialog over the queue (review 2026-12-05).
   if (isOwnLocation(registration)) {
     closeDetail()
@@ -2666,6 +2672,8 @@ function closeDetail() {
   resetDetailAction()
   selectedDetail.value = null
   playerQueueAction.value = null
+  playerQueueGate.value = null
+  onSiteConfirmNotice.value = null
 }
 
 // What the three texts of 我的排队 read of the page (queueSnapshot.js).
@@ -2713,7 +2721,7 @@ function logMachineLabel(event) {
 
 // 机台·来源 of a log row: an entry of no machine is the venue's (机厅, as the 范围 filter says).
 function logRowMeta(event) {
-  return `${event.machineId ? logMachineLabel(event) : '机厅'}·${operationSourceLabel(event.operationSource)}`
+  return `${event.machineId ? logMachineLabel(event) : '机厅'}·${operationSourceRowLabel(event.operationSource)}`
 }
 
 // The second line of an opened entry: 今天 22:46·右侧·机台 B·现场终端, without a machine where the
@@ -3546,6 +3554,7 @@ const machineCardText = {
   previewState: (preview) => pairedPreviewTileState(preview),
   countLine: machineCountLine,
   newWaitText: machineNewWaitText,
+  roundButton: (machine) => machineRoundView(machine),
   closingGrace: () => businessHoursClosingGrace.value,
   closingSoon: () => businessHoursClosingSoon.value && !businessHoursClosingGrace.value
 }
@@ -4023,7 +4032,9 @@ const ownEndRoundOperation = computed(() => {
     off: !view.endRound.enabled,
     run: () => {
       if (!view.endRound.enabled) {
-        detailActionError.value = reason
+        // 在现场扫码后可以操作 asks for the scan (spec 二.4); other reasons are said under the buttons.
+        if (view.gate?.kind === 'scan') showOnSiteGate()
+        else detailActionError.value = reason
         return
       }
       startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true, fromOwn: true })
@@ -4067,9 +4078,154 @@ function startPositionCorrection() {
   startPlayerQueueAction(action === 'ADVANCE_TO_WAITING_POSITION' ? 'advance' : 'withdraw')
 }
 
-function scanFromPosition() {
-  closeDetail()
-  openScan()
+// --- 1.4.1 (tmp/claude-work/fix-1.4.1-spec.md 二, 四) ------------------------------------------------
+
+// The parts the details of another player's registration add (spec 二.2 and 四).
+const selectedRegistrationActions = computed(() => {
+  const detail = selectedDetail.value
+  if (detail?.kind !== 'registration') return null
+  return registrationActions({
+    access: playerQueueAccess.value,
+    machine: detail.machine,
+    registration: detail.registration,
+    isPlaying: detail.isPlaying,
+    extras: registrationExtras.value,
+    nowMillis: currentTime.value,
+    terminalOnline: terminalOnline.value,
+    busy: playerQueueActionRun.value !== null,
+    closingGrace: businessHoursClosingGrace.value
+  })
+})
+
+// The registration alone: the request names this one (registration_ids), and the confirmations
+// speak of one (group false).
+function startRegistrationAction(kind) {
+  const detail = selectedDetail.value
+  if (detail?.kind !== 'registration') return
+  startPlayerQueueAction(kind, { machine: detail.machine, registrations: [detail.registration], isPlaying: detail.isPlaying })
+}
+
+function startRegistrationCorrection() {
+  const action = selectedRegistrationActions.value?.correction?.action
+  startRegistrationAction(action === MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND ? 'moveIntoPlaying' : 'withdraw')
+}
+
+// 结束本轮 of the position dialog, on the playing position and on 位置 A1 alike: the playing
+// position's confirmation (spec 二.1).
+function startPositionEndRound() {
+  const machine = selectedDetail.value?.machine
+  if (machine) startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true })
+}
+
+// 结束本轮 in place of a machine's 新登记预计等待 (spec 二.3), or null.
+function machineRoundView(machine) {
+  return machineRoundButton({
+    access: playerQueueAccess.value,
+    machine,
+    nowMillis: currentTime.value,
+    terminalOnline: terminalOnline.value,
+    busy: playerQueueActionRun.value !== null,
+    closingGrace: businessHoursClosingGrace.value
+  })
+}
+
+// Usable, its confirmation; grey, why: 在现场扫码后可以操作, or the reason in a dialog.
+function tapMachineRound(machine) {
+  const button = machineRoundView(machine)
+  if (!button) return
+  if (button.enabled) {
+    startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true })
+    return
+  }
+  if (button.gate?.kind === 'scan') showOnSiteGate()
+  else playerQueueGate.value = { kind: 'reason', title: '结束本轮', icon: 'end-round', text: button.gate?.text || button.reason }
+}
+
+// 在现场扫码后可以操作 on a tap of a grey button (spec 二.4), or why 结束本轮 of a machine's heading
+// is grey: { kind: 'scan' } or { kind: 'reason', title, icon, text }; over the page or in place of
+// the details it came from, which 关闭 shows again.
+const playerQueueGate = ref(null)
+
+function showOnSiteGate() {
+  playerQueueGate.value = { kind: 'scan' }
+}
+
+// 移除登记 beside 查看日志: grey under 在现场扫码后可以操作 it still answers a tap with that dialog.
+function tapRegistrationRemove() {
+  const actions = selectedRegistrationActions.value
+  if (!actions) return
+  if (actions.remove.enabled) startRegistrationAction('remove')
+  else if (actions.gate?.kind === 'scan') showOnSiteGate()
+}
+
+// The page the scan of 在现场扫码后可以操作 comes back to (spec 二.5): { kind: home | mine |
+// position | registration, … }, kept by the scan page for the code's page across its reload.
+const onSiteConfirmTarget = ref(null)
+// Its result ({ ok, title, text }), in the details it came back to, where the gate was.
+const onSiteConfirmNotice = ref(null)
+
+function currentOnSiteConfirmTarget() {
+  if (pageRoute.name === 'mine') return { kind: 'mine' }
+  const detail = selectedDetail.value
+  if (detail?.kind === 'position') {
+    return { kind: 'position', machineId: detail.machine.id, isPlaying: detail.isPlaying, positionId: detail.positionId ?? null }
+  }
+  if (detail?.kind === 'registration' && detail.registration.registrationId) {
+    return { kind: 'registration', registrationId: detail.registration.registrationId }
+  }
+  return { kind: 'home' }
+}
+
+// The details stay open behind the scan page: 返回 there comes back to them.
+function startOnSiteConfirmScan() {
+  onSiteConfirmTarget.value = currentOnSiteConfirmTarget()
+  onSiteConfirmNotice.value = null
+  playerQueueGate.value = null
+  openPage('scan/confirm')
+}
+
+// Back from that scan, once the queue and the account's queue are read: the details it was
+// opened from with the result where the gate was; elsewhere the result is the banner.
+function showOnSiteConfirmation({ result, target }) {
+  const outcome = onSiteConfirmationOutcome(result, playerQueueAccess.value)
+  if (reopenOnSiteConfirmTarget(target)) {
+    onSiteConfirmNotice.value = outcome
+    return
+  }
+  addOperationFeedback(outcome.ok ? 'success' : 'error', outcome.title, outcome.text)
+}
+
+function reopenOnSiteConfirmTarget(target) {
+  if (pageRoute.name !== 'home') return false
+  if (target?.kind === 'position') {
+    const machine = machines.value.find(({ id }) => id === target.machineId)
+    if (!machine) return false
+    if (target.isPlaying) {
+      if (!machine.playing.length) return false
+      openPosition(machine, null)
+      return true
+    }
+    const position = machine.waitingPositions.find(({ positionId }) => positionId === target.positionId)
+    if (!position) return false
+    openPosition(machine, position)
+    return true
+  }
+  if (target?.kind === 'registration') {
+    const location = registrationLocations.value.find(({ registration }) => registration.registrationId === target.registrationId)
+    if (!location || isOwnLocation(location.registration)) return false
+    openRegistration(
+      location.machine,
+      location.registration,
+      location.label,
+      location.kind === 'PLAYING' ? null : location.estimate,
+      location.kind !== 'PLAYING' && location.estimateUncertain,
+      location.registrations,
+      location.commonPlayPreview,
+      location.kind === 'PLAYING'
+    )
+    return true
+  }
+  return false
 }
 
 // What the open confirmation shows, from the queue as the page holds it now; the registrations
@@ -4582,6 +4738,7 @@ watch(playerAccount, (account) => {
 function handleKeydown(event) {
   if (event.key !== 'Escape') return
   if (openedLogEntry.value) closeLogEntry()
+  else if (playerQueueGate.value) playerQueueGate.value = null
   else if (alreadyQueuedVisible.value) alreadyQueuedVisible.value = false
   else if (keptBindingGuideVisible.value) keptBindingGuideVisible.value = false
   else if (joinUnavailableVisible.value) joinUnavailableVisible.value = false
@@ -4615,8 +4772,9 @@ onMounted(async () => {
     await nextTick()
     return
   }
-  // Back from the on-site code of a player already queueing (contract 五.2).
-  if (takeOnSiteConfirmed()) addOperationFeedback('success', ON_SITE_CONFIRMED_TITLE, ON_SITE_CONFIRMED_TEXT)
+  // Back from the on-site code of a player already queueing (contract 五.2), or from the scan of
+  // 在现场扫码后可以操作 (spec 二.5): shown once the queue and the account's queue are read.
+  const onSiteConfirmed = takeOnSiteConfirmed()
   restoreMarkedSelf()
   await loadQueue()
   await refreshLoggedInPlayerSession()
@@ -4636,6 +4794,7 @@ onMounted(async () => {
     replacePage('mine')
   }
   syncOwnDetail()
+  if (onSiteConfirmed) showOnSiteConfirmation(onSiteConfirmed)
   refreshTimer = window.setInterval(() => loadQueue(true), REFRESH_INTERVAL)
   clockTimer = window.setInterval(() => { currentTime.value = Date.now() }, 30000)
   document.addEventListener('visibilitychange', refreshOnReturn)
@@ -4793,7 +4952,8 @@ onBeforeUnmount(() => {
           </nav>
           <div class="q-machines" :aria-busy="loading">
             <QueueMachineCard v-for="machine in visibleMachines" :key="machine.stableId" :machine="machine" :text="machineCardText"
-              @machine="openMachineDetails" @position="openPosition" @registration="openTile" @preview="openPairedPreview" />
+              @machine="openMachineDetails" @position="openPosition" @registration="openTile" @preview="openPairedPreview"
+              @round="tapMachineRound" />
           </div>
         </template>
 
@@ -5263,12 +5423,13 @@ onBeforeUnmount(() => {
         :install-offered="installOffered" :from-home-screen="openedFromHomeScreen"
         @back="leavePage('')" @reload-page="reloadPage" @reload="loadClientVersions" @install="openPage('install')" />
       <QueueInstallPage v-else-if="pageRoute.name === 'install'" @back="leavePage('')" />
-      <QueueScanPage v-else-if="pageRoute.name === 'scan'" @back="leavePage('')" />
+      <QueueScanPage v-else-if="pageRoute.name === 'scan'" :confirm-target="pageRoute.segments[1] === 'confirm' ? onSiteConfirmTarget : null"
+        @back="leavePage('')" />
     </div>
 
     <!-- ============================================================ 弹窗 -->
     <!-- Read-only details over the queue, as the terminal's dialogs. -->
-    <div v-if="selectedDetail && pageRoute.name === 'home' && !isOwnDetail && !playerQueueAction" class="q-dim" @click.self="closeDetail">
+    <div v-if="selectedDetail && pageRoute.name === 'home' && !isOwnDetail && !playerQueueAction && !playerQueueGate" class="q-dim" @click.self="closeDetail">
       <section class="q-dialog" role="dialog" aria-modal="true" :aria-label="selectedDetail.title">
         <!-- 另一机台的预览 -->
         <template v-if="selectedDetail.kind === 'pairedPreview' && selectedPairedPreview">
@@ -5349,8 +5510,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <!-- 玩家操作现场队列 (W1, W2, W4): above and below the registrations where offered. -->
-          <PlayerQueuePositionActions :actions="selectedPositionActions" @scan="scanFromPosition"
-            @end-round="startPlayerQueueAction('endRound')" @remove="startPlayerQueueAction('remove')"
+          <PlayerQueuePositionActions :actions="selectedPositionActions" :notice="onSiteConfirmNotice"
+            @scan="startOnSiteConfirmScan" @gated="showOnSiteGate"
+            @end-round="startPositionEndRound" @remove="startPlayerQueueAction('remove')"
             @correction="startPositionCorrection" @no-show="startPlayerQueueAction('noShow')">
             <div class="q-list">
               <button v-for="registration in selectedDetail.registrations" :key="registration.registrationId || registration.displayId"
@@ -5380,6 +5542,11 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <p v-if="testData" class="q-hint">{{ TEST_NOTICE_LINE }}</p>
+          <!-- 玩家操作现场队列 of another player's registration (1.4.1): the gate above, 移除登记 and
+               the two panels under the details. -->
+          <PlayerQueuePositionActions kind="registration" :actions="selectedRegistrationActions" :notice="onSiteConfirmNotice"
+            @scan="startOnSiteConfirmScan" @gated="showOnSiteGate" @remove="startRegistrationAction('remove')"
+            @correction="startRegistrationCorrection" @no-show="startRegistrationAction('noShow')">
           <div class="q-status" :class="selectedDetail.isPlaying ? 't-blue' : 't-blue'">
             <b>{{ selectedDetail.isPlaying ? '正在游玩' : positionEstimateText(selectedDetail.estimatedWaitMinutes, selectedDetail.locationRegistrations, selectedDetail.machine, selectedDetail.estimateUncertain) }}</b>
             <span>{{ selectedDetail.machine.name }}·{{ selectedDetail.locationLabel }}<template v-if="registrationPartnerText(selectedDetail)">·{{ registrationPartnerText(selectedDetail) }}</template></span>
@@ -5391,14 +5558,22 @@ onBeforeUnmount(() => {
             <div class="q-r"><span>创建时间</span><b>{{ registrationTimeText(selectedDetail.registration.createdAt, '尚无记录') }}</b></div>
             <div v-if="!selectedDetail.isPlaying" class="q-r"><span>上次游玩</span><b>{{ registrationTimeText(selectedDetail.registration.lastPlayedAt, '尚未游玩') }}</b></div>
           </div>
-          <div v-if="selectedDetail.registration.registrationId" class="q-log-link">
-            <button type="button" @click="openRegistrationLog"><OperationIcon name="log" :size="16" />{{ REGISTRATION_LOG_ACTION }}</button>
+          <!-- 查看日志 and, for another player's registration, 移除登记 in small text on the same
+               line (maintainer 2026-12-16: “不要大按钮，要小字和日志左右分布”). -->
+          <div v-if="selectedDetail.registration.registrationId || selectedRegistrationActions" class="q-log-link"
+            :class="{ 'is-split': selectedRegistrationActions }">
+            <button v-if="selectedDetail.registration.registrationId" type="button" @click="openRegistrationLog"><OperationIcon name="log" :size="16" />{{ REGISTRATION_LOG_ACTION }}</button>
+            <button v-if="selectedRegistrationActions" class="q-log-remove" :class="{ 'is-off': !selectedRegistrationActions.remove.enabled }"
+              type="button" :aria-disabled="selectedRegistrationActions.remove.enabled ? 'false' : 'true'"
+              :disabled="!selectedRegistrationActions.remove.enabled && selectedRegistrationActions.gate?.kind !== 'scan'"
+              @click="tapRegistrationRemove"><OperationIcon name="remove-registration" :size="14" />{{ selectedRegistrationActions.remove.title }}</button>
           </div>
           <p v-if="positionEstimateUncertain(selectedDetail.estimatedWaitMinutes, selectedDetail.locationRegistrations, selectedDetail.machine, selectedDetail.estimateUncertain)" class="q-hint">
             {{ uncertainEstimateNote('这份登记', selectedDetail.estimateUpper) }}
           </p>
           <p v-if="earlierThanAheadNote(selectedDetail)" class="q-hint">{{ earlierThanAheadNote(selectedDetail) }}</p>
           <p v-if="registrationOnlineMissingNote(selectedDetail)" class="q-hint">{{ registrationOnlineMissingNote(selectedDetail) }}</p>
+          </PlayerQueuePositionActions>
           <template v-if="!selfProfile && selectedDetail.registration.registrationId">
             <button class="q-secondary" style="margin-top: 12px" type="button" @click="markAndOpenOwn(selectedDetail.registration)">标记为自己</button>
             <p class="q-hint" style="text-align: center">标记使用的昵称、QQ 号和登记信息仅保存在此浏览器中。</p>
@@ -5420,6 +5595,24 @@ onBeforeUnmount(() => {
         :paired-machine-name="playerQueueActionView.pairedMachineName" :remove-current="playerQueueActionView.removeCurrent" :busy="playerQueueBusy"
         :registration-line="(registration) => registrationLabel(registration, playerQueueActionView.machine)"
         @go="goPlayerQueueAction" @back="backPlayerQueueAction" @send="submitPlayerQueueAction" />
+    </div>
+
+    <!-- 在现场扫码后可以操作 on a tap of a grey button (1.4.1, spec 二.4), or why 结束本轮 of a
+         machine's heading is grey; in place of the details it came from. -->
+    <div v-if="playerQueueGate && ['home', 'mine'].includes(pageRoute.name)" class="q-dim" @click.self="playerQueueGate = null">
+      <section class="q-dialog" role="alertdialog" aria-modal="true"
+        :aria-label="playerQueueGate.kind === 'scan' ? ON_SITE_CONFIRMATION_TITLE : playerQueueGate.title">
+        <template v-if="playerQueueGate.kind === 'scan'">
+          <h2 class="q-dialog-title">{{ ON_SITE_CONFIRMATION_TITLE }}</h2>
+          <p>{{ ON_SITE_CONFIRMATION_TEXT }}</p>
+          <button class="q-primary" type="button" @click="startOnSiteConfirmScan"><OperationIcon name="scan" :size="18" />扫码</button>
+        </template>
+        <template v-else>
+          <h2 class="q-dialog-title"><OperationIcon :name="playerQueueGate.icon" :size="22" />{{ playerQueueGate.title }}</h2>
+          <p>{{ playerQueueGate.text }}</p>
+        </template>
+        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="playerQueueGate = null">关闭</button></div>
+      </section>
     </div>
 
     <!-- One entry of 操作日志 or of 查看日志 (mockup W2); over the registration's log where it was opened there. -->

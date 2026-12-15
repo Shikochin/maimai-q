@@ -23,7 +23,7 @@ import TabHeader from '../components/TabHeader.vue'
 import TextLink from '../components/TextLink.vue'
 import * as api from '../api.js'
 import { NOT_DONE_TITLE, closeSheet, fail, failureText, onRefresh, state } from '../store.js'
-import { LOG_GROUPS, LOG_PAGE_SIZE, LOG_SOURCES, logMachineChoices, logMachineWord, logSourceWord } from './logsTab.js'
+import { LOG_GROUPS, LOG_PAGE_SIZE, LOG_SOURCES, logMachineChoices, logMachineWord, logSourceRowWord } from './logsTab.js'
 import {
   appendedLogs, distinctLogs, logDateLabel, logEntryRollbackable, operationsAfter, pastLogDates, refreshedLogs,
   rollbackBlockKind, venueToday
@@ -271,7 +271,7 @@ function afterEntry(entry) {
 
 /** 机台·来源 of a row (M1): an entry of no machine is the venue's (机厅). */
 function rowMeta(entry) {
-  return `${logMachineWord(entry) || '机厅'}·${logSourceWord(entry.operationSource)}`
+  return `${logMachineWord(entry) || '机厅'}·${logSourceRowWord(entry.operationSource)}`
 }
 
 /**

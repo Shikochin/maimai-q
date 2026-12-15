@@ -1,7 +1,7 @@
 // The helpers of 操作日志 (ManagementLogsTab.kt): the filters of the list, an entry's time and its
 // source in words.
 import { clock } from '../format.js'
-import { LOG_SOURCE_FILTER_DEFINITIONS, logGroupDefinitions, operationSourceLabel } from '../../queue/queueSnapshot.js'
+import { LOG_SOURCE_FILTER_DEFINITIONS, logGroupDefinitions, operationSourceLabel, operationSourceRowLabel } from '../../queue/queueSnapshot.js'
 
 /**
  * 机台, 类别 and 来源 (docs/plans/log-categories-titles-2026-12.md 一, 1.4.0), each starting with
@@ -40,4 +40,9 @@ export function logSourceWord(value) {
   if (!String(value || '').trim()) return '未知来源'
   const known = ['ON_SITE_TERMINAL', 'QQ_BOT', 'SYSTEM_AUTOMATIC', 'MOBILE_APP', 'WEBSITE_REMOTE', 'MOBILE_DEVICE', 'MANAGEMENT_APP', 'MANAGEMENT_WEB']
   return known.includes(value) ? operationSourceLabel(value) : value
+}
+
+/** The source of an entry in a row: 网页端 and 移动端 are one 移动设备 there (1.4.1). */
+export function logSourceRowWord(value) {
+  return value === 'MOBILE_APP' || value === 'WEBSITE_REMOTE' ? operationSourceRowLabel(value) : logSourceWord(value)
 }

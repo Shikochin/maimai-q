@@ -75,7 +75,8 @@ const actorParts = computed(() => {
   const current = entry.value
   const name = current?.actorName
   if (!current?.actorProfileId || !name) return null
-  const marker = `由“${name}”操作`
+  // 由“X”操作。 and 由“X”本人操作。 (the terminal names its own operator from 1.4.1).
+  const marker = `由“${name}”`
   const at = current.detail.lastIndexOf(marker)
   if (at < 0) return null
   const start = at + '由“'.length

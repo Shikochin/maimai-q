@@ -211,6 +211,9 @@ html.dark .q-app, html.dark .q-tokens {
 .q-m-wait span { display: block; font-size: 11px; color: var(--q-muted); }
 .q-m-wait b { font-size: 14px; font-weight: 600; }
 .q-m-wait b.is-soon { color: var(--q-success); }
+/* 结束本轮 in place of the wait (1.4.1): the management app's QueueRoundButton, soft blue, grey when it cannot be used. */
+.q-m-round { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 13px; border-radius: 11px; background: var(--q-soft); color: var(--q-blue); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.q-m-round.is-off { background: var(--q-dis); color: var(--q-tert); }
 .q-m-msg { border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; }
 .q-m-msg b { display: block; font-size: 13px; font-weight: 600; }
 .q-m-msg span { display: block; font-size: 12px; color: var(--q-muted); }
@@ -379,6 +382,9 @@ html.dark .q-app .q-switch { background: #39393d; }
 .q-reg-top.is-left h2.has-pencil { padding-right: 40px; min-height: 44px; display: flex; align-items: center; margin-top: -4px; margin-bottom: 2px; }
 .q-log-link { display: flex; justify-content: flex-end; }
 .q-log-link button { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--q-blue); font-size: 13px; font-weight: 500; }
+.q-log-link.is-split { justify-content: space-between; }
+.q-log-link .q-log-remove { margin-left: auto; color: var(--q-red); }
+.q-log-link .q-log-remove.is-off { color: var(--q-tert); cursor: default; }
 .q-ops { display: flex; justify-content: center; padding: 8px 0 4px; }
 .q-op { width: 25%; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 4px 2px; }
 .q-op-circle { width: 56px; height: 56px; border-radius: 50%; background: var(--q-soft); color: var(--q-blue); display: flex; align-items: center; justify-content: center; }

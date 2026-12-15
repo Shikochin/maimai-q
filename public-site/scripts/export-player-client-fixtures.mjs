@@ -874,6 +874,7 @@ for (const name of Object.keys(pageScenarios.snapshots)) {
         machineLabel: snapshotModule.queueLogMachineLabel(machines, normalized),
         typeLabel: snapshotModule.eventTypeLabel(normalized.type),
         sourceLabel: snapshotModule.operationSourceLabel(normalized.operationSource),
+        sourceRowLabel: snapshotModule.operationSourceRowLabel(normalized.operationSource),
         outcomeTitle: snapshotModule.eventOutcomeTitle(normalized)
       }
     })

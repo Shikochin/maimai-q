@@ -8,16 +8,16 @@ import { ref, watch } from 'vue'
 import * as api from '../api.js'
 import { dataGeneration, direct, failureText, onDataSwitched, state } from '../store.js'
 
-export const PLAYER_QUEUE_ACTIONS_TITLE = '玩家操作现场队列'
+export const PLAYER_QUEUE_ACTIONS_TITLE = '使用移动设备操作队列'
 export const BLOCKED_TITLE = '不允许操作的玩家'
-export const BLOCKED_INTRO = '这些玩家不能在移动端和网页端操作现场队列；本人的登记仍可以正常操作。'
-export const SWITCH_TITLE = '允许玩家操作现场队列'
+export const BLOCKED_INTRO = '这些玩家不能使用移动设备操作队列；本人的登记仍可以正常操作。'
+export const SWITCH_TITLE = '允许使用移动设备操作队列'
 export const VALIDITY_LABEL = '有效时间'
 export const VALIDITY_HELP = '在现场扫码、在现场终端上用玩家资料登记，或正常游玩一轮，都算在现场确认；超过有效时间后，需要再次确认。'
 const INTRO_WHO = '已登录玩家账户、正在排队并且在现场确认过的玩家'
 // 不限 needs no confirmation on site (mockup M2's note).
 const INTRO_WHO_UNLIMITED = '已登录玩家账户、正在排队的玩家'
-const INTRO_REST = '，可以在移动端和网页端结束本轮、记录未到场、移除登记、推进至指定位置和撤回至等待顺序。操作日志会写明操作者。'
+const INTRO_REST = '，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。'
 
 /** The sentence under the page's title. */
 export function playerQueueActionsIntro(validity) {
@@ -131,7 +131,7 @@ export function savePlayerQueueActions({ onDone = null } = {}) {
   playerQueueActionsSaving.value = true
   let done = false
   direct(
-    { operation: '保存玩家操作现场队列设置', subject: state.overview?.venueName, success: '玩家操作现场队列设置已更新。' },
+    { operation: '保存使用移动设备操作队列的设置', subject: state.overview?.venueName, success: '使用移动设备操作队列的设置已更新。' },
     async () => {
       const saved = await api.updatePlayerQueueActions({
         expectedRevision: draft.base.revision,
@@ -188,9 +188,9 @@ export function blockedProfileView(entry) {
 export function setProfileBlocked(profile, blocked, { onFinished = null } = {}) {
   direct(
     {
-      operation: blocked ? '停用操作现场队列' : '恢复操作现场队列',
+      operation: blocked ? '不允许使用移动设备操作队列' : '允许使用移动设备操作队列',
       subject: profile.nickname,
-      success: blocked ? '已停用这名玩家操作现场队列的功能。' : '已恢复这名玩家操作现场队列的功能。'
+      success: blocked ? '已停用这名玩家使用移动设备操作队列的功能。' : '已恢复这名玩家使用移动设备操作队列的功能。'
     },
     async () => {
       const generation = dataGeneration()
