@@ -48,6 +48,7 @@
 - 扫码加入：服务端在扫码加入的命令里写 `operation_client`：请求带移动端的登录凭据，或带请求头 `X-Maimai-Client: mobile`（1.4.0 起移动端的每个请求都带）时写 `MOBILE`，否则写 `WEB`。1.4.0 终端据此把这次加入记作 MOBILE_APP 或 WEBSITE_REMOTE（与线上登记相同）。命令照旧是 `MOBILE_DEVICE`，旧终端忽略这个字段，照旧记作 MOBILE_DEVICE。
 - 1.4.0 以前的扫码记录（MOBILE_DEVICE）分不出是哪一端：显示“网页端或移动端”，选“网页端”或“移动端”时都列出。服务端日志保留 30 天，终端保留最近 1000 条。
 - 筛选“管理端”同时列出 MANAGEMENT_APP 和 MANAGEMENT_WEB。
+- **1.4.1 起合并为“移动设备”**（维护者 2026-12-15：“把来源里的网页端和移动端合并成一个移动设备吧，日志摘要那里也跟随显示移动设备，因为区分这两者并没有必要。但点进详情仍然显示网页端和移动端。”）：各端来源筛选是“全部、现场终端、移动设备、管理端、系统”，“移动设备”的说明是“在网页端或移动端上操作，包括扫描现场终端上的二维码加入排队。”，列出 MOBILE_APP、WEBSITE_REMOTE、MOBILE_DEVICE 三种；日志列表每一行写“移动设备”；点开的详情仍写“网页端”“移动端”（MOBILE_DEVICE 写“移动设备”）。服务端日志接口的 `source` 新收 `MOBILE_DEVICE` 表示这三种；`MOBILE_APP`、`WEBSITE_REMOTE` 照旧按上表，供 1.4.0 的各端使用。上表“移动端”“网页端”两项只用于详情。
 - 服务端日志接口的 `source` 仍收原来的各个代码（1.3.0 的管理端还会发 MANAGEMENT_WEB、QQ_BOT），按上表展开：MANAGEMENT_APP → 两种管理端；MOBILE_APP、WEBSITE_REMOTE → 各自加上 MOBILE_DEVICE；其余照旧只筛这一种。
 - 管理端“等待执行的操作”里每项的来源（服务端 `command_source_label`）：管理端两种都写“管理端”；扫码加入按 `operation_client` 写移动端或网页端。
 

@@ -1121,7 +1121,7 @@ Vary: Origin
 - `queue_id`：队列批次 UUID，省略时使用当前快照的批次。
 - `limit`：`1` 至 `100` 的整数，默认 `50`。
 - `before`：正整数游标，只返回游标小于该值的事件。
-- `source`：按 `operation_source` 筛选，不区分大小写。
+- `source`：按 `operation_source` 筛选，不区分大小写。`MANAGEMENT_APP` 同时列出 `MANAGEMENT_WEB`；`MOBILE_APP`、`WEBSITE_REMOTE` 各自加上 `MOBILE_DEVICE`（1.4.0 的各端使用）；1.4.1 起 `MOBILE_DEVICE` 表示“移动设备”，列出 `MOBILE_APP`、`WEBSITE_REMOTE` 和 `MOBILE_DEVICE` 三种。
 
 ```json
 {
@@ -2060,7 +2060,7 @@ QQ 格式无效、密码不是字符串、QQ 没有可登录的账户和密码�
 
 ## 玩家操作现场队列与终端操作前扫码认证（1.4.0）
 
-规则见 [`plans/remote-player-operations-2026-12.md`](plans/remote-player-operations-2026-12.md)，各端接口约定见 [`plans/remote-player-operations-contract-2026-12.md`](plans/remote-player-operations-contract-2026-12.md)。
+1.4.1 起这项功能称为“使用移动设备操作队列”，开关为“允许使用移动设备操作队列”；接口、代码和原因代码不变，句子随之改写，1.4.1 的其他变化见本节“1.4.1 的变化”。规则见 [`plans/remote-player-operations-2026-12.md`](plans/remote-player-operations-2026-12.md)，各端接口约定见 [`plans/remote-player-operations-contract-2026-12.md`](plans/remote-player-operations-contract-2026-12.md)。
 
 ### 服务端保存的设置和名单
 
@@ -2120,6 +2120,16 @@ QQ 格式无效、密码不是字符串、QQ 没有可登录的账户和密码�
 **30 秒作废。** 终端从未领取、创建超过 `30` 秒的 `PLAYER_QUEUE_ACTION` 被服务端拒绝，`result_source` 为 `SERVER_TIMEOUT`，说明为 `现场终端没有及时处理这项操作，操作未执行。请刷新后重试。`。终端领取过的（即使租约已过）照旧按 `QUEUE_COMMAND_TIMEOUT_SECONDS` 等待回执。与服务端同步关闭、终端接管时，尚未领取的这类命令与管理端终端队列操作一样被拒绝。
 
 **发出后不能再操作时。** 管理员关闭“允许玩家操作现场队列”、把这名玩家加入“不允许操作的玩家”，或这名玩家的账户已经删除或解除绑定时，终端尚未领取的这类命令被服务端拒绝：`result_source` 为 `PLAYER_QUEUE_ACTIONS_UNAVAILABLE`，说明为 `当前不能操作现场队列，请刷新后查看。`。服务端在保存这两项设置后和终端领取命令时检查；终端已经领取的照旧由终端处理。终端执行前也会再核对一遍：本人的登记已经不在队列中或仍待签到时，按 `现场队列已经更新，请刷新后重试。` 拒绝。
+
+### 1.4.1 的变化
+
+- **句子改名**：`BLOCKED` 为 `管理员已停用这个账户使用移动设备操作队列的功能。`，`TERMINAL_OFFLINE` 为 `现场终端离线，暂不能使用移动设备操作队列。`，`ON_SITE_CONFIRMATION_REQUIRED` 为 `扫描现场终端上的二维码后，可以使用移动设备操作队列。`；`PLAYER_QUEUE_ACTIONS_UNAVAILABLE` 为 `当前不能使用移动设备操作队列，请刷新后查看。`（作废命令的说明相同）。
+- **终端能执行哪些操作**：快照顶层可选 `player_queue_action_types`（操作名称的数组，服务端不认识的名称丢弃，重复的只算一次；不是数组或含非法名称时拒绝上传）。1.4.1 终端列出全部八种；没有这个字段的终端按 1.4.0 的七种处理。玩家读到的 `player_queue_actions` 增加 `operations`：终端能执行的操作，按上一节的顺序，`available` 为 `false` 时没有这个键。
+- **补入至游玩位置**：`action` 增加 `MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND`，`registration_ids` 为一个等待位置中的一份登记，并且游玩位置恰好有一组登记；终端不在 `operations` 中列出时 `409` `PLAYER_QUEUE_ACTION_UNSUPPORTED`，`现场终端不能执行这项操作。`（先于第 5 条检查）；所选的是本人的登记时 `409` `OWN_MOVE_INTO_PLAYING`，`不能将本人的登记补入至游玩位置；需要时，请由其他玩家或现场终端操作。`。
+- **单独一份登记**：`REMOVE_REGISTRATIONS`、`MARK_NO_SHOW` 可以选游玩位置或一个等待位置中的部分登记，`RETURN_PLAYING_TO_WAITING_FRONT` 可以选游玩位置中的部分登记（与终端登记菜单相同）；`ADVANCE_TO_WAITING_POSITION` 仍须是一个等待位置的全部登记。
+- **只做确认的扫码**：`POST /api/queue-mobile/on-site` 的请求体可以另带 `"confirm_on_site": true`（布尔值），用于“在现场扫码后可以操作”后的扫码，不会开出加入排队。已登录、在队列中已有已签到或现场的登记时，记下在现场确认并回答 `200` `{"kind": "ON_SITE_CONFIRMED", "allowed", "reason", "reason_text", "registration_id", "machine_id"}`，无论此刻能否操作：能操作时 `reason`、`reason_text` 为 `null`，否则与 `player_queue_actions` 的原因相同（入口不显示时为 `PLAYER_QUEUE_ACTIONS_UNAVAILABLE`）。没有登记时回答 `200` `{"kind": "ON_SITE_CONFIRMED", "allowed": false, "reason": "NOT_QUEUED", "reason_text": "本人当前没有正在排队的登记。", "registration_id": null, "machine_id": null}`；未登录时 `401` `ACCOUNT_LOGIN_REQUIRED`。待签到的线上登记照旧直接签到。带 `accepts_on_site_confirmed` 的普通扫码，`ON_SITE_CONFIRMED` 也带上这三个字段。
+- **当天**：`TODAY` 在营业时间以外也有效：从上次闭店到下次开门算作一段，在这一段中确认的，到下次开门为止有效（1.4.0 在营业时间以外一律无效，闭店后仍在排队的玩家扫码也确认不了）。
+- **操作日志**：每条标题是所做的那一项操作（补入至游玩位置、撤回至等待顺序、仅结束本轮等），不再按队列的变化推测；`仅结束本轮` 的操作图标为 `END_ROUND`。终端把玩家和管理端的 `MARK_NO_SHOW` 按处理方式记为“记录未到场并暂缓一次／移至队尾／移除登记”。扫码加入的来源说明（`command_source_label` 在分不出哪一端时）写 `移动设备`。
 
 ### 操作日志中的玩家
 
