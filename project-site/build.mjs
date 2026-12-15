@@ -28,6 +28,10 @@ const releases = [...(NEXT && existsSync(next('releases.json')) ? JSON.parse(rea
 // Changes with the style sheet and the pictures, so that a page never goes with an older copy in a cache.
 const V = createHash('sha256').update(readFileSync(join(ROOT, 'assets/style.css'))).update(JSON.stringify([drawings, covers])).digest('hex').slice(0, 8)
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// ⋮ in the text is the terminal's 更多 button (the website's looks the same): the guides name it by its icon,
+// not by the word (maintainer 2026-12-14: “所有的更多都改成logo”). Drawn like the button, blue dots on light blue.
+const MORE_ICON = '<span class="morebtn" role="img" aria-label="更多"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></span>'
+const marks = (html) => html.replaceAll('⋮', MORE_ICON)
 
 // --- articles -------------------------------------------------------------
 function readPost(file) {
@@ -75,14 +79,14 @@ function figure(block, up) {
     const ring = options.match(/ring=([\d.,]+)/)
     const r = ring ? ring[1].split(',') : null
     return `<figure${width ? ` style="flex:0 1 ${width[1]}px"` : ''}><div class="shot"><img src="${image(name, up)}" alt="${esc(caption)}" loading="lazy">${
-      r ? `<i class="ring" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></i>` : ''}</div><figcaption>${esc(caption)}</figcaption></figure>`
+      r ? `<i class="ring" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></i>` : ''}</div><figcaption>${marks(esc(caption))}</figcaption></figure>`
   })
   return `<div class="fig ${cls}">${cells.join('')}</div>`
 }
 const positions = (spec) => spec.split(';').map((p, i) =>
   `<div class="pos"><i>第 ${i + 1} 轮</i><div>${p.split('+').map((r) => `<span class="tile">${esc(r.trim())}</span>`).join('')}</div></div>`).join('')
 // [text](guide:slug) is a link to a chapter; the slug must exist.
-const inline = (text, up) => esc(text).replace(/\[([^\]]+)\]\(guide:([a-z-]+)\)/g, (_, t, slug) => {
+const inline = (text, up) => marks(esc(text)).replace(/\[([^\]]+)\]\(guide:([a-z-]+)\)/g, (_, t, slug) => {
   if (!chapters.some((c) => c.slug === slug)) throw new Error(`no chapter ${slug}`)
   return `<a href="${up}guide/${slug}/">${t}</a>`
 })
@@ -149,7 +153,7 @@ function cover(post, up) {
   if (!covers[post.cover]) throw new Error(`${post.slug}: no cover ${post.cover}`)
   return `<img class="cov" src="${up}assets/covers/${post.cover}.svg?v=${V}" alt="" width="331" height="190">`
 }
-const card = (post, up) => `<a class="card post" href="${up}news/${post.slug}/">${cover(post, up)}<div class="txt"><b>${esc(post.title)}</b><span>${esc(post.summary)}</span><span class="meta">${post.version} 版本起·${day(post.date)}</span></div></a>`
+const card = (post, up) => `<a class="card post" href="${up}news/${post.slug}/">${cover(post, up)}<div class="txt"><b>${marks(esc(post.title))}</b><span>${esc(post.summary)}</span><span class="meta">${post.version} 版本起·${day(post.date)}</span></div></a>`
 const day = (d) => { const [y, m, dd] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${dd} 日` }
 const row = (title, text, href) => href
   ? `<a class="row" href="${href}"><b>${title}</b><span>${text}</span><i class="go" aria-hidden="true">›</i></a>`
@@ -235,9 +239,9 @@ page({
 posts.forEach((post, i) => {
   page({
     path: `news/${post.slug}/`, active: 'news/', title: post.title, description: post.summary, image: post.cover,
-    body: (up) => `<article class="article"><p class="kind">新功能</p><h1>${esc(post.title)}</h1><p class="when">${post.version} 版本起·${day(post.date)}</p><div class="body">${html(post, up)}</div>${
+    body: (up) => `<article class="article"><p class="kind">新功能</p><h1>${marks(esc(post.title))}</h1><p class="when">${post.version} 版本起·${day(post.date)}</p><div class="body">${html(post, up)}</div>${
       post.blocks.some((b) => b.kind === 'figure') ? '<p class="note">图中的画面为绘制的示意图，机厅、玩家、QQ 号和二维码均为示例。</p>' : ''}<div class="next">${
-      posts[i - 1] ? `<a href="../${posts[i - 1].slug}/">‹ ${esc(posts[i - 1].title)}</a>` : '<span></span>'}${posts[i + 1] ? `<a href="../${posts[i + 1].slug}/">${esc(posts[i + 1].title)} ›</a>` : ''}</div></article>`
+      posts[i - 1] ? `<a href="../${posts[i - 1].slug}/">‹ ${marks(esc(posts[i - 1].title))}</a>` : '<span></span>'}${posts[i + 1] ? `<a href="../${posts[i + 1].slug}/">${marks(esc(posts[i + 1].title))} ›</a>` : ''}</div></article>`
   })
   writeFileSync(join(DIST, 'news', post.slug, 'text.txt'), plain(post))
 })
@@ -336,8 +340,8 @@ page({
   path: 'versions/', active: 'versions/', title: '版本', description: '各版本的改动和下载。',
   body: (up) => `<h1 class="h-page">版本</h1><p class="lead">写给玩家的改动和写给机厅的升级说明。</p>${releases.map((r) => {
     const about = posts.filter((p) => p.version === r.version)
-    return `<section class="card ver"><h2>${r.version}　${esc(r.title)}</h2><p class="date">${day(r.date)}${r.note ? `·${esc(r.note)}` : ''}</p><div class="two">${[['玩家', r.players], ['机厅', r.venues]].filter(([, l]) => l.length).map(([h, l]) => `<div><h3>${h}</h3><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>${
-      about.length ? `<h3>介绍</h3><ul class="dl">${about.map((p) => `<li><a href="${up}news/${p.slug}/">${esc(p.title)}</a></li>`).join('')}</ul>` : ''}${
+    return `<section class="card ver"><h2>${r.version}　${esc(r.title)}</h2><p class="date">${day(r.date)}${r.note ? `·${esc(r.note)}` : ''}</p><div class="two">${[['玩家', r.players], ['机厅', r.venues]].filter(([, l]) => l.length).map(([h, l]) => `<div><h3>${h}</h3><ul>${l.map((x) => `<li>${marks(esc(x))}</li>`).join('')}</ul></div>`).join('')}</div>${
+      about.length ? `<h3>介绍</h3><ul class="dl">${about.map((p) => `<li><a href="${up}news/${p.slug}/">${marks(esc(p.title))}</a></li>`).join('')}</ul>` : ''}${
       r.downloads ? `<h3>下载</h3><ul class="dl">${r.downloads.map(([n, f]) => `<li><span>${esc(n)}</span><a href="${site.repository}/releases/download/${r.tag}/${f}">${f}</a></li>`).join('')}</ul>` : ''}${
       r.tag && !r.downloads ? `<h3>下载</h3><ul class="dl"><li><a href="${site.repository}/releases/tag/${r.tag}">GitHub 上的 ${r.version}</a></li></ul>` : ''}</section>`
   }).join('')}<p class="note">更早的版本见 <a href="${site.repository}/blob/main/docs/update.md">更新日志</a>。</p>`

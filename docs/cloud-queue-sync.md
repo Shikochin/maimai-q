@@ -474,7 +474,8 @@ Content-Type: application/json; charset=utf-8
 
 - 现场终端：测试终端带有 `X-Queue-Test-Session: <测试编号>` 的请求。同一终端不带这个请求头的请求、其他终端的请求都属于正式数据。
 - 玩家（公开队列、日志、扫码、线上登记、玩家账户）：测试终端第一次上传队列以后，到测试结束为止。
-- 管理端、QQ Bot 和 `/healthz`：始终是正式数据。
+- 管理端和网页端管理端（1.4.0 起）：选择“查看测试数据”以后带有 `X-Queue-Test-Session: <测试编号>` 的请求。登录（`/api/queue-management/session`）和通知设置（`/api/queue-management/push-subscription`）即使带有这个请求头也属于正式数据。不带这个请求头的请求、1.3.0 及以前的管理端都属于正式数据。
+- QQ Bot 和 `/healthz`：始终是正式数据。
 
 ```text
 GET    /api/queue-terminal/test-session
@@ -514,13 +515,14 @@ DELETE /api/queue-terminal/test-session
 - 租约到期：测试终端超过 `180` 秒（`QUEUE_TEST_SESSION_LEASE_SECONDS`）没有上传队列，也没有读取自己的测试。切到后台不算退出，但系统暂停应用超过这个时间，测试会结束。
 - 测试终端不带 `X-Queue-Test-Session` 上传队列：应用已经重新打开，回到了正式数据。
 
-测试结束以后，仍带着这个编号的请求返回 `409` `TEST_SESSION_ENDED`，不会写进正式数据。现场终端每 `10` 秒读取一次自己的测试，发现已经结束就回到正式数据并提示。
+测试结束以后，仍带着这个编号的请求返回 `409` `TEST_SESSION_ENDED`，不会写进正式数据。现场终端每 `10` 秒读取一次自己的测试，发现已经结束就回到正式数据并提示。管理端的请求同样如此，说明为“测试同步已经结束，这次操作没有执行。”：编号不是当前测试的（包括已经结束、从未存在的），一律拒绝，不会改用正式数据回答。管理端和网页端管理端收到后自己回到正式数据，横幅写“测试同步已结束”“已返回正式数据。”；当时正在提交的操作在自己的横幅中说明没有执行。
 
 测试期间：
 
 - 公开快照带有 `test_data: true`，玩家账户状态（`GET /api/player-account/status`）同样。网页端和移动端据此写明“现场正在测试，操作不会保留”。
 - 扫码、签到、绑定玩家账户、扫码创建玩家账户、修改资料和应用设置都可以使用，测试结束时一并丢弃。退出登录例外，同时在正式数据中生效。
-- 管理总览带有 `test_session`：`started_at` 和 `this_terminal`（正式终端自己在测试，暂时不处理管理端的操作）；没有测试时为 `null`。
+- 管理总览带有 `test_session`：`started_at`、`this_terminal`（正式终端自己在测试，暂时不处理管理端的操作）、`session_id`（测试编号，查看测试数据时放进请求头）、`ready`（测试终端已经上传过队列，可以查看测试数据）和 `viewing`（这次读到的是测试数据）；没有测试时为 `null`。1.3.0 及以前的服务端只有前两项。
+- 查看测试数据时（1.4.0 起），管理总览、玩家资料、日志、设置和全部操作都读写副本：操作由测试终端在副本中执行。副本也记录测试终端的状态和能力，管理端据此判断哪些操作可用。网页端管理端在测试中发出的操作没有执行时，“操作未执行”通知只发给发出操作的浏览器，标题为“操作未执行（测试同步）”；订阅保存在正式数据中，测试结束后不变。
 - 测试中的事件使用单独的编号：开始测试时，正式事件的下一个编号跳过 `100000`，因此测试中的事件总在这之前。移动端按编号判断哪些通知没有看过，不会把测试之后的正式通知当成看过的。
 
 现场终端在测试中使用另一份本机数据（`TestSync.kt`）：本机的偏好文件全部换成 `test_sync.<测试编号>.` 开头的一份，正式的队列、资料、设置和日志原样留着，结束时删除。每个请求带不带测试编号，由发出它的客户端在创建时决定；测试结束时还没有返回的请求不会写进正式数据。
@@ -1384,6 +1386,7 @@ Vary: Origin
 - `SERVER_TIMEOUT`：命令在 `QUEUE_COMMAND_TIMEOUT_SECONDS`（默认 `600` 秒）内没有得到处理，被服务端拒绝。
 - `SYNC_DISABLED`：终端关闭了与服务端同步，尚未被领取的命令被服务端拒绝。
 - `SERVER_MIGRATION`：终端接管、更换运行实例后 `queue_id` 或各机台字母对应的 `stable_id` 已经变化，原命令被服务端拒绝。
+- `PLAYER_QUEUE_ACTIONS_UNAVAILABLE`（1.4.0）：玩家操作现场队列的命令发出后，这名玩家已经不能操作现场队列，终端尚未领取的命令被服务端拒绝，见“玩家操作现场队列”。
 
 因超时被拒绝的命令不一定是最终状态：此前已领取该命令的终端实例之后仍可以提交实际结果，状态可能由 `REJECTED` 变为 `APPLIED`。已完成的命令保留 `QUEUE_COMMAND_RETENTION_SECONDS`（默认 `2592000` 秒），之后被删除，再查询时返回 `404`。
 
@@ -1675,7 +1678,12 @@ Vary: Origin
 
 `POST /api/player-account/login-lookup`，JSON 请求体为 `{"qq":"<QQ号>"}`
 
-分步登录的第一步。请求体只能包含 `qq`。返回 `{"ok": true, "bound": false, "state": "PROFILE"}`：`bound` 表示这个 QQ 当前是否有可以登录的玩家账户；`state` 是这个 QQ 的三种情况之一：`ACCOUNT`（已绑定玩家账户）、`PROFILE`（只绑定了本地玩家资料）、`NONE`（尚未绑定玩家资料）（1.1.0 起；旧服务端只返回 `bound`）。响应不包含昵称、六位玩家编号、资料 UUID 或机厅信息；一个 QQ 是否有玩家资料，线上登记本来就能查到。页面据此决定显示密码输入框，还是说明要在现场终端绑定或创建玩家账户。
+分步登录的第一步。请求体只能包含 `qq`。返回 `{"ok": true, "bound": false, "state": "PROFILE"}`：`bound` 表示这个 QQ 当前是否有可以登录的玩家账户；`state` 是这个 QQ 的三种情况之一：`ACCOUNT`（已绑定玩家账户）、`PROFILE`（只绑定了本地玩家资料）、`NONE`（尚未绑定玩家资料）（1.1.0 起；旧服务端只返回 `bound`）。页面据此决定显示密码输入框，还是说明要在现场终端绑定或创建玩家账户。
+
+1.4.0 起另有两项，供“在此设备上记住这份资料”使用（见“在设备上记住的玩家资料”）：
+
+- `can_remember`：布尔值，`state` 为 `PROFILE` 时为 `true`。旧服务端没有这一项，新版客户端据此不显示记住的按钮。
+- `profile`：只在 `state` 为 `PROFILE` 时出现，是 `{"nickname", "public_player_id", "avatar_url"}`，供玩家确认是本人的资料。昵称和头像本来就在公开排队状态中，线上登记凭 QQ 也能查到昵称；响应仍不包含资料 UUID、QQ 显示范围或机厅信息。
 
 - `400`：请求体不是只含 `qq` 的对象。
 - `400` 和 `QQ_INVALID`：`qq` 不是 `5` 至 `12` 位数字。
@@ -1990,6 +1998,158 @@ QQ 格式无效、密码不是字符串、QQ 没有可登录的账户和密码�
 - 管理端删除玩家资料完成后，服务端删除该资料的账户、绑定会话、建档会话和待同步索引，并撤销其会话。
 
 账户删除后，原密码不能再登录；仍然存在的资料可以在现场终端重新生成绑定二维码。
+
+## 在设备上记住的玩家资料（1.4.0）
+
+方案见 [`plans/remembered-profile-2026-12.md`](plans/remembered-profile-2026-12.md)。一个 QQ 有玩家资料、没有玩家账户时，网页端和移动端可以“在此设备上记住这份资料”：之后“我的排队”按这份资料显示本人的登记和预计时间，可以接收排队通知，扫码加入和线上登记直接使用这份资料。改动登记或资料的操作仍然只有玩家账户可以做，因为只凭 QQ 号无法确认是本人。
+
+- **凭证**：记住时签发的令牌只存哈希，保存在独立的表 `player_profile_memory` 中，不与登录会话共用。网页端使用 HttpOnly Cookie `maimai_q_profile` 和可读的 `maimai_q_profile_csrf`（属性与登录会话的 Cookie 相同）；移动端把令牌放在 `Authorization: Bearer` 请求头中。这个令牌调用任何账户接口都返回 `401` 和 `ACCOUNT_LOGIN_REQUIRED`。
+- **一台设备一份**：一台设备只记住一份资料，再次记住时原来的那份结束（`FORGOTTEN`）。记住资料和登录玩家账户不能同时存在：已登录的设备请求记住返回 `409` 和 `ACCOUNT_SIGNED_IN`；网页端登录或在这台设备上完成绑定时，记住的资料结束（`SIGNED_IN`），这台浏览器的推送订阅改归新的登录会话。
+- **期限**：`QUEUE_PLAYER_PROFILE_MEMORY_TTL_SECONDS`（默认 `7776000`，即 90 天）。每次使用时顺延，距上次顺延超过 5 分钟才写入；网页端的两个 Cookie 随响应重新设置，期限与服务端相同。
+- **设备数**：每份资料最多记住在 `QUEUE_PLAYER_PROFILE_MEMORY_DEVICE_LIMIT`（默认 `5`）台设备上，超出时最久未使用的一台结束（`REPLACED`）。
+- **限次**：记住请求按 QQ 计入查询 QQ 的额度（`QUEUE_PLAYER_AUTH_LOOKUP_LIMIT_REQUESTS`），另按请求地址计入 `QUEUE_PLAYER_PROFILE_MEMORY_IP_LIMIT_REQUESTS`（默认 `60`），超出返回 `429` 和 `AUTH_RATE_LIMITED`。
+
+### 记住资料
+
+`POST /api/player-profile-memory`，JSON 请求体为 `{"qq":"<QQ号>"}`，移动端另带 `"client":"MOBILE"`
+
+成功返回 `201`：`profile`（`profile_id`、`public_player_id`、`avatar_url`、`nickname`、`qq_number`、`gender` 和排队通知的设置）、`venue`（`id`、`code`、`name`）和 `memory_expires_at`（秒）。移动端另有 `memory_token`；网页端另有 `csrf_token`，并设置两个 Cookie。
+
+- `400`：请求体不是只含 `qq` 和 `client` 的对象；`400` 和 `QQ_INVALID`：QQ 不是 `5` 至 `12` 位数字。
+- `409` 和 `ACCOUNT_EXISTS`：这个 QQ 已绑定玩家账户，请使用 QQ 和密码登录。
+- `404` 和 `PROFILE_NOT_FOUND`：这个 QQ 尚未绑定玩家资料（只看终端当前资料库中的资料）。
+- `409` 和 `ACCOUNT_SIGNED_IN`；`429` 和 `AUTH_RATE_LIMITED`：见上。
+
+### 读取、取消记住
+
+- `GET /api/player-profile-memory`：返回 `ok`、`profile`、`venue`、`memory_expires_at` 和 `csrf_token`（网页端是所带 `maimai_q_profile_csrf` Cookie 的值，移动端为 `null`）。
+- `DELETE /api/player-profile-memory`：取消记住，返回 `204`，网页端同时清除两个 Cookie。网页端必须带 `X-CSRF-Token`，不符时返回 `403` 和 `CSRF_TOKEN_INVALID`；已经结束的记住不需要。玩家资料和登记不受影响。
+- `GET /api/player-profile-memory/queue`、`GET /api/player-profile-memory/status`：与 `/api/player-account/queue`、`/api/player-account/status` 相同，内容是这份资料的登记和通知。
+
+不能使用时返回 `401`：
+
+- `PROFILE_MEMORY_REQUIRED`：这台设备没有记住资料。
+- `PROFILE_MEMORY_ENDED`：记住的资料已经结束，`reason` 说明原因，`error` 是给玩家看的句子；网页端同时清除 Cookie，客户端应忘记令牌。`reason` 的取值：`BOUND`（这份资料已绑定玩家账户，请使用 QQ 和密码登录）、`SIGNED_IN`、`FORGOTTEN`、`REPLACED`、`MANAGEMENT`（管理端在所有设备上取消记住）、`QQ_CHANGED` 和 `GONE`（资料更换了 QQ，或已从资料库中删除或消失；请重新输入 QQ 号）、`EXPIRED`。
+- `PROFILE_MEMORY_UNAVAILABLE`：测试同步期间，测试终端的资料库中没有这份资料，或这份资料只在测试中绑定了账户。记住的资料不因此结束，测试结束后照常读取；客户端保留令牌和 Cookie。
+
+结束的记录保留 30 天，供设备读取原因，之后在下一次记住请求时删除。
+
+### 推送
+
+`POST`、`DELETE /api/player-profile-memory/push/subscriptions` 和 `GET /api/player-profile-memory/push/subscriptions/status?endpoint=…` 与账户的推送接口相同（见“网页推送”），公钥仍从 `GET /api/player-account/push/public-key` 读取。每份记住最多保留最新的 `2` 个订阅。通知的种类按这份资料的设置，记住资料的设备只能查看，不能修改。记住结束时它的订阅一并删除；在这台设备上登录或完成绑定时，订阅改归新的登录会话。
+
+### 结束
+
+以下情况下，记住的资料在下一次使用时或立即结束：
+
+- 这份资料在任何设备上完成绑定：完成绑定的设备改为登录（`SIGNED_IN`），其他设备结束（`BOUND`）。
+- 资料更换了 QQ（`QQ_CHANGED`）；资料被删除或不在终端当前资料库中（`GONE`）。
+- 管理端在所有设备上取消记住（`MANAGEMENT`）。
+
+### 扫码加入、线上登记和测试同步
+
+- 移动端以记住资料的令牌读取“使用移动设备登记”的会话时，与登录时相同，只取本人资料（见“扫码登记只取本人资料”）。网页端扫码页把记住的资料作为上次选择的资料（`remembered` 参数），不显示“登录并签到”。
+- 扫码签到只适用于已绑定的资料：记住资料的玩家在现场终端点按这份登记并选择“扫码签到”，终端显示绑定二维码，绑定后自动签到。
+- 线上登记带上记住资料的令牌时，命令在日志中记作移动端发出。
+- 测试同步期间，在测试中取消记住、记住另一份资料或登录，在正式数据中同样结束原来的记住，与退出登录相同。
+
+### 管理端
+
+- 管理总览中没有玩家账户的资料带有 `memory_device_count`：当前记住这份资料的设备数（只计未结束、未过期的）。
+- `POST /api/queue-management/profiles/<profile_id>/forget-everywhere`：在所有设备上取消记住，由服务端直接完成，返回 `{"ok": true, "profile_id", "ended_count", "detail": "已在所有设备上取消记住这份玩家资料。"}`；没有这份资料时返回 `404`。
+
+## 玩家操作现场队列与终端操作前扫码认证（1.4.0）
+
+规则见 [`plans/remote-player-operations-2026-12.md`](plans/remote-player-operations-2026-12.md)，各端接口约定见 [`plans/remote-player-operations-contract-2026-12.md`](plans/remote-player-operations-contract-2026-12.md)。
+
+### 服务端保存的设置和名单
+
+这项功能的开关、有效时间和“不允许操作的玩家”名单由服务端保存（表 `player_queue_action_settings`，单行；表 `player_queue_action_block`），不经终端；测试同步期间与其他服务端数据一样进入测试副本。玩家资料被删除（包括合并别名时删除的那份）时，名单中的这一项一并删除。
+
+管理端接口（管理端应用和网页端管理端共用，鉴权与其他 `/api/queue-management/*` 相同，网页端管理端修改时需要 `X-CSRF-Token`）：
+
+- `GET /api/queue-management/player-queue-actions` 返回 `{"enabled", "validity", "revision", "terminal_supported", "blocked"}`。`enabled` 默认 `false`；`validity` 为 `HOURS_1`、`HOURS_2`（默认）、`HOURS_3`、`HOURS_5`、`TODAY` 或 `UNLIMITED`；`revision` 从 `0` 开始，每次保存加一；`terminal_supported` 为当前快照是否带有 `player_queue_actions_supported: true`。`blocked` 每项为 `profile_id`、`public_player_id`、`nickname`、`gender`、`qq_number`、`avatar_url`（与管理总览玩家资料中的同名字段相同）和 `added_at`（毫秒），按昵称排序。
+- `PUT /api/queue-management/player-queue-actions`，请求体只能是 `{"expected_revision": <整数>, "enabled": <布尔>, "validity": "<取值>"}`，返回新的完整对象。`expected_revision` 不是当前值时返回 `409` `SETTINGS_CHANGED`，`设置已经更新，请刷新后重试。`；字段缺失、类型不符或有其他键时返回 `400`。
+- `PUT`、`DELETE /api/queue-management/player-queue-actions/blocked/<profile_id>`：加入、移出名单，都可以重复发送，返回新的完整对象。当前资料库中没有这份资料时返回 `404` `PROFILE_NOT_FOUND`，`没有找到这份玩家资料。`。
+- 管理总览增加顶层 `player_queue_actions: {"enabled", "validity", "terminal_supported"}`，每份玩家资料增加 `player_queue_actions_blocked`（布尔）。
+
+### 终端上报的内容
+
+- 快照顶层 `player_queue_actions_supported: true`：终端会执行 `PLAYER_QUEUE_ACTION`；`operation_confirmation_supported: true`：终端会在操作前请求扫码认证。两者可选，出现时必须是布尔值，缺省为 `false`；没有前者时服务端不显示入口，也不写这类命令。
+- `private_player_contacts` 每项增加两个可选字段（毫秒，出现时必须是正整数或 `null`）：`on_site_confirmed_at`（这份登记最近一次由终端得知的在现场确认的时间）和 `on_site_confirmation_voided_at`（最近一次被记为未到场的时间）。服务端按秒存入 `queue_private_contact`。
+- 最近事件和 `private_events` 的条目可以带 `actor_profile_id`（资料 UUID）和 `actor_name`（不超过 `60` 个字符的昵称），只用于由 `PLAYER_QUEUE_ACTION` 产生的条目。无法读取的值按没有处理，不拒绝上传；同一条目再次上传时，已经记下的值不变，没有记下的补上。
+- 玩家通知 `player_notices` 的 `kind` 和 `topic` 只要求是英文单词（字母和下划线），1.4.0 的 `ROUND_ENDED`（`REGISTRATION`，`turn`）和 `ROUND_RECORDED`（`REGISTRATION`，`order`）照常保存和推送。
+
+### 谁可以操作
+
+对已登录的玩家账户，服务端在当前队列中找这份资料的登记（任何机台，等待或游玩；待签到的线上登记不算），然后判断：
+
+- **显示入口**（`available`）：设置已开启、终端上报了 `player_queue_actions_supported`、快照的 `website_remote_enabled` 为 `true`，并且找到了登记。
+- **可以发出**（`allowed`），不能时按以下顺序取第一个原因（`reason`）：`BLOCKED`（在名单中，`管理员已停用这个账户操作现场队列的功能。`）、`TERMINAL_OFFLINE`（终端离线，与公开快照的判断相同，`现场终端离线，暂不能操作现场队列。`）、`ON_SITE_CONFIRMATION_REQUIRED`（`validity` 不是 `UNLIMITED`，并且没有有效的在现场确认，`扫描现场终端上的二维码后，可以操作现场队列。`）。
+- **在现场确认的时间**取以下两者中较晚的：终端上报的 `on_site_confirmed_at`；服务端自己记下的确认（表 `player_on_site_confirmation`），但只算晚于终端上报的 `on_site_confirmation_voided_at` 的。服务端在这些时候记下：已登录玩家扫描当前的现场二维码，并且已有已签到或现场的登记（按扫码到达的时间）；扫码签到发出 `CHECK_IN` 时；扫码加入的 `MOBILE_DEVICE_REGISTRATION` 命令被终端执行并给出 `result_registration_id` 时（按扫码开出会话的时间）。
+- **有效期**：`HOURS_n` 为确认后 `n` 小时；`TODAY` 为当天营业结束（终端上报的营业时间，或终端保存在服务端的营业时间；没有开启营业时间时为机厅时区的次日 0 点），并且确认不早于当天营业开始，营业时间以外一律无效；`UNLIMITED` 不需要确认。
+
+### 玩家读到的状态
+
+`GET /api/player-account/queue` 的 `queue` 增加：
+
+- `player_queue_actions`：`available` 为 `false` 时只有这一个键。否则为 `{"available": true, "allowed", "reason", "reason_text", "confirmed_until", "operator_name", "registration_id"}`：`reason` 和 `reason_text` 在可以发出时为 `null`；`confirmed_until` 是有效确认到期的时间（毫秒），`UNLIMITED` 或没有有效确认时为 `null`；`operator_name` 是这份资料的昵称；`registration_id` 是本人的登记。在设备上记住的资料（`/api/player-profile-memory/queue`）总是 `{"available": false}`。
+- `terminal_offline_since`：终端离线时为最后一次上传快照的时间（毫秒），否则为 `null`。
+- `terminal_offline_notice`：此刻是否会发离线通知（见“离线通知”的条件），移动端据此决定是否发本机通知。
+- `server_time`：服务端回答时的时间（毫秒）。移动端用它与 `terminal_offline_since` 计算终端离线了多久，不受手机时钟影响；没有这个字段的服务端改用手机时钟。
+
+`POST /api/queue-mobile/on-site` 的请求体可以另带 `"accepts_on_site_confirmed": true`（布尔值）。已登录的玩家在队列中已有已签到或现场的登记时，服务端记下在现场确认（网页需通过 CSRF 检查才记下），带这个字段的请求得到 `200` `{"kind": "ON_SITE_CONFIRMED", "registration_id", "machine_id"}`，网页 CSRF 不符时得到 `403` `CSRF_TOKEN_INVALID`。不带这个字段的旧客户端照旧得到原来的回答，确认也照样记下。待签到的线上登记仍直接签到。
+
+### 玩家发出操作
+
+`POST /api/player-account/queue-actions`（需登录；网页需 `X-CSRF-Token`），字段与管理端终端队列操作相同：`request_id`、`action`、`machine_id`、`expected_queue_id`、`expected_queue_revision`、`expected_machine_configuration_revision`、`expected_machine_stable_id`、`expected_playing_registration_ids`、`expected_waiting_positions`、`registration_ids`、`no_show_resolution`，不接受其他键。`action` 只有 `FINISH_ROUND`、`REMOVE_CURRENT_ROUND_AND_START_NEXT`、`END_ROUND_ONLY`（`registration_ids` 为空或省略）和 `MARK_NO_SHOW`、`REMOVE_REGISTRATIONS`、`ADVANCE_TO_WAITING_POSITION`、`RETURN_PLAYING_TO_WAITING_FRONT`（`registration_ids` 为所选位置的全部登记）；`no_show_resolution` 只用于 `MARK_NO_SHOW` 并且必填。按顺序检查：
+
+1. 未登录 `401` `ACCOUNT_LOGIN_REQUIRED`；网页 CSRF 不符 `403` `CSRF_TOKEN_INVALID`。
+2. 字段不符 `400`。同一 `request_id` 已用于相同的请求时返回 `200` 和原来的命令，用于其他请求时返回 `409` `request_id 已用于其他命令。`。
+3. 这个账户 `600` 秒内已创建 `6` 条：`429` `RATE_LIMITED`，`请求过于频繁，请稍后再试。`。
+4. 不显示入口：`403` `PLAYER_QUEUE_ACTIONS_UNAVAILABLE`，`当前不能操作现场队列，请刷新后查看。`；不能发出：`403`（离线为 `503`），`code` 为 `reason`，`error` 为对应的句子。
+5. 队列编号、版本、机台配置版本、机台稳定身份、游玩位置和等待位置与当前快照不符，或所选登记不是游玩位置或一个等待位置的全部登记（撤回只能选游玩位置，推进只能选等待位置）：`409` `QUEUE_CONTEXT_CHANGED`，`现场队列已经更新，请刷新后重试。`。
+6. 结束本轮的三种：游玩位置为空时同第 5 条；`playing_started_at` 已知并且这一轮开始不满 `180` 秒（终端时钟算到上传时刻，加上服务端收到快照后经过的时间）：`409` `ROUND_JUST_STARTED`，`这一轮刚刚开始，请稍后再结束本轮。`。
+7. `REMOVE_REGISTRATIONS` 包含本人的登记，或本人的登记正在这台机台的游玩位置时发出 `REMOVE_CURRENT_ROUND_AND_START_NEXT`：`409` `OWN_REGISTRATION`，`移除本人的登记，请使用“退出排队”。`。
+8. `MARK_NO_SHOW` 所选的登记包含本人的登记：`409` `OWN_NO_SHOW`，`这个位置中有本人的登记，不能记录为未到场。`。
+9. `ADVANCE_TO_WAITING_POSITION` 的位置包含本人的登记：`409` `OWN_POSITION`，`不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。`。
+10. 这台机台已有等待处理的 `PLAYER_QUEUE_ACTION` 或 `MANAGEMENT_QUEUE_ACTION`：`409` `OPERATION_PENDING`，`这台机台已有一项操作正在等待现场终端处理，请稍后重试。`。
+
+通过后返回 `202` 和命令对象（与管理端相同）。命令类型为 `PLAYER_QUEUE_ACTION`，`payload` 为 `operation_source: "WEBSITE_REMOTE"`、`queue_id`、`queue_revision`、`expected_management_policy_revision: null`、`machine_configuration_revision`、`action`、`machine_id`、`machine_stable_id`、`expected_playing_registration_ids`、`expected_waiting_positions`、`registration_ids`、`start_next_when_playing_becomes_empty: true`、`advance_when_playing_empty: false`、`actor_profile_id`、`actor_name`（资料昵称）、`actor_registration_id`（本人登记），`MARK_NO_SHOW` 另有 `no_show_resolution`，移动端会话另有 `operation_client: "MOBILE"`；`_request` 是幂等比较用的请求内容，终端忽略。结果由发出的玩家本人读取：`GET /api/queue-online/commands/<command_id>`，其他人得到 `404`。
+
+**30 秒作废。** 终端从未领取、创建超过 `30` 秒的 `PLAYER_QUEUE_ACTION` 被服务端拒绝，`result_source` 为 `SERVER_TIMEOUT`，说明为 `现场终端没有及时处理这项操作，操作未执行。请刷新后重试。`。终端领取过的（即使租约已过）照旧按 `QUEUE_COMMAND_TIMEOUT_SECONDS` 等待回执。与服务端同步关闭、终端接管时，尚未领取的这类命令与管理端终端队列操作一样被拒绝。
+
+**发出后不能再操作时。** 管理员关闭“允许玩家操作现场队列”、把这名玩家加入“不允许操作的玩家”，或这名玩家的账户已经删除或解除绑定时，终端尚未领取的这类命令被服务端拒绝：`result_source` 为 `PLAYER_QUEUE_ACTIONS_UNAVAILABLE`，说明为 `当前不能操作现场队列，请刷新后查看。`。服务端在保存这两项设置后和终端领取命令时检查；终端已经领取的照旧由终端处理。终端执行前也会再核对一遍：本人的登记已经不在队列中或仍待签到时，按 `现场队列已经更新，请刷新后重试。` 拒绝。
+
+### 操作日志中的玩家
+
+`GET /api/queue-management/logs` 和 `GET /api/queue-management/logs/<event_id>` 的每个条目增加 `actor_profile_id` 和 `actor_name`（不是由玩家操作产生的条目为 `null`），管理端据此把详情中的昵称做成指向这份资料的链接。公开日志（`/api/queue-logs`）、Bot 和玩家的接口不返回这两个字段，玩家从详情（“由“北川”操作。”）读到操作者。
+
+### 离线通知
+
+终端静默超过 `90` 秒时，服务端照旧记下一次离线（统计用）；通知另按以下时间各决定一次，只在当时快照中登记排队开启（`registration_control_open`，旧终端按 `registration_open`）、并且开启了营业时间时在营业时间内才发，之后这次离线不再补发。服务端进程刚启动的 `90` 秒内发现的离线不通知任何人。
+
+- 网页端管理端：离线满 `120` 秒时，发给开启了“现场终端离线”的订阅，标题 `现场终端离线`，正文 `<机厅名称>的现场终端已离线 2 分钟。`（没有机厅名称时为 `现场终端已离线 2 分钟。`）。
+- 玩家：离线满 `300` 秒时，发给此刻在队列中有登记（不含待签到）、开启了“机台和登记排队”（`notify_venue`）的玩家的网页推送订阅（玩家账户的，或在设备上记住这份资料的浏览器的），类别 `VENUE`，标题 `现场终端离线`，正文 `现场终端已离线 5 分钟。恢复连接前，排队状态不会更新，轮到游玩时也不会收到通知。`。
+- 恢复连接时，只发给收到过这次离线通知的订阅：网页端管理端 `现场终端已恢复连接`／`现场终端已重新连接服务器。`；玩家 `现场终端已恢复连接`／`排队状态已恢复更新。`，与离线通知的 `notice_id` 相同，在设备上替换它。1.4.0 以前记下、已通知过的离线，恢复时照旧发给所有开启的订阅。
+
+### 终端操作前扫码认证
+
+玩家资料的账户设置增加 `terminal_operation_allowed`（默认 `true`）：与 `terminal_editing_allowed` 相同，出现在 `GET /api/player-account` 的资料、`PATCH /api/player-account/profile`（布尔值）、同步给终端的玩家资料和管理总览中。终端上传的值不会改变已绑定资料的设置；新资料、未绑定的资料和解除绑定后的资料为 `true`。管理端不能修改它。
+
+终端接口（同步令牌和终端请求头，与其他 `/api/queue-terminal/*` 相同）：
+
+- `POST /api/queue-terminal/operation-confirmations`，请求体为 `request_id`、`queue_id`、`machine_id`、`registration_ids`（一至两份）、`profile_ids`（一至两份资料 UUID）、`operation`（`CHANGE_PREFERENCE`、`TRANSFER_MACHINE`、`POSTPONE` 或 `LEAVE_QUEUE`）、`display_name`（不超过 `60` 字）、`position_label`（不超过 `120` 字）、`operation_label`（不超过 `60` 字），不接受其他键。所涉资料都没有关闭 `terminal_operation_allowed`（或没有绑定账户）时返回 `200` `{"status": "NOT_REQUIRED"}`。网页端地址（`QUEUE_PLAYER_ACCOUNT_SITE_URL` 或 `QUEUE_PUBLIC_SITE_URL`）未配置时返回 `503` `PLAYER_ACCOUNT_SITE_NOT_CONFIGURED`，`服务端尚未配置网页端地址，暂不能使用扫码认证。`。否则返回 `201` `{"confirmation_id", "status": "PENDING", "link": "<网页端地址>?operation_confirmation=<令牌>", "expires_at": <毫秒>}`，有效 `120` 秒，令牌只存 sha256。同一终端以相同的 `request_id` 和相同内容再次请求时，返回同一认证：仍在等待时换一个新令牌（原来的令牌失效），已结束时 `link` 为 `null`；内容不同返回 `409`。
+- `GET /api/queue-terminal/operation-confirmations/<confirmation_id>` 返回 `{"status", "confirmed_by_name"}`，`status` 为 `PENDING`、`CONFIRMED`、`EXPIRED` 或 `CANCELLED`，`confirmed_by_name` 只在已确认时为确认者的资料昵称。
+- `POST /api/queue-terminal/operation-confirmations/<confirmation_id>/cancel` 返回 `{"status"}`；只有仍在等待的会变为 `CANCELLED`。
+- 认证编号不存在（或不是这台终端的）返回 `404` `OPERATION_CONFIRMATION_NOT_FOUND`。
+
+玩家接口：
+
+- `GET /api/player-account/operation-confirmations/<令牌>` 返回 `{"status", "operation", "operation_label", "display_name", "position_label", "expires_at", "can_confirm", "refusal"}`。`can_confirm` 为登录的账户是否是 `profile_ids` 中的一份（固定组合中任一人即可），否则 `refusal` 为 `这项操作须由这份登记的玩家本人确认。`。未登录返回 `401` `ACCOUNT_LOGIN_REQUIRED`；令牌不存在返回 `404` `OPERATION_CONFIRMATION_NOT_FOUND`，`二维码无效或已过期，请在现场终端上重新操作。`。
+- `POST /api/player-account/operation-confirmations/<令牌>/confirm`（网页需 `X-CSRF-Token`）返回 `{"status": "CONFIRMED"}`，再次确认照样返回；不是本人 `403` `NOT_REGISTRATION_OWNER`（句子同上）；已过期或已取消 `410` `OPERATION_CONFIRMATION_EXPIRED`，`二维码已过期，请在现场终端上重新操作。`。
+
+认证记录在过期一天后删除；测试副本不带正式数据中的认证和在现场确认。
 
 ## 移动端（玩家应用）接口
 
@@ -2648,7 +2808,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 
 写接口回传的值与响应字段的对应关系：`expected_queue_id` 取 `queue.queue_id`，`expected_queue_revision` 取 `queue.revision`，`expected_machine_configuration_revision` 取 `queue.machine_configuration_revision`，`expected_policy_revision` 和 `expected_management_policy_revision` 取 `queue.terminal_policy.revision`，`expected_settings_revision` 取 `queue.terminal_settings.revision`，`expected_registration_open` 取 `queue.registration_open`，机台稳定身份取机台的 `stable_id`，资料版本取资料的 `profile_revision` 和 `updated_at`。
 
-服务端还没有队列快照时返回 `404` `排队终端暂未同步。`。终端离线不是错误，响应照常返回，`terminal.online` 为 `false`。这个接口对快照的协议版本没有要求：没有声明管理能力的旧版本终端同样可以读取，只是 `terminal_policy.supported` 和 `terminal_settings.supported` 为 `false`。测试同步期间仍然返回正式数据，并带有 `test_session`，见“测试同步”。
+服务端还没有队列快照时返回 `404` `排队终端暂未同步。`。终端离线不是错误，响应照常返回，`terminal.online` 为 `false`。这个接口对快照的协议版本没有要求：没有声明管理能力的旧版本终端同样可以读取，只是 `terminal_policy.supported` 和 `terminal_settings.supported` 为 `false`。测试同步期间默认返回正式数据，并带有 `test_session`；请求带有当前测试的编号时返回测试数据（1.4.0 起），见“测试同步”。
 
 管理端每 `30` 秒读取一次管理总览，并在每次命令请求成功返回后再读取一次；请求失败时和重置玩家账户密码之后不会额外读取。
 
@@ -2919,7 +3079,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 
 - `MOVE_WAITING_POSITION`：移动一个等待位置，需要 `source_position_index` 和 `destination_position_index`，两者不能相同。序号从 `0` 开始，等于管理总览中 `waiting_positions` 的 `index` 减 `1`。
 - `REPLACE_WAITING_POSITIONS`：按 `desired_waiting_positions` 重排等待位置。新数组必须完整保留当前每个等待位置中的登记，只能改变位置之间的先后。
-- `REPLACE_REGISTRATION_ORDER`：按 `desired_registration_order` 重排全部登记。数组必须以当前游玩位置的登记开头且顺序不变，并且恰好包含这台机台当前的全部登记。
+- `REPLACE_REGISTRATION_ORDER`：按 `desired_registration_order` 重排全部登记。数组必须以当前游玩位置的登记开头且顺序不变，并且恰好包含这台机台当前的全部登记。管理端和网页端管理端在“调整等待顺序”中选择“单份登记”时发送（1.4.0 起），选择“整个位置”时发送 `REPLACE_WAITING_POSITIONS`。
 
 `start_next_when_playing_becomes_empty` 只用于 `MARK_NO_SHOW`，`advance_when_playing_empty` 只用于两种建立固定组合的操作。
 
@@ -3221,7 +3381,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 
 `GET /api/queue-management/logs?queue_id=<UUID>&limit=<条数>&before=<游标>&source=<操作来源>`
 
-与“公开日志”是同一实现，查询参数、响应字段和错误完全相同，只是需要管理令牌。响应不包含 QQ、资料 UUID 等私有数据。管理端发起、由终端执行的操作在日志中的 `operation_source` 为 `MANAGEMENT_APP`，可以用 `source=MANAGEMENT_APP` 筛选。这个接口不检查终端是否在线。0.13.2 加入。
+与“公开日志”是同一实现，查询参数和错误相同，只是需要管理令牌。响应不包含 QQ 等私有数据；1.4.0 起每个条目另带操作者 `actor_profile_id`、`actor_name`（见“玩家操作现场队列与终端操作前扫码认证”）。管理端发起、由终端执行的操作在日志中的 `operation_source` 为 `MANAGEMENT_APP`，可以用 `source=MANAGEMENT_APP` 筛选。这个接口不检查终端是否在线。0.13.2 加入。
 
 ## 终端回流接口
 
@@ -3679,7 +3839,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 }
 ```
 
-请求体只能包含这三个键，`machine_id` 只在链接带有 `machine` 时提交。`request_id` 是幂等键：相同的 `request_id` 已经开出会话时返回 `200` 和这个会话。同一地址每分钟最多 `60` 次，超过返回 `429` `RATE_LIMITED`。服务端依次检查：
+请求体只能包含这三个键和 1.4.0 的 `accepts_on_site_confirmed`（见“玩家操作现场队列与终端操作前扫码认证”），`machine_id` 只在链接带有 `machine` 时提交。`request_id` 是幂等键：相同的 `request_id` 已经开出会话时返回 `200` 和这个会话。同一地址每分钟最多 `60` 次，超过返回 `429` `RATE_LIMITED`。服务端依次检查：
 
 - 签名不是当前终端在接受范围内的分钟生成的：`410` `CODE_STALE`，`这张二维码已经更换，请扫描终端上正在显示的二维码。`
 - 还没有快照（`404`）、终端离线（`503` `TERMINAL_OFFLINE`）。
