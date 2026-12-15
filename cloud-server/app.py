@@ -95,6 +95,29 @@ PLAYER_ACCOUNT_SESSION_TOKEN_BYTES = 32
 PLAYER_ACCOUNT_BINDING_TOKEN_BYTES = 32
 PLAYER_PROFILE_CREATION_TOKEN_BYTES = 32
 PLAYER_ACCOUNT_LOOKUP_ACTION = "login_lookup_request"
+# 在此设备上记住玩家资料 (1.4.0): its own web cookie, never the account's, and its own limits.
+PLAYER_PROFILE_MEMORY_COOKIE = "maimai_q_profile"
+PLAYER_PROFILE_MEMORY_QQ_ACTION = "profile_memory_request"
+PLAYER_PROFILE_MEMORY_IP_ACTION = "profile_memory_address"
+PLAYER_PROFILE_MEMORY_QQ_SUBJECT = "profile_memory_qq"
+# Why a memory ended, as its device is told. BOUND shows 这份玩家资料已绑定玩家账户 (A7);
+# SIGNED_IN is the device's own sign-in or binding; the others send the device back to the start.
+PROFILE_MEMORY_END_BOUND = "BOUND"
+PROFILE_MEMORY_END_SIGNED_IN = "SIGNED_IN"
+PROFILE_MEMORY_END_FORGOTTEN = "FORGOTTEN"
+PROFILE_MEMORY_END_REPLACED = "REPLACED"
+PROFILE_MEMORY_END_MANAGEMENT = "MANAGEMENT"
+PROFILE_MEMORY_END_QQ_CHANGED = "QQ_CHANGED"
+PROFILE_MEMORY_END_GONE = "GONE"
+PROFILE_MEMORY_END_EXPIRED = "EXPIRED"
+# Not an end: during a test the copy's library may lack the profile, or have it bound only in
+# the test; the memory is not ended for that, and its device is told it is unavailable for now.
+PROFILE_MEMORY_UNAVAILABLE_IN_TEST = "UNAVAILABLE_IN_TEST"
+# How long an ended or lapsed memory is kept, to tell its device why (A7), before it is removed.
+PROFILE_MEMORY_ROW_RETENTION_SECONDS = 30 * 24 * 60 * 60
+# Whose profile a read-only player page shows: the signed-in account's or the kept one's.
+PLAYER_READER_ACCOUNT = "ACCOUNT"
+PLAYER_READER_MEMORY = "MEMORY"
 PLAYER_ACCOUNT_SCRYPT_N = 2**14
 PLAYER_ACCOUNT_SCRYPT_R = 8
 PLAYER_ACCOUNT_SCRYPT_P = 1
@@ -105,7 +128,7 @@ SEMANTIC_VERSION_PATTERN = re.compile(
 )
 # The version of this project server code, shown by /api/versions as 服务端. Raised with every
 # release (docs/plans/version-api-plan.md).
-SERVER_VERSION = "1.3.0"
+SERVER_VERSION = "1.4.0"
 # Where the project publishes its releases. A deployer running a fork sets QUEUE_RELEASE_REPOSITORY.
 DEFAULT_RELEASE_REPOSITORY = "tsuba-abcccc/maimai-q"
 RELEASE_REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
@@ -173,11 +196,18 @@ BOT_PROFILE_UPDATE_FIELDS = (
     "setup_version",
 )
 PROFILE_UPDATE_COMMAND = "UPDATE_PLAYER_PROFILE"
-# The two player-account settings of a bound profile (允许现场终端编辑资料, 公开到访的机厅).
-PROFILE_ACCOUNT_SETTING_FIELDS = ("terminal_editing_allowed", "visited_venues_public")
+# The player-account settings of a bound profile (允许现场终端编辑资料, 公开到访的机厅, and from
+# 1.4.0 允许现场终端操作登记; contract 九).
+PROFILE_ACCOUNT_SETTING_FIELDS = (
+    "terminal_editing_allowed",
+    "visited_venues_public",
+    "terminal_operation_allowed",
+)
 PROFILE_DELETE_COMMAND = "DELETE_PLAYER_PROFILE"
 QUEUE_OPERATION_COMMAND = "QUEUE_OPERATION"
 MANAGEMENT_QUEUE_ACTION_COMMAND = "MANAGEMENT_QUEUE_ACTION"
+# 玩家操作现场队列 (1.4.0, docs/plans/remote-player-operations-contract-2026-12.md 六).
+PLAYER_QUEUE_ACTION_COMMAND = "PLAYER_QUEUE_ACTION"
 MOBILE_REGISTRATION_COMMAND = "MOBILE_DEVICE_REGISTRATION"
 TERMINAL_POLICY_COMMAND = "UPDATE_TERMINAL_POLICY"
 REGISTRATION_AVAILABILITY_COMMAND = "SET_REGISTRATION_AVAILABILITY"
@@ -288,11 +318,78 @@ NO_SHOW_RESOLUTIONS = {
     "MOVE_TO_TAIL",
     "REMOVE",
 }
+# 玩家操作现场队列 (1.4.0; contract 一, 三, 六). The seven operations a player may ask for; the
+# first three end the current round and name no registration.
+PLAYER_QUEUE_ACTIONS = (
+    "FINISH_ROUND",
+    "REMOVE_CURRENT_ROUND_AND_START_NEXT",
+    "END_ROUND_ONLY",
+    "MARK_NO_SHOW",
+    "REMOVE_REGISTRATIONS",
+    "ADVANCE_TO_WAITING_POSITION",
+    "RETURN_PLAYING_TO_WAITING_FRONT",
+)
+PLAYER_ROUND_END_ACTIONS = frozenset(PLAYER_QUEUE_ACTIONS[:3])
+# How long a confirmation at the venue lasts (有效时间); the default is HOURS_2.
+PLAYER_QUEUE_ACTION_VALIDITIES = {
+    "HOURS_1": 3600,
+    "HOURS_2": 2 * 3600,
+    "HOURS_3": 3 * 3600,
+    "HOURS_5": 5 * 3600,
+    "TODAY": None,
+    "UNLIMITED": None,
+}
+DEFAULT_PLAYER_QUEUE_ACTION_VALIDITY = "HOURS_2"
+# The longest of them, TODAY, lasts at most a business day of 24 hours, so a confirmation at
+# the venue this server saw itself is kept 48 hours and then dropped.
+PLAYER_ON_SITE_CONFIRMATION_RETENTION_SECONDS = 48 * 3600
+# 方案 4.4: at most six operations of one account in ten minutes.
+PLAYER_QUEUE_ACTION_RATE_LIMIT = 6
+PLAYER_QUEUE_ACTION_RATE_WINDOW_SECONDS = 600
+# 方案 4.2: a player's operation is not kept waiting; one the terminal has not taken within
+# 30 seconds is refused, since the queue it was meant for has moved on.
+PLAYER_QUEUE_ACTION_CLAIM_TIMEOUT_SECONDS = 30
+# 方案 4.3: a round that began less than three minutes ago cannot be ended remotely.
+PLAYER_ROUND_MINIMUM_SECONDS = 180
+PLAYER_QUEUE_ACTION_REFUSALS = {
+    "BLOCKED": "管理员已停用这个账户操作现场队列的功能。",
+    "TERMINAL_OFFLINE": "现场终端离线，暂不能操作现场队列。",
+    "ON_SITE_CONFIRMATION_REQUIRED": "扫描现场终端上的二维码后，可以操作现场队列。",
+}
+PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL = "当前不能操作现场队列，请刷新后查看。"
+PLAYER_QUEUE_CONTEXT_CHANGED_DETAIL = "现场队列已经更新，请刷新后重试。"
+PLAYER_ROUND_JUST_STARTED_DETAIL = "这一轮刚刚开始，请稍后再结束本轮。"
+PLAYER_OWN_REMOVAL_DETAIL = "移除本人的登记，请使用“退出排队”。"
+PLAYER_OWN_NO_SHOW_DETAIL = "这个位置中有本人的登记，不能记录为未到场。"
+PLAYER_OWN_POSITION_DETAIL = (
+    "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
+)
+PLAYER_QUEUE_ACTION_PENDING_DETAIL = "这台机台已有一项操作正在等待现场终端处理，请稍后重试。"
+PLAYER_QUEUE_ACTION_TIMEOUT_DETAIL = "现场终端没有及时处理这项操作，操作未执行。请刷新后重试。"
+PLAYER_QUEUE_ACTION_RATE_DETAIL = "请求过于频繁，请稍后再试。"
+SETTINGS_CHANGED_DETAIL = "设置已经更新，请刷新后重试。"
+# 终端操作前扫码认证 (contract 十一).
+OPERATION_CONFIRMATION_OPERATIONS = {
+    "CHANGE_PREFERENCE",
+    "TRANSFER_MACHINE",
+    "POSTPONE",
+    "LEAVE_QUEUE",
+}
+OPERATION_CONFIRMATION_LIFETIME_SECONDS = 120
+OPERATION_CONFIRMATION_UNKNOWN_DETAIL = "二维码无效或已过期，请在现场终端上重新操作。"
+OPERATION_CONFIRMATION_EXPIRED_DETAIL = "二维码已过期，请在现场终端上重新操作。"
+OPERATION_CONFIRMATION_NOT_OWNER_DETAIL = "这项操作须由这份登记的玩家本人确认。"
+# 离线通知 (contract 八): the management side is told after two minutes, the players after five.
+TERMINAL_OFFLINE_MANAGEMENT_NOTICE_SECONDS = 120
+TERMINAL_OFFLINE_PLAYER_NOTICE_SECONDS = 300
 RESULT_SOURCE_TERMINAL = "TERMINAL"
 RESULT_SOURCE_SERVER_TIMEOUT = "SERVER_TIMEOUT"
 RESULT_SOURCE_SERVER_MIGRATION = "SERVER_MIGRATION"
 RESULT_SOURCE_BOT_DISABLED = "BOT_DISABLED"
 RESULT_SOURCE_SYNC_DISABLED = "SYNC_DISABLED"
+# A player's operation not yet taken by the terminal when the player may no longer operate the
+# queue (contract 六); named as the refusal at sending.
+RESULT_SOURCE_PLAYER_QUEUE_ACTIONS_UNAVAILABLE = "PLAYER_QUEUE_ACTIONS_UNAVAILABLE"
 COMMAND_TIMEOUT_DETAIL = "终端未在有效时间内处理这次操作，请重新提交。"
 # What COMMAND_TIMEOUT_DETAIL said before; rows written with it are still recognised.
 LEGACY_COMMAND_TIMEOUT_DETAIL = "终端未在有效时间内处理这次修改，请重新提交。"
@@ -447,6 +544,7 @@ REQUIRED_DATABASE_COLUMNS = {
         "avatar_reference",
         "web_account_bound",
         "terminal_editing_allowed",
+        "terminal_operation_allowed",
         "visited_venues_public",
         "web_profile_revision",
         "paired_machine_queueing_introduced",
@@ -548,6 +646,8 @@ REQUIRED_DATABASE_COLUMNS = {
         "machine_name",
         "visibility",
         "kind",
+        "actor_profile_id",
+        "actor_name",
     },
     "management_web_session": {
         "id_hash",
@@ -574,13 +674,40 @@ REQUIRED_DATABASE_COLUMNS = {
         "last_successful_sync_at",
         "status_json",
     },
-    "terminal_connection": {"device_id", "offline_from", "offline_until", "notified"},
+    "terminal_connection": {
+        "device_id",
+        "offline_from",
+        "offline_until",
+        "notified",
+        "management_recipients",
+        "player_recipients",
+    },
+    "queue_private_contact": {"on_site_confirmed_at", "on_site_confirmation_voided_at"},
+    "player_queue_action_settings": {"enabled", "validity", "revision", "updated_at"},
+    "player_queue_action_block": {"profile_scope_id", "profile_id", "added_at"},
+    "player_on_site_confirmation": {"queue_id", "registration_id", "confirmed_at"},
+    "operation_confirmation": {"confirmation_id", "token_hash", "status", "expires_at"},
     "queue_event_recipient": {"stored_at", "for_bot", "for_app"},
     "queue_event_notice": {"stored_at", "pushed_at"},
+    "player_profile_memory": {
+        "memory_id",
+        "profile_scope_id",
+        "profile_id",
+        "qq_hash",
+        "client",
+        "token_hash",
+        "csrf_hash",
+        "created_at",
+        "last_seen_at",
+        "expires_at",
+        "ended_at",
+        "end_reason",
+    },
     "player_push_subscription": {
         "id",
         "account_id",
         "session_id",
+        "memory_id",
         "endpoint",
         "p256dh",
         "auth",
@@ -911,6 +1038,18 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         PLAYER_ACCOUNT_MOBILE_SESSION_TTL_SECONDS=int(
             os.getenv("QUEUE_PLAYER_MOBILE_SESSION_TTL_SECONDS", "7776000")
         ),
+        # A profile kept on a device without an account (记住资料, 1.4.0): 90 days, moved forward
+        # by each use; at most 5 devices a profile; requests to keep one, per address and window
+        # (generous: the players of a venue often share one address).
+        PLAYER_PROFILE_MEMORY_TTL_SECONDS=int(
+            os.getenv("QUEUE_PLAYER_PROFILE_MEMORY_TTL_SECONDS", "7776000")
+        ),
+        PLAYER_PROFILE_MEMORY_DEVICE_LIMIT=int(
+            os.getenv("QUEUE_PLAYER_PROFILE_MEMORY_DEVICE_LIMIT", "5")
+        ),
+        PLAYER_PROFILE_MEMORY_IP_LIMIT_REQUESTS=int(
+            os.getenv("QUEUE_PLAYER_PROFILE_MEMORY_IP_LIMIT_REQUESTS", "60")
+        ),
         # The player app asks for its player's status every 5 to 15 seconds while the player
         # has a registration; more than this many requests a minute from one session are
         # refused (counted in each server process).
@@ -1077,11 +1216,19 @@ def open_database():
 # --- test sync (docs/plans/test-sync-plan-2026-12.md) ---------------------------------------------
 # A test sync works on a copy of the whole database, made when it starts and deleted when it ends.
 # The terminal that tests and the players' pages and apps are served from the copy; every other
-# terminal, the management app and the Bot go on with the venue's own data, which a test cannot
-# reach. Which request belongs to it is decided in one place, request_test_session.
+# terminal and the Bot go on with the venue's own data, which a test cannot reach. The management
+# app goes on with it too, unless it chose 查看测试数据 (1.4.0) and names the test in its requests.
+# Which request belongs to it is decided in one place, request_test_session.
 
 TEST_SESSION_HEADER = "X-Queue-Test-Session"
 TEST_SESSION_ENDED_DETAIL = "测试同步已经结束，这次操作没有执行，请重新提交。"
+# A management app that looks at a test is never answered from the venue's data once it ended:
+# what it sends was meant for the test.
+MANAGEMENT_TEST_SESSION_ENDED_DETAIL = "测试同步已经结束，这次操作没有执行。"
+# The sign-in of 网页端管理端 and its notification settings are the venue's also during a test.
+MANAGEMENT_OFFICIAL_PATHS = frozenset(
+    ("/api/queue-management/session", "/api/queue-management/push-subscription")
+)
 TEST_DATABASE_PREFIX = "test-sync-"
 # More than any test brings about.
 TEST_EVENT_IDS = 100_000
@@ -1174,13 +1321,24 @@ def is_terminal_request() -> bool:
     )
 
 
+def is_management_request() -> bool:
+    return request.path.startswith("/api/queue-management/")
+
+
 def request_belongs_to_test(session: sqlite3.Row) -> bool:
     if (
         request.path == "/healthz"
         or request.path == "/api/queue-terminal/test-session"
-        or request.path.startswith(("/api/queue-management/", "/api/queue-bot/"))
+        or request.path.startswith("/api/queue-bot/")
     ):
         return False
+    if is_management_request():
+        # 管理端参与测试同步 (1.4.0): only a management app that chose 查看测试数据, which names
+        # the test in every request.
+        return (
+            request.path not in MANAGEMENT_OFFICIAL_PATHS
+            and request.headers.get(TEST_SESSION_HEADER, "").strip() == session["session_id"]
+        )
     if is_terminal_request():
         if request.headers.get("X-Device-ID", "").strip() != session["device_id"]:
             return False
@@ -1282,6 +1440,10 @@ def copy_database_for_test(database_path: str, path: str) -> None:
             "management_push_subscription",
             "terminal_status",
             "terminal_connection",
+            # A confirmation belongs to a registration of the venue's queue, and a QR code of
+            # 终端操作前扫码认证 to the venue's terminal.
+            "player_on_site_confirmation",
+            "operation_confirmation",
         ):
             target.execute(f"DELETE FROM {table}")
         target.execute(
@@ -1353,9 +1515,11 @@ def discard_test_data(session_id: str) -> None:
 
 
 def test_session_ended_response():
-    return jsonify(
-        {"ok": False, "code": "TEST_SESSION_ENDED", "error": TEST_SESSION_ENDED_DETAIL}
-    ), 409
+    if is_management_request():
+        detail = MANAGEMENT_TEST_SESSION_ENDED_DETAIL
+    else:
+        detail = TEST_SESSION_ENDED_DETAIL
+    return jsonify({"ok": False, "code": "TEST_SESSION_ENDED", "error": detail}), 409
 
 
 def read_or_change_test_session():
@@ -1733,6 +1897,7 @@ def initialize_database(
                 avatar_reference TEXT,
                 web_account_bound INTEGER NOT NULL DEFAULT 0,
                 terminal_editing_allowed INTEGER NOT NULL DEFAULT 1,
+                terminal_operation_allowed INTEGER NOT NULL DEFAULT 1,
                 visited_venues_public INTEGER NOT NULL DEFAULT 1,
                 web_profile_revision INTEGER NOT NULL DEFAULT 0,
                 paired_machine_queueing_introduced INTEGER NOT NULL DEFAULT 0,
@@ -1766,6 +1931,7 @@ def initialize_database(
             ("avatar_reference", "TEXT"),
             ("web_account_bound", "INTEGER NOT NULL DEFAULT 0"),
             ("terminal_editing_allowed", "INTEGER NOT NULL DEFAULT 1"),
+            ("terminal_operation_allowed", "INTEGER NOT NULL DEFAULT 1"),
             ("visited_venues_public", "INTEGER NOT NULL DEFAULT 1"),
             ("web_profile_revision", "INTEGER NOT NULL DEFAULT 0"),
             ("recent_usage_at", "TEXT NOT NULL DEFAULT '[]'"),
@@ -1870,6 +2036,33 @@ def initialize_database(
                 "ALTER TABLE player_web_session "
                 "ADD COLUMN client TEXT NOT NULL DEFAULT 'WEB'"
             )
+        # Profiles kept on a device without an account (1.4.0). Only hashes of the tokens; the
+        # QQ the profile was kept by, hashed, so that a changed QQ ends it. Ended rows stay until
+        # they expire, so that their device can be told why (这份玩家资料已绑定玩家账户).
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS player_profile_memory (
+                memory_id TEXT PRIMARY KEY,
+                profile_scope_id TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                qq_hash TEXT NOT NULL,
+                client TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                csrf_hash TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                last_seen_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                end_reason TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS player_profile_memory_profile
+            ON player_profile_memory(profile_scope_id, profile_id, ended_at)
+            """
+        )
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS player_binding_session (
@@ -2141,6 +2334,18 @@ def initialize_database(
             )
         if "kind" not in queue_event_columns:
             connection.execute("ALTER TABLE queue_event ADD COLUMN kind TEXT")
+        # The visual log (1.4.0, docs/plans/log-visualisation-2026-12.md): which operation, the
+        # entry it is an outcome of, the registrations as name tiles (JSON) and the queue right
+        # after it (JSON, read one entry at a time).
+        for column in ("operation", "parent_event_id", "subjects", "layout"):
+            if column not in queue_event_columns:
+                connection.execute(f"ALTER TABLE queue_event ADD COLUMN {column} TEXT")
+        # The player who asked for an entry made by a player's remote operation (1.4.0,
+        # docs/plans/remote-player-operations-contract-2026-12.md 七): shown on the management
+        # side only; the public detail already names the player.
+        for column in ("actor_profile_id", "actor_name"):
+            if column not in queue_event_columns:
+                connection.execute(f"ALTER TABLE queue_event ADD COLUMN {column} TEXT")
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS queue_event_queue_order
@@ -2152,6 +2357,13 @@ def initialize_database(
             """
             CREATE INDEX IF NOT EXISTS queue_event_time
             ON queue_event(occurred_at)
+            """
+        )
+        # A queue's logs, newest first by when each entry happened (read_queue_logs).
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS queue_event_queue_time
+            ON queue_event(queue_id, occurred_at DESC, id DESC)
             """
         )
         # A terminal record is stored once, whatever the queue (store_private_events).
@@ -2274,6 +2486,18 @@ def initialize_database(
             ON player_push_subscription(session_id)
             """
         )
+        # A browser that keeps a profile without an account is notified through the memory
+        # (1.4.0): account_id is then '' and memory_id names it.
+        if "memory_id" not in {
+            row[1] for row in connection.execute("PRAGMA table_info(player_push_subscription)")
+        }:
+            connection.execute("ALTER TABLE player_push_subscription ADD COLUMN memory_id TEXT")
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS player_push_subscription_memory
+            ON player_push_subscription(memory_id)
+            """
+        )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS queue_event_notice_retention
@@ -2296,11 +2520,22 @@ def initialize_database(
                 player_id TEXT NOT NULL,
                 qq_number TEXT NOT NULL,
                 updated_at INTEGER NOT NULL,
+                on_site_confirmed_at INTEGER,
+                on_site_confirmation_voided_at INTEGER,
                 PRIMARY KEY(queue_id, registration_id),
                 UNIQUE(queue_id, player_id)
             )
             """
         )
+        # What the terminal last reported of the player's presence (1.4.0; contract 四).
+        queue_private_contact_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(queue_private_contact)")
+        }
+        for column in ("on_site_confirmed_at", "on_site_confirmation_voided_at"):
+            if column not in queue_private_contact_columns:
+                connection.execute(
+                    f"ALTER TABLE queue_private_contact ADD COLUMN {column} INTEGER"
+                )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS queue_private_contact_qq
@@ -2389,6 +2624,91 @@ def initialize_database(
             ON terminal_connection(offline_from)
             """
         )
+        # The offline notices of 1.4.0 (contract 八): the management one is decided once the
+        # terminal has been silent 120 seconds, the players' once it has been 300; each column
+        # is null until then, and afterwards holds the subscriptions told (JSON, maybe empty),
+        # which alone are told the recovery. A period opened by an older server, or just after
+        # a restart, is decided at once with nobody told.
+        terminal_connection_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(terminal_connection)")
+        }
+        for column in ("management_recipients", "player_recipients"):
+            if column not in terminal_connection_columns:
+                connection.execute(
+                    f"ALTER TABLE terminal_connection ADD COLUMN {column} TEXT DEFAULT '[]'"
+                )
+        # 玩家操作现场队列 (1.4.0, docs/plans/remote-player-operations-contract-2026-12.md 一):
+        # whether players may operate the venue's queue remotely, and for how long a
+        # confirmation at the venue lasts. Kept by this server alone, since it is this server
+        # that lets the commands through; a test sync gets a copy like the server's other data.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS player_queue_action_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL DEFAULT 0,
+                validity TEXT NOT NULL DEFAULT 'HOURS_2',
+                revision INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER
+            )
+            """
+        )
+        # The players the management side does not let operate the queue (contract 一).
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS player_queue_action_block (
+                profile_scope_id TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                added_at INTEGER NOT NULL,
+                PRIMARY KEY(profile_scope_id, profile_id)
+            )
+            """
+        )
+        # The confirmations at the venue this server saw itself (a scan of the on-site code,
+        # contract 三 4); queue_id is the queue's storage id. Only the latest of a registration
+        # is kept.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS player_on_site_confirmation (
+                queue_id TEXT NOT NULL,
+                registration_id TEXT NOT NULL,
+                confirmed_at INTEGER NOT NULL,
+                PRIMARY KEY(queue_id, registration_id)
+            )
+            """
+        )
+        # 终端操作前扫码认证 (contract 十一): one QR code of the terminal, valid 120 seconds.
+        # Only the sha256 of its token is kept.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS operation_confirmation (
+                confirmation_id TEXT PRIMARY KEY,
+                request_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                profile_scope_id TEXT NOT NULL,
+                queue_id TEXT NOT NULL,
+                machine_id TEXT NOT NULL,
+                registration_ids TEXT NOT NULL,
+                profile_ids TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                position_label TEXT NOT NULL,
+                operation_label TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                confirmed_at INTEGER,
+                confirmed_by_name TEXT,
+                UNIQUE(device_id, request_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS operation_confirmation_expiry
+            ON operation_confirmation(expires_at)
+            """
+        )
         connection.commit()
     finally:
         connection.close()
@@ -2401,7 +2721,10 @@ def register_routes(app: Flask) -> None:
         if not supplied or request.path == "/api/queue-terminal/test-session":
             return None
         session = request_test_session()
-        if is_terminal_request() and (session is None or session["session_id"] != supplied):
+        names_test = is_terminal_request() or (
+            is_management_request() and request.path not in MANAGEMENT_OFFICIAL_PATHS
+        )
+        if names_test and (session is None or session["session_id"] != supplied):
             return test_session_ended_response()
         return None
 
@@ -2415,6 +2738,10 @@ def register_routes(app: Flask) -> None:
         # checks themselves (run_management_checks).
         start_management_checks(current_app._get_current_object())
         return None
+
+    @app.after_request
+    def renew_kept_profile_cookies(response):
+        return renew_profile_memory_cookies(response)
 
     @app.after_request
     def add_response_headers(response):
@@ -2558,6 +2885,13 @@ def register_routes(app: Flask) -> None:
             return authorization_error
         return sign_out_player_account_everywhere(profile_id)
 
+    @app.post("/api/queue-management/profiles/<profile_id>/forget-everywhere")
+    def queue_management_forget_everywhere(profile_id: str):
+        authorization_error = authorize_management()
+        if authorization_error is not None:
+            return authorization_error
+        return forget_player_profile_everywhere(profile_id)
+
     @app.post("/api/queue-management/rollback-previews")
     def queue_management_rollback_preview():
         authorization_error = authorize_management()
@@ -2584,6 +2918,24 @@ def register_routes(app: Flask) -> None:
         if request.method == "DELETE":
             return delete_management_push_subscription()
         return read_management_push_subscription()
+
+    # 玩家操作现场队列 (1.4.0; docs/plans/remote-player-operations-contract-2026-12.md 二).
+    @app.route("/api/queue-management/player-queue-actions", methods=["GET", "PUT"])
+    def queue_management_player_queue_actions():
+        authorization_error = authorize_management()
+        if authorization_error is not None:
+            return authorization_error
+        return read_or_update_player_queue_action_settings()
+
+    @app.route(
+        "/api/queue-management/player-queue-actions/blocked/<profile_id>",
+        methods=["PUT", "DELETE"],
+    )
+    def queue_management_player_queue_action_block(profile_id: str):
+        authorization_error = authorize_management()
+        if authorization_error is not None:
+            return authorization_error
+        return update_player_queue_action_block(profile_id)
 
     @app.get("/api/queue-management/overview")
     def queue_management_overview():
@@ -2694,6 +3046,17 @@ def register_routes(app: Flask) -> None:
             return authorization_error
         return read_queue_logs(management=True)
 
+    @app.get("/api/queue-logs/<event_id>")
+    def queue_log(event_id: str):
+        return read_queue_log(event_id)
+
+    @app.get("/api/queue-management/logs/<event_id>")
+    def queue_management_log(event_id: str):
+        authorization_error = authorize_management()
+        if authorization_error is not None:
+            return authorization_error
+        return read_queue_log(event_id, management=True)
+
     @app.get("/api/queue-versions")
     def queue_versions():
         return read_queue_versions()
@@ -2751,6 +3114,45 @@ def register_routes(app: Flask) -> None:
             return venue_error
         return create_player_profile_creation_session()
 
+    # 终端操作前扫码认证 (1.4.0; contract 十一).
+    @app.post("/api/queue-terminal/operation-confirmations")
+    def queue_terminal_create_operation_confirmation():
+        authorization_error = authorize_terminal()
+        if authorization_error is not None:
+            return authorization_error
+        venue_error = authorize_terminal_venue()
+        if venue_error is not None:
+            return venue_error
+        return create_operation_confirmation()
+
+    @app.get("/api/queue-terminal/operation-confirmations/<confirmation_id>")
+    def queue_terminal_operation_confirmation(confirmation_id: str):
+        authorization_error = authorize_terminal()
+        if authorization_error is not None:
+            return authorization_error
+        venue_error = authorize_terminal_venue()
+        if venue_error is not None:
+            return venue_error
+        return read_terminal_operation_confirmation(confirmation_id)
+
+    @app.post("/api/queue-terminal/operation-confirmations/<confirmation_id>/cancel")
+    def queue_terminal_cancel_operation_confirmation(confirmation_id: str):
+        authorization_error = authorize_terminal()
+        if authorization_error is not None:
+            return authorization_error
+        venue_error = authorize_terminal_venue()
+        if venue_error is not None:
+            return venue_error
+        return cancel_terminal_operation_confirmation(confirmation_id)
+
+    @app.get("/api/player-account/operation-confirmations/<token>")
+    def player_account_operation_confirmation(token: str):
+        return player_operation_confirmation(token, confirm=False)
+
+    @app.post("/api/player-account/operation-confirmations/<token>/confirm")
+    def player_account_confirm_operation(token: str):
+        return player_operation_confirmation(token, confirm=True)
+
     @app.get("/api/player-account/bindings/<binding_token>")
     def player_account_binding(binding_token: str):
         return read_player_binding_session(binding_token)
@@ -2803,6 +3205,11 @@ def register_routes(app: Flask) -> None:
     def player_account_queue_command():
         return create_player_account_queue_operation_command()
 
+    # 玩家操作现场队列 (1.4.0; contract 六).
+    @app.post("/api/player-account/queue-actions")
+    def player_account_queue_action():
+        return create_player_queue_action()
+
     @app.post("/api/player-account/logout")
     def player_account_logout():
         return logout_player_account()
@@ -2824,6 +3231,32 @@ def register_routes(app: Flask) -> None:
     @app.get("/api/player-account/push/subscriptions/status")
     def player_account_push_subscription_status():
         return read_push_subscription_status()
+
+    @app.route("/api/player-profile-memory", methods=["GET", "POST", "DELETE"])
+    def player_profile_memory():
+        if request.method == "POST":
+            return remember_player_profile()
+        if request.method == "DELETE":
+            return forget_profile_memory()
+        return read_profile_memory()
+
+    @app.get("/api/player-profile-memory/queue")
+    def player_profile_memory_queue():
+        return read_profile_memory_queue()
+
+    @app.get("/api/player-profile-memory/status")
+    def player_profile_memory_status():
+        return read_profile_memory_status()
+
+    @app.route("/api/player-profile-memory/push/subscriptions", methods=["POST", "DELETE"])
+    def player_profile_memory_push_subscriptions():
+        if request.method == "DELETE":
+            return delete_profile_memory_push_subscription()
+        return save_profile_memory_push_subscription()
+
+    @app.get("/api/player-profile-memory/push/subscriptions/status")
+    def player_profile_memory_push_subscription_status():
+        return read_profile_memory_push_subscription_status()
 
     @app.route("/api/queue-bot/players", methods=["GET", "POST"])
     def queue_bot_players():
@@ -3387,6 +3820,17 @@ def player_session_response(
     return response
 
 
+def request_from_player_app() -> bool:
+    """
+    Whether the player app sent this request: it carries its token in the Authorization header,
+    and from 1.4.0 says itself who it is (X-Maimai-Client), also before any sign-in.
+    """
+    return (
+        player_session_bearer_token() is not None
+        or request.headers.get("X-Maimai-Client", "").strip().lower() == "mobile"
+    )
+
+
 def player_session_bearer_token() -> str | None:
     authorization = request.headers.get("Authorization", "")
     scheme, _, token = authorization.partition(" ")
@@ -3430,6 +3874,7 @@ def current_player_account_session(
                profile.notify_turn, profile.notify_check_in, profile.notify_registration, profile.notify_venue,
                profile.setup_version, profile.profile_revision,
                profile.web_account_bound, profile.terminal_editing_allowed,
+               profile.terminal_operation_allowed,
                profile.visited_venues_public, profile.web_profile_revision,
                profile.paired_machine_queueing_introduced,
                profile.last_allows_passing, profile.passing_introduced,
@@ -3605,6 +4050,7 @@ def serialize_player_account(account: sqlite3.Row) -> dict[str, Any]:
             "profile_revision": account["profile_revision"],
             "web_account_bound": bool(account["web_account_bound"]),
             "terminal_editing_allowed": bool(account["terminal_editing_allowed"]),
+            "terminal_operation_allowed": bool(account["terminal_operation_allowed"]),
             "visited_venues_public": bool(account["visited_venues_public"]),
             "web_profile_revision": account["web_profile_revision"],
             "paired_machine_queueing_introduced": bool(
@@ -3903,6 +4349,8 @@ def complete_player_binding_session(binding_token: str):
             )
             connection.commit()
             return state_error
+        # Read before the profile is bound, which would end it as bound (A7) instead.
+        own_memory, _, _ = current_profile_memory(connection)
         salt = secrets.token_bytes(16)
         password_hash = hash_player_account_password(password, salt)
         account_id = binding["account_id"] or str(uuid4())
@@ -3940,6 +4388,7 @@ def complete_player_binding_session(binding_token: str):
                 UPDATE player_profile
                 SET web_account_bound = 1,
                     terminal_editing_allowed = 0,
+                    terminal_operation_allowed = 1,
                     visited_venues_public = 1,
                     qq_visibility = 'PUBLIC_WEBSITE',
                     web_profile_revision = web_profile_revision + 1,
@@ -3960,6 +4409,26 @@ def complete_player_binding_session(binding_token: str):
         session_token, csrf_token, ttl_seconds = create_player_web_session(
             connection, account_id=account_id, now=now, client=client
         )
+        # The device that binds is signed in now, whichever profile it kept, and its browser
+        # stays notified; every other device that kept this profile is told it has an account
+        # (这份玩家资料已绑定玩家账户).
+        if own_memory is not None:
+            end_profile_memories(
+                connection,
+                "memory_id = ?",
+                (own_memory["memory_id"],),
+                reason=PROFILE_MEMORY_END_SIGNED_IN,
+                now=now,
+                push_to=(account_id, session_id_of_token(connection, session_token)),
+            )
+        if request_test_session() is None:
+            end_memories_of_profile(
+                connection,
+                profile_scope_id=binding["profile_scope_id"],
+                profile_id=binding["profile_id"],
+                reason=PROFILE_MEMORY_END_BOUND,
+                now=now,
+            )
         clear_player_auth_failures(
             connection, action="binding", subject_hash=subject_hash
         )
@@ -3970,7 +4439,9 @@ def complete_player_binding_session(binding_token: str):
         )
         connection.commit()
         session_account = current_player_account_session_for_id(connection, account_id)
-    return player_session_response(
+    if own_memory is not None:
+        end_profile_memory_in_venue_data(own_memory["memory_id"], PROFILE_MEMORY_END_SIGNED_IN, now)
+    response = player_session_response(
         {
             "ok": True,
             "account": serialize_player_account(session_account),
@@ -3981,7 +4452,10 @@ def complete_player_binding_session(binding_token: str):
         csrf_token=csrf_token,
         ttl_seconds=ttl_seconds,
         now=now,
-    ), 201
+    )
+    if client == PLAYER_SESSION_CLIENT_WEB:
+        clear_profile_memory_cookies(response)
+    return response, 201
 
 
 def check_in_after_binding(
@@ -4402,7 +4876,7 @@ def complete_player_profile_creation_session(session_token: str):
                         "qq_state": "PROFILE",
                         "error": (
                             "这个 QQ 已绑定玩家资料，不能另外创建玩家账户。请回到现场终端，"
-                            "在玩家资料库中打开这份资料，选择“绑定玩家账户”。"
+                            "依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”。"
                         ),
                     }
                 ), 409
@@ -4544,6 +5018,7 @@ def current_player_account_session_for_id(
                profile.notify_turn, profile.notify_check_in, profile.notify_registration, profile.notify_venue,
                profile.setup_version, profile.profile_revision,
                profile.web_account_bound, profile.terminal_editing_allowed,
+               profile.terminal_operation_allowed,
                profile.visited_venues_public, profile.web_profile_revision,
                profile.paired_machine_queueing_introduced,
                profile.last_allows_passing, profile.passing_introduced,
@@ -4614,14 +5089,16 @@ def lookup_player_account_login():
         ).fetchone()
         profile = None
         if account is None:
+            # The one 在此设备上记住这份资料 would keep (remember_player_profile picks the same).
             profile = connection.execute(
                 """
-                SELECT 1
+                SELECT profile.nickname, profile.public_player_id, profile.avatar_reference
                 FROM player_profile AS profile
                 JOIN current_player_profile AS current_profile
                   ON current_profile.profile_scope_id = profile.device_id
                  AND current_profile.profile_id = profile.profile_id
                 WHERE profile.qq_number = ?
+                ORDER BY profile.profile_updated_at DESC, profile.profile_id
                 LIMIT 1
                 """,
                 (qq_number,),
@@ -4639,7 +5116,23 @@ def lookup_player_account_login():
         )
         connection.commit()
     state = "ACCOUNT" if account is not None else "PROFILE" if profile is not None else "NONE"
-    return jsonify({"ok": True, "bound": account is not None, "state": state})
+    # can_remember: this server keeps such a profile on a device (1.4.0); a page of an older
+    # server does not get it and shows no 在此设备上记住这份资料. The card of that profile lets
+    # the player see that it is theirs before keeping it: the nickname is what the online join
+    # already shows for a QQ, the number and the picture what the queue shows.
+    payload = {
+        "ok": True,
+        "bound": account is not None,
+        "state": state,
+        "can_remember": state == "PROFILE",
+    }
+    if profile is not None:
+        payload["profile"] = {
+            "nickname": profile["nickname"],
+            "public_player_id": profile["public_player_id"],
+            "avatar_url": player_avatar_url(profile["avatar_reference"]),
+        }
+    return jsonify(payload)
 
 
 def login_player_account():
@@ -4713,11 +5206,28 @@ def login_player_account():
         session_token, csrf_token, ttl_seconds = create_player_web_session(
             connection, account_id=account["account_id"], now=now, client=client
         )
+        # A device keeps a profile or is signed in, never both: signing in ends what it kept,
+        # and the browser's notifications are now the account's.
+        own_memory_ended = None
+        if client == PLAYER_SESSION_CLIENT_WEB:
+            own_memory, _, _ = current_profile_memory(connection)
+            if own_memory is not None:
+                end_profile_memories(
+                    connection,
+                    "memory_id = ?",
+                    (own_memory["memory_id"],),
+                    reason=PROFILE_MEMORY_END_SIGNED_IN,
+                    now=now,
+                    push_to=(account["account_id"], session_id_of_token(connection, session_token)),
+                )
+                own_memory_ended = own_memory["memory_id"]
         full_account = current_player_account_session_for_id(
             connection, account["account_id"]
         )
         connection.commit()
-    return player_session_response(
+    if own_memory_ended is not None:
+        end_profile_memory_in_venue_data(own_memory_ended, PROFILE_MEMORY_END_SIGNED_IN, now)
+    response = player_session_response(
         {"ok": True, "account": serialize_player_account(full_account)},
         client=client,
         session_token=session_token,
@@ -4725,6 +5235,9 @@ def login_player_account():
         ttl_seconds=ttl_seconds,
         now=now,
     )
+    if client == PLAYER_SESSION_CLIENT_WEB:
+        clear_profile_memory_cookies(response)
+    return response
 
 
 def read_current_player_account():
@@ -4775,6 +5288,7 @@ def update_current_player_account_profile():
         *NOTIFICATION_FIELDS,
         *NOTICE_SETTING_FIELDS.values(),
         "terminal_editing_allowed",
+        "terminal_operation_allowed",
         "visited_venues_public",
         "current_password",
     }
@@ -4807,7 +5321,7 @@ def update_current_player_account_profile():
         for field in (*NOTIFICATION_FIELDS, *NOTICE_SETTING_FIELDS.values()):
             if field in source:
                 requested[field] = read_boolean(source, field)
-        for field in ("terminal_editing_allowed", "visited_venues_public"):
+        for field in PROFILE_ACCOUNT_SETTING_FIELDS:
             if field in source:
                 requested[field] = read_boolean(source, field)
     except ValidationError as error:
@@ -4957,6 +5471,7 @@ def update_current_player_account_profile():
             "qq_number": account["qq_number"],
             "qq_visibility": account["qq_visibility"],
             "terminal_editing_allowed": bool(account["terminal_editing_allowed"]),
+            "terminal_operation_allowed": bool(account["terminal_operation_allowed"]),
             "visited_venues_public": bool(account["visited_venues_public"]),
             **requested,
         }
@@ -4992,6 +5507,7 @@ def update_current_player_account_profile():
                     notify_turn = ?, notify_check_in = ?,
                     notify_registration = ?, notify_venue = ?,
                     terminal_editing_allowed = ?, visited_venues_public = ?,
+                    terminal_operation_allowed = ?,
                     web_profile_revision = web_profile_revision + 1,
                     profile_revision = profile_revision + 1,
                     profile_updated_at = ?
@@ -5015,6 +5531,7 @@ def update_current_player_account_profile():
                     ),
                     int(update_values["terminal_editing_allowed"]),
                     int(update_values["visited_venues_public"]),
+                    int(update_values["terminal_operation_allowed"]),
                     updated_at,
                     account["profile_scope_id"],
                     account["profile_id"],
@@ -5268,19 +5785,16 @@ def update_current_player_account_password():
 
 
 def read_current_player_account_queue():
+    return read_player_queue(PLAYER_READER_ACCOUNT)
+
+
+def read_player_queue(reader: str):
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        current = current_player_account_session(connection)
-        if current is None:
+        refusal, profile_id = player_reader_profile(connection, reader)
+        if refusal is not None:
             connection.commit()
-            return jsonify(
-                {
-                    "ok": False,
-                    "code": "ACCOUNT_LOGIN_REQUIRED",
-                    "error": "请先登录玩家账户。",
-                }
-            ), 401
-        _, account = current
+            return refusal
         snapshot_row = connection.execute(
             """
             SELECT queue_id, revision, payload, device_id, received_at
@@ -5303,15 +5817,42 @@ def read_current_player_account_queue():
             connection,
             queue_storage_id,
             snapshot,
-            account["profile_id"],
+            profile_id,
         )
+        now = int(time.time())
+        # 玩家操作现场队列 (1.4.0, contract 五): for a signed-in account only; a profile a device
+        # keeps without an account is never shown the entries.
+        player_queue_actions = {"available": False}
+        if reader == PLAYER_READER_ACCOUNT:
+            account = current_player_account_session(connection)
+            if account is not None:
+                player_queue_actions = serialize_player_queue_action_state(
+                    player_queue_action_state(
+                        connection,
+                        snapshot_row=snapshot_row,
+                        snapshot=snapshot,
+                        profile_scope_id=account[1]["profile_scope_id"],
+                        profile_id=profile_id,
+                        nickname=account[1]["nickname"],
+                        now=now,
+                    )
+                )
+        offline_notice = terminal_offline_notice_applies(connection, snapshot, now)
         connection.commit()
 
-    now = int(time.time())
     return jsonify(
         {
             "ok": True,
-            "queue": serialize_account_queue_context(snapshot_row, snapshot, now),
+            "queue": {
+                **serialize_account_queue_context(snapshot_row, snapshot, now),
+                "player_queue_actions": player_queue_actions,
+                # For the player app's own notice of an offline terminal (contract 八).
+                "terminal_offline_since": terminal_offline_since(snapshot_row, now),
+                "terminal_offline_notice": offline_notice,
+                # This server's time of the answer, so that the app measures the 5 minutes
+                # against terminal_offline_since on one clock.
+                "server_time": int(now * 1000),
+            },
             "registrations": serialize_account_registrations(snapshot, contexts),
         }
     )
@@ -5482,8 +6023,10 @@ PLAYER_STATUS_LIMITER = SlidingWindowLimiter()
 
 
 def player_status_rate_limited() -> bool:
-    token = player_session_bearer_token() or request.cookies.get(
-        PLAYER_ACCOUNT_SESSION_COOKIE, ""
+    token = (
+        player_session_bearer_token()
+        or request.cookies.get(PLAYER_ACCOUNT_SESSION_COOKIE, "")
+        or request.cookies.get(PLAYER_PROFILE_MEMORY_COOKIE, "")
     )
     if not token:
         return False
@@ -5495,6 +6038,10 @@ def player_status_rate_limited() -> bool:
 
 
 def read_current_player_account_status():
+    return read_player_status(PLAYER_READER_ACCOUNT)
+
+
+def read_player_status(reader: str):
     """What the player app asks every few seconds while its player has a registration.
 
     "since" is the version the app last saw: the queue batch and the terminal's revision of
@@ -5527,17 +6074,10 @@ def read_current_player_account_status():
     now = int(time.time())
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        current = current_player_account_session(connection)
-        if current is None:
+        refusal, profile_id = player_reader_profile(connection, reader)
+        if refusal is not None:
             connection.commit()
-            return jsonify(
-                {
-                    "ok": False,
-                    "code": "ACCOUNT_LOGIN_REQUIRED",
-                    "error": "请先登录玩家账户。",
-                }
-            ), 401
-        _, account = current
+            return refusal
         latest_cursor_row = connection.execute(
             "SELECT COALESCE(MAX(id), 0) AS latest FROM queue_event"
         ).fetchone()
@@ -5560,7 +6100,7 @@ def read_current_player_account_status():
                 ORDER BY event.id ASC
                 LIMIT ?
                 """,
-                (account["profile_id"], after, MAX_LOG_PAGE_SIZE),
+                (profile_id, after, MAX_LOG_PAGE_SIZE),
             ).fetchall()
             seen: set[str] = set()
             for row in rows:
@@ -5576,7 +6116,8 @@ def read_current_player_account_status():
                         "machine_stable_id": row["machine_stable_id"],
                         "machine_name": compact_middle_dots(row["machine_name"]),
                         "type": row["event_type"],
-                        "title": compact_middle_dots(row["title"]),
+                        # A reminder, worded as the Bot's private messages (bot_event_title).
+                        "title": bot_event_title(row),
                         "detail": compact_middle_dots(row["detail"]),
                         "operation_source": row["operation_source"],
                         "notification_categories": stored_event_notification_categories(row),
@@ -5587,7 +6128,7 @@ def read_current_player_account_status():
                 # More are waiting: the app asks again from the last one it got.
                 latest_cursor = rows[-1]["id"]
         notices = (
-            read_player_notices(connection, account["profile_id"], after, latest_cursor)
+            read_player_notices(connection, profile_id, after, latest_cursor)
             if after is not None and after < latest_cursor
             else []
         )
@@ -5635,7 +6176,7 @@ def read_current_player_account_status():
         snapshot = json.loads(full_row["payload"])
         queue_storage_id, _ = snapshot_storage_context(full_row, snapshot)
         contexts = find_profile_registration_contexts(
-            connection, queue_storage_id, snapshot, account["profile_id"]
+            connection, queue_storage_id, snapshot, profile_id
         )
         connection.commit()
     return jsonify(
@@ -5772,6 +6313,7 @@ MAX_PUSH_ENDPOINT_CHARACTERS = 1024
 MAX_PUSH_KEY_CHARACTERS = 200
 MAX_PUSH_DEVICE_CHARACTERS = 60
 MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT = 10
+MAX_PUSH_SUBSCRIPTIONS_PER_MEMORY = 2
 # A subscription whose messages fail this many times in a row is dropped.
 MAX_PUSH_FAILURES = 5
 # A notice that happened longer ago than this when the terminal uploaded it is not pushed: a
@@ -6005,15 +6547,15 @@ def read_push_public_key():
     return jsonify({"ok": True, "public_key": configuration[0].application_server_key})
 
 
-def save_push_subscription():
-    """POST /api/player-account/push/subscriptions: this browser is to be notified."""
+def read_push_subscription_body():
+    """(None, (endpoint, p256dh, auth, user agent)) of a subscription to save, or (the refusal, None)."""
     source = request.get_json(silent=True)
     if not isinstance(source, dict):
-        return jsonify({"ok": False, "error": "请求内容必须是 JSON 对象。"}), 400
+        return (jsonify({"ok": False, "error": "请求内容必须是 JSON 对象。"}), 400), None
     if set(source) - PUSH_SUBSCRIPTION_FIELDS:
-        return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
+        return (jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400), None
     if push_configuration() is None:
-        return push_not_configured_response()
+        return push_not_configured_response(), None
     try:
         endpoint = read_push_endpoint(source.get("endpoint"))
         p256dh, auth = read_push_keys(source.get("keys"))
@@ -6023,7 +6565,7 @@ def save_push_subscription():
         if expiration is not None and type(expiration) not in (int, float):
             raise push_subscription_error("expirationTime 必须是数字或 null。", "expirationTime")
     except ValidationError as error:
-        return jsonify(validation_error_payload(error)), 400
+        return (jsonify(validation_error_payload(error)), 400), None
     user_agent = device or (
         "".join(
             character
@@ -6032,6 +6574,15 @@ def save_push_subscription():
         )[:MAX_PUSH_DEVICE_CHARACTERS].strip()
         or None
     )
+    return None, (endpoint, p256dh, auth, user_agent)
+
+
+def save_push_subscription():
+    """POST /api/player-account/push/subscriptions: this browser is to be notified."""
+    error, parsed = read_push_subscription_body()
+    if error is not None:
+        return error
+    endpoint, p256dh, auth, user_agent = parsed
     now = int(time.time())
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -6058,6 +6609,7 @@ def save_push_subscription():
                     THEN last_success_at ELSE NULL END,
                 account_id = excluded.account_id,
                 session_id = excluded.session_id,
+                memory_id = NULL,
                 p256dh = excluded.p256dh,
                 auth = excluded.auth,
                 user_agent = excluded.user_agent,
@@ -6166,6 +6718,725 @@ def delete_push_subscriptions_of_ended_sessions(
     )
 
 
+# ---------------------------------------------------------------- 在此设备上记住玩家资料 (1.4.0)
+# A player whose profile has no player account can keep the profile on a device: the device then
+# shows the profile's own registrations and receives its queue notifications, and nothing more
+# (docs/plans/remembered-profile-2026-12.md). The credential lives in its own table and, on the
+# website, in its own cookie, so that no account endpoint ever accepts it: changing the profile,
+# its registrations or anything of an account still needs the account.
+
+
+def profile_memory_ttl_seconds() -> int:
+    return max(300, current_app.config["PLAYER_PROFILE_MEMORY_TTL_SECONDS"])
+
+
+def profile_memory_qq_hash(qq_number: str) -> str:
+    return player_auth_subject(PLAYER_PROFILE_MEMORY_QQ_SUBJECT, qq_number)
+
+
+def request_client_address() -> str:
+    return (request.headers.get("X-Real-IP") or request.remote_addr or "")[:64]
+
+
+def profile_memory_credential() -> tuple[str, str] | None:
+    """The memory token a request carries: the app's in the Authorization header, the website's
+    in its own cookie."""
+    bearer = player_session_bearer_token()
+    if bearer is not None:
+        return bearer, PLAYER_SESSION_CLIENT_MOBILE
+    token = request.cookies.get(PLAYER_PROFILE_MEMORY_COOKIE, "")
+    return (token, PLAYER_SESSION_CLIENT_WEB) if token else None
+
+
+def end_profile_memories(
+    connection: sqlite3.Connection,
+    condition: str,
+    parameters: tuple[Any, ...],
+    *,
+    reason: str,
+    now: int,
+    push_to: tuple[str, str] | None = None,
+) -> int:
+    """Ends the memories in use that match, with the reason their devices are told, and stops
+    their notifications; with `push_to` (account_id, session_id), the device signed in instead
+    and its browser keeps being notified, now for the account. Answers how many ended."""
+    memory_ids = [
+        row["memory_id"]
+        for row in connection.execute(
+            f"SELECT memory_id FROM player_profile_memory WHERE ended_at IS NULL AND {condition}",
+            parameters,
+        ).fetchall()
+    ]
+    if not memory_ids:
+        return 0
+    marks = ",".join("?" for _ in memory_ids)
+    connection.execute(
+        f"UPDATE player_profile_memory SET ended_at = ?, end_reason = ? WHERE memory_id IN ({marks})",
+        (now, reason, *memory_ids),
+    )
+    if push_to is not None:
+        connection.execute(
+            f"""
+            UPDATE player_push_subscription SET account_id = ?, session_id = ?, memory_id = NULL
+            WHERE memory_id IN ({marks})
+            """,
+            (*push_to, *memory_ids),
+        )
+    connection.execute(
+        f"DELETE FROM player_push_subscription WHERE memory_id IN ({marks})",
+        memory_ids,
+    )
+    return len(memory_ids)
+
+
+def end_profile_memory_in_venue_data(memory_id: str, reason: str, now: int) -> None:
+    """During a test, a memory this request ended ends in the venue's own data too, as signing
+    out does: the device no longer has it once the test is over."""
+    if request_test_session() is None:
+        return
+    with open_official_database() as connection:
+        end_profile_memories(connection, "memory_id = ?", (memory_id,), reason=reason, now=now)
+        connection.commit()
+
+
+def session_id_of_token(connection: sqlite3.Connection, session_token: str) -> str | None:
+    row = connection.execute(
+        "SELECT session_id FROM player_web_session WHERE token_hash = ?",
+        (player_account_token_hash(session_token),),
+    ).fetchone()
+    return row["session_id"] if row is not None else None
+
+
+def end_memories_of_profile(
+    connection: sqlite3.Connection,
+    *,
+    profile_scope_id: str,
+    profile_id: str,
+    reason: str,
+    now: int,
+) -> int:
+    return end_profile_memories(
+        connection,
+        "profile_scope_id = ? AND profile_id = ?",
+        (profile_scope_id, profile_id),
+        reason=reason,
+        now=now,
+    )
+
+
+def profile_has_player_account(
+    connection: sqlite3.Connection, profile_scope_id: str, profile_id: str
+) -> bool:
+    """As the sign-in lookup answers ACCOUNT: the profile is bound and its account exists."""
+    return (
+        connection.execute(
+            """
+            SELECT 1 FROM player_account AS account
+            JOIN player_profile AS profile
+              ON profile.device_id = account.profile_scope_id
+             AND profile.profile_id = account.profile_id
+             AND profile.web_account_bound = 1
+            WHERE account.profile_scope_id = ? AND account.profile_id = ?
+            """,
+            (profile_scope_id, profile_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def current_profile_memory(
+    connection: sqlite3.Connection,
+) -> tuple[sqlite3.Row | None, sqlite3.Row | None, str | None]:
+    """The memory this request carries: (memory, profile, None) while it is in use,
+    (memory, None, reason) once it has ended, (None, None, None) without one.
+
+    Every use checks the profile again: still in the terminal's library, still with the QQ it
+    was remembered by, still without a player account. Otherwise the memory ends here, with the
+    reason its device is told. The caller commits, so that such an end is kept.
+    """
+    credential = profile_memory_credential()
+    if credential is None:
+        return None, None, None
+    token, client = credential
+    if not token or len(token) > 256:
+        return None, None, None
+    memory = connection.execute(
+        "SELECT * FROM player_profile_memory WHERE token_hash = ? AND client = ?",
+        (player_account_token_hash(token), client),
+    ).fetchone()
+    if memory is None:
+        return None, None, None
+    if memory["ended_at"] is not None:
+        return memory, None, memory["end_reason"]
+    now = int(time.time())
+    reason = None
+    profile = None
+    if memory["expires_at"] <= now:
+        reason = PROFILE_MEMORY_END_EXPIRED
+    else:
+        profile = connection.execute(
+            """
+            SELECT profile.* FROM player_profile AS profile
+            JOIN current_player_profile AS current_profile
+              ON current_profile.profile_scope_id = profile.device_id
+             AND current_profile.profile_id = profile.profile_id
+            WHERE profile.device_id = ? AND profile.profile_id = ?
+            """,
+            (memory["profile_scope_id"], memory["profile_id"]),
+        ).fetchone()
+        if profile is None:
+            reason = PROFILE_MEMORY_END_GONE
+        elif profile_has_player_account(
+            connection, memory["profile_scope_id"], memory["profile_id"]
+        ):
+            reason = PROFILE_MEMORY_END_BOUND
+        elif not profile["qq_number"] or not hmac.compare_digest(
+            profile_memory_qq_hash(profile["qq_number"]), memory["qq_hash"]
+        ):
+            reason = PROFILE_MEMORY_END_QQ_CHANGED
+    if reason is not None:
+        if reason != PROFILE_MEMORY_END_EXPIRED and request_test_session() is not None:
+            return memory, None, PROFILE_MEMORY_UNAVAILABLE_IN_TEST
+        end_profile_memories(
+            connection, "memory_id = ?", (memory["memory_id"],), reason=reason, now=now
+        )
+        return memory, None, reason
+    if memory["last_seen_at"] <= now - 300:
+        # Kept while it is used, like the app's sign-in; the website's cookies are sent again
+        # with the answer (renew_profile_memory_cookies), so that they last as long.
+        connection.execute(
+            """
+            UPDATE player_profile_memory SET last_seen_at = ?, expires_at = ?
+            WHERE memory_id = ?
+            """,
+            (now, now + profile_memory_ttl_seconds(), memory["memory_id"]),
+        )
+        if client == PLAYER_SESSION_CLIENT_WEB:
+            g.profile_memory_renewed = profile_memory_ttl_seconds()
+    return memory, profile, None
+
+
+def renew_profile_memory_cookies(response):
+    """After a request that moved the website's memory on: its cookies again, as long as it now
+    lasts, unless the answer sets or clears them itself or failed (and kept nothing)."""
+    max_age = g.pop("profile_memory_renewed", None)
+    if max_age is None or response.status_code >= 400:
+        return response
+    names = (f"{PLAYER_PROFILE_MEMORY_COOKIE}=", f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf=")
+    if any(cookie.startswith(names) for cookie in response.headers.getlist("Set-Cookie")):
+        return response
+    token = request.cookies.get(PLAYER_PROFILE_MEMORY_COOKIE)
+    csrf_token = request.cookies.get(f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf")
+    if token and csrf_token:
+        set_profile_memory_cookies(response, token=token, csrf_token=csrf_token, max_age=max_age)
+    return response
+
+
+PROFILE_MEMORY_END_DETAILS = {
+    PROFILE_MEMORY_END_BOUND: "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。",
+    PROFILE_MEMORY_END_QQ_CHANGED: "此设备记住的玩家资料已不可用，请重新输入 QQ 号。",
+    PROFILE_MEMORY_END_GONE: "此设备记住的玩家资料已不可用，请重新输入 QQ 号。",
+}
+
+
+def profile_memory_required_response(reason: str | None):
+    """The answer when a request has no memory in use; `reason` says why it ended, if it did."""
+    if reason == PROFILE_MEMORY_UNAVAILABLE_IN_TEST:
+        # The device keeps it: after the test it is read as before.
+        return jsonify(
+            {
+                "ok": False,
+                "code": "PROFILE_MEMORY_UNAVAILABLE",
+                "error": "测试期间暂时无法读取此设备记住的玩家资料。",
+            }
+        ), 401
+    if reason is None:
+        payload = {
+            "ok": False,
+            "code": "PROFILE_MEMORY_REQUIRED",
+            "error": "此设备尚未记住玩家资料。",
+        }
+    else:
+        payload = {
+            "ok": False,
+            "code": "PROFILE_MEMORY_ENDED",
+            "reason": reason,
+            "error": PROFILE_MEMORY_END_DETAILS.get(reason, "此设备记住的玩家资料已取消。"),
+        }
+    response = make_response(jsonify(payload), 401)
+    if player_session_bearer_token() is None:
+        clear_profile_memory_cookies(response)
+    return response
+
+
+def set_profile_memory_cookies(response, *, token: str, csrf_token: str, max_age: int) -> None:
+    options = player_account_cookie_options()
+    response.set_cookie(
+        PLAYER_PROFILE_MEMORY_COOKIE, token, max_age=max_age, httponly=True, **options
+    )
+    response.set_cookie(
+        f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf",
+        csrf_token,
+        max_age=max_age,
+        httponly=False,
+        **options,
+    )
+
+
+def clear_profile_memory_cookies(response) -> None:
+    options = player_account_cookie_options()
+    response.delete_cookie(PLAYER_PROFILE_MEMORY_COOKIE, httponly=True, **options)
+    response.delete_cookie(f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf", httponly=False, **options)
+
+
+def require_profile_memory_csrf(memory: sqlite3.Row):
+    """As require_player_account_csrf, with the memory's own cookie."""
+    if memory["client"] == PLAYER_SESSION_CLIENT_MOBILE and player_session_bearer_token():
+        return None
+    header_token = request.headers.get("X-CSRF-Token", "")
+    cookie_token = request.cookies.get(f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf", "")
+    if (
+        not header_token
+        or not cookie_token
+        or not hmac.compare_digest(header_token, cookie_token)
+        or not hmac.compare_digest(player_account_token_hash(header_token), memory["csrf_hash"])
+    ):
+        return jsonify(
+            {
+                "ok": False,
+                "code": "CSRF_TOKEN_INVALID",
+                "error": "页面验证信息已经失效，请刷新页面后重试。",
+            }
+        ), 403
+    return None
+
+
+def serialize_profile_memory(
+    connection: sqlite3.Connection, memory: sqlite3.Row, profile: sqlite3.Row
+) -> dict[str, Any]:
+    """What the device shows of the profile it keeps: the card and the venue, nothing to edit."""
+    venue = connection.execute(
+        "SELECT venue_id, venue_code, display_name FROM venue WHERE profile_scope_id = ?",
+        (memory["profile_scope_id"],),
+    ).fetchone()
+    return {
+        "profile": {
+            "profile_id": profile["profile_id"],
+            "public_player_id": profile["public_player_id"],
+            "avatar_url": player_avatar_url(profile["avatar_reference"]),
+            "nickname": profile["nickname"],
+            "qq_number": profile["qq_number"],
+            "gender": profile["gender"],
+            # Shown, not changed: the notices this device receives follow them.
+            **notice_settings_payload(profile),
+        },
+        "venue": (
+            {"id": venue["venue_id"], "code": venue["venue_code"], "name": venue["display_name"]}
+            if venue is not None
+            else None
+        ),
+        "memory_expires_at": memory["expires_at"],
+    }
+
+
+def remember_player_profile():
+    """POST /api/player-profile-memory: this device keeps the profile of a QQ without an account.
+
+    The QQ alone is enough, as for the online join, which already shows the nickname and the
+    registration of a QQ. Limited per QQ and per address; a profile is kept on at most
+    PLAYER_PROFILE_MEMORY_DEVICE_LIMIT devices, the one unused longest giving way.
+    """
+    source = request.get_json(silent=True)
+    if not isinstance(source, dict) or "qq" not in source or set(source) - {"qq", "client"}:
+        return jsonify({"ok": False, "error": "请求内容必须包含 QQ 号。"}), 400
+    qq_number = source.get("qq")
+    if not isinstance(qq_number, str) or QQ_NUMBER_PATTERN.fullmatch(qq_number.strip()) is None:
+        return jsonify(
+            {"ok": False, "code": "QQ_INVALID", "error": "QQ 号必须是 5 至 12 位数字。"}
+        ), 400
+    qq_number = qq_number.strip()
+    try:
+        client = read_player_session_client(source)
+    except ValidationError as error:
+        return jsonify(validation_error_payload(error)), 400
+    now = int(time.time())
+    limits = (
+        (
+            PLAYER_PROFILE_MEMORY_QQ_ACTION,
+            player_auth_subject(PLAYER_PROFILE_MEMORY_QQ_ACTION, qq_number),
+            current_app.config["PLAYER_AUTH_LOOKUP_LIMIT_REQUESTS"],
+        ),
+        (
+            PLAYER_PROFILE_MEMORY_IP_ACTION,
+            player_auth_subject(PLAYER_PROFILE_MEMORY_IP_ACTION, request_client_address()),
+            current_app.config["PLAYER_PROFILE_MEMORY_IP_LIMIT_REQUESTS"],
+        ),
+    )
+    token = secrets.token_urlsafe(PLAYER_ACCOUNT_SESSION_TOKEN_BYTES)
+    csrf_token = secrets.token_urlsafe(PLAYER_ACCOUNT_SESSION_TOKEN_BYTES)
+    ttl_seconds = profile_memory_ttl_seconds()
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for action, subject_hash, _ in limits:
+            limit_error = player_auth_limit_error(
+                connection, action=action, subject_hash=subject_hash, now=now
+            )
+            if limit_error is not None:
+                connection.commit()
+                return limit_error
+        for action, subject_hash, limit in limits:
+            record_player_auth_attempt(
+                connection, action=action, subject_hash=subject_hash, now=now, limit=limit
+            )
+        # A device keeps a profile or is signed in, never both (plan 第四章).
+        if current_player_account_session(connection) is not None:
+            connection.commit()
+            return jsonify(
+                {"ok": False, "code": "ACCOUNT_SIGNED_IN", "error": "此设备已登录玩家账户。"}
+            ), 409
+        # Rows ended or lapsed long ago are no longer told to anyone.
+        connection.execute(
+            """
+            DELETE FROM player_profile_memory
+            WHERE COALESCE(ended_at, expires_at) < ?
+            """,
+            (now - PROFILE_MEMORY_ROW_RETENTION_SECONDS,),
+        )
+        profiles = connection.execute(
+            """
+            SELECT profile.* FROM player_profile AS profile
+            JOIN current_player_profile AS current_profile
+              ON current_profile.profile_scope_id = profile.device_id
+             AND current_profile.profile_id = profile.profile_id
+            WHERE profile.qq_number = ?
+            ORDER BY profile.profile_updated_at DESC, profile.profile_id
+            """,
+            (qq_number,),
+        ).fetchall()
+        if any(
+            profile_has_player_account(connection, row["device_id"], row["profile_id"])
+            for row in profiles
+        ):
+            connection.commit()
+            return jsonify(
+                {
+                    "ok": False,
+                    "code": "ACCOUNT_EXISTS",
+                    "error": "这个 QQ 已绑定玩家账户，请使用 QQ 和密码登录。",
+                }
+            ), 409
+        if not profiles:
+            connection.commit()
+            return jsonify(
+                {
+                    "ok": False,
+                    "code": "PROFILE_NOT_FOUND",
+                    "error": "这个 QQ 尚未绑定玩家资料。",
+                }
+            ), 404
+        profile = profiles[0]
+        # One profile per device: what this device kept before gives way.
+        earlier, _, _ = current_profile_memory(connection)
+        if earlier is not None:
+            end_profile_memories(
+                connection,
+                "memory_id = ?",
+                (earlier["memory_id"],),
+                reason=PROFILE_MEMORY_END_FORGOTTEN,
+                now=now,
+            )
+        in_use = connection.execute(
+            """
+            SELECT memory_id FROM player_profile_memory
+            WHERE profile_scope_id = ? AND profile_id = ? AND ended_at IS NULL AND expires_at > ?
+            ORDER BY last_seen_at ASC, created_at ASC
+            """,
+            (profile["device_id"], profile["profile_id"], now),
+        ).fetchall()
+        device_limit = max(1, current_app.config["PLAYER_PROFILE_MEMORY_DEVICE_LIMIT"])
+        for row in in_use[: max(0, len(in_use) - device_limit + 1)]:
+            end_profile_memories(
+                connection,
+                "memory_id = ?",
+                (row["memory_id"],),
+                reason=PROFILE_MEMORY_END_REPLACED,
+                now=now,
+            )
+        memory_id = str(uuid4())
+        connection.execute(
+            """
+            INSERT INTO player_profile_memory
+                (memory_id, profile_scope_id, profile_id, qq_hash, client, token_hash,
+                 csrf_hash, created_at, last_seen_at, expires_at, ended_at, end_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+            """,
+            (
+                memory_id,
+                profile["device_id"],
+                profile["profile_id"],
+                profile_memory_qq_hash(qq_number),
+                client,
+                player_account_token_hash(token),
+                player_account_token_hash(csrf_token),
+                now,
+                now,
+                now + ttl_seconds,
+            ),
+        )
+        memory = connection.execute(
+            "SELECT * FROM player_profile_memory WHERE memory_id = ?", (memory_id,)
+        ).fetchone()
+        payload = {"ok": True, **serialize_profile_memory(connection, memory, profile)}
+        connection.commit()
+    if earlier is not None:
+        end_profile_memory_in_venue_data(earlier["memory_id"], PROFILE_MEMORY_END_FORGOTTEN, now)
+    if client == PLAYER_SESSION_CLIENT_MOBILE:
+        return jsonify({**payload, "memory_token": token}), 201
+    response = make_response(jsonify({**payload, "csrf_token": csrf_token}), 201)
+    set_profile_memory_cookies(response, token=token, csrf_token=csrf_token, max_age=ttl_seconds)
+    return response
+
+
+def read_profile_memory():
+    """GET /api/player-profile-memory: the profile this device keeps, or why it no longer does."""
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        memory, profile, reason = current_profile_memory(connection)
+        if profile is None:
+            connection.commit()
+            return profile_memory_required_response(reason)
+        payload = serialize_profile_memory(connection, memory, profile)
+        connection.commit()
+    csrf_token = (
+        None
+        if memory["client"] == PLAYER_SESSION_CLIENT_MOBILE
+        else request.cookies.get(f"{PLAYER_PROFILE_MEMORY_COOKIE}_csrf", "")
+    )
+    return jsonify({"ok": True, **payload, "csrf_token": csrf_token})
+
+
+def forget_profile_memory():
+    """DELETE /api/player-profile-memory: 取消记住 on this device. Its profile is not touched."""
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        memory, _, reason = current_profile_memory(connection)
+        # One that ended just now (or before) is ended already, and that end is kept: there is
+        # nothing left to forge.
+        if memory is not None and reason is None:
+            csrf_error = require_profile_memory_csrf(memory)
+            if csrf_error is not None:
+                connection.rollback()
+                return csrf_error
+            end_profile_memories(
+                connection,
+                "memory_id = ?",
+                (memory["memory_id"],),
+                reason=PROFILE_MEMORY_END_FORGOTTEN,
+                now=int(time.time()),
+            )
+        connection.commit()
+    if memory is not None:
+        # Like signing out, 取消记住 is not undone by the end of a test.
+        end_profile_memory_in_venue_data(
+            memory["memory_id"], PROFILE_MEMORY_END_FORGOTTEN, int(time.time())
+        )
+    response = make_response("", 204)
+    if player_session_bearer_token() is None:
+        clear_profile_memory_cookies(response)
+    return response
+
+
+def read_profile_memory_queue():
+    """GET /api/player-profile-memory/queue: as /api/player-account/queue, for the kept profile."""
+    return read_player_queue(PLAYER_READER_MEMORY)
+
+
+def read_profile_memory_status():
+    """GET /api/player-profile-memory/status: as /api/player-account/status, for the kept profile."""
+    return read_player_status(PLAYER_READER_MEMORY)
+
+
+def player_reader_profile(connection: sqlite3.Connection, reader: str):
+    """(None, profile id) of the profile a read-only page shows, or (the refusal, None).
+
+    `reader` says whose: the signed-in account's or the one this device keeps. The caller
+    commits either way: a memory found ended is ended for good.
+    """
+    if reader == PLAYER_READER_MEMORY:
+        _, profile, reason = current_profile_memory(connection)
+        if profile is None:
+            return profile_memory_required_response(reason), None
+        return None, profile["profile_id"]
+    current = current_player_account_session(connection)
+    if current is None:
+        return (
+            jsonify(
+                {
+                    "ok": False,
+                    "code": "ACCOUNT_LOGIN_REQUIRED",
+                    "error": "请先登录玩家账户。",
+                }
+            ),
+            401,
+        ), None
+    return None, current[1]["profile_id"]
+
+
+def save_profile_memory_push_subscription():
+    """POST /api/player-profile-memory/push/subscriptions: as for an account, for the kept profile.
+
+    The browser's subscription belongs to the memory and ends with it.
+    """
+    error, parsed = read_push_subscription_body()
+    if error is not None:
+        return error
+    endpoint, p256dh, auth, user_agent = parsed
+    now = int(time.time())
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        memory, profile, reason = current_profile_memory(connection)
+        if profile is None:
+            connection.commit()
+            return profile_memory_required_response(reason)
+        csrf_error = require_profile_memory_csrf(memory)
+        if csrf_error is not None:
+            connection.rollback()
+            return csrf_error
+        connection.execute(
+            """
+            INSERT INTO player_push_subscription
+                (account_id, session_id, memory_id, endpoint, p256dh, auth, user_agent,
+                 created_at, updated_at, last_success_at, failure_count)
+            VALUES ('', NULL, ?, ?, ?, ?, ?, ?, ?, NULL, 0)
+            ON CONFLICT(endpoint) DO UPDATE SET
+                created_at = CASE WHEN memory_id IS excluded.memory_id
+                    THEN created_at ELSE excluded.created_at END,
+                last_success_at = CASE WHEN memory_id IS excluded.memory_id
+                    THEN last_success_at ELSE NULL END,
+                account_id = '',
+                session_id = NULL,
+                memory_id = excluded.memory_id,
+                p256dh = excluded.p256dh,
+                auth = excluded.auth,
+                user_agent = excluded.user_agent,
+                updated_at = excluded.updated_at,
+                failure_count = 0
+            """,
+            (memory["memory_id"], endpoint, p256dh, auth, user_agent, now, now),
+        )
+        # One device, one browser: only the newest subscriptions are kept, so that nobody who
+        # knows a QQ can make every notice of that profile go to many addresses.
+        connection.execute(
+            """
+            DELETE FROM player_push_subscription
+            WHERE memory_id = ? AND id NOT IN (
+                SELECT id FROM player_push_subscription
+                WHERE memory_id = ?
+                ORDER BY updated_at DESC, id DESC
+                LIMIT ?
+            )
+            """,
+            (memory["memory_id"], memory["memory_id"], MAX_PUSH_SUBSCRIPTIONS_PER_MEMORY),
+        )
+        connection.commit()
+    return jsonify({"ok": True}), 201
+
+
+def delete_profile_memory_push_subscription():
+    """DELETE /api/player-profile-memory/push/subscriptions: this browser is no longer notified."""
+    source = request.get_json(silent=True)
+    if not isinstance(source, dict):
+        return jsonify({"ok": False, "error": "请求内容必须是 JSON 对象。"}), 400
+    if set(source) - {"endpoint"}:
+        return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
+    try:
+        endpoint = read_push_endpoint_text(source.get("endpoint"))
+    except ValidationError as error:
+        return jsonify(validation_error_payload(error)), 400
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        memory, profile, reason = current_profile_memory(connection)
+        if profile is None:
+            connection.commit()
+            return profile_memory_required_response(reason)
+        csrf_error = require_profile_memory_csrf(memory)
+        if csrf_error is not None:
+            connection.rollback()
+            return csrf_error
+        connection.execute(
+            "DELETE FROM player_push_subscription WHERE endpoint = ? AND memory_id = ?",
+            (endpoint, memory["memory_id"]),
+        )
+        connection.commit()
+    if request_test_session() is not None:
+        # As for an account: switching the notifications off is not undone by the end of a test.
+        with open_official_database() as connection:
+            connection.execute(
+                "DELETE FROM player_push_subscription WHERE endpoint = ? AND memory_id = ?",
+                (endpoint, memory["memory_id"]),
+            )
+            connection.commit()
+    return "", 204
+
+
+def read_profile_memory_push_subscription_status():
+    """GET /api/player-profile-memory/push/subscriptions/status?endpoint=…"""
+    try:
+        endpoint = read_push_endpoint_text(request.args.get("endpoint"))
+    except ValidationError as error:
+        return jsonify(validation_error_payload(error)), 400
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        memory, profile, reason = current_profile_memory(connection)
+        if profile is None:
+            connection.commit()
+            return profile_memory_required_response(reason)
+        subscribed = connection.execute(
+            "SELECT 1 FROM player_push_subscription WHERE endpoint = ? AND memory_id = ?",
+            (endpoint, memory["memory_id"]),
+        ).fetchone()
+        connection.commit()
+    return jsonify({"ok": True, "subscribed": subscribed is not None})
+
+
+def forget_player_profile_everywhere(profile_id: str):
+    """POST /api/queue-management/profiles/<id>/forget-everywhere: 在所有设备上取消记住."""
+    try:
+        profile_id = str(UUID(profile_id))
+    except ValueError:
+        return jsonify({"ok": False, "error": "玩家资料编号无效。"}), 400
+    _, error = management_request_fields(set())
+    if error is not None:
+        return error
+    now = int(time.time())
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        scope = active_profile_scope_id(connection)
+        profile = connection.execute(
+            "SELECT profile_id FROM player_profile WHERE device_id = ? AND profile_id = ?",
+            (scope, profile_id),
+        ).fetchone()
+        if profile is None:
+            connection.rollback()
+            return jsonify({"ok": False, "error": "没有找到这份玩家资料。"}), 404
+        count = end_memories_of_profile(
+            connection,
+            profile_scope_id=scope,
+            profile_id=profile_id,
+            reason=PROFILE_MEMORY_END_MANAGEMENT,
+            now=now,
+        )
+        connection.commit()
+    return jsonify(
+        {
+            "ok": True,
+            "profile_id": profile_id,
+            "ended_count": count,
+            "detail": "已在所有设备上取消记住这份玩家资料。",
+        }
+    )
+
+
 def queue_notice_pushes(
     notices: list[dict[str, Any]], *, profile_scope_id: str, captured_at: int
 ) -> None:
@@ -6209,6 +7480,79 @@ def start_notice_pushes(
         sender=current_app.config["PUSH_SENDER"],
     )
     current_app.config["PUSH_DISPATCHER"](job.run)
+
+
+def profile_push_subscriptions(
+    connection: sqlite3.Connection,
+    profile_scope_id: str,
+    profile_id: str,
+    setting_field: str,
+    now: int,
+) -> list[sqlite3.Row]:
+    """The browsers a player's notice of one kind reaches ([setting_field], one of
+    NOTICE_SETTING_FIELDS), by the profile's settings as they stand: an account's subscriptions,
+    or those of the browsers that keep a profile without an account (1.4.0)."""
+    profile = connection.execute(
+        """
+        SELECT account.account_id, profile.*
+        FROM player_account AS account
+        JOIN player_profile AS profile
+          ON profile.device_id = account.profile_scope_id
+         AND profile.profile_id = account.profile_id
+         AND profile.web_account_bound = 1
+        WHERE account.profile_scope_id = ? AND account.profile_id = ?
+        """,
+        (profile_scope_id, profile_id),
+    ).fetchone()
+    if profile is None:
+        # A profile without an account reaches the browsers that keep it (1.4.0),
+        # by its own settings.
+        profile = connection.execute(
+            """
+            SELECT NULL AS account_id, profile.* FROM player_profile AS profile
+            WHERE profile.device_id = ? AND profile.profile_id = ?
+            """,
+            (profile_scope_id, profile_id),
+        ).fetchone()
+    if (
+        profile is None
+        or not profile["notification_enabled"]
+        or not notice_settings(profile)[setting_field]
+    ):
+        return []
+    if profile["account_id"] is not None:
+        return connection.execute(
+            """
+            SELECT id, endpoint, p256dh, auth FROM player_push_subscription
+            WHERE account_id = ? ORDER BY id
+            """,
+            (profile["account_id"],),
+        ).fetchall()
+    # Only memories still in use and kept by the profile's present QQ: one whose
+    # QQ changed ends at its next use, and is not told anything before.
+    present_qq = (
+        profile_memory_qq_hash(profile["qq_number"]) if profile["qq_number"] else None
+    )
+    return [
+        row
+        for row in connection.execute(
+            """
+            SELECT subscription.id, subscription.endpoint, subscription.p256dh,
+                   subscription.auth, memory.qq_hash
+            FROM player_push_subscription AS subscription
+            JOIN player_profile_memory AS memory
+              ON memory.memory_id = subscription.memory_id
+            JOIN current_player_profile AS current_profile
+              ON current_profile.profile_scope_id = memory.profile_scope_id
+             AND current_profile.profile_id = memory.profile_id
+            WHERE memory.profile_scope_id = ? AND memory.profile_id = ?
+              AND memory.ended_at IS NULL AND memory.expires_at > ?
+            ORDER BY subscription.id
+            """,
+            (profile_scope_id, profile_id, now),
+        ).fetchall()
+        if present_qq is not None and hmac.compare_digest(row["qq_hash"], present_qq)
+    ]
 
 
 class NoticePushJob:
@@ -6275,31 +7619,13 @@ class NoticePushJob:
                 ).rowcount
                 if not taken:
                     continue
-                profile = connection.execute(
-                    """
-                    SELECT account.account_id, profile.*
-                    FROM player_account AS account
-                    JOIN player_profile AS profile
-                      ON profile.device_id = account.profile_scope_id
-                     AND profile.profile_id = account.profile_id
-                     AND profile.web_account_bound = 1
-                    WHERE account.profile_scope_id = ? AND account.profile_id = ?
-                    """,
-                    (self.profile_scope_id, notice["profile_id"]),
-                ).fetchone()
-                if (
-                    profile is None
-                    or not profile["notification_enabled"]
-                    or not notice_settings(profile)[NOTICE_SETTING_FIELDS[notice["category"]]]
+                for subscription in profile_push_subscriptions(
+                    connection,
+                    self.profile_scope_id,
+                    notice["profile_id"],
+                    NOTICE_SETTING_FIELDS[notice["category"]],
+                    now,
                 ):
-                    continue
-                for subscription in connection.execute(
-                    """
-                    SELECT id, endpoint, p256dh, auth FROM player_push_subscription
-                    WHERE account_id = ? ORDER BY id
-                    """,
-                    (profile["account_id"],),
-                ).fetchall():
                     deliveries.append((subscription, notice))
             connection.commit()
         except BaseException:
@@ -6324,6 +7650,9 @@ class NoticePushJob:
             }
         )
 
+    def topic(self, notice: dict[str, Any]) -> str:
+        return webpush.topic_header(notice["registration_id"], notice["topic"])
+
     def deliver(self, subscription: sqlite3.Row, notice: dict[str, Any]) -> "webpush.PushResult":
         try:
             body = webpush.encrypt(
@@ -6340,7 +7669,7 @@ class NoticePushJob:
                 urgency="high" if urgent else "normal",
                 # A later message of the same registration and topic replaces one not yet
                 # delivered.
-                topic=webpush.topic_header(notice["registration_id"], notice["topic"]),
+                topic=self.topic(notice),
             )
             result = self.sender(subscription["endpoint"], body, headers, PUSH_TIMEOUT_SECONDS)
         except Exception as error:
@@ -6803,13 +8132,14 @@ def publish_snapshot():
                 else json.dumps(rollback_info, ensure_ascii=False, separators=(",", ":")),
             ),
         )
-        if request_test_session() is None:
-            record_terminal_status(
-                connection,
-                device_id=device_id,
-                report=terminal_status_report,
-                now=now,
-            )
+        # A test records its terminal in its own copy, for a management app that looks at the
+        # test (1.4.0); the venue's terminal status never hears of it.
+        record_terminal_status(
+            connection,
+            device_id=device_id,
+            report=terminal_status_report,
+            now=now,
+        )
         if current_instance_changed:
             if takeover_changes_queue_context(current_payload, normalized):
                 connection.execute(
@@ -6818,7 +8148,7 @@ def publish_snapshot():
                     SET status = 'REJECTED', completed_at = ?, result_detail = ?,
                         result_source = ?
                     WHERE status = 'PENDING' AND device_id = ?
-                      AND command_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      AND command_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         now,
@@ -6827,6 +8157,7 @@ def publish_snapshot():
                         device_id,
                         QUEUE_OPERATION_COMMAND,
                         MANAGEMENT_QUEUE_ACTION_COMMAND,
+                        PLAYER_QUEUE_ACTION_COMMAND,
                         MOBILE_REGISTRATION_COMMAND,
                         TERMINAL_POLICY_COMMAND,
                         REGISTRATION_AVAILABILITY_COMMAND,
@@ -6858,7 +8189,8 @@ def publish_snapshot():
             row["registration_id"]: row
             for row in connection.execute(
                 """
-                SELECT registration_id, player_id, qq_number
+                SELECT registration_id, player_id, qq_number,
+                       on_site_confirmed_at, on_site_confirmation_voided_at
                 FROM queue_private_contact
                 WHERE queue_id = ?
                 """,
@@ -6873,6 +8205,16 @@ def publish_snapshot():
                 "registration_id": contact["registration_id"],
                 "player_id": contact["profile_id"],
                 "qq_number": contact["qq_number"],
+                "on_site_confirmed_at": (
+                    None
+                    if contact["on_site_confirmed_at"] is None
+                    else contact["on_site_confirmed_at"] // 1000
+                ),
+                "on_site_confirmation_voided_at": (
+                    None
+                    if contact["on_site_confirmation_voided_at"] is None
+                    else contact["on_site_confirmation_voided_at"] // 1000
+                ),
             }
             for contact in private_contacts
             if contact["profile_id"] not in deleted_profile_ids
@@ -6912,12 +8254,15 @@ def publish_snapshot():
         connection.executemany(
             """
             INSERT INTO queue_private_contact
-                (queue_id, registration_id, player_id, qq_number, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+                (queue_id, registration_id, player_id, qq_number, updated_at,
+                 on_site_confirmed_at, on_site_confirmation_voided_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(queue_id, registration_id) DO UPDATE SET
                 player_id = excluded.player_id,
                 qq_number = excluded.qq_number,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                on_site_confirmed_at = excluded.on_site_confirmed_at,
+                on_site_confirmation_voided_at = excluded.on_site_confirmation_voided_at
             """,
             [
                 (
@@ -6926,6 +8271,8 @@ def publish_snapshot():
                     contact["player_id"],
                     contact["qq_number"],
                     now,
+                    contact["on_site_confirmed_at"],
+                    contact["on_site_confirmation_voided_at"],
                 )
                 for contact in contacts_to_store.values()
             ],
@@ -7022,14 +8369,16 @@ def publish_snapshot():
                 if event["type"] == "QUEUE_RESET" and previous_queue_contacts
                 else event["registration_ids"]
             )
+            visuals = stored_event_visuals(event)
             inserted_event = connection.execute(
                 """
                 INSERT OR IGNORE INTO queue_event
                     (queue_id, event_id, occurred_at, machine_id,
                      machine_stable_id, machine_name, event_type,
                      title, detail, operation_source, notification_categories,
-                     registration_ids)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     registration_ids, operation, parent_event_id, subjects, layout,
+                     actor_profile_id, actor_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     queue_storage_id,
@@ -7044,9 +8393,43 @@ def publish_snapshot():
                     event["operation_source"],
                     json.dumps(event["notification_categories"], separators=(",", ":")),
                     json.dumps(event_registration_ids, separators=(",", ":")),
+                    *visuals,
+                    event["actor_profile_id"],
+                    event["actor_name"],
                 ),
             )
             is_new_event = inserted_event.rowcount == 1
+            if not is_new_event and (
+                event["actor_profile_id"] is not None or event["actor_name"] is not None
+            ):
+                connection.execute(
+                    """
+                    UPDATE queue_event
+                    SET actor_profile_id = COALESCE(actor_profile_id, ?),
+                        actor_name = COALESCE(actor_name, ?)
+                    WHERE queue_id = ? AND event_id = ?
+                    """,
+                    (
+                        event["actor_profile_id"],
+                        event["actor_name"],
+                        queue_storage_id,
+                        event["event_id"],
+                    ),
+                )
+            if not is_new_event and any(value is not None for value in visuals):
+                # Kept from the first upload that had them: the diagram comes once (the terminal
+                # sends it only until it is taken) and never changes afterwards.
+                connection.execute(
+                    """
+                    UPDATE queue_event
+                    SET operation = COALESCE(operation, ?),
+                        parent_event_id = COALESCE(parent_event_id, ?),
+                        subjects = COALESCE(subjects, ?),
+                        layout = COALESCE(layout, ?)
+                    WHERE queue_id = ? AND event_id = ?
+                    """,
+                    (*visuals, queue_storage_id, event["event_id"]),
+                )
             if not is_new_event and (
                 event["machine_stable_id"] is not None
                 or event["machine_name"] is not None
@@ -7174,7 +8557,7 @@ def publish_snapshot():
                     SET status = 'REJECTED', completed_at = ?, result_detail = ?,
                         result_source = ?
                     WHERE status = 'PENDING'
-                      AND command_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      AND command_type IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         now,
@@ -7182,6 +8565,7 @@ def publish_snapshot():
                         RESULT_SOURCE_SERVER_MIGRATION,
                         QUEUE_OPERATION_COMMAND,
                         MANAGEMENT_QUEUE_ACTION_COMMAND,
+                        PLAYER_QUEUE_ACTION_COMMAND,
                         MOBILE_REGISTRATION_COMMAND,
                         TERMINAL_POLICY_COMMAND,
                         REGISTRATION_AVAILABILITY_COMMAND,
@@ -7306,6 +8690,7 @@ def upsert_player_profiles(
                    notify_absence, notify_machine_status,
                    notify_turn, notify_check_in, notify_registration, notify_venue, setup_version,
                    web_account_bound, terminal_editing_allowed,
+                   terminal_operation_allowed,
                    visited_venues_public, web_profile_revision
             FROM player_profile
             WHERE device_id = ? AND profile_id = ?
@@ -7381,6 +8766,12 @@ def upsert_player_profiles(
                         "visited_venues_public",
                         "web_profile_revision",
                     )
+                ) or (
+                    # A terminal before 1.4.0 does not know 允许现场终端操作登记 and sends
+                    # nothing for it; only a terminal that holds an old value is corrected.
+                    profile.get("terminal_operation_allowed") is not None
+                    and profile["terminal_operation_allowed"]
+                    != bool(current["terminal_operation_allowed"])
                 )
                 profile = {
                     **profile,
@@ -7389,6 +8780,9 @@ def upsert_player_profiles(
                     "web_account_bound": True,
                     "terminal_editing_allowed": bool(
                         current["terminal_editing_allowed"]
+                    ),
+                    "terminal_operation_allowed": bool(
+                        current["terminal_operation_allowed"]
                     ),
                     "visited_venues_public": bool(current["visited_venues_public"]),
                     "web_profile_revision": current["web_profile_revision"],
@@ -7433,6 +8827,7 @@ def upsert_player_profiles(
                     "avatar_reference": None,
                     "web_account_bound": False,
                     "terminal_editing_allowed": True,
+                    "terminal_operation_allowed": True,
                     "visited_venues_public": True,
                     "web_profile_revision": 0,
                 }
@@ -7517,6 +8912,7 @@ def upsert_player_profiles(
             detached_from_another_server = bool(
                 profile["web_account_bound"]
                 or not profile["terminal_editing_allowed"]
+                or profile.get("terminal_operation_allowed") is False
                 or not profile["visited_venues_public"]
                 or profile["web_profile_revision"] > 0
             )
@@ -7525,6 +8921,7 @@ def upsert_player_profiles(
                 "avatar_reference": None,
                 "web_account_bound": False,
                 "terminal_editing_allowed": True,
+                "terminal_operation_allowed": True,
                 "visited_venues_public": True,
                 "web_profile_revision": 0,
             }
@@ -7591,6 +8988,13 @@ def upsert_player_profiles(
                     """,
                     (profile_scope_id, conflicting["profile_id"]),
                 )
+                connection.execute(
+                    """
+                    DELETE FROM player_queue_action_block
+                    WHERE profile_scope_id = ? AND profile_id = ?
+                    """,
+                    (profile_scope_id, conflicting["profile_id"]),
+                )
                 preserve_player_public_id_alias(
                     connection,
                     profile_scope_id=profile_scope_id,
@@ -7612,6 +9016,7 @@ def upsert_player_profiles(
                     SET qq_number = NULL,
                         web_account_bound = 0,
                         terminal_editing_allowed = 1,
+                        terminal_operation_allowed = 1,
                         visited_venues_public = 1,
                         web_profile_revision = 0,
                         profile_revision = profile_revision + 1
@@ -7632,11 +9037,11 @@ def upsert_player_profiles(
                  setup_version,
                  profile_revision, created_at, profile_updated_at,
                  public_player_id, avatar_reference, web_account_bound,
-                 terminal_editing_allowed,
+                 terminal_editing_allowed, terminal_operation_allowed,
                  visited_venues_public, web_profile_revision,
                  paired_machine_queueing_introduced, last_allows_passing,
                  passing_introduced, last_joined_machine, last_joined_at, received_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(device_id, profile_id) DO UPDATE SET
                 nickname = excluded.nickname,
                 gender = excluded.gender,
@@ -7671,6 +9076,7 @@ def upsert_player_profiles(
                 END,
                 web_account_bound = excluded.web_account_bound,
                 terminal_editing_allowed = excluded.terminal_editing_allowed,
+                terminal_operation_allowed = excluded.terminal_operation_allowed,
                 visited_venues_public = excluded.visited_venues_public,
                 web_profile_revision = excluded.web_profile_revision,
                 -- Once the player has been shown the explanation this stays set: the
@@ -7735,6 +9141,7 @@ def upsert_player_profiles(
                 profile["avatar_reference"],
                 int(profile["web_account_bound"]),
                 int(profile["terminal_editing_allowed"]),
+                int(profile["terminal_operation_allowed"]),
                 int(profile["visited_venues_public"]),
                 profile["web_profile_revision"],
                 int(profile["paired_machine_queueing_introduced"]),
@@ -8946,18 +10353,22 @@ def read_queue_logs(management: bool = False):
     registration_id = request.args.get("registration_id", "").strip().lower()
     if registration_id and not PUBLIC_ID_PATTERN.fullmatch(registration_id):
         return jsonify({"ok": False, "error": "registration_id 登记编号无效。"}), 400
-    allowed_sources = {
-        "MOBILE_DEVICE",
-        "MOBILE_APP",
-        "WEBSITE_REMOTE",
-        "QQ_BOT",
-        "ON_SITE_TERMINAL",
-        "MANAGEMENT_APP",
-        "MANAGEMENT_WEB",
-        "SYSTEM_AUTOMATIC",
-    }
-    if operation_source and operation_source not in allowed_sources:
+    if operation_source and operation_source not in OPERATION_SOURCES:
         return jsonify({"ok": False, "error": "source 来源筛选值无效。"}), 400
+    # 机台 and 类别 of the log filters (1.4.0, docs/plans/log-categories-titles-2026-12.md 一).
+    # machine is the machine's internal id (stable_id), as the plan says, so that a filter keeps
+    # its machine when the venue reorders or renames them; a letter is still taken.
+    machine_filter = request.args.get("machine", "").strip()
+    machine_stable_filter = None
+    if machine_filter.upper() in MACHINE_NAMES:
+        machine_filter = machine_filter.upper()
+    elif MACHINE_INTERNAL_ID_PATTERN.match(machine_filter.lower()):
+        machine_stable_filter, machine_filter = machine_filter.lower(), ""
+    elif machine_filter:
+        return jsonify({"ok": False, "error": "machine 机台筛选值无效。"}), 400
+    group_filter = request.args.get("group", "").strip().upper()
+    if group_filter and group_filter not in LOG_OPERATION_GROUP_NAMES:
+        return jsonify({"ok": False, "error": "group 类别筛选值无效。"}), 400
 
     try:
         limit = int(limit_text)
@@ -8999,13 +10410,7 @@ def read_queue_logs(management: bool = False):
             except ValueError:
                 return jsonify({"ok": False, "error": "queue_id 必须是 UUID。"}), 400
 
-        query = """
-            SELECT id, queue_id, event_id, occurred_at, machine_id, machine_stable_id,
-                   machine_name, event_type,
-                   title, detail, operation_source, notification_categories,
-                   registration_ids, visibility, kind
-            FROM queue_event
-        """
+        query = f"SELECT {QUEUE_LOG_COLUMNS} FROM queue_event"
         parameters: list[Any] = []
         if day_range is not None:
             # Test data of servers up to 1.1.2 (queue ids test:…) is not the venue's.
@@ -9022,11 +10427,49 @@ def read_queue_logs(management: bool = False):
         if not management:
             query += " AND visibility = 'PUBLIC'"
         if before is not None:
-            query += " AND id < ?"
-            parameters.append(before)
+            # Newest first by when each entry happened (ORDER BY below), not by when it arrived:
+            # the terminal's own records come with the upload after the queue's entries, and all
+            # of them at once on a server that kept none before. The cursor stays the last row's
+            # id; one no longer kept goes by arrival as before.
+            cursor_row = connection.execute(
+                "SELECT occurred_at FROM queue_event WHERE id = ?", (before,)
+            ).fetchone()
+            if cursor_row is None:
+                query += " AND id < ?"
+                parameters.append(before)
+            else:
+                query += " AND (occurred_at < ? OR (occurred_at = ? AND id < ?))"
+                parameters += [cursor_row["occurred_at"], cursor_row["occurred_at"], before]
         if operation_source:
-            query += " AND operation_source = ?"
-            parameters.append(operation_source)
+            sources = LOG_SOURCE_FILTERS.get(operation_source, (operation_source,))
+            query += f" AND operation_source IN ({', '.join('?' for _ in sources)})"
+            parameters += list(sources)
+        if machine_filter:
+            query += " AND machine_id = ?"
+            parameters.append(machine_filter)
+        elif machine_stable_filter:
+            # Entries from before the server kept stable ids have none: they go by the letter the
+            # machine has now.
+            letter = (
+                machine_ids_by_stable_id(json.loads(current["payload"])).get(machine_stable_filter)
+                if current is not None
+                else None
+            )
+            if letter:
+                query += (
+                    " AND (machine_stable_id = ?"
+                    " OR (machine_stable_id IS NULL AND machine_id = ?))"
+                )
+                parameters += [machine_stable_filter, letter]
+            else:
+                query += " AND machine_stable_id = ?"
+                parameters.append(machine_stable_filter)
+        if group_filter:
+            connection.create_function(
+                "log_entry_group", 4, log_entry_group, deterministic=True
+            )
+            query += " AND log_entry_group(operation, title, kind, machine_name) = ?"
+            parameters.append(group_filter)
         if registration_id:
             # As the terminal's own registration log (registrationLogLines): 上次队列已恢复 names
             # every registration but says nothing about any one of them, so a whole-queue restore
@@ -9037,38 +10480,13 @@ def read_queue_logs(management: bool = False):
                 " AND NOT (event_type = 'QUEUE_RESTORED' AND machine_id IS NULL)"
             )
             parameters.append(registration_id)
-        query += " ORDER BY id DESC LIMIT ?"
+        query += " ORDER BY occurred_at DESC, id DESC LIMIT ?"
         parameters.append(limit + 1)
         rows = connection.execute(query, parameters).fetchall()
 
     has_more = len(rows) > limit
     visible_rows = rows[:limit]
-    logs = [
-        {
-            "cursor": row["id"],
-            "event_id": row["event_id"],
-            "occurred_at": row["occurred_at"],
-            "machine_id": row["machine_id"],
-            "machine_stable_id": row["machine_stable_id"],
-            "machine_name": compact_middle_dots(row["machine_name"]),
-            "type": row["event_type"],
-            "title": compact_middle_dots(row["title"]),
-            "detail": compact_middle_dots(row["detail"]),
-            "operation_source": row["operation_source"],
-            "notification_categories": stored_event_notification_categories(row),
-            "registration_ids": json.loads(row["registration_ids"]),
-            **(
-                {
-                    "queue_id": row["queue_id"],
-                    "visibility": row["visibility"],
-                    "kind": row["kind"],
-                }
-                if management
-                else {}
-            ),
-        }
-        for row in visible_rows
-    ]
+    logs = [queue_log_entry(row, management) for row in visible_rows]
     return jsonify(
         {
             "queue_id": queue_id,
@@ -9078,6 +10496,58 @@ def read_queue_logs(management: bool = False):
             "capabilities": public_capabilities(),
         }
     )
+
+
+def read_queue_log(event_id: str, management: bool = False):
+    """
+    One log entry with the queue right after it (layout), for the entry a client opens
+    (log visualisation 二.5). An outcome entry has none of its own and shows its main entry's;
+    an entry of a terminal before 1.4.0 has none (layout null).
+    """
+    try:
+        event_id = str(UUID(event_id))
+    except ValueError:
+        return jsonify({"ok": False, "error": "日志编号无效。"}), 400
+    queue_id = request.args.get("queue_id", "").strip()
+    with open_database() as connection:
+        current = connection.execute(
+            "SELECT queue_id, device_id, payload FROM queue_snapshot WHERE id = 1"
+        ).fetchone()
+        query = f"SELECT {QUEUE_LOG_COLUMNS} FROM queue_event WHERE event_id = ?"
+        parameters: list[Any] = [event_id]
+        if queue_id:
+            try:
+                queue_id = str(UUID(queue_id))
+            except ValueError:
+                return jsonify({"ok": False, "error": "queue_id 必须是 UUID。"}), 400
+            query += " AND queue_id = ?"
+            parameters.append(
+                snapshot_storage_context(current)[0]
+                if current is not None and current["queue_id"] == queue_id
+                else queue_id
+            )
+        elif not management:
+            if current is None:
+                return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            query += " AND queue_id = ?"
+            parameters.append(snapshot_storage_context(current)[0])
+        if not management:
+            query += " AND visibility = 'PUBLIC'"
+        row = connection.execute(query + " ORDER BY id DESC LIMIT 1", parameters).fetchone()
+        if row is None:
+            return jsonify({"ok": False, "error": "没有找到这条日志。"}), 404
+        layout_text = row["layout"]
+        if layout_text is None and row["parent_event_id"]:
+            parent = connection.execute(
+                "SELECT layout FROM queue_event WHERE queue_id = ? AND event_id = ?"
+                + ("" if management else " AND visibility = 'PUBLIC'")
+                + " ORDER BY id DESC LIMIT 1",
+                (row["queue_id"], row["parent_event_id"]),
+            ).fetchone()
+            layout_text = parent["layout"] if parent is not None else None
+    entry = queue_log_entry(row, management)
+    entry["layout"] = json.loads(layout_text) if layout_text else None
+    return jsonify({"log": entry, "capabilities": public_capabilities()})
 
 
 def read_bot_players():
@@ -9322,7 +10792,7 @@ def read_bot_events():
                 "machine_stable_id": row["machine_stable_id"],
                 "machine_name": compact_middle_dots(row["machine_name"]),
                 "type": row["event_type"],
-                "title": compact_middle_dots(row["title"]),
+                "title": bot_event_title(row),
                 "detail": compact_middle_dots(row["detail"]),
                 "operation_source": row["operation_source"],
                 "notification_categories": stored_event_notification_categories(row),
@@ -9507,7 +10977,8 @@ def read_synced_profiles(*, allow_qq_filter: bool):
                    notify_turn, notify_check_in, notify_registration, notify_venue, setup_version,
                    profile_revision, created_at, profile_updated_at,
                    public_player_id, avatar_reference, web_account_bound,
-                   terminal_editing_allowed, visited_venues_public,
+                   terminal_editing_allowed, terminal_operation_allowed,
+                   visited_venues_public,
                    web_profile_revision, paired_machine_queueing_introduced,
                    last_allows_passing, passing_introduced,
                    last_joined_machine, last_joined_at, received_at
@@ -9595,6 +11066,9 @@ def read_synced_profiles(*, allow_qq_filter: bool):
                     **notice_settings(row),
                     "web_account_bound": bool(row["web_account_bound"]),
                     "terminal_editing_allowed": bool(row["terminal_editing_allowed"]),
+                    # 允许现场终端操作登记 (1.4.0, contract 九): shown on the terminal, changed
+                    # by the player only.
+                    "terminal_operation_allowed": bool(row["terminal_operation_allowed"]),
                     "visited_venues_public": bool(row["visited_venues_public"]),
                     "web_profile_revision": row["web_profile_revision"],
                     "paired_machine_queueing_introduced": bool(
@@ -9683,8 +11157,8 @@ def read_online_profile():
                     "ok": False,
                     "code": "PROFILE_NOT_FOUND",
                     "error": (
-                        "这个 QQ 尚未绑定玩家资料。请先在现场终端的玩家资料库中"
-                        "创建资料并填写 QQ。"
+                        "这个 QQ 尚未绑定玩家资料。请先在现场终端依次点按右上角的 ⋮ 和"
+                        "“玩家资料库”，创建资料并填写 QQ。"
                     ),
                 }
             ), 404
@@ -9773,12 +11247,17 @@ def create_website_join_command():
     # marks the command as the app's for the log (移动端).
     operation_client = None
     if player_session_bearer_token() is not None:
+        kept = None
         with open_database() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current = current_player_account_session(connection)
+            if current is None:
+                kept_memory, kept, _ = current_profile_memory(connection)
             connection.commit()
         if current is not None:
             operation_client = current[0]["client"]
+        elif kept is not None:
+            operation_client = kept_memory["client"]
     return create_queue_operation_command(normalized, "WEBSITE_REMOTE", operation_client=operation_client)
 
 
@@ -11405,6 +12884,27 @@ def read_management_overview():
                 (profile_scope_id, now_seconds),
             ).fetchall()
         }
+        # How many devices keep each profile without an account (1.4.0: 在所有设备上取消记住 ·
+        # 当前有 N 台设备记住了这份玩家资料).
+        memory_device_counts = {
+            row["profile_id"]: row["devices"]
+            for row in connection.execute(
+                """
+                SELECT memory.profile_id, COUNT(*) AS devices
+                FROM player_profile_memory AS memory
+                JOIN current_player_profile AS current_profile
+                  ON current_profile.profile_scope_id = memory.profile_scope_id
+                 AND current_profile.profile_id = memory.profile_id
+                WHERE memory.profile_scope_id = ? AND memory.ended_at IS NULL
+                  AND memory.expires_at > ?
+                GROUP BY memory.profile_id
+                """,
+                (profile_scope_id, now_seconds),
+            ).fetchall()
+        }
+        # 玩家操作现场队列 (1.4.0, contract 二 4, 5).
+        player_queue_action_settings = read_player_queue_action_settings(connection)
+        blocked_profile_ids = player_queue_action_blocked_ids(connection, profile_scope_id)
         contact_rows = connection.execute(
             """
             SELECT contact.registration_id, contact.player_id,
@@ -11551,16 +13051,31 @@ def read_management_overview():
     terminal_last_seen_at = snapshot_row["received_at"]
     terminal_online = snapshot_is_online(snapshot_row)
     testing = active_test_session()
+    viewing_test = request_test_session() is not None
+    venue_device_id = snapshot_row["device_id"]
+    if viewing_test:
+        # Answered from the test: whether the venue's own terminal is the one testing.
+        with open_official_database() as official:
+            venue_row = official.execute(
+                "SELECT device_id FROM queue_snapshot WHERE id = 1"
+            ).fetchone()
+        venue_device_id = venue_row["device_id"] if venue_row is not None else None
     additions = management_overview_additions(snapshot_row, snapshot)
     return jsonify(
         {
             "ok": True,
             "venue": serialize_venue(venue),
-            # The management app shows the venue's own data also while a test is shown to the players.
+            # The management app shows the venue's own data while a test is shown to the players,
+            # unless it chose 查看测试数据 (1.4.0): session_id is the test to name for that, which
+            # it can once the testing terminal uploaded its queue (ready); viewing says this answer
+            # comes from the test.
             "test_session": (
                 {
                     "started_at": testing["started_at"] * 1000,
-                    "this_terminal": testing["device_id"] == snapshot_row["device_id"],
+                    "this_terminal": testing["device_id"] == venue_device_id,
+                    "session_id": testing["session_id"],
+                    "ready": bool(testing["visible"]),
+                    "viewing": viewing_test,
                 }
                 if testing is not None
                 else None
@@ -11650,9 +13165,15 @@ def read_management_overview():
                 },
                 "machines": machines,
             },
+            "player_queue_actions": {
+                "enabled": player_queue_action_settings["enabled"],
+                "validity": player_queue_action_settings["validity"],
+                "terminal_supported": terminal_supports_player_queue_actions(snapshot),
+            },
             "profiles": [
                 {
                     **serialize_player_profile(profile),
+                    "player_queue_actions_blocked": profile["profile_id"] in blocked_profile_ids,
                     **(
                         {
                             "account_session_count": account_session_counts.get(
@@ -11660,7 +13181,11 @@ def read_management_overview():
                             )
                         }
                         if profile["web_account_bound"]
-                        else {}
+                        else {
+                            "memory_device_count": memory_device_counts.get(
+                                profile["profile_id"], 0
+                            )
+                        }
                     ),
                 }
                 for profile in profile_rows
@@ -12300,8 +13825,8 @@ def create_queue_operation_command(
                     "ok": False,
                     "code": "PROFILE_NOT_FOUND",
                     "error": (
-                        "这个 QQ 尚未绑定玩家资料。请先在现场终端的玩家资料库中"
-                        "创建资料并填写 QQ。"
+                        "这个 QQ 尚未绑定玩家资料。请先在现场终端依次点按右上角的 ⋮ 和"
+                        "“玩家资料库”，创建资料并填写 QQ。"
                     ),
                 }
             ), 404
@@ -13206,7 +14731,12 @@ def open_on_site_code():
     answered REGISTRATION_SYNCING, which the website and the player app send again.
     """
     source = request.get_json(silent=True)
-    if not isinstance(source, dict) or set(source) - {"request_id", "code", "machine_id"}:
+    if not isinstance(source, dict) or set(source) - {
+        "request_id",
+        "code",
+        "machine_id",
+        "accepts_on_site_confirmed",
+    }:
         return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
     try:
         request_id = read_uuid(source, "request_id")
@@ -13214,6 +14744,8 @@ def open_on_site_code():
         if not isinstance(code, str) or len(code) > 64:
             raise ValidationError("code 无效。")
         machine_id = read_optional_machine_id(source, "machine_id")
+        # Websites and player apps from 1.4.0 understand ON_SITE_CONFIRMED (contract 五 2).
+        accepts_on_site_confirmed = read_optional_flag(source, "accepts_on_site_confirmed")
     except ValidationError as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     address = (request.headers.get("X-Real-IP") or request.remote_addr or "")[:64]
@@ -13231,7 +14763,13 @@ def open_on_site_code():
     waiting = False
     try:
         while True:
-            answer = open_on_site_code_once(request_id, code, machine_id, now)
+            answer = open_on_site_code_once(
+                request_id,
+                code,
+                machine_id,
+                now,
+                accepts_on_site_confirmed=accepts_on_site_confirmed,
+            )
             if answer is not ON_SITE_REGISTRATION_SYNCING:
                 return answer
             if not waiting:
@@ -13332,10 +14870,22 @@ def on_site_check_in_sent_before(
 
 
 def open_on_site_code_once(
-    request_id: str, code: str, machine_id: str | None, arrived_at: float
+    request_id: str,
+    code: str,
+    machine_id: str | None,
+    arrived_at: float,
+    *,
+    accepts_on_site_confirmed: bool = False,
 ):
     """One look at the queue for open_on_site_code: its answer, or ON_SITE_REGISTRATION_SYNCING.
-    The code is judged by the time the scan arrived, whatever was made of it by the time now."""
+    The code is judged by the time the scan arrived, whatever was made of it by the time now.
+
+    A signed-in player who already has a registration that was checked in or made at the venue
+    is confirmed at the venue by the scan (玩家操作现场队列, contract 三 4 and 五 2). A website
+    or app that says it understands it is answered ON_SITE_CONFIRMED when the player may now
+    operate the queue (三 3: switched on, not on the admin's list, the terminal able to); older
+    ones, and the player who may not, get the answer they always got, and the confirmation is
+    kept all the same."""
     now = time.time()
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -13409,6 +14959,49 @@ def open_on_site_code_once(
                 ):
                     connection.commit()
                     return ON_SITE_REGISTRATION_SYNCING
+                present = next(
+                    (
+                        context
+                        for context in find_profile_registration_contexts(
+                            connection, queue_storage_id, snapshot, account["profile_id"]
+                        )
+                        if not context["registration"].get(
+                            "online_registration_pending_check_in", False
+                        )
+                    ),
+                    None,
+                )
+                if present is not None:
+                    csrf_error = require_player_account_csrf(session_row)
+                    if csrf_error is None:
+                        record_on_site_confirmation(
+                            connection,
+                            queue_storage_id,
+                            present["registration"]["registration_id"],
+                            arrived_at,
+                        )
+                    if accepts_on_site_confirmed and csrf_error is not None:
+                        connection.commit()
+                        return csrf_error
+                    # “现在可以操作现场队列。” only where it is true; otherwise the answer an
+                    # older client gets.
+                    if accepts_on_site_confirmed and player_queue_action_state(
+                        connection,
+                        snapshot_row=snapshot_row,
+                        snapshot=snapshot,
+                        profile_scope_id=account["profile_scope_id"],
+                        profile_id=account["profile_id"],
+                        nickname=account["nickname"],
+                        now=int(now),
+                    )["allowed"]:
+                        connection.commit()
+                        return jsonify(
+                            {
+                                "kind": "ON_SITE_CONFIRMED",
+                                "registration_id": present["registration"]["registration_id"],
+                                "machine_id": present["machine_id"],
+                            }
+                        ), 200
 
         refusal = mobile_join_refusal(snapshot)
         if refusal is not None:
@@ -13591,6 +15184,8 @@ def create_on_site_check_in_command(
             int(now),
         ),
     )
+    # The scan confirms the player at the venue (contract 三 4).
+    record_on_site_confirmation(connection, queue_storage_id, registration_id, now)
     command = connection.execute(
         "SELECT * FROM terminal_command WHERE command_id = ?", (command_id,)
     ).fetchone()
@@ -13892,9 +15487,27 @@ def read_mobile_registration_session(session_token: str):
 def mobile_app_own_profile(
     connection: sqlite3.Connection, profile_scope_id: str
 ):
-    """The signed-in profile of the player app, or the answer that refuses the request."""
+    """The signed-in profile of the player app, or the answer that refuses the request.
+
+    A profile kept on the device without an account (1.4.0) joins as itself too, and only as
+    itself, as a signed-in one does.
+    """
     current = current_player_account_session(connection)
     if current is None:
+        _, kept, _ = current_profile_memory(connection)
+        if kept is not None:
+            if kept["device_id"] != profile_scope_id:
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "code": "ACCOUNT_OTHER_VENUE",
+                            "error": "此设备记住的玩家资料不属于这个机厅。",
+                        }
+                    ),
+                    409,
+                ), None
+            return None, kept["profile_id"]
         return (
             jsonify(
                 {
@@ -14494,6 +16107,13 @@ def submit_mobile_registration_session(session_token: str):
             "actor_qq": actor_qq,
             "preference": resolved_preference,
             "operation_source": "MOBILE_DEVICE",
+            # Which client scanned (log categories 三, 1.4.0): a terminal from 1.4.0 logs the
+            # join under 移动端 or 网页端; older ones read MOBILE_DEVICE alone, as before.
+            "operation_client": (
+                PLAYER_SESSION_CLIENT_MOBILE
+                if request_from_player_app()
+                else PLAYER_SESSION_CLIENT_WEB
+            ),
             "session_id": session["session_id"],
             "profile": command_profile,
         }
@@ -14717,6 +16337,12 @@ def serialize_player_profile(profile: sqlite3.Row) -> dict[str, Any]:
         "updated_at": profile["profile_updated_at"],
         "web_account_bound": bool(profile["web_account_bound"]),
         "terminal_editing_allowed": bool(profile["terminal_editing_allowed"]),
+        # 允许现场终端操作登记 (1.4.0); rows read without the column count as on.
+        "terminal_operation_allowed": (
+            bool(profile["terminal_operation_allowed"])
+            if "terminal_operation_allowed" in profile.keys()
+            else True
+        ),
         "visited_venues_public": bool(profile["visited_venues_public"]),
         "web_profile_revision": profile["web_profile_revision"],
         "paired_machine_queueing_introduced": (
@@ -15161,7 +16787,8 @@ def apply_management_account_settings(
     profile_scope_id = active_profile_scope_id(connection)
     profile = connection.execute(
         """
-        SELECT web_account_bound, terminal_editing_allowed, visited_venues_public
+        SELECT web_account_bound, terminal_editing_allowed, visited_venues_public,
+               terminal_operation_allowed
         FROM player_profile WHERE device_id = ? AND profile_id = ?
         """,
         (profile_scope_id, payload.get("profile_id")),
@@ -15624,6 +17251,7 @@ def read_terminal_commands():
         connection.execute("BEGIN IMMEDIATE")
         now = int(time.time())
         expire_pending_commands(connection, now)
+        reject_unavailable_player_queue_actions(connection, now)
         current_terminal = connection.execute(
             """
             SELECT device_id, instance_id, instance_generation
@@ -15729,6 +17357,13 @@ def finalize_player_profile_deletion(
         profile_id=profile_id,
         now=deleted_at,
     )
+    end_memories_of_profile(
+        connection,
+        profile_scope_id=profile_scope_id,
+        profile_id=profile_id,
+        reason=PROFILE_MEMORY_END_GONE,
+        now=deleted_at,
+    )
     connection.execute(
         """
         DELETE FROM player_profile_creation_session
@@ -15772,6 +17407,14 @@ def finalize_player_profile_deletion(
         (profile_id,),
     )
     connection.execute("DELETE FROM queue_event_notice WHERE profile_id = ?", (profile_id,))
+    # 玩家操作现场队列 (contract 一): a deleted profile leaves the list of blocked players.
+    connection.execute(
+        """
+        DELETE FROM player_queue_action_block
+        WHERE profile_scope_id = ? AND profile_id = ?
+        """,
+        (profile_scope_id, profile_id),
+    )
     connection.execute(
         """
         DELETE FROM player_public_id_alias
@@ -15927,6 +17570,12 @@ def complete_terminal_command(command_id: str):
                 apply_management_account_settings(connection, row)
             if status == "APPLIED" and row["command_type"] == UNBIND_PLAYER_ACCOUNT_COMMAND:
                 finalize_player_account_unbinding(connection, row, now=int(time.time()))
+            if (
+                status == "APPLIED"
+                and row["command_type"] == MOBILE_REGISTRATION_COMMAND
+                and result_registration_id is not None
+            ):
+                record_mobile_registration_confirmation(connection, row, result_registration_id)
             connection.commit()
             row = connection.execute(
                 "SELECT * FROM terminal_command WHERE command_id = ?", (command_id,)
@@ -15941,6 +17590,27 @@ def complete_terminal_command(command_id: str):
 
 def expire_pending_commands(connection: sqlite3.Connection, now: int) -> None:
     timeout_seconds = max(1, current_app.config["COMMAND_TIMEOUT_SECONDS"])
+    # A player's operation of the venue's queue that the terminal has not taken within 30
+    # seconds is not carried out later (方案 4.2): the queue the player saw has moved on. One
+    # the terminal has taken, even if its claim lapsed since, is left to the terminal and
+    # times out like any other command.
+    connection.execute(
+        """
+        UPDATE terminal_command
+        SET status = 'REJECTED', completed_at = ?,
+            result_detail = ?, result_source = ?
+        WHERE status = 'PENDING' AND command_type = ?
+          AND claimed_at IS NULL AND first_claimed_at IS NULL
+          AND created_at <= ?
+        """,
+        (
+            now,
+            PLAYER_QUEUE_ACTION_TIMEOUT_DETAIL,
+            RESULT_SOURCE_SERVER_TIMEOUT,
+            PLAYER_QUEUE_ACTION_COMMAND,
+            now - PLAYER_QUEUE_ACTION_CLAIM_TIMEOUT_SECONDS,
+        ),
+    )
     connection.execute(
         """
         UPDATE terminal_command
@@ -16143,6 +17813,345 @@ def notification_field_for_category(category: str) -> str:
         "ABSENCE": "notify_absence",
         "MACHINE_STATUS": "notify_machine_status",
     }[category]
+
+
+def stored_event_visuals(event: dict[str, Any]) -> tuple[Any, Any, Any, Any]:
+    """operation, parent_event_id, subjects and layout of an event, as queue_event keeps them."""
+    def as_json(value: Any) -> str | None:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":")) if value else None
+
+    return (
+        event.get("operation"),
+        event.get("parent_event_id"),
+        as_json(event.get("subjects")),
+        as_json(event.get("layout")),
+    )
+
+
+# Titles of terminals before 1.4.0 began with the machine: “左侧·机台 A：……”, “左侧·机台 A 的本轮已结束”.
+LOG_TITLE_MACHINE_PREFIX = re.compile(r"^(?:[^：]{0,40}·)?机台 [A-J](?:：| ?的)(.+)$")
+
+
+# An undo is logged as “撤销：” and the title of what it undid, which has its own machine and words.
+LOG_UNDO_TITLE_PREFIX = "撤销："
+
+
+def log_title_without_machine(title: str, machine_name: str | None) -> str:
+    """A log title as 1.4.0 writes it, without the machine (log visualisation, 决定 4)."""
+    if title.startswith(LOG_UNDO_TITLE_PREFIX) and len(title) > len(LOG_UNDO_TITLE_PREFIX):
+        undone = title[len(LOG_UNDO_TITLE_PREFIX):].strip()
+        return LOG_UNDO_TITLE_PREFIX + log_title_without_machine(undone, machine_name)
+    if machine_name:
+        for prefix in (f"{machine_name}：", f"{machine_name} 的", f"{machine_name}的"):
+            if title.startswith(prefix) and len(title) > len(prefix):
+                return title[len(prefix):].strip()
+    match = LOG_TITLE_MACHINE_PREFIX.fullmatch(title)
+    return match.group(1).strip() if match else title
+
+
+def bot_event_title(row: sqlite3.Row) -> str:
+    """
+    The title of an event in a QQ Bot private message: with the machine in front, as before
+    1.4.0 (log visualisation 决定 4 left the Bot's wording as it was). Terminals from 1.4.0 write
+    titles without it; a transfer names its machines itself.
+    """
+    title = compact_middle_dots(row["title"])
+    machine_name = compact_middle_dots(row["machine_name"])
+    if (
+        not machine_name
+        or machine_name in title
+        or log_operation_for_title(title) == "TRANSFER"
+    ):
+        return title
+    return f"{machine_name}：{title}"
+
+
+# Log titles from 1.4.0 name the operation, as its button and icon do (docs/plans/
+# log-categories-titles-2026-12.md 四, maintainer 2026-12-15: “这些标题也不太好听”). Terminals
+# write them so; older titles are shown in the new way too (LOG_TITLE_RENAMES), so a list never
+# mixes the two. AuditLogVisuals.kt has the same tables; both are tested against
+# android/app/src/test/resources/log-title-fixtures.json.
+LOG_TITLE_RENAMES = {
+    "登记已创建": "创建登记",
+    "批量登记已创建": "批量创建临时登记",
+    "线上登记已创建": "创建线上登记",
+    "线上登记已完成签到": "签到",
+    "登记已退出排队": "退出排队",
+    "登记已移除": "移除登记",
+    "本轮登记已移除": "移除本轮登记",
+    "未签到登记已自动移除": "自动移除登记",
+    "线上登记签到超时": "自动移除登记",
+    "已达轮空上限，登记已移除": "自动移除登记",
+    "暂时离开已达轮空上限": "自动移除登记",
+    "本轮已结束": "结束本轮",
+    "游玩位置已更新": "进入游玩位置",
+    "游玩登记已撤回至等待顺序": "撤回至等待顺序",
+    "登记已撤回至等待顺序": "撤回至等待顺序",
+    "等待登记已补入至游玩位置": "补入至游玩位置",
+    "指定等待位置已进入游玩位置": "推进至指定等待位置",
+    "游玩位置已校正": "推进至指定等待位置",
+    "本轮计时已重置": "重新开始本轮计时",
+    "待签到计时已重新开始": "重新开始待签到计时",
+    "机台全部计时已重新开始": "重新开始机台全部计时",
+    "登记将暂缓一次": "暂缓一次",
+    "登记将轮空一次": "轮空一次",
+    "登记已设为暂时离开": "暂时离开",
+    "暂缓一次已取消": "取消暂缓一次",
+    "轮空一次已取消": "取消轮空一次",
+    "暂时离开已取消": "取消暂时离开",
+    "未签到，已轮空一次": "自动轮空一次",
+    "暂缓一次已完成": "自动解除暂缓一次",
+    "暂缓一次、轮空一次或暂时离开状态已更新": "更改延后游玩",
+    "未到场，已暂缓一次": "记录未到场并暂缓一次",
+    "未到场，已移至队尾": "记录未到场并移至队尾",
+    "未到场，已移除登记": "记录未到场并移除登记",
+    "未到场，登记已移除": "记录未到场并移除登记",
+    "未到场处理已完成": "记录未到场",
+    "未到场状态已更新": "记录未到场",
+    "未到场记录已清除": "自动清除未到场记录",
+    "登记已转至其他机台": "转至其他机台",
+    "等待顺序已调整": "调整等待顺序",
+    "队列位置已调整": "调整等待顺序",
+    "固定组合已建立": "组成固定组合",
+    "固定组合已解除": "解除固定组合",
+    "固定组合已修改": "更改固定组合",
+    "游玩偏好已更改": "更改游玩偏好",
+    "两台机台之间的安排已更改": "更改两台机台之间的安排",
+    "登记昵称已修改": "修改登记昵称",
+    "登记资料已更新": "修改登记资料",
+    "登记已认领": "认领登记",
+    "线上登记签到状态已更新": "更改签到状态",
+    "队列已更新": "更改队列",
+    "登记排队已开启": "开启登记排队",
+    "登记排队已重新开启": "重新开启登记排队",
+    "登记排队已关闭": "关闭登记排队",
+    "营业结束，登记排队已关闭": "自动关闭登记排队",
+    "机台已停止使用": "停止使用",
+    "机台已恢复正常使用": "恢复正常使用",
+    "上次队列已恢复": "恢复上次队列",
+    "已开始新的队列": "开始新的队列",
+    "排队状态已回溯": "回溯排队状态",
+    "操作已撤销": "撤销操作",
+    "无法撤销这次操作": "撤销操作未执行",
+    "本次操作未执行": "操作未执行",
+    "本次调整未执行": "调整未执行",
+    "营业时间已更新": "更改营业时间",
+    "应用设置已更新": "更改应用设置",
+    "机厅身份已重新绑定": "重新绑定机厅身份",
+    "管理端操作已执行": "执行管理端操作",
+    "玩家资料已创建": "创建玩家资料",
+    "玩家资料已修改": "修改玩家资料",
+    "玩家资料已删除": "删除玩家资料",
+    "玩家账户绑定已解除": "解除玩家账户绑定",
+    "玩家资料已从服务端同步": "从服务端同步玩家资料",
+}
+# Titles with a machine or a count in them: (pattern, replacement).
+LOG_TITLE_PATTERNS = (
+    (re.compile(r"^(?:多份)?登记已转至 ?(.+)$"), r"转至 \1"),
+    (re.compile(r"^登记已自动转至 ?(.+)$"), r"自动转至 \1"),
+    (re.compile(r"^登记已回到 ?(.+)$"), r"回到 \1"),
+    (re.compile(r"^登记可能自动转至 ?(.+)$"), r"可能自动转至 \1"),
+    (re.compile(r"^(?:轮空一次|暂时离开)，已轮空 \d+ 次$"), "自动轮空一次"),
+    (re.compile(r"^游玩位置 [A-J] 已校正$"), "推进至指定等待位置"),
+    (re.compile(r"^.+ 已停止使用$"), "停止使用"),
+    (re.compile(r"^.+ 已恢复正常使用$"), "恢复正常使用"),
+)
+
+
+def modern_log_title(title: str) -> str:
+    """A log title as 1.4.0 writes it (plan 四); a title the tables do not know is left as it is."""
+    bare = title.strip()
+    if bare.startswith(LOG_UNDO_TITLE_PREFIX) and len(bare) > len(LOG_UNDO_TITLE_PREFIX):
+        return LOG_UNDO_TITLE_PREFIX + modern_log_title(bare[len(LOG_UNDO_TITLE_PREFIX):])
+    if bare.endswith("的本轮已结束"):
+        return "结束本轮"
+    if bare in LOG_TITLE_RENAMES:
+        return LOG_TITLE_RENAMES[bare]
+    for pattern, replacement in LOG_TITLE_PATTERNS:
+        if pattern.fullmatch(bare):
+            return pattern.sub(replacement, bare)
+    return bare
+
+
+LOG_POSTPONE_TITLES = {
+    "暂缓一次",
+    "轮空一次",
+    "暂时离开",
+    "取消暂缓一次",
+    "取消轮空一次",
+    "取消暂时离开",
+    "自动轮空一次",
+    "自动解除暂缓一次",
+    "更改延后游玩",
+}
+LOG_TITLE_OPERATIONS = {
+    "结束本轮": "END_ROUND",
+    "进入游玩位置": "ENTER_PLAYING",
+    "签到": "CHECK_IN",
+    "转至其他机台": "TRANSFER",
+    "更改游玩偏好": "CHANGE_PREFERENCE",
+    "更改两台机台之间的安排": "CHANGE_PREFERENCE",
+    "组成固定组合": "FORM_PAIR",
+    "解除固定组合": "DISSOLVE_PAIR",
+    "退出排队": "LEAVE_QUEUE",
+    "移除登记": "REMOVE_REGISTRATION",
+    "移除本轮登记": "REMOVE_REGISTRATION",
+    "自动移除登记": "REMOVE_REGISTRATION",
+    "撤回至等待顺序": "RETURN_TO_WAITING",
+    "补入至游玩位置": "MOVE_INTO_PLAYING",
+    "推进至指定等待位置": "ADVANCE_TO_POSITION",
+    "创建登记": "REGISTRATION_ADDED",
+    "批量创建临时登记": "REGISTRATION_ADDED",
+    "创建线上登记": "ONLINE_REGISTRATION_ADDED",
+    "调整等待顺序": "QUEUE_REORDERED",
+}
+
+
+def log_operation_for_title(title: str) -> str:
+    """
+    The operation of an event by its title, old or new, for events of terminals before 1.4.0
+    (AuditLogVisuals.kt auditLogOperation).
+    """
+    bare = modern_log_title(log_title_without_machine(title, None))
+    if bare in LOG_TITLE_OPERATIONS:
+        return LOG_TITLE_OPERATIONS[bare]
+    if bare in LOG_POSTPONE_TITLES:
+        return "POSTPONE"
+    if bare.startswith(("转至 ", "自动转至 ", "回到 ", "可能自动转至 ")):
+        return "TRANSFER"
+    if bare.startswith("记录未到场"):
+        return "NO_SHOW"
+    return "OTHER"
+
+
+# 类别 of the log filters (plan 二).
+LOG_OPERATION_GROUPS = {
+    "REGISTRATION_ADDED": "JOIN_LEAVE",
+    "ONLINE_REGISTRATION_ADDED": "JOIN_LEAVE",
+    "CHECK_IN": "JOIN_LEAVE",
+    "LEAVE_QUEUE": "JOIN_LEAVE",
+    "REMOVE_REGISTRATION": "JOIN_LEAVE",
+    "END_ROUND": "PLAYING",
+    "ENTER_PLAYING": "PLAYING",
+    "RETURN_TO_WAITING": "PLAYING",
+    "MOVE_INTO_PLAYING": "PLAYING",
+    "ADVANCE_TO_POSITION": "PLAYING",
+    "POSTPONE": "POSTPONE_NO_SHOW",
+    "NO_SHOW": "POSTPONE_NO_SHOW",
+    "TRANSFER": "TRANSFER_ADJUST",
+    "QUEUE_REORDERED": "TRANSFER_ADJUST",
+    "FORM_PAIR": "TRANSFER_ADJUST",
+    "DISSOLVE_PAIR": "TRANSFER_ADJUST",
+    "CHANGE_PREFERENCE": "TRANSFER_ADJUST",
+}
+LOG_TITLE_GROUPS = {
+    "重新开始本轮计时": "PLAYING",
+    "重新开始待签到计时": "PLAYING",
+    "重新开始机台全部计时": "PLAYING",
+    "自动清除未到场记录": "POSTPONE_NO_SHOW",
+    "修改登记昵称": "TRANSFER_ADJUST",
+    "修改登记资料": "TRANSFER_ADJUST",
+    "认领登记": "TRANSFER_ADJUST",
+    "更改签到状态": "TRANSFER_ADJUST",
+    "更改固定组合": "TRANSFER_ADJUST",
+    "更改队列": "TRANSFER_ADJUST",
+    "创建玩家资料": "PLAYER_PROFILE",
+    "修改玩家资料": "PLAYER_PROFILE",
+    "删除玩家资料": "PLAYER_PROFILE",
+    "从服务端同步玩家资料": "PLAYER_PROFILE",
+}
+LOG_OPERATION_GROUP_NAMES = (
+    "JOIN_LEAVE",
+    "PLAYING",
+    "POSTPONE_NO_SHOW",
+    "TRANSFER_ADJUST",
+    "VENUE",
+    "PLAYER_PROFILE",
+)
+
+
+def log_operation_group(operation: str | None, title: str, kind: str | None = None) -> str:
+    """The 类别 of a log entry (plan 二): by its operation, else by its title; the rest is 机厅."""
+    if kind == "PLAYER_PROFILE":
+        return "PLAYER_PROFILE"
+    modern = modern_log_title(title)
+    # An undo is 机厅 (撤销操作, plan 一), whatever the operation it undid; its entry may still
+    # carry that operation.
+    if modern.startswith(LOG_UNDO_TITLE_PREFIX):
+        return "VENUE"
+    group = LOG_OPERATION_GROUPS.get(operation or log_operation_for_title(modern))
+    return group or LOG_TITLE_GROUPS.get(modern, "VENUE")
+
+
+def log_entry_group(
+    operation: str | None, title: str, kind: str | None, machine_name: str | None
+) -> str:
+    """The 类别 of a stored log entry, as queue_log_entry gives it (also the SQL filter)."""
+    machine_name = compact_middle_dots(machine_name)
+    title = compact_middle_dots(title)
+    shown_title = modern_log_title(log_title_without_machine(title, machine_name))
+    return log_operation_group(operation or log_operation_for_title(title), shown_title, kind)
+
+
+# 来源 of the log filters (plan 三): 管理端 is one source; a scan join before 1.4.0 (MOBILE_DEVICE)
+# may have come from either the player app or the website, so it is listed under both.
+LOG_SOURCE_FILTERS = {
+    "MANAGEMENT_APP": ("MANAGEMENT_APP", "MANAGEMENT_WEB"),
+    "MOBILE_APP": ("MOBILE_APP", "MOBILE_DEVICE"),
+    "WEBSITE_REMOTE": ("WEBSITE_REMOTE", "MOBILE_DEVICE"),
+}
+
+
+def queue_log_entry(row: sqlite3.Row, management: bool) -> dict[str, Any]:
+    """One log entry as the log APIs give it (without its layout, see read_queue_log)."""
+    machine_name = compact_middle_dots(row["machine_name"])
+    title = compact_middle_dots(row["title"])
+    shown_title = modern_log_title(log_title_without_machine(title, machine_name))
+    operation = row["operation"] or log_operation_for_title(title)
+    return {
+        "cursor": row["id"],
+        "event_id": row["event_id"],
+        "occurred_at": row["occurred_at"],
+        "machine_id": row["machine_id"],
+        "machine_stable_id": row["machine_stable_id"],
+        "machine_name": machine_name,
+        "type": row["event_type"],
+        "title": shown_title,
+        "detail": compact_middle_dots(row["detail"]),
+        "operation_source": row["operation_source"],
+        "notification_categories": stored_event_notification_categories(row),
+        "registration_ids": json.loads(row["registration_ids"]),
+        # The visual log (1.4.0). Events of older terminals have no subjects and no layout;
+        # their operation is read from the title.
+        "operation": operation,
+        # 类别 of the log filters (log categories 二, 1.4.0).
+        "operation_group": log_operation_group(operation, shown_title, row["kind"]),
+        "parent_event_id": row["parent_event_id"],
+        "subjects": json.loads(row["subjects"]) if row["subjects"] else [],
+        "has_layout": row["layout"] is not None,
+        **(
+            {
+                "queue_id": row["queue_id"],
+                "visibility": row["visibility"],
+                "kind": row["kind"],
+                # The player of a remote operation (1.4.0, contract 七); the management side
+                # only, as players read the name in the detail.
+                "actor_profile_id": row["actor_profile_id"],
+                "actor_name": row["actor_name"],
+            }
+            if management
+            else {}
+        ),
+    }
+
+
+QUEUE_LOG_COLUMNS = """
+    id, queue_id, event_id, occurred_at, machine_id, machine_stable_id,
+    machine_name, event_type,
+    title, detail, operation_source, notification_categories,
+    registration_ids, visibility, kind, operation, parent_event_id, subjects, layout,
+    actor_profile_id, actor_name
+"""
 
 
 def stored_event_notification_categories(row: sqlite3.Row) -> list[str]:
@@ -16552,6 +18561,12 @@ def normalize_snapshot(payload: dict[str, Any], device_id: str) -> dict[str, Any
     player_notices_supported = payload.get("player_notices_supported", False)
     if type(player_notices_supported) is not bool:
         raise ValidationError("player_notices_supported 必须是布尔值。")
+    # 1.4.0 terminals carry out PLAYER_QUEUE_ACTION and ask for 终端操作前扫码认证
+    # (docs/plans/remote-player-operations-contract-2026-12.md 四); older ones leave both out.
+    player_queue_actions_supported = read_optional_flag(payload, "player_queue_actions_supported")
+    operation_confirmation_supported = read_optional_flag(
+        payload, "operation_confirmation_supported"
+    )
     online_check_in = normalize_online_check_in(payload.get("online_check_in"))
     queue_rules = normalize_public_queue_rules(payload.get("queue_rules"))
     terminal_policy = normalize_terminal_policy(
@@ -16667,6 +18682,8 @@ def normalize_snapshot(payload: dict[str, Any], device_id: str) -> dict[str, Any
         "onebot_sync_enabled": onebot_sync_enabled,
         "on_site_code_supported": on_site_code_supported,
         "player_notices_supported": player_notices_supported,
+        "player_queue_actions_supported": player_queue_actions_supported,
+        "operation_confirmation_supported": operation_confirmation_supported,
         "online_check_in": online_check_in,
         "queue_rules": queue_rules,
         "management_policy_supported": terminal_policy["supported"],
@@ -16804,6 +18821,12 @@ def normalize_private_profiles(
                 read_boolean(value, "visited_venues_public")
                 if "visited_venues_public" in value else True
             )
+            # 允许现场终端操作登记 (1.4.0; contract 九). None from a terminal that does not know
+            # it, so that an older terminal's upload never counts as a change of it.
+            terminal_operation_allowed = (
+                read_boolean(value, "terminal_operation_allowed")
+                if "terminal_operation_allowed" in value else None
+            )
             web_profile_revision = (
                 read_integer(
                     value, "web_profile_revision", minimum=0, maximum=2**63 - 1
@@ -16814,6 +18837,7 @@ def normalize_private_profiles(
             avatar_reference = None
             web_account_bound = False
             terminal_editing_allowed = True
+            terminal_operation_allowed = None
             visited_venues_public = True
             web_profile_revision = 0
         # Whether the player has been shown the explanation of letting the system arrange a
@@ -16876,6 +18900,7 @@ def normalize_private_profiles(
                 "avatar_reference": avatar_reference,
                 "web_account_bound": web_account_bound,
                 "terminal_editing_allowed": terminal_editing_allowed,
+                "terminal_operation_allowed": terminal_operation_allowed,
                 "visited_venues_public": visited_venues_public,
                 "web_profile_revision": web_profile_revision,
                 "paired_machine_queueing_introduced": paired_machine_queueing_introduced,
@@ -17037,6 +19062,15 @@ def normalize_private_contacts(
                 "profile_id": profile_id,
                 "qq_number": qq_number,
                 "public_qq": profile["qq_visibility"] == "PUBLIC_WEBSITE",
+                # When the terminal last knew the player to be at the venue, and when the
+                # registration was last noted as 未到场 (1.4.0; contract 四). Older terminals
+                # leave both out.
+                "on_site_confirmed_at": read_optional_integer(
+                    value, "on_site_confirmed_at", minimum=1, maximum=2**53
+                ),
+                "on_site_confirmation_voided_at": read_optional_integer(
+                    value, "on_site_confirmation_voided_at", minimum=1, maximum=2**53
+                ),
             }
         )
 
@@ -17588,6 +19622,166 @@ def normalize_public_event(source: Any) -> dict[str, Any]:
         "notification_categories": notification_categories,
         "registration_ids": normalized_registration_ids,
         "player_notices": player_notices,
+        **normalize_event_visuals(source),
+        **normalize_event_actor(source),
+    }
+
+
+def normalize_event_actor(source: dict[str, Any]) -> dict[str, Any]:
+    """
+    The player who asked for an entry made by a player's remote operation (PLAYER_QUEUE_ACTION;
+    docs/plans/remote-player-operations-contract-2026-12.md 七), kept for the management side,
+    which links the name to the player's profile. Like the visual log, a value that does not
+    read is left out rather than refusing the upload.
+    """
+    profile_id = parse_uuid_text(source.get("actor_profile_id"))
+    name = source.get("actor_name")
+    name = name.strip() if isinstance(name, str) else ""
+    if not name or len(name) > 60 or contains_control_characters(name):
+        name = None
+    return {"actor_profile_id": profile_id, "actor_name": name}
+
+
+EVENT_OPERATION_PATTERN = re.compile(r"[A-Z][A-Z_]{0,39}")
+EVENT_SUBJECT_OUTCOMES = {
+    "UNCHANGED", "PLAYING", "PENDING_CHECK_IN", "POSTPONED", "NO_SHOW", "NEW", "REMOVED", "ENDED",
+}
+EVENT_LAYOUT_TONES = {
+    "NORMAL", "NEW", "POSTPONED", "PENDING_CHECK_IN", "NO_SHOW", "REMOVED", "ENDED",
+}
+MAX_EVENT_SUBJECTS = 12
+MAX_EVENT_LAYOUT_MACHINES = 2
+MAX_EVENT_LAYOUT_POSITIONS = 40
+MAX_EVENT_LAYOUT_TILES = 2
+
+
+def _short_text(value: Any, maximum: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = compact_middle_dots(value.strip())
+    return text if 0 < len(text) <= maximum else None
+
+
+def _event_subjects(source: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(source, list) or len(source) > MAX_EVENT_SUBJECTS:
+        return None
+    subjects = []
+    for value in source:
+        if not isinstance(value, dict):
+            return None
+        ids, names = value.get("registration_ids"), value.get("names")
+        if (
+            not isinstance(ids, list)
+            or not isinstance(names, list)
+            or not 1 <= len(ids) <= 2
+            or len(ids) != len(names)
+            or value.get("outcome") not in EVENT_SUBJECT_OUTCOMES
+        ):
+            return None
+        if not all(isinstance(item, str) and PUBLIC_ID_PATTERN.fullmatch(item) for item in ids):
+            return None
+        clean_names = [_short_text(name, 60) for name in names]
+        if None in clean_names:
+            return None
+        subjects.append(
+            {"registration_ids": ids, "names": clean_names, "outcome": value["outcome"]}
+        )
+    return subjects
+
+
+def _event_layout(source: Any) -> dict[str, Any] | None:
+    if not isinstance(source, dict):
+        return None
+    machines_source = source.get("machines")
+    if not isinstance(machines_source, list) or not 1 <= len(machines_source) <= MAX_EVENT_LAYOUT_MACHINES:
+        return None
+    machines = []
+    for machine in machines_source:
+        if not isinstance(machine, dict) or machine.get("machine_id") not in MACHINE_NAMES:
+            return None
+        name = _short_text(machine.get("name"), 120)
+        positions_source = machine.get("positions")
+        if name is None or not isinstance(positions_source, list) or len(positions_source) > MAX_EVENT_LAYOUT_POSITIONS:
+            return None
+        positions = []
+        for position in positions_source:
+            if not isinstance(position, dict):
+                return None
+            label = _short_text(position.get("label"), 40)
+            previous = position.get("previous")
+            if previous is not None:
+                previous = _short_text(previous, 40)
+                if previous is None:
+                    return None
+            tiles_source = position.get("tiles")
+            if (
+                label is None
+                or not isinstance(position.get("playing", False), bool)
+                or not isinstance(position.get("departed", False), bool)
+                or not isinstance(tiles_source, list)
+                or len(tiles_source) > MAX_EVENT_LAYOUT_TILES
+            ):
+                return None
+            tiles = []
+            for tile in tiles_source:
+                if not isinstance(tile, dict):
+                    return None
+                registration_id = tile.get("registration_id")
+                tile_name = _short_text(tile.get("name"), 60)
+                state = _short_text(tile.get("state"), 160)
+                if (
+                    not isinstance(registration_id, str)
+                    or not PUBLIC_ID_PATTERN.fullmatch(registration_id)
+                    or tile_name is None
+                    or state is None
+                    or tile.get("tone", "NORMAL") not in EVENT_LAYOUT_TONES
+                    or not isinstance(tile.get("involved", False), bool)
+                ):
+                    return None
+                tiles.append(
+                    {
+                        "registration_id": registration_id,
+                        "name": tile_name,
+                        "state": state,
+                        "tone": tile.get("tone", "NORMAL"),
+                        "involved": tile.get("involved", False),
+                    }
+                )
+            positions.append(
+                {
+                    "label": label,
+                    "playing": position.get("playing", False),
+                    "departed": position.get("departed", False),
+                    "previous": previous,
+                    "tiles": tiles,
+                }
+            )
+        machines.append({"machine_id": machine["machine_id"], "name": name, "positions": positions})
+    return {"machines": machines}
+
+
+def normalize_event_visuals(source: dict[str, Any]) -> dict[str, Any]:
+    """
+    The visual log of an event (terminals from 1.4.0; plan docs/plans/log-visualisation-2026-12.md):
+    operation, parent_event_id, subjects and layout, each optional. Unlike the rest of an event,
+    one that does not read is left out rather than refused: it only draws the entry, and an
+    upload must never fail over it.
+    """
+    operation = source.get("operation")
+    if not isinstance(operation, str) or not EVENT_OPERATION_PATTERN.fullmatch(operation):
+        operation = None
+    parent_event_id = source.get("parent_event_id")
+    try:
+        parent_event_id = str(UUID(parent_event_id)) if isinstance(parent_event_id, str) else None
+    except ValueError:
+        parent_event_id = None
+    subjects = _event_subjects(source["subjects"]) if "subjects" in source else None
+    layout = _event_layout(source["layout"]) if "layout" in source else None
+    return {
+        "operation": operation,
+        "parent_event_id": parent_event_id,
+        "subjects": subjects,
+        "layout": layout,
     }
 
 
@@ -18905,6 +21099,7 @@ READ_ONLY_COMMAND_TYPES = (ROLLBACK_PREVIEW_COMMAND,)
 SYNC_DISABLED_COMMAND_TYPES = (
     MOBILE_REGISTRATION_COMMAND,
     MANAGEMENT_QUEUE_ACTION_COMMAND,
+    PLAYER_QUEUE_ACTION_COMMAND,
     TERMINAL_POLICY_COMMAND,
     REGISTRATION_AVAILABILITY_COMMAND,
     TERMINAL_SETTINGS_COMMAND,
@@ -19046,14 +21241,18 @@ def command_state(row: sqlite3.Row) -> str:
 def command_source_label(payload: dict[str, Any]) -> str:
     source = payload.get("operation_source")
     client = payload.get("operation_client")
+    # One 管理端 for the app and the web console, and scan joins by the client that sent them
+    # (log categories 三, 1.4.0).
     if source == "MANAGEMENT_APP":
-        return "网页端管理端" if client == "WEB" else "管理端"
-    if source == "WEBSITE_REMOTE":
-        return "移动端" if client == "MOBILE" else "网页端"
+        return "管理端"
+    if source in ("WEBSITE_REMOTE", "MOBILE_DEVICE"):
+        if client == "MOBILE":
+            return "移动端"
+        if client == "WEB" or source == "WEBSITE_REMOTE":
+            return "网页端"
+        return "网页端或移动端"
     if source == "QQ_BOT":
         return "QQ Bot"
-    if source == "MOBILE_DEVICE":
-        return "移动设备"
     return "其他来源"
 
 
@@ -19170,7 +21369,8 @@ class CommandListContext:
 
 def command_title(command_type: str, payload: dict[str, Any], context: CommandListContext) -> str:
     """The operation's name, as the management app's banner names it (二)."""
-    if command_type == MANAGEMENT_QUEUE_ACTION_COMMAND:
+    # A player's operation of the venue's queue (1.4.0) carries the management side's fields.
+    if command_type in (MANAGEMENT_QUEUE_ACTION_COMMAND, PLAYER_QUEUE_ACTION_COMMAND):
         action = payload.get("action")
         if action == "BATCH_CREATE_TEMPORARY_REGISTRATIONS":
             return f"创建 {payload.get('count')} 份临时登记"
@@ -19829,13 +22029,15 @@ def note_terminal_contact() -> None:
             if current is None or current["device_id"] != device_id:
                 connection.rollback()
                 return
-            reconnected = record_terminal_contact(connection, device_id, now)
-            deliveries = (
-                connection_push_deliveries(connection, online=True) if reconnected else []
+            ended = record_terminal_contact(connection, device_id, now)
+            deliveries, player_deliveries = (
+                terminal_recovery_deliveries(connection, ended) if ended is not None else ([], [])
             )
             connection.commit()
         if deliveries:
             dispatch_management_pushes(deliveries)
+        if player_deliveries:
+            dispatch_player_connection_pushes(player_deliveries)
     except sqlite3.Error:
         logging.getLogger(__name__).exception("The terminal's contact could not be recorded")
 
@@ -19849,15 +22051,18 @@ def just_started(now: int) -> bool:
     return started is not None and 0 <= now - started < current_app.config["ONLINE_TIMEOUT_SECONDS"]
 
 
-def record_terminal_contact(connection: sqlite3.Connection, device_id: str, now: int) -> bool:
+def record_terminal_contact(
+    connection: sqlite3.Connection, device_id: str, now: int
+) -> sqlite3.Row | None:
     """
-    Notes a contact. True when it ends an offline period whose start was notified, however
-    soon after a restart: a browser told 现场终端离线 is always told 现场终端已恢复连接.
+    Notes a contact. Answers the offline period it ends, if one was open, however soon after a
+    restart: a browser told 现场终端离线 is always told 现场终端已恢复连接
+    (terminal_recovery_deliveries).
     """
     row = connection.execute("SELECT * FROM terminal_status WHERE id = 1").fetchone()
     open_period = connection.execute(
         """
-        SELECT id, notified FROM terminal_connection
+        SELECT * FROM terminal_connection
         WHERE offline_until IS NULL ORDER BY id DESC LIMIT 1
         """
     ).fetchone()
@@ -19895,30 +22100,32 @@ def record_terminal_contact(connection: sqlite3.Connection, device_id: str, now:
             """,
             (now, device_id, device_id),
         )
-    return open_period is not None and bool(open_period["notified"])
+    return open_period
 
 
-def check_terminal_connection(connection: sqlite3.Connection, now: int) -> bool:
+def check_terminal_connection(connection: sqlite3.Connection, now: int) -> None:
     """
-    Opens an offline period once the terminal has been silent too long. True when it did and
-    现场终端离线 is to be sent: not for a period found just after the server started.
+    Opens an offline period once the terminal has been silent too long (the 90 seconds of the
+    statistics). Whom it is told to is decided later (take_terminal_offline_notices); a period
+    found just after the server started is told to nobody.
     """
     row = connection.execute("SELECT * FROM terminal_status WHERE id = 1").fetchone()
     if row is None or now - row["last_contact_at"] <= current_app.config["ONLINE_TIMEOUT_SECONDS"]:
-        return False
+        return
     if connection.execute(
         "SELECT 1 FROM terminal_connection WHERE offline_until IS NULL LIMIT 1"
     ).fetchone() is not None:
-        return False
-    notified = not just_started(now)
+        return
+    decided = "[]" if just_started(now) else None
     connection.execute(
         """
-        INSERT INTO terminal_connection (device_id, offline_from, offline_until, notified)
-        VALUES (?, ?, NULL, ?)
+        INSERT INTO terminal_connection
+            (device_id, offline_from, offline_until, notified,
+             management_recipients, player_recipients)
+        VALUES (?, ?, NULL, 0, ?, ?)
         """,
-        (row["device_id"], row["last_contact_at"], int(notified)),
+        (row["device_id"], row["last_contact_at"], decided, decided),
     )
-    return notified
 
 
 def refresh_terminal_connection(now: int | None = None) -> None:
@@ -19926,8 +22133,8 @@ def refresh_terminal_connection(now: int | None = None) -> None:
     now = int(time.time()) if now is None else now
     with open_official_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        went_offline = check_terminal_connection(connection, now)
-        deliveries = connection_push_deliveries(connection, online=False) if went_offline else []
+        check_terminal_connection(connection, now)
+        deliveries, player_deliveries = take_terminal_offline_notices(connection, now)
         connection.execute(
             """
             DELETE FROM terminal_connection
@@ -19938,6 +22145,258 @@ def refresh_terminal_connection(now: int | None = None) -> None:
         connection.commit()
     if deliveries:
         dispatch_management_pushes(deliveries)
+    if player_deliveries:
+        dispatch_player_connection_pushes(player_deliveries)
+
+
+def take_terminal_offline_notices(
+    connection: sqlite3.Connection, now: int
+) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[tuple[dict[str, Any], dict[str, Any]]]]:
+    """
+    现场终端离线 for the open offline period (contract 八): to the management side's browsers
+    once the terminal has been silent 120 seconds, to the players' once it has been 300. Each is
+    decided once, by the conditions of that moment: registration open (登记排队开启) and, where
+    business hours are set, within them; nobody is told outside them, nor later in the period.
+    The subscriptions told are kept, and alone are told the recovery.
+    """
+    period = connection.execute(
+        """
+        SELECT * FROM terminal_connection
+        WHERE offline_until IS NULL ORDER BY id DESC LIMIT 1
+        """
+    ).fetchone()
+    if period is None:
+        return [], []
+    silence = now - period["offline_from"]
+    management_due = (
+        period["management_recipients"] is None
+        and silence >= TERMINAL_OFFLINE_MANAGEMENT_NOTICE_SECONDS
+    )
+    players_due = (
+        period["player_recipients"] is None and silence >= TERMINAL_OFFLINE_PLAYER_NOTICE_SECONDS
+    )
+    if not management_due and not players_due:
+        return [], []
+    snapshot_row = connection.execute(
+        "SELECT queue_id, device_id, payload FROM queue_snapshot WHERE id = 1"
+    ).fetchone()
+    snapshot = (
+        json.loads(snapshot_row["payload"])
+        if snapshot_row is not None and snapshot_row["device_id"] == period["device_id"]
+        else None
+    )
+    applies = snapshot is not None and terminal_offline_notice_applies(connection, snapshot, now)
+    management: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    players: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    if management_due:
+        if applies:
+            venue_name = (read_active_venue(connection)["display_name"] or "").strip()
+            minutes = TERMINAL_OFFLINE_MANAGEMENT_NOTICE_SECONDS // 60
+            management = connection_push_deliveries(
+                connection,
+                {
+                    "title": "现场终端离线",
+                    "body": f"{venue_name}的现场终端已离线 {minutes} 分钟。"
+                    if venue_name
+                    else f"现场终端已离线 {minutes} 分钟。",
+                    "kind": "TERMINAL_OFFLINE",
+                },
+            )
+        connection.execute(
+            """
+            UPDATE terminal_connection SET management_recipients = ?, notified = ?
+            WHERE id = ?
+            """,
+            (
+                json.dumps(sorted({subscription["id"] for subscription, _ in management})),
+                int(bool(management)),
+                period["id"],
+            ),
+        )
+    if players_due:
+        if applies:
+            minutes = TERMINAL_OFFLINE_PLAYER_NOTICE_SECONDS // 60
+            players = player_connection_deliveries(
+                connection,
+                snapshot_row,
+                snapshot,
+                period["id"],
+                {
+                    "title": "现场终端离线",
+                    "text": (
+                        f"现场终端已离线 {minutes} 分钟。恢复连接前，排队状态不会更新，"
+                        "轮到游玩时也不会收到通知。"
+                    ),
+                },
+                now,
+            )
+        connection.execute(
+            "UPDATE terminal_connection SET player_recipients = ? WHERE id = ?",
+            (
+                json.dumps(sorted({subscription["id"] for subscription, _ in players})),
+                period["id"],
+            ),
+        )
+    return management, players
+
+
+def terminal_recovery_deliveries(
+    connection: sqlite3.Connection, period: sqlite3.Row
+) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], list[tuple[dict[str, Any], dict[str, Any]]]]:
+    """现场终端已恢复连接, to the browsers that were told the offline period [period] ended."""
+    management_ids = set(json.loads(period["management_recipients"] or "[]"))
+    management: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    if management_ids or period["notified"]:
+        message = {
+            "title": "现场终端已恢复连接",
+            "body": "现场终端已重新连接服务器。",
+            "kind": "TERMINAL_ONLINE",
+        }
+        management = [
+            (subscription, sent)
+            for subscription, sent in connection_push_deliveries(connection, message)
+            # A period from before 1.4.0 was told to every browser that asked, and kept no list.
+            if not management_ids or subscription["id"] in management_ids
+        ]
+    player_ids = set(json.loads(period["player_recipients"] or "[]"))
+    players: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    if player_ids:
+        notice = terminal_connection_notice(
+            period["id"], {"title": "现场终端已恢复连接", "text": "排队状态已恢复更新。"}
+        )
+        players = [
+            (dict(subscription), notice)
+            for subscription in connection.execute(
+                f"""
+                SELECT id, endpoint, p256dh, auth FROM player_push_subscription
+                WHERE id IN ({",".join("?" * len(player_ids))})
+                ORDER BY id
+                """,
+                sorted(player_ids),
+            ).fetchall()
+        ]
+    return management, players
+
+
+def terminal_offline_notice_applies(
+    connection: sqlite3.Connection, snapshot: dict[str, Any], now: int
+) -> bool:
+    """Whether an offline terminal is news now (contract 八): only while registration is open
+    (登记排队开启) and, where business hours are set, within them."""
+    if not snapshot.get("registration_control_open", snapshot.get("registration_open", True)):
+        return False
+    schedule = venue_business_hours_schedule(connection, snapshot)
+    return schedule is None or active_business_interval(schedule, now) is not None
+
+
+def terminal_connection_notice(period_id: int, texts: dict[str, str]) -> dict[str, Any]:
+    """A player's 现场终端离线 or 现场终端已恢复连接, as NoticePushJob sends a notice: in the
+    category 机台和登记排队 (VENUE), about no registration; the recovery takes the place of the
+    offline notice on the device (the same notice_id)."""
+    return {
+        "title": texts["title"],
+        "text": texts["text"],
+        "topic": "terminal-connection",
+        "category": "VENUE",
+        "event_id": "terminal-connection",
+        "position": period_id,
+        "registration_id": None,
+        "quiet": False,
+    }
+
+
+def player_connection_deliveries(
+    connection: sqlite3.Connection,
+    snapshot_row: sqlite3.Row,
+    snapshot: dict[str, Any],
+    period_id: int,
+    texts: dict[str, str],
+    now: int,
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """[texts] for the browsers of every player with a registration in the queue now (one that
+    waits to be checked in does not count), who asked for 机台和登记排队 (notify_venue)."""
+    queue_storage_id, profile_scope_id = snapshot_storage_context(snapshot_row, snapshot)
+    registration_ids = {
+        registration["registration_id"]
+        for machine in snapshot.get("machines", {}).values()
+        for registration in all_machine_registrations(machine)
+        if not registration.get("online_registration_pending_check_in", False)
+    }
+    profile_ids = sorted(
+        {
+            row["player_id"]
+            for row in connection.execute(
+                "SELECT registration_id, player_id FROM queue_private_contact WHERE queue_id = ?",
+                (queue_storage_id,),
+            ).fetchall()
+            if row["registration_id"] in registration_ids
+        }
+    )
+    notice = terminal_connection_notice(period_id, texts)
+    deliveries: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    seen: set[int] = set()
+    for profile_id in profile_ids:
+        for subscription in profile_push_subscriptions(
+            connection, profile_scope_id, profile_id, NOTICE_SETTING_FIELDS["VENUE"], now
+        ):
+            if subscription["id"] in seen:
+                continue
+            seen.add(subscription["id"])
+            deliveries.append((dict(subscription), notice))
+    return deliveries
+
+
+def dispatch_player_connection_pushes(
+    deliveries: list[tuple[dict[str, Any], dict[str, Any]]]
+) -> None:
+    """Hands the players' 现场终端离线 or its recovery to a push job, as
+    dispatch_management_pushes does the management side's."""
+    try:
+        configuration = push_configuration()
+        if configuration is None:
+            return
+        job = TerminalConnectionPushJob(
+            database_path=current_app.config["DATABASE_PATH"],
+            deliveries=deliveries,
+            vapid_key=configuration[0],
+            subject=configuration[1],
+            site_url=(current_app.config.get("PUBLIC_SITE_URL") or "").strip() or None,
+            sender=current_app.config["PUSH_SENDER"],
+        )
+        current_app.config["PUSH_DISPATCHER"](job.run)
+    except Exception:
+        PUSH_LOGGER.exception("The players' terminal notifications could not be handed over")
+
+
+class TerminalConnectionPushJob(NoticePushJob):
+    """Sends a player's 现场终端离线 or 现场终端已恢复连接 (contract 八). The subscriptions were
+    chosen when it was decided; the rest, and what a failure does, is NoticePushJob's."""
+
+    def __init__(self, *, database_path, deliveries, vapid_key, subject, site_url, sender):
+        super().__init__(
+            database_path=database_path,
+            profile_scope_id="",
+            notices=[],
+            vapid_key=vapid_key,
+            subject=subject,
+            site_url=site_url,
+            sender=sender,
+        )
+        self.deliveries = deliveries
+
+    def topic(self, notice: dict[str, Any]) -> str:
+        # The recovery replaces an offline notice not yet delivered.
+        return webpush.topic_header(notice["topic"])
+
+    def run(self) -> None:
+        try:
+            connection = connect_database(self.database_path, existing=True)
+        except sqlite3.Error:
+            return
+        try:
+            self.record(connection, self.send(self.deliveries))
+        finally:
+            connection.close()
 
 
 def serialize_terminal_status(
@@ -20067,6 +22526,10 @@ def normalize_private_events(source: Any) -> list[dict[str, Any]]:
         kind = value.get("kind")
         if not isinstance(kind, str) or kind not in PRIVATE_EVENT_KINDS:
             continue
+        if value.get("notification_categories") == []:
+            # Terminals up to build 90 send these records with no category (they notify no
+            # one); read as an entry that says none, as the categories are not used here.
+            value = {key: item for key, item in value.items() if key != "notification_categories"}
         try:
             event = normalize_public_event(value)
         except ValidationError:
@@ -20110,8 +22573,8 @@ def store_private_events(
         INSERT OR IGNORE INTO queue_event
             (queue_id, event_id, occurred_at, machine_id, machine_stable_id, machine_name,
              event_type, title, detail, operation_source, notification_categories,
-             registration_ids, visibility, kind)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANAGEMENT', ?)
+             registration_ids, visibility, kind, actor_profile_id, actor_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANAGEMENT', ?, ?, ?)
         """,
         [
             (
@@ -20128,6 +22591,8 @@ def store_private_events(
                 json.dumps(event["notification_categories"], separators=(",", ":")),
                 json.dumps(event["registration_ids"], separators=(",", ":")),
                 event["kind"],
+                event["actor_profile_id"],
+                event["actor_name"],
             )
             for event in sorted(events, key=lambda value: value["occurred_at"])
         ],
@@ -20204,22 +22669,10 @@ def management_site_url() -> str | None:
 
 
 def connection_push_deliveries(
-    connection: sqlite3.Connection, *, online: bool
+    connection: sqlite3.Connection, message: dict[str, Any]
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """现场终端离线 or 现场终端已恢复连接, for every sign-in that asked for it."""
-    message = (
-        {
-            "title": "现场终端已恢复连接",
-            "body": "现场终端已重新连接服务器。",
-            "kind": "TERMINAL_ONLINE",
-        }
-        if online
-        else {
-            "title": "现场终端离线",
-            "body": "现场终端已与服务器断开连接，排队状态暂时不会更新。",
-            "kind": "TERMINAL_OFFLINE",
-        }
-    )
+    """现场终端离线 or 现场终端已恢复连接 ([message]), for every sign-in that asked for it."""
+    message = dict(message)
     message["topic"] = webpush.topic_header("terminal-connection") if webpush else None
     now = int(time.time())
     token_check = current_management_token_check()
@@ -20244,69 +22697,95 @@ def connection_push_deliveries(
 def send_command_failure_notifications() -> None:
     """
     操作未执行 (七): each refused command that a sign-in of 网页端管理端 sent is taken up once
-    (failure_notified_at), and told to that sign-in's browser where it asked for it.
+    (failure_notified_at), and told to that sign-in's browser where it asked for it. A command it
+    sent while it looked at a test sync (查看测试数据, 1.4.0) is taken up in the test's copy and
+    told as 操作未执行（测试同步）; the sign-ins and their browsers are always the venue's, so only
+    the browser that sent it, which was looking at the test, is told.
     """
     try:
-        now = int(time.time())
         with open_official_database() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            rows = connection.execute(
-                """
-                SELECT * FROM terminal_command
-                WHERE status = 'REJECTED' AND management_session_id IS NOT NULL
-                  AND failure_notified_at IS NULL
-                ORDER BY completed_at ASC
-                LIMIT 100
-                """
-            ).fetchall()
-            if not rows:
-                connection.rollback()
-                return
-            connection.executemany(
-                "UPDATE terminal_command SET failure_notified_at = ? WHERE command_id = ?",
-                [(now, row["command_id"]) for row in rows],
-            )
-            snapshot_row = connection.execute(
-                "SELECT queue_id, device_id, payload FROM queue_snapshot WHERE id = 1"
-            ).fetchone()
-            context = CommandListContext(connection, snapshot_row)
-            token_check = current_management_token_check()
-            deliveries = []
-            for row in rows:
-                if row["command_type"] in READ_ONLY_COMMAND_TYPES or token_check is None:
-                    # A preview that was refused changed nothing and is shown where it was
-                    # asked for; it is only marked as handled.
-                    continue
-                subscriptions = connection.execute(
-                    """
-                    SELECT subscription.* FROM management_push_subscription AS subscription
-                    JOIN management_web_session AS session
-                      ON session.id_hash = subscription.session_id_hash
-                    WHERE subscription.session_id_hash = ? AND subscription.command_failed = 1
-                      AND session.expires_at > ? AND session.token_check = ?
-                    """,
-                    (row["management_session_id"], now, token_check),
-                ).fetchall()
-                if not subscriptions:
-                    continue
-                payload = json.loads(row["payload"])
-                title = command_title(row["command_type"], payload, context)
-                subject = command_subject(row["command_type"], payload, context)
-                reason = (row["result_detail"] or "").strip() or "现场终端未执行这项操作。"
-                body = f"{title}·{subject}：{reason}" if subject else f"{title}：{reason}"
-                message = {
-                    "title": "操作未执行",
-                    "body": body,
-                    "kind": "COMMAND_FAILED",
-                    "command_id": row["command_id"],
-                    "topic": webpush.topic_header(row["command_id"], "command") if webpush else None,
-                }
-                deliveries += [(dict(subscription), message) for subscription in subscriptions]
-            connection.commit()
+            deliveries = take_command_failures(connection, connection, test=False)
+        testing = active_test_session()
+        if testing is not None:
+            try:
+                copy = connect_database(
+                    test_database_path(current_app.config["DATABASE_PATH"], testing["session_id"]),
+                    existing=True,
+                )
+            except sqlite3.OperationalError:
+                copy = None  # The test ended meanwhile, and its commands with it.
+            if copy is not None:
+                try:
+                    with open_official_database() as official:
+                        deliveries += take_command_failures(copy, official, test=True)
+                finally:
+                    copy.close()
         if deliveries:
             dispatch_management_pushes(deliveries)
     except sqlite3.Error:
         logging.getLogger(__name__).exception("操作未执行 could not be sent")
+
+
+def take_command_failures(
+    source: sqlite3.Connection, official: sqlite3.Connection, *, test: bool
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """The 操作未执行 of the refused commands in [source] (the venue's data, or a test's copy)."""
+    now = int(time.time())
+    source.execute("BEGIN IMMEDIATE")
+    rows = source.execute(
+        """
+        SELECT * FROM terminal_command
+        WHERE status = 'REJECTED' AND management_session_id IS NOT NULL
+          AND failure_notified_at IS NULL
+        ORDER BY completed_at ASC
+        LIMIT 100
+        """
+    ).fetchall()
+    if not rows:
+        source.rollback()
+        return []
+    source.executemany(
+        "UPDATE terminal_command SET failure_notified_at = ? WHERE command_id = ?",
+        [(now, row["command_id"]) for row in rows],
+    )
+    snapshot_row = source.execute(
+        "SELECT queue_id, device_id, payload FROM queue_snapshot WHERE id = 1"
+    ).fetchone()
+    context = CommandListContext(source, snapshot_row)
+    token_check = current_management_token_check()
+    deliveries = []
+    for row in rows:
+        if row["command_type"] in READ_ONLY_COMMAND_TYPES or token_check is None:
+            # A preview that was refused changed nothing and is shown where it was
+            # asked for; it is only marked as handled.
+            continue
+        subscriptions = official.execute(
+            """
+            SELECT subscription.* FROM management_push_subscription AS subscription
+            JOIN management_web_session AS session
+              ON session.id_hash = subscription.session_id_hash
+            WHERE subscription.session_id_hash = ? AND subscription.command_failed = 1
+              AND session.expires_at > ? AND session.token_check = ?
+            """,
+            (row["management_session_id"], now, token_check),
+        ).fetchall()
+        if not subscriptions:
+            continue
+        payload = json.loads(row["payload"])
+        title = command_title(row["command_type"], payload, context)
+        subject = command_subject(row["command_type"], payload, context)
+        reason = (row["result_detail"] or "").strip() or "现场终端未执行这项操作。"
+        body = f"{title}·{subject}：{reason}" if subject else f"{title}：{reason}"
+        message = {
+            "title": "操作未执行（测试同步）" if test else "操作未执行",
+            "body": body,
+            "kind": "COMMAND_FAILED",
+            "command_id": row["command_id"],
+            "topic": webpush.topic_header(row["command_id"], "command") if webpush else None,
+        }
+        deliveries += [(dict(subscription), message) for subscription in subscriptions]
+    source.commit()
+    return deliveries
 
 
 def dispatch_management_pushes(deliveries: list[tuple[dict[str, Any], dict[str, Any]]]) -> None:
@@ -20552,6 +23031,7 @@ def run_management_checks(now: int | None = None) -> None:
         expire_pending_commands(connection, now)
         delete_expired_management_sessions(connection, now)
         delete_expired_logs(connection, now)
+        delete_old_operation_confirmations(connection, now)
         connection.commit()
     refresh_terminal_connection(now)
     send_command_failure_notifications()
@@ -20972,6 +23452,7 @@ def finalize_player_account_unbinding(
         """
         UPDATE player_profile
         SET web_account_bound = 0, terminal_editing_allowed = 1, visited_venues_public = 1,
+            terminal_operation_allowed = 1,
             web_profile_revision = 0, avatar_reference = NULL
         WHERE device_id = ? AND profile_id = ?
         """,
@@ -21105,7 +23586,8 @@ def management_overview_additions(
     """What the overview gained with the management additions (二、四、六、八)."""
     now = int(time.time())
     refresh_terminal_connection(now)
-    with open_official_database() as connection:
+    # The test's own, for a management app that looks at a test sync (1.4.0).
+    with open_database() as connection:
         terminal_status = serialize_terminal_status(connection, snapshot_row, snapshot, now)
         additions_supported = terminal_reports_management_additions(connection, snapshot_row)
         rollback = read_rollback_info(snapshot_row)
@@ -21127,6 +23609,1154 @@ def management_overview_additions(
                 "QUEUE_ROLLBACK": additions_supported and rollback is not None,
             },
         }
+
+
+# ---- 玩家操作现场队列 (1.4.0) ----------------------------------------------------------------------
+# Rules: docs/plans/remote-player-operations-2026-12.md; interfaces and fields:
+# docs/plans/remote-player-operations-contract-2026-12.md (一 to 八).
+
+BUSINESS_WEEKDAYS = (
+    "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY",
+)
+
+
+def venue_business_hours_schedule(
+    connection: sqlite3.Connection, snapshot: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The terminal's business hours when they are switched on, else None: as the terminal
+    reports them with its settings, or as it saved them on this server (venue settings)."""
+    schedule = snapshot.get("business_hours_settings")
+    if not isinstance(schedule, dict):
+        schedule = read_stored_venue_business_hours(read_active_venue(connection))
+    return schedule if isinstance(schedule, dict) and schedule.get("enabled") else None
+
+
+def active_business_interval(schedule: dict[str, Any], now: int) -> tuple[int, int] | None:
+    """(opening, closing) of the business day [now] falls in, in seconds; None outside the
+    business hours. As the terminal works them out (BusinessHours.kt): a day's hours close on
+    the next day when the closing time is not after the opening time."""
+    moment = datetime.fromtimestamp(now, VENUE_TIMEZONE)
+    default_hours = schedule.get("default_hours") or {}
+    for days_back in (0, 1):
+        day = moment.date() - timedelta(days=days_back)
+        hours = (
+            (schedule.get("weekly_hours") or {}).get(BUSINESS_WEEKDAYS[day.weekday()])
+            if schedule.get("use_weekly_schedule")
+            else None
+        ) or default_hours
+        opening_minutes = int(hours.get("opening_minutes", 600))
+        closing_minutes = int(hours.get("closing_minutes", 1320))
+        start = datetime(day.year, day.month, day.day, tzinfo=VENUE_TIMEZONE)
+        opening = start + timedelta(minutes=opening_minutes)
+        closing = start + timedelta(
+            days=0 if closing_minutes > opening_minutes else 1, minutes=closing_minutes
+        )
+        if opening <= moment < closing:
+            return int(opening.timestamp()), int(closing.timestamp())
+    return None
+
+
+def read_player_queue_action_settings(connection: sqlite3.Connection) -> dict[str, Any]:
+    """The switch and 有效时间 of 玩家操作现场队列 (contract 一); off until an admin turns it on."""
+    row = connection.execute(
+        "SELECT enabled, validity, revision FROM player_queue_action_settings WHERE id = 1"
+    ).fetchone()
+    if row is None:
+        return {
+            "enabled": False,
+            "validity": DEFAULT_PLAYER_QUEUE_ACTION_VALIDITY,
+            "revision": 0,
+        }
+    return {
+        "enabled": bool(row["enabled"]),
+        "validity": row["validity"]
+        if row["validity"] in PLAYER_QUEUE_ACTION_VALIDITIES
+        else DEFAULT_PLAYER_QUEUE_ACTION_VALIDITY,
+        "revision": row["revision"],
+    }
+
+
+def player_queue_action_blocked_ids(
+    connection: sqlite3.Connection, profile_scope_id: str
+) -> set[str]:
+    return {
+        row["profile_id"]
+        for row in connection.execute(
+            "SELECT profile_id FROM player_queue_action_block WHERE profile_scope_id = ?",
+            (profile_scope_id,),
+        ).fetchall()
+    }
+
+
+def terminal_supports_player_queue_actions(snapshot: dict[str, Any] | None) -> bool:
+    """Whether the terminal carries out PLAYER_QUEUE_ACTION (contract 四); older ones do not
+    say so, and are never sent one."""
+    return bool(snapshot and snapshot.get("player_queue_actions_supported", False))
+
+
+def serialize_player_queue_action_settings(connection: sqlite3.Connection) -> dict[str, Any]:
+    """The object of GET and PUT /api/queue-management/player-queue-actions (contract 二)."""
+    settings = read_player_queue_action_settings(connection)
+    snapshot_row = connection.execute(
+        "SELECT queue_id, device_id, payload FROM queue_snapshot WHERE id = 1"
+    ).fetchone()
+    snapshot = json.loads(snapshot_row["payload"]) if snapshot_row is not None else None
+    profile_scope_id = active_profile_scope_id(connection)
+    blocked = [
+        {
+            "profile_id": row["profile_id"],
+            "public_player_id": row["public_player_id"],
+            "nickname": row["nickname"],
+            "gender": row["gender"],
+            "qq_number": row["qq_number"],
+            "avatar_url": player_avatar_url(row["avatar_reference"]),
+            "added_at": row["added_at"] * 1000,
+        }
+        for row in connection.execute(
+            """
+            SELECT block.added_at, profile.profile_id, profile.public_player_id,
+                   profile.nickname, profile.gender, profile.qq_number,
+                   profile.avatar_reference
+            FROM player_queue_action_block AS block
+            JOIN player_profile AS profile
+              ON profile.device_id = block.profile_scope_id
+             AND profile.profile_id = block.profile_id
+            WHERE block.profile_scope_id = ?
+            ORDER BY profile.nickname COLLATE NOCASE, profile.profile_id
+            """,
+            (profile_scope_id,),
+        ).fetchall()
+    ]
+    return {
+        "enabled": settings["enabled"],
+        "validity": settings["validity"],
+        "revision": settings["revision"],
+        "terminal_supported": terminal_supports_player_queue_actions(snapshot),
+        "blocked": blocked,
+    }
+
+
+def read_or_update_player_queue_action_settings():
+    """GET and PUT /api/queue-management/player-queue-actions (contract 二 1, 2)."""
+    if request.method == "GET":
+        with open_database() as connection:
+            return jsonify(serialize_player_queue_action_settings(connection))
+    source = request.get_json(silent=True)
+    if not isinstance(source, dict):
+        return jsonify({"ok": False, "error": "请求内容必须是 JSON 对象。"}), 400
+    if set(source) - {"expected_revision", "enabled", "validity"}:
+        return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
+    try:
+        expected_revision = read_integer(
+            source, "expected_revision", minimum=0, maximum=2**63 - 1
+        )
+        enabled = read_boolean(source, "enabled")
+        validity = read_choice(source, "validity", set(PLAYER_QUEUE_ACTION_VALIDITIES))
+    except ValidationError as error:
+        return jsonify(validation_error_payload(error)), 400
+    now = int(time.time())
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        current = read_player_queue_action_settings(connection)
+        if current["revision"] != expected_revision:
+            connection.rollback()
+            return jsonify(
+                {"ok": False, "code": "SETTINGS_CHANGED", "error": SETTINGS_CHANGED_DETAIL}
+            ), 409
+        connection.execute(
+            """
+            INSERT INTO player_queue_action_settings (id, enabled, validity, revision, updated_at)
+            VALUES (1, ?, ?, 1, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                enabled = excluded.enabled,
+                validity = excluded.validity,
+                revision = player_queue_action_settings.revision + 1,
+                updated_at = excluded.updated_at
+            """,
+            (int(enabled), validity, now),
+        )
+        reject_unavailable_player_queue_actions(connection, now)
+        connection.commit()
+        return jsonify(serialize_player_queue_action_settings(connection))
+
+
+def update_player_queue_action_block(profile_id: str):
+    """PUT (adds) and DELETE (removes) /api/queue-management/player-queue-actions/blocked/<id>
+    (contract 二 3). Both may be sent again; a profile that does not exist is 404."""
+    profile_id = parse_uuid_text(profile_id)
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        profile_scope_id = active_profile_scope_id(connection)
+        profile = (
+            None
+            if profile_id is None
+            else connection.execute(
+                "SELECT 1 FROM player_profile WHERE device_id = ? AND profile_id = ?",
+                (profile_scope_id, profile_id),
+            ).fetchone()
+        )
+        if profile is None:
+            connection.rollback()
+            return jsonify(
+                {"ok": False, "code": "PROFILE_NOT_FOUND", "error": "没有找到这份玩家资料。"}
+            ), 404
+        if request.method == "PUT":
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO player_queue_action_block
+                    (profile_scope_id, profile_id, added_at)
+                VALUES (?, ?, ?)
+                """,
+                (profile_scope_id, profile_id, int(time.time())),
+            )
+            reject_unavailable_player_queue_actions(connection, int(time.time()))
+        else:
+            connection.execute(
+                """
+                DELETE FROM player_queue_action_block
+                WHERE profile_scope_id = ? AND profile_id = ?
+                """,
+                (profile_scope_id, profile_id),
+            )
+        connection.commit()
+        return jsonify(serialize_player_queue_action_settings(connection))
+
+
+def reject_unavailable_player_queue_actions(connection: sqlite3.Connection, now: int) -> None:
+    """A player's operation the terminal has not taken yet is never handed to it once the player
+    may no longer operate the queue: the admin switched the feature off or put the player on the
+    list, or the player's account is gone. It is refused as it would be at sending
+    (PLAYER_QUEUE_ACTIONS_UNAVAILABLE). Checked where the terminal takes its commands and when
+    an admin switches off or adds to the list; one the terminal has taken may have been carried
+    out, and is left to the terminal."""
+    rows = connection.execute(
+        """
+        SELECT command_id, json_extract(payload, '$.actor_profile_id') AS actor_profile_id
+        FROM terminal_command
+        WHERE status = 'PENDING' AND command_type = ?
+          AND claimed_at IS NULL AND first_claimed_at IS NULL
+        """,
+        (PLAYER_QUEUE_ACTION_COMMAND,),
+    ).fetchall()
+    if not rows:
+        return
+    enabled = read_player_queue_action_settings(connection)["enabled"]
+    profile_scope_id = active_profile_scope_id(connection)
+    blocked = player_queue_action_blocked_ids(connection, profile_scope_id)
+
+    def account_exists(profile_id: Any) -> bool:
+        return (
+            connection.execute(
+                """
+                SELECT 1 FROM player_account AS account
+                JOIN player_profile AS profile
+                  ON profile.device_id = account.profile_scope_id
+                 AND profile.profile_id = account.profile_id
+                 AND profile.web_account_bound = 1
+                WHERE account.profile_scope_id = ? AND account.profile_id = ?
+                """,
+                (profile_scope_id, profile_id),
+            ).fetchone()
+            is not None
+        )
+
+    refused = [
+        row["command_id"]
+        for row in rows
+        if not enabled
+        or row["actor_profile_id"] in blocked
+        or not account_exists(row["actor_profile_id"])
+    ]
+    connection.executemany(
+        """
+        UPDATE terminal_command
+        SET status = 'REJECTED', completed_at = ?,
+            result_detail = ?, result_source = ?
+        WHERE command_id = ? AND status = 'PENDING'
+          AND claimed_at IS NULL AND first_claimed_at IS NULL
+        """,
+        [
+            (
+                now,
+                PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL,
+                RESULT_SOURCE_PLAYER_QUEUE_ACTIONS_UNAVAILABLE,
+                command_id,
+            )
+            for command_id in refused
+        ],
+    )
+
+
+def record_on_site_confirmation(
+    connection: sqlite3.Connection, queue_storage_id: str, registration_id: str, at: int
+) -> None:
+    """A confirmation at the venue this server saw itself (contract 三 4); the latest is kept.
+    Those older than any 有效时间 can last are dropped on the way."""
+    connection.execute(
+        "DELETE FROM player_on_site_confirmation WHERE confirmed_at < ?",
+        (int(time.time()) - PLAYER_ON_SITE_CONFIRMATION_RETENTION_SECONDS,),
+    )
+    connection.execute(
+        """
+        INSERT INTO player_on_site_confirmation (queue_id, registration_id, confirmed_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(queue_id, registration_id) DO UPDATE SET
+            confirmed_at = MAX(player_on_site_confirmation.confirmed_at, excluded.confirmed_at)
+        """,
+        (queue_storage_id, registration_id, int(at)),
+    )
+
+
+def record_mobile_registration_confirmation(
+    connection: sqlite3.Connection, command: sqlite3.Row, registration_id: str
+) -> None:
+    """A registration made from the on-site code (MOBILE_DEVICE_REGISTRATION) was confirmed at the
+    venue when the code was scanned, which opened its session."""
+    payload = json.loads(command["payload"])
+    queue_storage_id = payload.get("_queue_storage_id")
+    if not isinstance(queue_storage_id, str):
+        return
+    session = connection.execute(
+        "SELECT created_at FROM mobile_registration_session WHERE command_id = ?",
+        (command["command_id"],),
+    ).fetchone()
+    record_on_site_confirmation(
+        connection,
+        queue_storage_id,
+        registration_id,
+        session["created_at"] if session is not None else command["created_at"],
+    )
+
+
+def on_site_confirmed_at(
+    connection: sqlite3.Connection, queue_storage_id: str, registration_id: str
+) -> int | None:
+    """The latest confirmation at the venue of a registration (contract 三 4): the terminal's, or
+    this server's own unless the terminal has noted 未到场 since."""
+    contact = connection.execute(
+        """
+        SELECT on_site_confirmed_at, on_site_confirmation_voided_at
+        FROM queue_private_contact WHERE queue_id = ? AND registration_id = ?
+        """,
+        (queue_storage_id, registration_id),
+    ).fetchone()
+    terminal_value = contact["on_site_confirmed_at"] if contact is not None else None
+    voided_at = contact["on_site_confirmation_voided_at"] if contact is not None else None
+    own = connection.execute(
+        """
+        SELECT confirmed_at FROM player_on_site_confirmation
+        WHERE queue_id = ? AND registration_id = ?
+        """,
+        (queue_storage_id, registration_id),
+    ).fetchone()
+    server_value = (
+        own["confirmed_at"]
+        if own is not None and (voided_at is None or own["confirmed_at"] > voided_at)
+        else None
+    )
+    values = [value for value in (terminal_value, server_value) if value is not None]
+    return max(values) if values else None
+
+
+def on_site_confirmation_validity(
+    connection: sqlite3.Connection,
+    snapshot: dict[str, Any],
+    validity: str,
+    confirmed_at: int | None,
+    now: int,
+) -> tuple[bool, int | None]:
+    """Whether a confirmation at the venue still lets the player operate the queue (contract 三
+    5), and until when (None for UNLIMITED). TODAY lasts until the business day ends, by the
+    terminal's business hours or, without them, until midnight at the venue; a confirmation
+    from before the business day began does not count, and none counts outside the hours."""
+    if validity == "UNLIMITED":
+        return True, None
+    if confirmed_at is None:
+        return False, None
+    seconds = PLAYER_QUEUE_ACTION_VALIDITIES.get(validity)
+    if seconds is not None:
+        until = confirmed_at + seconds
+        return now < until, until
+    schedule = venue_business_hours_schedule(connection, snapshot)
+    if schedule is None:
+        day_start = venue_day_start(now)
+        return confirmed_at >= day_start, day_start + 86400
+    interval = active_business_interval(schedule, now)
+    if interval is None:
+        return False, None
+    return confirmed_at >= interval[0], interval[1]
+
+
+def player_queue_action_state(
+    connection: sqlite3.Connection,
+    *,
+    snapshot_row: sqlite3.Row | None,
+    snapshot: dict[str, Any] | None,
+    profile_scope_id: str,
+    profile_id: str,
+    nickname: str,
+    now: int,
+) -> dict[str, Any]:
+    """Who may operate the venue's queue (contract 三): available says whether the player is
+    shown the entries at all, allowed whether an operation may be sent now, and reason why
+    not. context is the player's own registration in the queue."""
+    state: dict[str, Any] = {
+        "available": False,
+        "allowed": False,
+        "reason": None,
+        "confirmed_until": None,
+        "context": None,
+        "operator_name": nickname,
+    }
+    if snapshot_row is None or snapshot is None:
+        return state
+    queue_storage_id, snapshot_scope_id = snapshot_storage_context(snapshot_row, snapshot)
+    if snapshot_scope_id != profile_scope_id:
+        return state
+    settings = read_player_queue_action_settings(connection)
+    # An online registration that has not been checked in does not count: its player has not
+    # been at the venue yet.
+    state["context"] = next(
+        (
+            context
+            for context in find_profile_registration_contexts(
+                connection, queue_storage_id, snapshot, profile_id
+            )
+            if not context["registration"].get("online_registration_pending_check_in", False)
+        ),
+        None,
+    )
+    if not (
+        settings["enabled"]
+        and terminal_supports_player_queue_actions(snapshot)
+        and snapshot.get("website_remote_enabled", False)
+        and state["context"] is not None
+    ):
+        return state
+    state["available"] = True
+    registration_id = state["context"]["registration"]["registration_id"]
+    valid, until = on_site_confirmation_validity(
+        connection,
+        snapshot,
+        settings["validity"],
+        on_site_confirmed_at(connection, queue_storage_id, registration_id),
+        now,
+    )
+    if valid and until is not None:
+        state["confirmed_until"] = until * 1000
+    if profile_id in player_queue_action_blocked_ids(connection, profile_scope_id):
+        state["reason"] = "BLOCKED"
+    elif not player_terminal_online(snapshot_row, now):
+        state["reason"] = "TERMINAL_OFFLINE"
+    elif not valid:
+        state["reason"] = "ON_SITE_CONFIRMATION_REQUIRED"
+    else:
+        state["allowed"] = True
+    return state
+
+
+def serialize_player_queue_action_state(state: dict[str, Any]) -> dict[str, Any]:
+    """player_queue_actions of GET /api/player-account/queue (contract 五 1)."""
+    if not state["available"]:
+        return {"available": False}
+    return {
+        "available": True,
+        "allowed": state["allowed"],
+        "reason": state["reason"],
+        "reason_text": PLAYER_QUEUE_ACTION_REFUSALS.get(state["reason"]),
+        "confirmed_until": state["confirmed_until"],
+        "operator_name": state["operator_name"],
+        "registration_id": state["context"]["registration"]["registration_id"],
+    }
+
+
+def terminal_offline_since(snapshot_row: sqlite3.Row, now: int) -> int | None:
+    """terminal_offline_since of the player's queue (contract 五 1): when the terminal was last
+    heard of (its last upload, which terminal_online judges by too), while it is offline."""
+    if player_terminal_online(snapshot_row, now):
+        return None
+    return snapshot_row["received_at"] * 1000
+
+
+def read_registration_id_list(source: dict[str, Any], key: str) -> list[str]:
+    """Registration ids as the management side's terminal actions read them."""
+    value = source.get(key)
+    if not isinstance(value, list) or len(value) > MAX_REGISTRATIONS_PER_MACHINE:
+        raise ValidationError(f"{key} 必须是登记编号数组。")
+    result: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or PUBLIC_ID_PATTERN.fullmatch(item) is None:
+            raise ValidationError(f"{key} 中包含无效登记编号。")
+        if item in result:
+            raise ValidationError(f"{key} 中不能有重复登记编号。")
+        result.append(item)
+    return result
+
+
+def read_waiting_position_groups(source: dict[str, Any], key: str) -> list[list[str]]:
+    """Waiting positions as the management side's terminal actions read them."""
+    value = source.get(key)
+    if not isinstance(value, list) or len(value) > MAX_REGISTRATIONS_PER_MACHINE:
+        raise ValidationError(f"{key} 必须是等待位置数组。")
+    groups: list[list[str]] = []
+    seen: set[str] = set()
+    for group in value:
+        if not isinstance(group, list) or not 1 <= len(group) <= 2:
+            raise ValidationError(f"{key} 中的每个等待位置必须包含一至两份登记。")
+        normalized: list[str] = []
+        for item in group:
+            if not isinstance(item, str) or PUBLIC_ID_PATTERN.fullmatch(item) is None:
+                raise ValidationError(f"{key} 中包含无效登记编号。")
+            if item in seen:
+                raise ValidationError(f"{key} 中不能有重复登记编号。")
+            seen.add(item)
+            normalized.append(item)
+        groups.append(normalized)
+    return groups
+
+
+PLAYER_QUEUE_ACTION_FIELDS = {
+    "request_id",
+    "action",
+    "machine_id",
+    "expected_queue_id",
+    "expected_queue_revision",
+    "expected_machine_configuration_revision",
+    "expected_machine_stable_id",
+    "expected_playing_registration_ids",
+    "expected_waiting_positions",
+    "registration_ids",
+    "no_show_resolution",
+}
+
+
+def read_player_queue_action_request(source: Any) -> dict[str, Any]:
+    """The fields of POST /api/player-account/queue-actions (contract 六), as the management
+    side's MANAGEMENT_QUEUE_ACTION reads the same ones."""
+    if not isinstance(source, dict):
+        raise ValidationError("请求内容必须是 JSON 对象。")
+    if set(source) - PLAYER_QUEUE_ACTION_FIELDS:
+        raise ValidationError("请求包含不支持的字段。")
+    action = read_choice(source, "action", set(PLAYER_QUEUE_ACTIONS))
+    machine_id = read_optional_machine_id(source, "machine_id")
+    if machine_id is None:
+        raise ValidationError("machine_id 不能为空。")
+    expected_playing = read_registration_id_list(source, "expected_playing_registration_ids")
+    if len(expected_playing) > 2:
+        raise ValidationError("游玩位置最多只能包含两份登记。")
+    registration_ids = (
+        read_registration_id_list(source, "registration_ids")
+        if source.get("registration_ids") is not None
+        else []
+    )
+    if action in PLAYER_ROUND_END_ACTIONS:
+        if registration_ids:
+            raise ValidationError("这项机台操作不接受登记编号。")
+    elif not registration_ids:
+        raise ValidationError("这项操作必须指定至少一份登记。")
+    no_show_resolution = read_optional_choice(
+        source, "no_show_resolution", NO_SHOW_RESOLUTIONS
+    )
+    if action == "MARK_NO_SHOW":
+        if no_show_resolution is None:
+            raise ValidationError("请选择未到场处理方式。")
+    elif no_show_resolution is not None:
+        raise ValidationError("这项操作不接受 no_show_resolution。")
+    return {
+        "request_id": read_uuid(source, "request_id"),
+        "action": action,
+        "machine_id": machine_id,
+        "expected_queue_id": read_uuid(source, "expected_queue_id"),
+        "expected_queue_revision": read_integer(
+            source, "expected_queue_revision", minimum=1, maximum=2**63 - 1
+        ),
+        "expected_machine_configuration_revision": read_integer(
+            source, "expected_machine_configuration_revision", minimum=1, maximum=2**63 - 1
+        ),
+        "expected_machine_stable_id": read_machine_internal_id(
+            source, "expected_machine_stable_id"
+        ),
+        "expected_playing_registration_ids": expected_playing,
+        "expected_waiting_positions": read_waiting_position_groups(
+            source, "expected_waiting_positions"
+        ),
+        "registration_ids": registration_ids,
+        "no_show_resolution": no_show_resolution,
+    }
+
+
+def player_queue_action_refusal(status_code: int, code: str, detail: str):
+    return jsonify({"ok": False, "code": code, "error": detail}), status_code
+
+
+def create_player_queue_action():
+    """POST /api/player-account/queue-actions: a player operates the venue's queue (contract 六).
+
+    The checks run in the contract's order, each answered on its own: sign-in and CSRF, the
+    fields, the rate (six in ten minutes), who may operate (三), the queue as the player saw it,
+    the round's age, the player's own registration, and an operation of the machine that still
+    waits for the terminal. The command is then carried out by the terminal as the management
+    side's terminal action, with the player named (PLAYER_QUEUE_ACTION).
+    """
+    source = request.get_json(silent=True)
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        expire_pending_commands(connection, now)
+        current = current_player_account_session(connection)
+        if current is None:
+            connection.commit()
+            return player_queue_action_refusal(401, "ACCOUNT_LOGIN_REQUIRED", "请先登录玩家账户。")
+        session_row, account = current
+        csrf_error = require_player_account_csrf(session_row)
+        if csrf_error is not None:
+            connection.rollback()
+            return csrf_error
+        try:
+            fields = read_player_queue_action_request(source)
+        except ValidationError as error:
+            connection.rollback()
+            return jsonify(validation_error_payload(error)), 400
+        profile_id = account["profile_id"]
+        command_id = fields["request_id"]
+        request_identity = {
+            "operation_source": "WEBSITE_REMOTE",
+            "actor_profile_id": profile_id,
+            "action": fields["action"],
+            "queue_id": fields["expected_queue_id"],
+            "queue_revision": fields["expected_queue_revision"],
+            "machine_configuration_revision": fields["expected_machine_configuration_revision"],
+            "machine_id": fields["machine_id"],
+            "machine_stable_id": fields["expected_machine_stable_id"],
+            "expected_playing_registration_ids": fields["expected_playing_registration_ids"],
+            "expected_waiting_positions": fields["expected_waiting_positions"],
+            "registration_ids": fields["registration_ids"],
+            "no_show_resolution": fields["no_show_resolution"],
+        }
+        existing = connection.execute(
+            "SELECT * FROM terminal_command WHERE command_id = ?", (command_id,)
+        ).fetchone()
+        if existing is not None:
+            connection.commit()
+            if (
+                existing["command_type"] != PLAYER_QUEUE_ACTION_COMMAND
+                or json.loads(existing["payload"]).get("_request") != request_identity
+            ):
+                return jsonify({"ok": False, "error": "request_id 已用于其他命令。"}), 409
+            # The same request sent again (no answer reached the player): the same command.
+            return jsonify(serialize_command(existing)), 200
+        sent_lately = connection.execute(
+            """
+            SELECT COUNT(*) FROM terminal_command
+            WHERE command_type = ? AND created_at > ?
+              AND json_extract(payload, '$.actor_profile_id') = ?
+            """,
+            (
+                PLAYER_QUEUE_ACTION_COMMAND,
+                now - PLAYER_QUEUE_ACTION_RATE_WINDOW_SECONDS,
+                profile_id,
+            ),
+        ).fetchone()[0]
+        if sent_lately >= PLAYER_QUEUE_ACTION_RATE_LIMIT:
+            connection.commit()
+            return player_queue_action_refusal(
+                429, "RATE_LIMITED", PLAYER_QUEUE_ACTION_RATE_DETAIL
+            )
+
+        snapshot_row = connection.execute(
+            """
+            SELECT queue_id, device_id, revision, payload, received_at
+            FROM queue_snapshot WHERE id = 1
+            """
+        ).fetchone()
+        snapshot = json.loads(snapshot_row["payload"]) if snapshot_row is not None else None
+        state = player_queue_action_state(
+            connection,
+            snapshot_row=snapshot_row,
+            snapshot=snapshot,
+            profile_scope_id=account["profile_scope_id"],
+            profile_id=profile_id,
+            nickname=account["nickname"],
+            now=now,
+        )
+        if not state["available"]:
+            connection.commit()
+            return player_queue_action_refusal(
+                403, "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL
+            )
+        if not state["allowed"]:
+            connection.commit()
+            return player_queue_action_refusal(
+                503 if state["reason"] == "TERMINAL_OFFLINE" else 403,
+                state["reason"],
+                PLAYER_QUEUE_ACTION_REFUSALS[state["reason"]],
+            )
+        assert snapshot_row is not None and snapshot is not None
+
+        def context_changed():
+            connection.rollback()
+            return player_queue_action_refusal(
+                409, "QUEUE_CONTEXT_CHANGED", PLAYER_QUEUE_CONTEXT_CHANGED_DETAIL
+            )
+
+        action = fields["action"]
+        machine_id = fields["machine_id"]
+        registration_ids = fields["registration_ids"]
+        machine = snapshot.get("machines", {}).get(machine_id)
+        if (
+            not isinstance(machine, dict)
+            or snapshot_row["queue_id"] != fields["expected_queue_id"]
+            or snapshot_row["revision"] != fields["expected_queue_revision"]
+            or snapshot.get("machine_configuration_revision", 1)
+            != fields["expected_machine_configuration_revision"]
+            or (machine.get("stable_id") or default_machine_stable_id(machine_id))
+            != fields["expected_machine_stable_id"]
+        ):
+            return context_changed()
+        current_playing = [
+            registration["registration_id"] for registration in machine.get("playing", [])
+        ]
+        current_waiting = [
+            [registration["registration_id"] for registration in position.get("registrations", [])]
+            for position in machine.get("waiting_positions", [])
+        ]
+        if (
+            current_playing != fields["expected_playing_registration_ids"]
+            or current_waiting != fields["expected_waiting_positions"]
+        ):
+            return context_changed()
+        # The four operations of a position name all of its registrations (contract 六).
+        chosen = set(registration_ids)
+        if action not in PLAYER_ROUND_END_ACTIONS:
+            playing_chosen = bool(current_playing) and chosen == set(current_playing)
+            waiting_chosen = any(chosen == set(position) for position in current_waiting)
+            if not (playing_chosen or waiting_chosen) or (
+                action == "RETURN_PLAYING_TO_WAITING_FRONT" and not playing_chosen
+            ) or (action == "ADVANCE_TO_WAITING_POSITION" and not waiting_chosen):
+                return context_changed()
+        if action in PLAYER_ROUND_END_ACTIONS:
+            if not current_playing:
+                return context_changed()
+            started_at = machine.get("playing_started_at")
+            if isinstance(started_at, int) and not isinstance(started_at, bool):
+                # Measured on the terminal's clock up to its upload, and on this server's since,
+                # so that neither clock needs to be right.
+                elapsed_ms = (
+                    int(snapshot.get("captured_at", started_at)) - started_at
+                    + max(0, now - snapshot_row["received_at"]) * 1000
+                )
+                if elapsed_ms < PLAYER_ROUND_MINIMUM_SECONDS * 1000:
+                    connection.rollback()
+                    return player_queue_action_refusal(
+                        409, "ROUND_JUST_STARTED", PLAYER_ROUND_JUST_STARTED_DETAIL
+                    )
+        own_registration_id = state["context"]["registration"]["registration_id"]
+        # A round-end operation names no registration: removing the round removes those playing.
+        # Ending one's own round otherwise (FINISH_ROUND, END_ROUND_ONLY) stays allowed.
+        if (action == "REMOVE_REGISTRATIONS" and own_registration_id in chosen) or (
+            action == "REMOVE_CURRENT_ROUND_AND_START_NEXT"
+            and own_registration_id in current_playing
+        ):
+            connection.rollback()
+            return player_queue_action_refusal(409, "OWN_REGISTRATION", PLAYER_OWN_REMOVAL_DETAIL)
+        if action == "MARK_NO_SHOW" and own_registration_id in chosen:
+            connection.rollback()
+            return player_queue_action_refusal(409, "OWN_NO_SHOW", PLAYER_OWN_NO_SHOW_DETAIL)
+        if action == "ADVANCE_TO_WAITING_POSITION" and own_registration_id in chosen:
+            connection.rollback()
+            return player_queue_action_refusal(409, "OWN_POSITION", PLAYER_OWN_POSITION_DETAIL)
+        pending = connection.execute(
+            """
+            SELECT 1 FROM terminal_command
+            WHERE status = 'PENDING' AND device_id = ?
+              AND command_type IN (?, ?)
+              AND json_extract(payload, '$.machine_id') = ?
+            LIMIT 1
+            """,
+            (
+                snapshot_row["device_id"],
+                PLAYER_QUEUE_ACTION_COMMAND,
+                MANAGEMENT_QUEUE_ACTION_COMMAND,
+                machine_id,
+            ),
+        ).fetchone()
+        if pending is not None:
+            connection.rollback()
+            return player_queue_action_refusal(
+                409, "OPERATION_PENDING", PLAYER_QUEUE_ACTION_PENDING_DETAIL
+            )
+
+        queue_storage_id, _ = snapshot_storage_context(snapshot_row, snapshot)
+        payload: dict[str, Any] = {
+            "_queue_storage_id": queue_storage_id,
+            "operation_source": "WEBSITE_REMOTE",
+            "queue_id": fields["expected_queue_id"],
+            "queue_revision": fields["expected_queue_revision"],
+            "expected_management_policy_revision": None,
+            "machine_configuration_revision": fields["expected_machine_configuration_revision"],
+            "action": action,
+            "machine_id": machine_id,
+            "machine_stable_id": fields["expected_machine_stable_id"],
+            "expected_playing_registration_ids": current_playing,
+            "expected_waiting_positions": current_waiting,
+            "registration_ids": registration_ids,
+            # As the management side sends them by default.
+            "start_next_when_playing_becomes_empty": True,
+            "advance_when_playing_empty": False,
+            "actor_profile_id": profile_id,
+            "actor_name": account["nickname"],
+            "actor_registration_id": own_registration_id,
+            # Only this player reads the result (read_website_command).
+            "_request": request_identity,
+        }
+        if fields["no_show_resolution"] is not None:
+            payload["no_show_resolution"] = fields["no_show_resolution"]
+        if session_row["client"] == PLAYER_SESSION_CLIENT_MOBILE:
+            payload["operation_client"] = "MOBILE"
+        insert_terminal_command(
+            connection,
+            command_id=command_id,
+            device_id=snapshot_row["device_id"],
+            command_type=PLAYER_QUEUE_ACTION_COMMAND,
+            payload=payload,
+            created_at=now,
+        )
+        connection.commit()
+        created = connection.execute(
+            "SELECT * FROM terminal_command WHERE command_id = ?", (command_id,)
+        ).fetchone()
+    return jsonify(serialize_command(created)), 202
+
+
+# ---- 终端操作前扫码认证 (1.4.0; contract 九 to 十一) ---------------------------------------------
+
+OPERATION_CONFIRMATION_FIELDS = {
+    "request_id",
+    "queue_id",
+    "machine_id",
+    "registration_ids",
+    "profile_ids",
+    "operation",
+    "display_name",
+    "position_label",
+    "operation_label",
+}
+OPERATION_CONFIRMATION_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{20,128}")
+
+
+def operation_confirmation_status(row: sqlite3.Row, now: int) -> str:
+    """PENDING, CONFIRMED, EXPIRED or CANCELLED; a code nobody confirmed in time has expired."""
+    if row["status"] == "PENDING" and now >= row["expires_at"]:
+        return "EXPIRED"
+    return row["status"]
+
+
+def operation_confirmation_site_url() -> str:
+    return (
+        current_app.config["PLAYER_ACCOUNT_SITE_URL"] or current_app.config["PUBLIC_SITE_URL"] or ""
+    ).strip()
+
+
+def operation_confirmation_link(token: str) -> str:
+    site_url = operation_confirmation_site_url()
+    separator = "&" if "?" in site_url else "?"
+    return f"{site_url}{separator}{urlencode({'operation_confirmation': token})}"
+
+
+def create_operation_confirmation():
+    """POST /api/queue-terminal/operation-confirmations (contract 十一 1): the terminal asks
+    before it changes a registration whose player has not allowed it (允许现场终端操作登记 off).
+    NOT_REQUIRED when none of the profiles asks for it, as the terminal's copy may be old;
+    otherwise a QR code whose token is kept only as its sha256, valid 120 seconds."""
+    source = request.get_json(silent=True)
+    if not isinstance(source, dict):
+        return jsonify({"ok": False, "error": "请求内容必须是 JSON 对象。"}), 400
+    if set(source) - OPERATION_CONFIRMATION_FIELDS:
+        return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
+    try:
+        request_id = read_uuid(source, "request_id")
+        queue_id = read_uuid(source, "queue_id")
+        machine_id = read_optional_machine_id(source, "machine_id")
+        if machine_id is None:
+            raise ValidationError("machine_id 不能为空。")
+        registration_ids = read_registration_id_list(source, "registration_ids")
+        profile_values = source.get("profile_ids")
+        if not isinstance(profile_values, list) or not 1 <= len(profile_values) <= 2:
+            raise ValidationError("profile_ids 必须包含一至两份玩家资料编号。")
+        profile_ids: list[str] = []
+        for value in profile_values:
+            profile_id = parse_uuid_text(value)
+            if profile_id is None:
+                raise ValidationError("profile_ids 中包含无效玩家资料编号。")
+            if profile_id not in profile_ids:
+                profile_ids.append(profile_id)
+        if not 1 <= len(registration_ids) <= 2:
+            raise ValidationError("registration_ids 必须包含一至两份登记。")
+        operation = read_choice(source, "operation", OPERATION_CONFIRMATION_OPERATIONS)
+        display_name = read_string(source, "display_name", maximum_length=60)
+        position_label = read_string(source, "position_label", maximum_length=120)
+        operation_label = read_string(source, "operation_label", maximum_length=60)
+    except ValidationError as error:
+        return jsonify(validation_error_payload(error)), 400
+    device_id = request.headers.get("X-Device-ID", "").strip()
+    now = int(time.time())
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        profile_scope_id = active_profile_scope_id(connection)
+        required = connection.execute(
+            f"""
+            SELECT 1 FROM player_profile AS profile
+            JOIN player_account AS account
+              ON account.profile_scope_id = profile.device_id
+             AND account.profile_id = profile.profile_id
+            WHERE profile.device_id = ? AND profile.web_account_bound = 1
+              AND profile.terminal_operation_allowed = 0
+              AND profile.profile_id IN ({",".join("?" * len(profile_ids))})
+            LIMIT 1
+            """,
+            (profile_scope_id, *profile_ids),
+        ).fetchone()
+        if required is None:
+            connection.commit()
+            return jsonify({"status": "NOT_REQUIRED"}), 200
+        if not operation_confirmation_site_url():
+            connection.commit()
+            return jsonify(
+                {
+                    "ok": False,
+                    "code": "PLAYER_ACCOUNT_SITE_NOT_CONFIGURED",
+                    "error": "服务端尚未配置网页端地址，暂不能使用扫码认证。",
+                }
+            ), 503
+        described = {
+            "queue_id": queue_id,
+            "machine_id": machine_id,
+            "registration_ids": json.dumps(registration_ids),
+            "profile_ids": json.dumps(profile_ids),
+            "operation": operation,
+            "display_name": display_name,
+            "position_label": position_label,
+            "operation_label": operation_label,
+        }
+        token = secrets.token_urlsafe(32)
+        existing = connection.execute(
+            "SELECT * FROM operation_confirmation WHERE device_id = ? AND request_id = ?",
+            (device_id, request_id),
+        ).fetchone()
+        if existing is not None:
+            if any(existing[key] != value for key, value in described.items()):
+                connection.rollback()
+                return jsonify({"ok": False, "error": "request_id 已用于其他命令。"}), 409
+            status = operation_confirmation_status(existing, now)
+            if status != "PENDING":
+                connection.commit()
+                return jsonify(
+                    {
+                        "confirmation_id": existing["confirmation_id"],
+                        "status": status,
+                        "link": None,
+                        "expires_at": existing["expires_at"] * 1000,
+                    }
+                ), 201
+            # Sent again because no answer arrived: only the sha256 of the first token was kept,
+            # so the code gets a new one and the first stops working.
+            connection.execute(
+                "UPDATE operation_confirmation SET token_hash = ? WHERE confirmation_id = ?",
+                (player_account_token_hash(token), existing["confirmation_id"]),
+            )
+            connection.commit()
+            return jsonify(
+                {
+                    "confirmation_id": existing["confirmation_id"],
+                    "status": "PENDING",
+                    "link": operation_confirmation_link(token),
+                    "expires_at": existing["expires_at"] * 1000,
+                }
+            ), 201
+        confirmation_id = str(uuid4())
+        expires_at = now + OPERATION_CONFIRMATION_LIFETIME_SECONDS
+        connection.execute(
+            """
+            INSERT INTO operation_confirmation
+                (confirmation_id, request_id, device_id, token_hash, profile_scope_id,
+                 queue_id, machine_id, registration_ids, profile_ids, operation,
+                 display_name, position_label, operation_label, status, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
+            """,
+            (
+                confirmation_id,
+                request_id,
+                device_id,
+                player_account_token_hash(token),
+                profile_scope_id,
+                described["queue_id"],
+                described["machine_id"],
+                described["registration_ids"],
+                described["profile_ids"],
+                operation,
+                display_name,
+                position_label,
+                operation_label,
+                now,
+                expires_at,
+            ),
+        )
+        connection.commit()
+    return jsonify(
+        {
+            "confirmation_id": confirmation_id,
+            "status": "PENDING",
+            "link": operation_confirmation_link(token),
+            "expires_at": expires_at * 1000,
+        }
+    ), 201
+
+
+def find_terminal_operation_confirmation(connection: sqlite3.Connection, confirmation_id: str):
+    confirmation_id = parse_uuid_text(confirmation_id)
+    if confirmation_id is None:
+        return None
+    return connection.execute(
+        "SELECT * FROM operation_confirmation WHERE confirmation_id = ? AND device_id = ?",
+        (confirmation_id, request.headers.get("X-Device-ID", "").strip()),
+    ).fetchone()
+
+
+def operation_confirmation_not_found():
+    return jsonify(
+        {
+            "ok": False,
+            "code": "OPERATION_CONFIRMATION_NOT_FOUND",
+            "error": OPERATION_CONFIRMATION_UNKNOWN_DETAIL,
+        }
+    ), 404
+
+
+def read_terminal_operation_confirmation(confirmation_id: str):
+    """GET /api/queue-terminal/operation-confirmations/<id> (contract 十一 2)."""
+    with open_database() as connection:
+        row = find_terminal_operation_confirmation(connection, confirmation_id)
+    if row is None:
+        return operation_confirmation_not_found()
+    status = operation_confirmation_status(row, int(time.time()))
+    return jsonify(
+        {
+            "status": status,
+            "confirmed_by_name": row["confirmed_by_name"] if status == "CONFIRMED" else None,
+        }
+    )
+
+
+def cancel_terminal_operation_confirmation(confirmation_id: str):
+    """POST /api/queue-terminal/operation-confirmations/<id>/cancel (contract 十一 3): the terminal
+    closed the QR code. A code already confirmed or expired stays so."""
+    now = int(time.time())
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = find_terminal_operation_confirmation(connection, confirmation_id)
+        if row is None:
+            connection.rollback()
+            return operation_confirmation_not_found()
+        if operation_confirmation_status(row, now) == "PENDING":
+            connection.execute(
+                "UPDATE operation_confirmation SET status = 'CANCELLED' WHERE confirmation_id = ?",
+                (row["confirmation_id"],),
+            )
+        connection.commit()
+        row = connection.execute(
+            "SELECT * FROM operation_confirmation WHERE confirmation_id = ?",
+            (row["confirmation_id"],),
+        ).fetchone()
+    return jsonify({"status": operation_confirmation_status(row, now)})
+
+
+def player_operation_confirmation(token: str, *, confirm: bool):
+    """GET and POST .../confirm of /api/player-account/operation-confirmations/<token> (contract
+    十一 4, 5). Only the player of the registration may confirm; of a fixed pair, either."""
+    with open_database() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        current = current_player_account_session(connection)
+        if current is None:
+            connection.commit()
+            return jsonify(
+                {"ok": False, "code": "ACCOUNT_LOGIN_REQUIRED", "error": "请先登录玩家账户。"}
+            ), 401
+        session_row, account = current
+        if confirm:
+            csrf_error = require_player_account_csrf(session_row)
+            if csrf_error is not None:
+                connection.rollback()
+                return csrf_error
+        row = (
+            connection.execute(
+                "SELECT * FROM operation_confirmation WHERE token_hash = ?",
+                (player_account_token_hash(token),),
+            ).fetchone()
+            if OPERATION_CONFIRMATION_TOKEN_PATTERN.fullmatch(token)
+            else None
+        )
+        if row is None:
+            connection.commit()
+            return operation_confirmation_not_found()
+        status = operation_confirmation_status(row, now)
+        own = (
+            account["profile_scope_id"] == row["profile_scope_id"]
+            and account["profile_id"] in json.loads(row["profile_ids"])
+        )
+        if not confirm:
+            connection.commit()
+            return jsonify(
+                {
+                    "status": status,
+                    "operation": row["operation"],
+                    "operation_label": row["operation_label"],
+                    "display_name": row["display_name"],
+                    "position_label": row["position_label"],
+                    "expires_at": row["expires_at"] * 1000,
+                    "can_confirm": own,
+                    "refusal": None if own else OPERATION_CONFIRMATION_NOT_OWNER_DETAIL,
+                }
+            )
+        if not own:
+            connection.rollback()
+            return jsonify(
+                {
+                    "ok": False,
+                    "code": "NOT_REGISTRATION_OWNER",
+                    "error": OPERATION_CONFIRMATION_NOT_OWNER_DETAIL,
+                }
+            ), 403
+        if status == "CONFIRMED":
+            connection.commit()
+            return jsonify({"status": "CONFIRMED"})
+        if status != "PENDING":
+            connection.commit()
+            return jsonify(
+                {
+                    "ok": False,
+                    "code": "OPERATION_CONFIRMATION_EXPIRED",
+                    "error": OPERATION_CONFIRMATION_EXPIRED_DETAIL,
+                }
+            ), 410
+        connection.execute(
+            """
+            UPDATE operation_confirmation
+            SET status = 'CONFIRMED', confirmed_at = ?, confirmed_by_name = ?
+            WHERE confirmation_id = ? AND status = 'PENDING'
+            """,
+            (now, account["nickname"], row["confirmation_id"]),
+        )
+        connection.commit()
+    return jsonify({"status": "CONFIRMED"})
+
+
+def delete_old_operation_confirmations(connection: sqlite3.Connection, now: int) -> None:
+    """A QR code of 终端操作前扫码认证 is of no use a day after it expired."""
+    connection.execute(
+        "DELETE FROM operation_confirmation WHERE expires_at < ?", (now - 86400,)
+    )
+
 
 
 app = create_app()

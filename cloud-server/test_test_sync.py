@@ -40,6 +40,19 @@ class TestSyncTest(unittest.TestCase):
         "push_subscriptions",
         "player_notice",
         "noticed_event",
+        # 管理端参与测试同步 (1.4.0).
+        "schema_eight_terminal_headers",
+        "upgrade_snapshot_to_schema_v6",
+        "upgrade_snapshot_to_schema_v7",
+        "management_schema_eight_snapshot",
+        "management_business_hours",
+        "management_control_snapshot",
+        "terminal_status_report",
+        "additions_snapshot",
+        "management_terminal_action_body",
+        "web_login",
+        "management_action",
+        "management_subscribe",
     ):
         locals()[_name] = vars(test_app.QueueStatusApiTest)[_name]
 
@@ -201,6 +214,194 @@ class TestSyncTest(unittest.TestCase):
         self.assertEqual(self.official["queue_id"], players["queue_id"])
         self.assertFalse(players["test_data"])
 
+    # --- 管理端参与测试同步 (1.4.0) --------------------------------------------------------------
+
+    def managed_test(self):
+        """A test whose terminal uploads a queue the management app can work on: its headers, its queue."""
+        headers = {
+            **self.start(),
+            "X-Queue-Schema-Version": "8",
+            "X-Queue-Venue-ID": self.schema_eight_terminal_headers()["X-Queue-Venue-ID"],
+        }
+        snapshot, _ = self.additions_snapshot()
+        snapshot["queue_id"] = "00000000-0000-0000-0000-0000000000aa"
+        response = self.client.post("/api/queue-status", json=snapshot, headers=headers)
+        self.assertEqual(204, response.status_code, response.get_json())
+        return headers, snapshot
+
+    def looking_at(self, terminal_headers, headers=None):
+        """The management app's headers once it chose 查看测试数据."""
+        return {
+            **(self.management_headers if headers is None else headers),
+            "X-Queue-Test-Session": terminal_headers["X-Queue-Test-Session"],
+        }
+
+    def test_the_management_app_looks_at_the_test_only_when_it_names_it(self):
+        waiting = self.start()
+        before_upload = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()["test_session"]
+        # Nothing to look at before the testing terminal uploaded its queue.
+        self.assertFalse(before_upload["ready"])
+        self.end(waiting)
+
+        terminal_headers, snapshot = self.managed_test()
+        venue = self.client.get(
+            "/api/queue-management/overview", headers=self.management_headers
+        ).get_json()
+        test = self.client.get(
+            "/api/queue-management/overview", headers=self.looking_at(terminal_headers)
+        ).get_json()
+
+        self.assertIn(self.official["queue_id"], json.dumps(venue))
+        self.assertNotIn(snapshot["queue_id"], json.dumps(venue))
+        self.assertEqual(
+            {
+                "session_id": terminal_headers["X-Queue-Test-Session"],
+                "ready": True,
+                "viewing": False,
+                "this_terminal": False,
+            },
+            {key: venue["test_session"][key] for key in ("session_id", "ready", "viewing", "this_terminal")},
+        )
+        self.assertEqual(snapshot["queue_id"], test["queue"]["queue_id"])
+        self.assertNotIn(self.official["queue_id"], json.dumps(test))
+        self.assertTrue(test["test_session"]["viewing"])
+        self.assertFalse(test["test_session"]["this_terminal"])
+        # The testing terminal is known to the test as the venue's is to the venue's data.
+        self.assertEqual(self.test_device, test["terminal"]["id"])
+        self.assertIsNotNone(test["terminal_status"])
+        self.assertTrue(test["capabilities"]["PROFILE_CREATE"])
+        connection = sqlite3.connect(self.database_path)
+        try:
+            venue_status = connection.execute("SELECT device_id FROM terminal_status").fetchall()
+        finally:
+            connection.close()
+        self.assertNotIn((self.test_device,), venue_status)
+
+    def test_what_the_management_app_does_in_a_test_stays_in_the_test(self):
+        before = self.rows()
+        terminal_headers, snapshot = self.managed_test()
+        sent = self.management_action(
+            snapshot, "41", headers=self.looking_at(terminal_headers), action="FINISH_ROUND"
+        )
+        self.assertEqual(202, sent.status_code, sent.get_json())
+        command_id = sent.get_json()["command_id"]
+
+        tests_commands = self.client.get(
+            "/api/queue-terminal/commands", headers=terminal_headers
+        ).get_json()["commands"]
+        venues_commands = self.client.get(
+            "/api/queue-terminal/commands", headers=self.headers
+        ).get_json()["commands"]
+        self.assertEqual([command_id], [command["command_id"] for command in tests_commands])
+        self.assertEqual([], venues_commands)
+        listed = self.client.get(
+            "/api/queue-management/commands", headers=self.looking_at(terminal_headers)
+        ).get_json()
+        venue_listed = self.client.get(
+            "/api/queue-management/commands", headers=self.management_headers
+        ).get_json()
+        self.assertIn(command_id, json.dumps(listed))
+        self.assertNotIn(command_id, json.dumps(venue_listed))
+
+        self.end(terminal_headers)
+        self.assert_venue_data(before)
+
+    def test_a_management_app_that_looked_at_an_ended_test_is_refused_not_served_the_venues_data(self):
+        before = self.rows()
+        terminal_headers, snapshot = self.managed_test()
+        browser, csrf = self.web_login()
+        self.end(terminal_headers)
+        looking = self.looking_at(terminal_headers)
+
+        overview = self.client.get("/api/queue-management/overview", headers=looking)
+        action = self.management_action(snapshot, "42", headers=looking, action="FINISH_ROUND")
+        from_browser = self.management_action(
+            snapshot,
+            "43",
+            client=browser,
+            headers={"X-CSRF-Token": csrf, "X-Queue-Test-Session": looking["X-Queue-Test-Session"]},
+            action="FINISH_ROUND",
+        )
+        for refused in (overview, action, from_browser):
+            self.assertEqual(409, refused.status_code, refused.get_json())
+            self.assertEqual(
+                ("TEST_SESSION_ENDED", "测试同步已经结束，这次操作没有执行。"),
+                (refused.get_json()["code"], refused.get_json()["error"]),
+            )
+        # Another test does not answer for the one that ended.
+        other_headers, _ = self.managed_test()
+        self.assertEqual(
+            409, self.client.get("/api/queue-management/overview", headers=looking).status_code
+        )
+        # The sign-in and the notification settings are the venue's, test or not.
+        signed_in = browser.get(
+            "/api/queue-management/session",
+            headers={"X-Queue-Test-Session": looking["X-Queue-Test-Session"]},
+        )
+        self.assertEqual(200, signed_in.status_code, signed_in.get_json())
+        settings = browser.get(
+            "/api/queue-management/push-subscription",
+            headers={"X-Queue-Test-Session": other_headers["X-Queue-Test-Session"]},
+        )
+        self.assertEqual(200, settings.status_code, settings.get_json())
+        self.end(other_headers)
+        after = self.rows()
+        # The sign-in itself is the only thing that happened to the venue's data.
+        self.assertEqual(
+            {name: rows for name, rows in before.items() if name != "management_web_session"},
+            {name: rows for name, rows in after.items() if name != "management_web_session"},
+        )
+
+    def test_a_command_refused_in_a_test_is_told_as_one_to_the_browser_that_sent_it(self):
+        sent, _ = self.enable_push()
+        sender, sender_csrf = self.web_login()
+        other, other_csrf = self.web_login()
+        key, auth = self.management_subscribe(
+            sender, sender_csrf, "https://push.example.test/manage/sender",
+            terminal_offline=False, command_failed=True,
+        )
+        self.management_subscribe(
+            other, other_csrf, "https://push.example.test/manage/other",
+            terminal_offline=True, command_failed=True,
+        )
+        terminal_headers, snapshot = self.managed_test()
+        refused = self.management_action(
+            snapshot,
+            "44",
+            client=sender,
+            headers={
+                "X-CSRF-Token": sender_csrf,
+                "X-Queue-Test-Session": terminal_headers["X-Queue-Test-Session"],
+            },
+            action="FINISH_ROUND",
+        )
+        self.assertEqual(202, refused.status_code, refused.get_json())
+        command_id = refused.get_json()["command_id"]
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        answered = self.client.post(
+            f"/api/queue-terminal/commands/{command_id}/result",
+            json={"status": "REJECTED", "detail": "机台已停止使用。"},
+            headers=terminal_headers,
+        )
+        self.assertEqual(200, answered.status_code, answered.get_json())
+
+        self.assertEqual(
+            ["https://push.example.test/manage/sender"], [message["endpoint"] for message in sent]
+        )
+        message = json.loads(test_app.decrypt_message(sent[0]["body"], key, auth))
+        self.assertEqual(
+            ("操作未执行（测试同步）", "结束本轮·左侧·机台 A：机台已停止使用。", command_id),
+            (message["title"], message["body"], message["command_id"]),
+        )
+        # Told once, also by the checks that look at the test again.
+        import app as server
+
+        with self.app.app_context():
+            server.run_management_checks()
+        self.assertEqual(1, len(sent))
+
     def test_every_route_is_known_to_belong_to_one_side(self):
         # A new route has to be put here, and so be thought of.
         terminal = {
@@ -214,10 +415,16 @@ class TestSyncTest(unittest.TestCase):
             "/api/queue-terminal/profiles",
             "/api/queue-terminal/mobile-registration-sessions",
             "/api/queue-terminal/on-site-code",
+            # 终端操作前扫码认证 (1.4.0): a QR code of the terminal in a test is the copy's.
+            "/api/queue-terminal/operation-confirmations",
+            "/api/queue-terminal/operation-confirmations/<confirmation_id>",
+            "/api/queue-terminal/operation-confirmations/<confirmation_id>/cancel",
         }
         players = {
             "/api/queue-status",
             "/api/queue-logs",
+            # One entry with the queue right after it (visual log, 1.4.0), read like the list.
+            "/api/queue-logs/<event_id>",
             "/api/queue-versions",
             "/api/versions",
             "/api/queue-online/profile",
@@ -233,6 +440,10 @@ class TestSyncTest(unittest.TestCase):
             "/api/player-account/password",
             "/api/player-account/queue",
             "/api/player-account/queue-commands",
+            # 玩家操作现场队列 and 终端操作前扫码认证 (1.4.0): sent to the queue the player sees.
+            "/api/player-account/queue-actions",
+            "/api/player-account/operation-confirmations/<token>",
+            "/api/player-account/operation-confirmations/<token>/confirm",
             "/api/player-account/status",
             "/api/player-account/login",
             "/api/player-account/login-lookup",
@@ -247,6 +458,13 @@ class TestSyncTest(unittest.TestCase):
             "/api/player-profile-creation/sessions/<session_token>",
             "/api/player-profile-creation/sessions/<session_token>/complete",
             "/api/player-avatars/<avatar_reference>.webp",
+            # A profile kept on a device without an account (1.4.0): kept in a test, it is the
+            # copy's; 取消记住 and switching its notifications off reach the venue's data too.
+            "/api/player-profile-memory",
+            "/api/player-profile-memory/queue",
+            "/api/player-profile-memory/status",
+            "/api/player-profile-memory/push/subscriptions",
+            "/api/player-profile-memory/push/subscriptions/status",
         }
         rest = {
             rule.rule
@@ -277,8 +495,17 @@ class TestSyncTest(unittest.TestCase):
             self.assertTrue(belongs(rule, self.test_device), rule)
             self.assertFalse(belongs(rule, self.test_device, named=False), rule)
             self.assertFalse(belongs(rule, "terminal-1"), rule)
-        for rule in venue_only | {"/healthz", "/api/queue-terminal/test-session"}:
+        management = {rule for rule in venue_only if rule.startswith("/api/queue-management/")}
+        for rule in (venue_only - management) | {"/healthz", "/api/queue-terminal/test-session"}:
             self.assertFalse(belongs(rule, self.test_device), rule)
+        # 管理端参与测试同步 (1.4.0): the management app looks at the test only when it names
+        # it; its sign-in and its notification settings stay the venue's.
+        self.assertTrue(server.MANAGEMENT_OFFICIAL_PATHS <= management)
+        for rule in management:
+            self.assertEqual(
+                rule not in server.MANAGEMENT_OFFICIAL_PATHS, belongs(rule, self.test_device), rule
+            )
+            self.assertFalse(belongs(rule, self.test_device, named=False), rule)
         self.assertTrue(belongs("/api/queue-status", self.test_device, "POST"))
         self.assertFalse(belongs("/api/queue-status", "terminal-1", "POST"))
 
@@ -819,6 +1046,65 @@ class TestSyncTest(unittest.TestCase):
             {name: rows for name, rows in before.items() if name != "player_push_subscription"},
             {name: rows for name, rows in after.items() if name != "player_push_subscription"},
         )
+
+    def test_a_profile_forgotten_or_signed_in_during_a_test_is_ended_in_the_venues_data(self):
+        # 在此设备上记住这份资料 (1.4.0): as signing out, 取消记住 and signing in on the website are
+        # not undone by the end of a test, so the venue's data keeps no memory without its device.
+        snapshot = self.remote_ready_snapshot(revision=5, with_registration=True)
+        for number, qq in (("902", "23456789"), ("903", "34567890")):
+            other = self.player_profile()
+            other.update(profile_id=f"00000000-0000-0000-0000-000000000{number}", nickname=f"玩家{number}", qq_number=qq)
+            snapshot["private_player_profiles"].append(other)
+        self.publish(snapshot)
+        forgetting, signing_in = self.app.test_client(), self.app.test_client()
+        kept = forgetting.post("/api/player-profile-memory", json={"qq": "23456789"})
+        self.assertEqual(201, kept.status_code, kept.get_json())
+        self.assertEqual(201, signing_in.post("/api/player-profile-memory", json={"qq": "34567890"}).status_code)
+        headers = self.started()
+        forgotten = forgetting.delete(
+            "/api/player-profile-memory", headers={"X-CSRF-Token": kept.get_json()["csrf_token"]}
+        )
+        self.assertEqual(204, forgotten.status_code)
+        login = signing_in.post("/api/player-account/login", json={"qq": "12345678", "password": "first-password"})
+        self.assertEqual(200, login.status_code, login.get_json())
+        self.end(headers)
+        connection = sqlite3.connect(self.database_path)
+        try:
+            ends = dict(
+                connection.execute(
+                    "SELECT profile_id, end_reason FROM player_profile_memory ORDER BY profile_id"
+                ).fetchall()
+            )
+        finally:
+            connection.close()
+        self.assertEqual(
+            {
+                "00000000-0000-0000-0000-000000000902": "FORGOTTEN",
+                "00000000-0000-0000-0000-000000000903": "SIGNED_IN",
+            },
+            ends,
+        )
+
+    def test_a_kept_profile_the_test_does_not_have_is_only_unavailable_meanwhile(self):
+        # The copy's library is the test terminal's: a kept profile it lacks, or binds only in
+        # the test, is not ended for that, and the device reads it again once the test is over.
+        snapshot = self.remote_ready_snapshot(revision=5, with_registration=True)
+        other = self.player_profile()
+        other.update(profile_id="00000000-0000-0000-0000-000000000902", nickname="另一玩家", qq_number="23456789")
+        snapshot["private_player_profiles"].append(other)
+        self.publish(snapshot)
+        browser = self.app.test_client()
+        self.assertEqual(201, browser.post("/api/player-profile-memory", json={"qq": "23456789"}).status_code)
+        headers = self.started()
+        during = browser.get("/api/player-profile-memory")
+        self.assertEqual(401, during.status_code)
+        self.assertEqual("PROFILE_MEMORY_UNAVAILABLE", during.get_json()["code"])
+        self.assertEqual([], during.headers.getlist("Set-Cookie"))
+        self.assertIsNotNone(browser.get_cookie("maimai_q_profile"))
+        self.end(headers)
+        after = browser.get("/api/player-profile-memory")
+        self.assertEqual(200, after.status_code, after.get_json())
+        self.assertEqual("另一玩家", after.get_json()["profile"]["nickname"])
 
 
 if __name__ == "__main__":

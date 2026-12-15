@@ -28,11 +28,16 @@ from app import (
     TERMINAL_UPDATE_NOT_OFFERED_NOTICE,
     TERMINAL_UPDATE_OFFERED_NOTICE,
     ValidationError,
+    bot_event_title,
     compact_middle_dots,
     create_app,
     fetch_published_release,
     first_usage_of_each_day,
     initialize_database,
+    log_entry_group,
+    log_operation_for_title,
+    modern_log_title,
+    log_title_without_machine,
     normalize_avatar_upload,
     on_site_code_key,
     on_site_code_signature,
@@ -616,12 +621,24 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.assertEqual(200, unbound.status_code)
         # The QQ is on a local player profile only (maintainer, 2026-11-29: “QQ 仅绑定了本地玩家资料”).
-        self.assertEqual({"ok": True, "bound": False, "state": "PROFILE"}, unbound.get_json())
+        self.assertEqual(
+            {
+                "ok": True,
+                "bound": False,
+                "state": "PROFILE",
+                "can_remember": True,
+                # The card A1 shows before keeping the profile (1.4.0), nothing more.
+                "profile": {"nickname": "公开昵称", "public_player_id": unbound.get_json()["profile"]["public_player_id"], "avatar_url": None},
+            },
+            unbound.get_json(),
+        )
         nobody = self.client.post(
             "/api/player-account/login-lookup",
             json={"qq": "99999999"},
         )
-        self.assertEqual({"ok": True, "bound": False, "state": "NONE"}, nobody.get_json())
+        self.assertEqual(
+            {"ok": True, "bound": False, "state": "NONE", "can_remember": False}, nobody.get_json()
+        )
 
         binding = self.client.post(
             "/api/queue-terminal/player-bindings",
@@ -640,7 +657,9 @@ class QueueStatusApiTest(unittest.TestCase):
             json={"qq": "12345678"},
         )
         self.assertEqual(200, bound.status_code)
-        self.assertEqual({"ok": True, "bound": True, "state": "ACCOUNT"}, bound.get_json())
+        self.assertEqual(
+            {"ok": True, "bound": True, "state": "ACCOUNT", "can_remember": False}, bound.get_json()
+        )
         self.assertEqual(
             400,
             self.client.post(
@@ -2029,7 +2048,9 @@ class QueueStatusApiTest(unittest.TestCase):
         lookup = self.client.post(
             "/api/player-account/login-lookup", json={"qq": "34567890"}
         )
-        self.assertEqual({"ok": True, "bound": True, "state": "ACCOUNT"}, lookup.get_json())
+        self.assertEqual(
+            {"ok": True, "bound": True, "state": "ACCOUNT", "can_remember": False}, lookup.get_json()
+        )
 
     def test_mobile_player_profile_creation_request_id_is_idempotent_for_same_instance(self):
         snapshot = self.remote_ready_snapshot(revision=60)
@@ -6575,6 +6596,302 @@ class QueueStatusApiTest(unittest.TestCase):
             400, self.client.get("/api/queue-logs?registration_id=not-an-id").status_code
         )
 
+    def test_visual_log_is_kept_once_and_one_entry_reads_with_its_layout(self):
+        # docs/plans/log-visualisation-2026-12.md: operation, parent, name tiles in the list;
+        # the queue right after it (layout) only when one entry is read.
+        layout = {
+            "machines": [
+                {
+                    "machine_id": "A",
+                    "name": "左侧 · 机台 A",
+                    "positions": [
+                        {
+                            "label": "游玩位置 A",
+                            "playing": True,
+                            "departed": False,
+                            "previous": "原 A1",
+                            "tiles": [
+                                {
+                                    "registration_id": "b" * 24,
+                                    "name": "公开昵称",
+                                    "state": "单人游玩",
+                                    "tone": "NORMAL",
+                                    "involved": True,
+                                }
+                            ],
+                        },
+                        {
+                            "label": "原游玩位置 A",
+                            "playing": False,
+                            "departed": True,
+                            "previous": None,
+                            "tiles": [
+                                {
+                                    "registration_id": "a" * 24,
+                                    "name": "机台甲玩家",
+                                    "state": "本轮已结束",
+                                    "tone": "ENDED",
+                                    "involved": True,
+                                }
+                            ],
+                        },
+                    ],
+                }
+            ]
+        }
+        main_id = "00000000-0000-0000-0000-000000000121"
+        child_id = "00000000-0000-0000-0000-000000000122"
+        old_id = "00000000-0000-0000-0000-000000000123"
+        broken_id = "00000000-0000-0000-0000-000000000124"
+        main = self.event(main_id, "PLAYING_CHANGED", 1_000_100)
+        main.update(
+            title="本轮已结束",
+            registration_ids=["a" * 24, "b" * 24],
+            operation="END_ROUND",
+            subjects=[
+                {"registration_ids": ["a" * 24], "names": ["机台甲玩家"], "outcome": "ENDED"},
+                {"registration_ids": ["b" * 24], "names": ["公开昵称"], "outcome": "PLAYING"},
+            ],
+            layout=layout,
+        )
+        child = self.event(child_id, "ABSENCE_CHANGED", 1_000_100)
+        child.update(
+            title="未到场记录已清除",
+            operation="OTHER",
+            parent_event_id=main_id,
+            subjects=[{"registration_ids": ["a" * 24], "names": ["机台甲玩家"], "outcome": "ENDED"}],
+        )
+        # As a terminal before 1.4.0 wrote it: the machine in the title, nothing else.
+        old = self.event(old_id, "NO_SHOW_MOVED_TO_TAIL", 1_000_050)
+        old.update(title="左侧·机台 A：未到场，已移至队尾", machine_name="左侧·机台 A")
+        # A diagram that does not read is left out; the event and the upload are kept.
+        broken = self.event(broken_id, "REGISTRATION_ADDED", 1_000_000)
+        broken.update(
+            title="登记已创建",
+            operation="REGISTRATION_ADDED",
+            subjects=[{"registration_ids": ["not-an-id"], "names": ["Kai"], "outcome": "NEW"}],
+            layout={"machines": [layout["machines"][0]] * 3},
+        )
+        snapshot = self.snapshot(revision=7)
+        snapshot["schema_version"] = 2
+        snapshot["recent_events"] = [child, main, old, broken]
+        self.assertEqual(
+            204,
+            self.client.post("/api/queue-status", json=snapshot, headers=self.headers).status_code,
+        )
+
+        logs = {log["event_id"]: log for log in self.client.get("/api/queue-logs").get_json()["logs"]}
+        self.assertEqual("END_ROUND", logs[main_id]["operation"])
+        self.assertIsNone(logs[main_id]["parent_event_id"])
+        self.assertEqual(["ENDED", "PLAYING"], [s["outcome"] for s in logs[main_id]["subjects"]])
+        self.assertTrue(logs[main_id]["has_layout"])
+        self.assertNotIn("layout", logs[main_id])
+        self.assertEqual(main_id, logs[child_id]["parent_event_id"])
+        self.assertFalse(logs[child_id]["has_layout"])
+        # An older title is shown as 1.4.0 writes it (log categories 四).
+        self.assertEqual("记录未到场并移至队尾", logs[old_id]["title"])
+        self.assertEqual("NO_SHOW", logs[old_id]["operation"])
+        self.assertEqual("POSTPONE_NO_SHOW", logs[old_id]["operation_group"])
+        self.assertEqual("PLAYING", logs[main_id]["operation_group"])
+        self.assertEqual([], logs[old_id]["subjects"])
+        self.assertFalse(logs[old_id]["has_layout"])
+        self.assertEqual([], logs[broken_id]["subjects"])
+        self.assertFalse(logs[broken_id]["has_layout"])
+
+        opened = self.client.get(f"/api/queue-logs/{main_id}").get_json()["log"]
+        self.assertEqual("左侧·机台 A", opened["layout"]["machines"][0]["name"])
+        self.assertEqual("原 A1", opened["layout"]["machines"][0]["positions"][0]["previous"])
+        # An outcome shows its main entry's diagram; an old entry has none.
+        self.assertEqual(
+            opened["layout"],
+            self.client.get(f"/api/queue-logs/{child_id}").get_json()["log"]["layout"],
+        )
+        self.assertIsNone(self.client.get(f"/api/queue-logs/{old_id}").get_json()["log"]["layout"])
+        self.assertEqual(
+            404, self.client.get("/api/queue-logs/00000000-0000-0000-0000-000000000999").status_code
+        )
+        self.assertEqual(400, self.client.get("/api/queue-logs/not-a-uuid").status_code)
+
+        # The diagram is kept from the first upload that had it and never replaced; one that
+        # was missing is filled in later.
+        changed = copy.deepcopy(main)
+        changed["layout"]["machines"][0]["positions"][0]["previous"] = "原 A2"
+        unchanged_old = dict(old, operation="NO_SHOW", layout=layout)
+        again = self.snapshot(revision=8)
+        again["schema_version"] = 2
+        again["recent_events"] = [changed, unchanged_old]
+        self.assertEqual(
+            204,
+            self.client.post("/api/queue-status", json=again, headers=self.headers).status_code,
+        )
+        self.assertEqual(
+            "原 A1",
+            self.client.get(f"/api/queue-logs/{main_id}").get_json()["log"]["layout"]["machines"][0][
+                "positions"
+            ][0]["previous"],
+        )
+        self.assertIsNotNone(
+            self.client.get(f"/api/queue-logs/{old_id}").get_json()["log"]["layout"]
+        )
+        # The management side reads one entry with its own authorization.
+        self.assertEqual(401, self.client.get(f"/api/queue-management/logs/{main_id}").status_code)
+
+    def test_log_titles_and_groups_match_the_terminal(self):
+        # One table for the server and the terminal (AuditLogVisualsTest reads the same file).
+        fixtures = json.loads(
+            (
+                Path(__file__).resolve().parent.parent
+                / "android/app/src/test/resources/log-title-fixtures.json"
+            ).read_text(encoding="utf-8")
+        )
+        for case in fixtures:
+            with self.subTest(title=case["title"]):
+                shown = modern_log_title(
+                    log_title_without_machine(case["title"], case["machine_name"])
+                )
+                self.assertEqual(case["shown"], shown)
+                self.assertEqual(case["operation"], log_operation_for_title(case["title"]))
+                self.assertEqual(
+                    case["group"],
+                    log_entry_group(None, case["title"], case["kind"], case["machine_name"]),
+                )
+                # An entry that still carries an operation (an undo keeps the one it undid).
+                if case.get("stored_operation"):
+                    self.assertEqual(
+                        case["group"],
+                        log_entry_group(
+                            case["stored_operation"], case["title"], case["kind"], case["machine_name"]
+                        ),
+                    )
+
+    def test_logs_are_filtered_by_machine_group_and_merged_sources(self):
+        snapshot = self.snapshot(revision=7)
+        now = int(time.time() * 1000)
+        events = []
+        for index, (machine_id, title, source, operation) in enumerate(
+            (
+                ("A", "本轮已结束", "ON_SITE_TERMINAL", None),
+                ("B", "结束本轮", "SYSTEM_AUTOMATIC", "END_ROUND"),
+                ("A", "登记已创建", "MOBILE_DEVICE", None),
+                ("A", "创建登记", "MOBILE_APP", "REGISTRATION_ADDED"),
+                ("B", "创建登记", "WEBSITE_REMOTE", "REGISTRATION_ADDED"),
+                ("A", "登记将暂缓一次", "MANAGEMENT_APP", None),
+                ("B", "暂缓一次", "MANAGEMENT_WEB", "POSTPONE"),
+                (None, "登记排队已关闭", "ON_SITE_TERMINAL", None),
+            )
+        ):
+            event = self.event(
+                f"00000000-0000-0000-0000-00000000b{index:03d}", "REGISTRATION_UPDATED", now - index
+            )
+            event["machine_id"] = machine_id
+            event["title"] = title
+            event["operation_source"] = source
+            if operation is not None:
+                event["operation"] = operation
+            events.append(event)
+        snapshot["schema_version"] = 2
+        snapshot["recent_events"] = events
+        posted = self.client.post("/api/queue-status", json=snapshot, headers=self.headers)
+        self.assertEqual(204, posted.status_code, posted.get_json())
+
+        def listed(**query):
+            answer = self.client.get("/api/queue-logs", query_string=query)
+            self.assertEqual(200, answer.status_code, answer.get_json())
+            return [log["title"] + "/" + log["operation_source"] for log in answer.get_json()["logs"]]
+
+        self.assertEqual(8, len(listed()))
+        self.assertEqual(
+            ["结束本轮/ON_SITE_TERMINAL", "创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP", "暂缓一次/MANAGEMENT_APP"],
+            listed(machine="A"),
+        )
+        self.assertEqual(["结束本轮/ON_SITE_TERMINAL", "结束本轮/SYSTEM_AUTOMATIC"], listed(group="PLAYING"))
+        self.assertEqual(["结束本轮/ON_SITE_TERMINAL"], listed(group="playing", machine="a"))
+        self.assertEqual(["关闭登记排队/ON_SITE_TERMINAL"], listed(group="VENUE"))
+        # 管理端 is one source; a scan join before 1.4.0 is listed under both 移动端 and 网页端.
+        self.assertEqual(
+            ["暂缓一次/MANAGEMENT_APP", "暂缓一次/MANAGEMENT_WEB"], listed(source="MANAGEMENT_APP")
+        )
+        self.assertEqual(["创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP"], listed(source="MOBILE_APP"))
+        self.assertEqual(
+            ["创建登记/MOBILE_DEVICE", "创建登记/WEBSITE_REMOTE"], listed(source="WEBSITE_REMOTE")
+        )
+        self.assertEqual(["暂缓一次/MANAGEMENT_WEB"], listed(source="MANAGEMENT_WEB"))
+        self.assertEqual(["创建登记/MOBILE_DEVICE"], listed(source="MOBILE_DEVICE"))
+        for bad in ({"machine": "Z"}, {"group": "OTHER"}, {"source": "SOMEWHERE"}):
+            self.assertEqual(400, self.client.get("/api/queue-logs", query_string=bad).status_code)
+
+    def test_log_machine_filter_goes_by_the_machines_stable_id(self):
+        # Plan 六: machine is the stable id. An entry that has one is listed under that machine,
+        # whatever letter it was written with; one without goes by the letter the machine has now.
+        snapshot = self.snapshot(revision=7)
+        now = int(time.time() * 1000)
+        stable_a, stable_b = f"{1:032x}", f"{2:032x}"
+        events = []
+        for index, (machine_id, stable_id, title) in enumerate(
+            (
+                ("A", None, "结束本轮"),
+                ("A", stable_b, "暂缓一次"),
+                ("B", stable_b, "轮空一次"),
+                ("B", "9" * 32, "移除登记"),
+            )
+        ):
+            event = self.event(
+                f"00000000-0000-0000-0000-00000000c{index:03d}", "REGISTRATION_UPDATED", now - index
+            )
+            event["machine_id"] = machine_id
+            event["title"] = title
+            if stable_id is not None:
+                event["machine_stable_id"] = stable_id
+            events.append(event)
+        snapshot["schema_version"] = 2
+        snapshot["recent_events"] = events
+        posted = self.client.post("/api/queue-status", json=snapshot, headers=self.headers)
+        self.assertEqual(204, posted.status_code, posted.get_json())
+
+        def listed(machine):
+            answer = self.client.get("/api/queue-logs", query_string={"machine": machine})
+            self.assertEqual(200, answer.status_code, answer.get_json())
+            return [log["title"] for log in answer.get_json()["logs"]]
+
+        self.assertEqual(["结束本轮"], listed(stable_a))
+        self.assertEqual(["暂缓一次", "轮空一次"], listed(stable_b.upper()))
+        # A machine no longer configured: only the entries that carry its id.
+        self.assertEqual(["移除登记"], listed("9" * 32))
+        self.assertEqual([], listed("8" * 32))
+        # A letter is still taken, and goes by the letter.
+        self.assertEqual(["结束本轮", "暂缓一次"], listed("a"))
+        self.assertEqual(
+            400, self.client.get("/api/queue-logs", query_string={"machine": "1" * 31}).status_code
+        )
+
+    def test_log_titles_and_operations_of_older_terminals(self):
+        self.assertEqual("本轮已结束", log_title_without_machine("左侧·机台 A 的本轮已结束", "左侧·机台 A"))
+        self.assertEqual("登记已移除", log_title_without_machine("机台 B：登记已移除", None))
+        self.assertEqual("左侧·机台 A 已停止使用", log_title_without_machine("左侧·机台 A 已停止使用", "左侧·机台 A"))
+        self.assertEqual("登记已转至 右侧·机台 B", log_title_without_machine("登记已转至 右侧·机台 B", "左侧·机台 A"))
+        self.assertEqual("END_ROUND", log_operation_for_title("左侧·机台 A 的本轮已结束"))
+        self.assertEqual("POSTPONE", log_operation_for_title("轮空一次，已轮空 2 次"))
+        self.assertEqual("TRANSFER", log_operation_for_title("登记已自动转至 右侧·机台 B"))
+        self.assertEqual("REMOVE_REGISTRATION", log_operation_for_title("已达轮空上限，登记已移除"))
+        self.assertEqual("NO_SHOW", log_operation_for_title("右侧·机台 B：未到场，已移至队尾"))
+        self.assertEqual("OTHER", log_operation_for_title("登记排队已重新开启"))
+        # The titles of 1.4.0 give the same operations.
+        self.assertEqual("END_ROUND", log_operation_for_title("结束本轮"))
+        self.assertEqual("POSTPONE", log_operation_for_title("自动轮空一次"))
+        self.assertEqual("TRANSFER", log_operation_for_title("自动转至 右侧·机台 B"))
+        self.assertEqual("REMOVE_REGISTRATION", log_operation_for_title("自动移除登记"))
+        self.assertEqual("NO_SHOW", log_operation_for_title("记录未到场并移至队尾"))
+        self.assertEqual("CHECK_IN", log_operation_for_title("签到"))
+        self.assertEqual("OTHER", log_operation_for_title("重新开启登记排队"))
+        # The QQ Bot's private messages keep the machine in front (决定 4 left them as they were).
+        row = {"title": "未到场，已移至队尾", "machine_name": "右侧·机台 B"}
+        self.assertEqual("右侧·机台 B：未到场，已移至队尾", bot_event_title(row))
+        self.assertEqual(
+            "登记已转至 右侧·机台 B",
+            bot_event_title({"title": "登记已转至 右侧·机台 B", "machine_name": "左侧·机台 A"}),
+        )
+        self.assertEqual("登记排队已重新开启", bot_event_title({"title": "登记排队已重新开启", "machine_name": None}))
+
     def test_public_events_drop_unknown_private_fields(self):
         snapshot = self.snapshot()
         snapshot["schema_version"] = 2
@@ -10952,6 +11269,14 @@ class QueueStatusApiTest(unittest.TestCase):
         profile = next(
             value for value in overview["profiles"] if value["profile_id"] == self.profile_id
         )
+        # On the list of players who may not operate the queue (1.4.0): leaves it with the profile.
+        self.assertEqual(
+            200,
+            self.client.put(
+                f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+                headers=self.management_headers,
+            ).status_code,
+        )
         request_body = {
             "request_id": "00000000-0000-0000-0000-000000000977",
             "expected_profile_revision": profile["profile_revision"],
@@ -11009,6 +11334,9 @@ class QueueStatusApiTest(unittest.TestCase):
                     "SELECT 1 FROM deleted_player_profile WHERE profile_id = ?",
                     (self.profile_id,),
                 ).fetchone()
+            )
+            self.assertEqual(
+                [], connection.execute("SELECT * FROM player_queue_action_block").fetchall()
             )
         finally:
             connection.close()
@@ -13812,6 +14140,8 @@ class QueueStatusApiTest(unittest.TestCase):
         command = next(value for value in commands if value["command_id"] == command_id)
         self.assertEqual("MOBILE_DEVICE_REGISTRATION", command["type"])
         self.assertEqual("MOBILE_DEVICE", command["payload"]["operation_source"])
+        # Scanned on the website: a terminal from 1.4.0 logs it under 网页端 (log categories 三).
+        self.assertEqual("WEB", command["payload"]["operation_client"])
         self.assertNotIn("online_registration_pending_check_in", command["payload"])
 
         completed = self.client.post(
@@ -14290,6 +14620,8 @@ class QueueStatusApiTest(unittest.TestCase):
                     "notify_machine_status": False,
                 },
             },
+            # The player app says who it is, also before any sign-in.
+            headers={"X-Maimai-Client": "mobile"},
         )
         self.assertEqual(202, submitted.status_code)
 
@@ -14301,6 +14633,7 @@ class QueueStatusApiTest(unittest.TestCase):
         profile = payload["profile"]
         self.assertEqual("MOBILE_DEVICE_REGISTRATION", command["type"])
         self.assertEqual("MOBILE_DEVICE", payload["operation_source"])
+        self.assertEqual("MOBILE", payload["operation_client"])
         self.assertEqual("B", payload["machine_id"])
         self.assertEqual("87654321", payload["actor_qq"])
         self.assertEqual("SOLO", payload["preference"])
@@ -14689,6 +15022,66 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.assertEqual(409, response.status_code)
         self.assertEqual("REQUEST_ID_CONFLICT", response.get_json()["code"])
+
+    def test_management_reorders_single_registrations_with_the_playing_ones_in_front(self):
+        # 单份登记 of 调整等待顺序 (1.4.0): every registration once, the playing ones first and
+        # unmoved, whatever the grouping into positions becomes.
+        snapshot, terminal_headers = self.management_control_snapshot(with_registration=True)
+        machine = snapshot["machines"]["A"]
+        playing = self.registration("f" * 24, "游玩中")
+        second = self.registration("e" * 24, "第二份")
+        third = self.registration("d" * 24, "第三份")
+        machine["playing"] = [playing]
+        machine["waiting_positions"].append(
+            {
+                "index": 2,
+                "position_id": "9" * 24,
+                "fixed_pair": False,
+                "estimated_wait_minutes": 0,
+                "registrations": [second, third],
+            }
+        )
+        machine["registration_count"] = 4
+        machine["waiting_position_count"] = 2
+        published = self.client.post("/api/queue-status", json=snapshot, headers=terminal_headers)
+        self.assertEqual(204, published.status_code, published.get_json())
+
+        def reorder(request_number, order):
+            fields = {} if order is None else {"desired_registration_order": order}
+            return self.client.post(
+                "/api/queue-management/terminal-actions",
+                json=self.management_terminal_action_body(
+                    snapshot,
+                    request_number,
+                    action="REPLACE_REGISTRATION_ORDER",
+                    **fields,
+                ),
+                headers=self.management_headers,
+            )
+
+        missing = reorder(20, None)
+        playing_moved = reorder(21, ["d" * 24, "f" * 24, "a" * 24, "e" * 24])
+        one_left_out = reorder(22, ["f" * 24, "d" * 24, "a" * 24])
+        unknown = reorder(23, ["f" * 24, "d" * 24, "a" * 24, "0" * 24])
+        created = reorder(24, ["f" * 24, "d" * 24, "a" * 24, "e" * 24])
+        commands = self.client.get(
+            "/api/queue-terminal/commands", headers=terminal_headers
+        ).get_json()["commands"]
+
+        self.assertEqual(400, missing.status_code)
+        self.assertEqual("请提交新的登记顺序。", missing.get_json()["error"])
+        for refused in (playing_moved, one_left_out, unknown):
+            self.assertEqual(409, refused.status_code, refused.get_json())
+            self.assertEqual("新的登记顺序与当前队列不一致。", refused.get_json()["error"])
+        self.assertEqual(202, created.status_code, created.get_json())
+        self.assertEqual(
+            [["f" * 24, "d" * 24, "a" * 24, "e" * 24]],
+            [
+                command["payload"]["desired_registration_order"]
+                for command in commands
+                if command["payload"].get("action") == "REPLACE_REGISTRATION_ORDER"
+            ],
+        )
 
     # Review of 2026-11-27: the pending-command guards of the management app, request bodies
     # that cannot be stored, names with control characters and the event of a new queue.
@@ -16084,6 +16477,503 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertIsNone(removed["last_joined_machine_id"])
         self.assertIsNone(removed["last_joined_at"])
 
+    # ---------------------------------------------------------------- 在此设备上记住玩家资料 (1.4.0)
+
+    def keep_profile(self, qq="12345678", client="MOBILE"):
+        """A device that keeps the profile of `qq`: (its test client, its headers, the answer)."""
+        device = self.app.test_client()
+        answer = device.post(
+            "/api/player-profile-memory",
+            json={"qq": qq, **({"client": client} if client is not None else {})},
+        )
+        self.assertEqual(201, answer.status_code, answer.get_json())
+        if client == "MOBILE":
+            headers = {"Authorization": f"Bearer {answer.get_json()['memory_token']}"}
+        else:
+            cookie = device.get_cookie("maimai_q_profile_csrf")
+            headers = {"X-CSRF-Token": cookie.value}
+        return device, headers, answer.get_json()
+
+    def memory_rows(self):
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        try:
+            return [
+                dict(row)
+                for row in connection.execute(
+                    "SELECT * FROM player_profile_memory ORDER BY created_at, rowid"
+                )
+            ]
+        finally:
+            connection.close()
+
+    def test_a_profile_without_an_account_is_kept_on_a_device(self):
+        self.publish(self.remote_ready_snapshot(revision=4, with_registration=True))
+        device, bearer, kept = self.keep_profile()
+
+        self.assertEqual("公开昵称", kept["profile"]["nickname"])
+        self.assertEqual("12345678", kept["profile"]["qq_number"])
+        self.assertEqual(self.profile_id, kept["profile"]["profile_id"])
+        self.assertGreaterEqual(kept["memory_expires_at"], int(time.time()) + 7776000 - 5)
+        self.assertNotIn("csrf_token", kept)
+        current = device.get("/api/player-profile-memory", headers=bearer)
+        self.assertEqual(200, current.status_code, current.get_json())
+        self.assertIsNone(current.get_json()["csrf_token"])
+        queue = device.get("/api/player-profile-memory/queue", headers=bearer).get_json()
+        self.assertTrue(queue["ok"])
+        self.assertEqual(["a" * 24], [item["registration_id"] for item in queue["registrations"]])
+        status = device.get("/api/player-profile-memory/status", headers=bearer).get_json()
+        self.assertTrue(status["ok"])
+        self.assertEqual(["a" * 24], [item["registration_id"] for item in status["registrations"]])
+        # Only hashes are kept.
+        (row,) = self.memory_rows()
+        self.assertNotIn(bearer["Authorization"][len("Bearer "):], json.dumps(row))
+        self.assertEqual("MOBILE", row["client"])
+
+        # The website keeps it in its own cookies, and reads the CSRF token back.
+        browser, csrf, kept_on_web = self.keep_profile(client=None)
+        self.assertEqual(csrf["X-CSRF-Token"], kept_on_web["csrf_token"])
+        cookie = browser.get_cookie("maimai_q_profile")
+        self.assertIsNotNone(cookie)
+        self.assertTrue(cookie.http_only)
+        self.assertIsNone(browser.get_cookie("maimai_q_session"))
+        self.assertEqual(
+            csrf["X-CSRF-Token"], browser.get("/api/player-profile-memory").get_json()["csrf_token"]
+        )
+        # The app's token is not taken from the cookie, nor the website's from the header.
+        as_cookie = self.app.test_client()
+        as_cookie.set_cookie("maimai_q_profile", bearer["Authorization"][len("Bearer "):])
+        self.assertEqual(401, as_cookie.get("/api/player-profile-memory").status_code)
+        as_header = self.app.test_client().get(
+            "/api/player-profile-memory", headers={"Authorization": f"Bearer {cookie.value}"}
+        )
+        self.assertEqual(401, as_header.status_code)
+        self.assertEqual("PROFILE_MEMORY_REQUIRED", as_header.get_json()["code"])
+
+    def test_a_kept_profile_opens_no_account_endpoint(self):
+        self.publish(self.remote_ready_snapshot(revision=4, with_registration=True))
+        device, bearer, _ = self.keep_profile()
+        browser, csrf, _ = self.keep_profile(client=None)
+        token = bearer["Authorization"][len("Bearer "):]
+        requests = [
+            ("get", "/api/player-account", None),
+            ("patch", "/api/player-account/profile", {"expected_profile_revision": 3, "nickname": "改名"}),
+            (
+                "post",
+                "/api/player-account/password",
+                {"current_password": "x" * 8, "new_password": "y" * 8, "new_password_confirmation": "y" * 8},
+            ),
+            ("get", "/api/player-account/queue", None),
+            ("post", "/api/player-account/queue-commands", {"operation": "LEAVE_QUEUE"}),
+            ("get", "/api/player-account/status", None),
+            ("post", "/api/player-account/push/subscriptions", {"endpoint": self.push_endpoint, "keys": self.browser_keys()[2]}),
+        ]
+        for method, url, body in requests:
+            with self.subTest(url=url, client="MOBILE"):
+                answer = getattr(device, method)(url, json=body, headers=bearer)
+                self.assertIn(answer.status_code, (401, 503), answer.get_json())
+            with self.subTest(url=url, client="WEB"):
+                answer = getattr(browser, method)(url, json=body, headers=csrf)
+                self.assertIn(answer.status_code, (401, 503), answer.get_json())
+        # Not as an account cookie either.
+        as_session = self.app.test_client()
+        as_session.set_cookie("maimai_q_session", token)
+        self.assertEqual(401, as_session.get("/api/player-account").status_code)
+        # Nor does an account's sign-out touch it.
+        device.post("/api/player-account/logout", headers=bearer)
+        self.assertEqual(200, device.get("/api/player-profile-memory", headers=bearer).status_code)
+
+    def test_keeping_needs_a_qq_whose_profile_has_no_account(self):
+        self.publish(self.two_profile_snapshot())
+        anonymous = self.app.test_client()
+        invalid = anonymous.post("/api/player-profile-memory", json={"qq": "12ab"})
+        self.assertEqual(400, invalid.status_code)
+        self.assertEqual("QQ_INVALID", invalid.get_json()["code"])
+        self.assertEqual(
+            400, anonymous.post("/api/player-profile-memory", json={"qq": "12345678", "x": 1}).status_code
+        )
+        unknown = anonymous.post("/api/player-profile-memory", json={"qq": "99999999"})
+        self.assertEqual(404, unknown.status_code)
+        self.assertEqual(
+            {"ok": False, "code": "PROFILE_NOT_FOUND", "error": "这个 QQ 尚未绑定玩家资料。"},
+            unknown.get_json(),
+        )
+        self.bound_client(self.profile_id)
+        bound = anonymous.post("/api/player-profile-memory", json={"qq": "12345678"})
+        self.assertEqual(409, bound.status_code)
+        self.assertEqual("ACCOUNT_EXISTS", bound.get_json()["code"])
+        self.assertEqual("这个 QQ 已绑定玩家账户，请使用 QQ 和密码登录。", bound.get_json()["error"])
+        self.assertEqual([], [row for row in self.memory_rows() if row["profile_id"] == self.profile_id])
+
+    def test_binding_signs_the_binding_device_in_and_tells_every_other_device(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        phone, bearer, _ = self.keep_profile()
+        browser, csrf, _ = self.keep_profile(client=None)
+        other_phone, other_bearer, _ = self.keep_profile()
+        binding = self.client.post(
+            "/api/queue-terminal/player-bindings",
+            json={"profile_id": self.profile_id},
+            headers=self.headers,
+        ).get_json()
+        completed = phone.post(
+            f"/api/player-account/bindings/{binding['binding_token']}/complete",
+            json={"password": "app-password", "client": "MOBILE"},
+            headers=bearer,
+        )
+        self.assertEqual(201, completed.status_code, completed.get_json())
+
+        reasons = {row["client"] + str(index): row["end_reason"] for index, row in enumerate(self.memory_rows())}
+        self.assertEqual({"MOBILE0": "SIGNED_IN", "WEB1": "BOUND", "MOBILE2": "BOUND"}, reasons)
+        told = browser.get("/api/player-profile-memory")
+        self.assertEqual(401, told.status_code)
+        self.assertEqual(
+            {
+                "ok": False,
+                "code": "PROFILE_MEMORY_ENDED",
+                "reason": "BOUND",
+                "error": "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。",
+            },
+            told.get_json(),
+        )
+        # The browser's cookies go with the answer.
+        self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertEqual("BOUND", other_phone.get("/api/player-profile-memory/status", headers=other_bearer).get_json()["reason"])
+        # The binding phone is signed in instead.
+        account_bearer = {"Authorization": f"Bearer {completed.get_json()['session_token']}"}
+        self.assertEqual(200, phone.get("/api/player-account", headers=account_bearer).status_code)
+
+    def test_binding_on_the_website_clears_the_kept_profile_of_that_browser(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, csrf, _ = self.keep_profile(client=None)
+        binding = self.client.post(
+            "/api/queue-terminal/player-bindings",
+            json={"profile_id": self.profile_id},
+            headers=self.headers,
+        ).get_json()
+        completed = browser.post(
+            f"/api/player-account/bindings/{binding['binding_token']}/complete",
+            json={"password": "app-password"},
+        )
+        self.assertEqual(201, completed.status_code, completed.get_json())
+        self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertIsNotNone(browser.get_cookie("maimai_q_session"))
+        self.assertEqual("SIGNED_IN", self.memory_rows()[0]["end_reason"])
+
+    def test_signing_in_on_the_website_ends_what_the_browser_kept(self):
+        self.publish(self.two_profile_snapshot())
+        self.bound_client(self.profile_id, password="app-password")
+        browser, _, _ = self.keep_profile(qq="23456789", client=None)
+        login = browser.post(
+            "/api/player-account/login", json={"qq": "12345678", "password": "app-password"}
+        )
+        self.assertEqual(200, login.status_code, login.get_json())
+        self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertEqual("SIGNED_IN", self.memory_rows()[0]["end_reason"])
+
+    def test_a_sixth_device_ends_the_one_unused_longest(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        devices = [self.keep_profile() for _ in range(5)]
+        connection = sqlite3.connect(self.database_path)
+        try:
+            # The third is the one unused longest.
+            connection.execute(
+                "UPDATE player_profile_memory SET last_seen_at = last_seen_at - 1000 WHERE token_hash = ?",
+                (app_module.player_account_token_hash(devices[2][1]["Authorization"][len("Bearer "):]),),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        sixth = self.keep_profile()
+        ended = devices[2][0].get("/api/player-profile-memory", headers=devices[2][1])
+        self.assertEqual("REPLACED", ended.get_json()["reason"])
+        for device, headers, _ in [*devices[:2], *devices[3:], sixth]:
+            self.assertEqual(200, device.get("/api/player-profile-memory", headers=headers).status_code)
+        # A device that keeps another profile gives the first one up.
+        self.publish(self.two_profile_snapshot(revision=5))
+        device, headers, _ = sixth
+        again = device.post(
+            "/api/player-profile-memory", json={"qq": "23456789", "client": "MOBILE"}, headers=headers
+        )
+        self.assertEqual(201, again.status_code)
+        self.assertEqual("FORGOTTEN", device.get("/api/player-profile-memory", headers=headers).get_json()["reason"])
+
+    def test_a_changed_qq_or_a_profile_gone_ends_the_memory(self):
+        snapshot = self.remote_ready_snapshot(revision=4)
+        self.publish(snapshot)
+        device, bearer, _ = self.keep_profile()
+        changed = self.remote_ready_snapshot(revision=5)
+        changed["private_player_profiles"][0].update(qq_number="87654321", profile_revision=4)
+        self.publish(changed)
+        answer = device.get("/api/player-profile-memory/queue", headers=bearer)
+        self.assertEqual(401, answer.status_code)
+        self.assertEqual(
+            ("QQ_CHANGED", "此设备记住的玩家资料已不可用，请重新输入 QQ 号。"),
+            (answer.get_json()["reason"], answer.get_json()["error"]),
+        )
+        # Even with the QQ back, an ended memory stays ended.
+        restored = self.remote_ready_snapshot(revision=6)
+        restored["private_player_profiles"][0].update(profile_revision=5)
+        self.publish(restored)
+        self.assertEqual(401, device.get("/api/player-profile-memory", headers=bearer).status_code)
+
+        device, bearer, _ = self.keep_profile()
+        gone = self.remote_ready_snapshot(revision=7)
+        gone["private_player_profiles"] = []
+        self.publish(gone)
+        self.assertEqual("GONE", device.get("/api/player-profile-memory", headers=bearer).get_json()["reason"])
+
+    def test_forgetting_ends_the_memory_and_needs_the_websites_csrf_token(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, csrf, _ = self.keep_profile(client=None)
+        refused = browser.delete("/api/player-profile-memory")
+        self.assertEqual(403, refused.status_code)
+        self.assertEqual(200, browser.get("/api/player-profile-memory").status_code)
+        forgotten = browser.delete("/api/player-profile-memory", headers=csrf)
+        self.assertEqual(204, forgotten.status_code)
+        self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertEqual("FORGOTTEN", self.memory_rows()[0]["end_reason"])
+        # Forgetting what is already gone is not an error.
+        self.assertEqual(204, self.app.test_client().delete("/api/player-profile-memory").status_code)
+        phone, bearer, _ = self.keep_profile()
+        self.assertEqual(204, phone.delete("/api/player-profile-memory", headers=bearer).status_code)
+        self.assertEqual("FORGOTTEN", phone.get("/api/player-profile-memory", headers=bearer).get_json()["reason"])
+
+    def test_management_forgets_a_profile_on_every_device(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        kept = [self.keep_profile(), self.keep_profile(client=None)]
+
+        def count():
+            profile = next(
+                p for p in self.overview()["profiles"] if p["profile_id"] == self.profile_id
+            )
+            self.assertNotIn("account_session_count", profile)
+            return profile["memory_device_count"]
+
+        self.assertEqual(2, count())
+        refused = self.client.post(
+            f"/api/queue-management/profiles/{self.profile_id}/forget-everywhere"
+        )
+        self.assertIn(refused.status_code, (401, 403))
+        answer = self.client.post(
+            f"/api/queue-management/profiles/{self.profile_id}/forget-everywhere",
+            json={},
+            headers=self.management_headers,
+        )
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        self.assertEqual(
+            {
+                "ok": True,
+                "profile_id": self.profile_id,
+                "ended_count": 2,
+                "detail": "已在所有设备上取消记住这份玩家资料。",
+            },
+            answer.get_json(),
+        )
+        self.assertEqual(0, count())
+        for device, headers, _ in kept:
+            self.assertEqual(
+                "MANAGEMENT", device.get("/api/player-profile-memory", headers=headers).get_json()["reason"]
+            )
+        missing = self.client.post(
+            "/api/queue-management/profiles/00000000-0000-0000-0000-000000000999/forget-everywhere",
+            json={},
+            headers=self.management_headers,
+        )
+        self.assertEqual(404, missing.status_code)
+
+    def test_a_kept_profile_joins_by_scan_only_as_itself(self):
+        snapshot = self.remote_ready_snapshot(revision=4)
+        other = self.player_profile()
+        other.update(
+            profile_id="00000000-0000-0000-0000-000000000902",
+            nickname="别的玩家",
+            qq_number="23456780",
+        )
+        snapshot["private_player_profiles"].append(other)
+        self.publish(snapshot)
+        device, bearer, _ = self.keep_profile()
+        token = self.open_mobile_session(snapshot, 72)
+        view = device.get(f"/api/queue-mobile/sessions/{token}", headers=bearer).get_json()
+        self.assertFalse(view["search_only"])
+        self.assertEqual([self.profile_id], [profile["profile_id"] for profile in view["profiles"]])
+        endpoint = f"/api/queue-mobile/sessions/{token}/submit"
+        someone_else = device.post(
+            endpoint,
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000883",
+                "profile_id": other["profile_id"],
+                "expected_profile_revision": 3,
+            },
+            headers=bearer,
+        )
+        self.assertEqual(403, someone_else.status_code)
+        self.assertEqual("MOBILE_OWN_PROFILE_ONLY", someone_else.get_json()["code"])
+        own = device.post(
+            endpoint,
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000884",
+                "profile_id": self.profile_id,
+                "expected_profile_revision": view["profiles"][0]["profile_revision"],
+            },
+            headers=bearer,
+        )
+        self.assertEqual(202, own.status_code, own.get_json())
+
+    def test_keeping_is_limited_per_qq_and_per_address(self):
+        self.publish(self.two_profile_snapshot())
+        self.app.config.update(
+            PLAYER_PROFILE_MEMORY_IP_LIMIT_REQUESTS=3, PLAYER_AUTH_LOOKUP_LIMIT_REQUESTS=2
+        )
+        anonymous = self.app.test_client()
+        address = {"X-Real-IP": "203.0.113.7"}
+        for _ in range(2):
+            self.assertEqual(
+                201, anonymous.post("/api/player-profile-memory", json={"qq": "12345678"}, headers=address).status_code
+            )
+        per_qq = anonymous.post("/api/player-profile-memory", json={"qq": "12345678"}, headers=address)
+        self.assertEqual(429, per_qq.status_code)
+        self.assertEqual("尝试次数过多，请稍后再试。", per_qq.get_json()["error"])
+        # The refused request did not count; the address's third is still allowed, its fourth
+        # is refused whichever QQ it names, and other addresses go on.
+        third = anonymous.post("/api/player-profile-memory", json={"qq": "23456789"}, headers=address)
+        self.assertEqual(201, third.status_code)
+        per_address = anonymous.post("/api/player-profile-memory", json={"qq": "23456789"}, headers=address)
+        self.assertEqual(429, per_address.status_code)
+        elsewhere = anonymous.post(
+            "/api/player-profile-memory", json={"qq": "23456789"}, headers={"X-Real-IP": "198.51.100.2"}
+        )
+        self.assertEqual(201, elsewhere.status_code)
+
+    def test_notices_reach_the_browsers_that_keep_the_profile(self):
+        sent, _ = self.enable_push()
+        self.publish(self.remote_ready_snapshot(revision=4, with_registration=True))
+        browser, csrf, _ = self.keep_profile(client=None)
+        _, _, keys = self.browser_keys()
+        url = "/api/player-profile-memory/push/subscriptions"
+        refused = browser.post(url, json={"endpoint": self.push_endpoint, "keys": keys})
+        self.assertEqual(403, refused.status_code)
+        saved = browser.post(url, json={"endpoint": self.push_endpoint, "keys": keys}, headers=csrf)
+        self.assertEqual(201, saved.status_code, saved.get_json())
+        (subscription,) = self.push_subscriptions()
+        self.assertEqual(("", self.memory_rows()[0]["memory_id"]), (subscription["account_id"], subscription["memory_id"]))
+        self.assertTrue(
+            browser.get(f"{url}/status", query_string={"endpoint": self.push_endpoint}).get_json()["subscribed"]
+        )
+        turn = self.noticed_event(
+            1, self.player_notice("PLAYING", "TURN", topic="turn", title="现在轮到你游玩", text="请前往左侧·机台 A。")
+        )
+        self.publish(self.noticed_snapshot(5, turn))
+        self.assertEqual([self.push_endpoint], [message["endpoint"] for message in sent])
+
+        # Forgetting stops them.
+        self.assertEqual(204, browser.delete("/api/player-profile-memory", headers=csrf).status_code)
+        self.assertEqual([], self.push_subscriptions())
+        self.publish(
+            self.noticed_snapshot(
+                6, self.noticed_event(2, self.player_notice("CHECKED_IN", "CHECK_IN", topic="check_in"))
+            )
+        )
+        self.assertEqual(1, len(sent))
+
+    def test_a_browser_that_signs_in_moves_its_subscription_to_the_account(self):
+        self.enable_push()
+        self.publish(self.two_profile_snapshot())
+        browser, csrf, _ = self.keep_profile(qq="23456789", client=None)
+        _, _, keys = self.browser_keys()
+        self.assertEqual(
+            201,
+            browser.post(
+                "/api/player-profile-memory/push/subscriptions",
+                json={"endpoint": self.push_endpoint, "keys": keys},
+                headers=csrf,
+            ).status_code,
+        )
+        # Signing in ends what the browser kept; its notifications go on, now the account's.
+        self.bound_client(self.profile_id, password="app-password")
+        browser.post("/api/player-account/login", json={"qq": "12345678", "password": "app-password"})
+        (subscription,) = self.push_subscriptions()
+        session = self.sql(
+            "SELECT account_id, session_id FROM player_web_session WHERE token_hash = ?",
+            (app_module.player_account_token_hash(browser.get_cookie("maimai_q_session").value),),
+        )[0]
+        self.assertIsNone(subscription["memory_id"])
+        self.assertEqual((session[0], session[1]), (subscription["account_id"], subscription["session_id"]))
+        self.assertTrue(self.push_subscribed(browser))
+
+    def test_binding_on_the_website_keeps_the_browsers_notifications(self):
+        self.enable_push()
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, csrf, _ = self.keep_profile(client=None)
+        _, _, keys = self.browser_keys()
+        browser.post(
+            "/api/player-profile-memory/push/subscriptions",
+            json={"endpoint": self.push_endpoint, "keys": keys},
+            headers=csrf,
+        )
+        binding = self.client.post(
+            "/api/queue-terminal/player-bindings", json={"profile_id": self.profile_id}, headers=self.headers
+        ).get_json()
+        completed = browser.post(
+            f"/api/player-account/bindings/{binding['binding_token']}/complete", json={"password": "app-password"}
+        )
+        self.assertEqual(201, completed.status_code, completed.get_json())
+        (subscription,) = self.push_subscriptions()
+        self.assertIsNone(subscription["memory_id"])
+        self.assertEqual(completed.get_json()["account"]["account_id"], subscription["account_id"])
+        self.assertTrue(self.push_subscribed(browser))
+
+    def test_a_kept_profile_has_at_most_two_push_subscriptions(self):
+        self.enable_push()
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, csrf, _ = self.keep_profile(client=None)
+        for number in range(5):
+            saved = browser.post(
+                "/api/player-profile-memory/push/subscriptions",
+                json={"endpoint": f"https://push.example.test/send/{number}", "keys": self.browser_keys()[2]},
+                headers=csrf,
+            )
+            self.assertEqual(201, saved.status_code)
+        self.assertEqual(
+            ["https://push.example.test/send/3", "https://push.example.test/send/4"],
+            sorted(row["endpoint"] for row in self.push_subscriptions()),
+        )
+
+    def test_the_websites_memory_cookie_lasts_as_long_as_the_memory(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, _, _ = self.keep_profile(client=None)
+        # Used again after a while: the row moves on and the cookies are sent again.
+        self.sql("UPDATE player_profile_memory SET last_seen_at = last_seen_at - 3600, expires_at = expires_at - 3600")
+        answer = browser.get("/api/player-profile-memory")
+        self.assertEqual(200, answer.status_code)
+        cookies = [c for c in answer.headers.getlist("Set-Cookie") if c.startswith("maimai_q_profile")]
+        self.assertEqual(2, len(cookies), cookies)
+        self.assertTrue(all("Max-Age=7776000" in c for c in cookies), cookies)
+        # Within five minutes nothing moves and nothing is sent.
+        again = browser.get("/api/player-profile-memory")
+        self.assertEqual([], [c for c in again.headers.getlist("Set-Cookie") if c.startswith("maimai_q_profile")])
+        # The app's token is not a cookie.
+        phone, bearer, _ = self.keep_profile()
+        self.sql("UPDATE player_profile_memory SET last_seen_at = last_seen_at - 3600 WHERE client = 'MOBILE'")
+        self.assertEqual([], phone.get("/api/player-profile-memory", headers=bearer).headers.getlist("Set-Cookie"))
+
+    def test_a_memory_that_ended_stays_ended_even_when_forgetting_is_refused(self):
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, _, _ = self.keep_profile(client=None)
+        self.sql("UPDATE player_profile_memory SET expires_at = 1")
+        answer = browser.delete("/api/player-profile-memory", headers={"X-CSRF-Token": "wrong"})
+        self.assertEqual(204, answer.status_code)
+        self.assertEqual("EXPIRED", self.memory_rows()[0]["end_reason"])
+
+    def test_a_signed_in_device_does_not_keep_a_profile(self):
+        self.publish(self.two_profile_snapshot())
+        signed_in = self.bound_client(self.profile_id, password="app-password")
+        refused = signed_in.post("/api/player-profile-memory", json={"qq": "23456789"})
+        self.assertEqual(409, refused.status_code)
+        self.assertEqual(
+            {"ok": False, "code": "ACCOUNT_SIGNED_IN", "error": "此设备已登录玩家账户。"}, refused.get_json()
+        )
+        self.assertEqual([], self.memory_rows())
+
     def remote_ready_snapshot(
         self,
         revision=4,
@@ -16674,7 +17564,8 @@ class QueueStatusApiTest(unittest.TestCase):
             headers={"X-CSRF-Token": csrf},
         )
         self.assertEqual(200, cancelled.status_code, cancelled.get_json())
-        self.assertEqual("网页端管理端", cancelled.get_json()["source_label"])
+        # One 管理端 for the app and the web console (log categories 三).
+        self.assertEqual("管理端", cancelled.get_json()["source_label"])
         self.assertTrue(cancelled.get_json()["sent_here"])
         by_token = self.management_action(snapshot, "02", action="FINISH_ROUND")
         self.assertEqual(202, by_token.status_code, by_token.get_json())
@@ -16926,14 +17817,21 @@ class QueueStatusApiTest(unittest.TestCase):
         )
 
         now = int(time.time())
-        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 120,))
+        self.sql("UPDATE venue SET display_name = '滨海万达店'")
+        # Offline for 100 seconds: the period is kept (90 seconds), but told from 120 on
+        # (1.4.0, contract 八).
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 100,))
         with self.app.app_context():
             app_module.run_management_checks(now)
-            app_module.run_management_checks(now + 30)
+        self.assertEqual(1, len(self.sql("SELECT * FROM terminal_connection")))
+        self.assertEqual([], sent)
+        with self.app.app_context():
+            app_module.run_management_checks(now + 20)
+            app_module.run_management_checks(now + 50)
         self.assertEqual(["https://push.example.test/manage/1"], [message["endpoint"] for message in sent])
         message = json.loads(decrypt_message(sent[0]["body"], key, auth))
         self.assertEqual(
-            ("现场终端离线", "现场终端已与服务器断开连接，排队状态暂时不会更新。", "TERMINAL_OFFLINE"),
+            ("现场终端离线", "滨海万达店的现场终端已离线 2 分钟。", "TERMINAL_OFFLINE"),
             (message["title"], message["body"], message["kind"]),
         )
         self.assertEqual("https://queue.example.test/manage/", message["url"])
@@ -17629,6 +18527,71 @@ class QueueStatusApiTest(unittest.TestCase):
         bot = self.client.get("/api/queue-bot/events?after=0", headers=self.bot_headers).get_json()
         self.assertNotIn(record["event_id"], json.dumps(bot))
 
+    def test_the_terminals_own_records_are_kept_as_the_terminal_sends_them(self):
+        # Terminals up to build 90 send their own records with an empty category list: none of
+        # them notifies anyone. Each is still kept for the management side.
+        snapshot, terminal_headers = self.additions_snapshot()
+        record = {
+            **self.event("00000000-0000-0000-0000-00000000e211", "OTHER", 1_000_300),
+            "machine_id": None,
+            "machine_stable_id": None,
+            "machine_name": None,
+            "notification_categories": [],
+            "registration_ids": [],
+            "operation_source": "SYSTEM_AUTOMATIC",
+            "title": "玩家资料已从服务端同步",
+            "detail": "已从服务端写入 1 份新的或已更新的玩家资料。",
+            "kind": "PLAYER_PROFILE",
+        }
+        snapshot["private_events"] = [record]
+        self.publish_additions(snapshot, terminal_headers)
+
+        managed = self.client.get(
+            "/api/queue-management/logs", headers=self.management_headers
+        ).get_json()["logs"]
+        self.assertIn(
+            (record["event_id"], "MANAGEMENT", "PLAYER_PROFILE"),
+            [(log["event_id"], log["visibility"], log["kind"]) for log in managed],
+        )
+        self.assertEqual(
+            [], self.sql("SELECT * FROM queue_event_recipient WHERE event_id = ?", (record["event_id"],))
+        )
+
+    def test_logs_go_by_when_each_entry_happened_and_pages_follow_that_order(self):
+        # The terminal's own records arrive with a later upload than the queue's entries (and
+        # all at once on a server that kept none): the lists still go by time.
+        snapshot, terminal_headers = self.additions_snapshot()
+        early = self.event("00000000-0000-0000-0000-00000000e221", "PLAYING_CHANGED", 1_000_100)
+        late = self.event("00000000-0000-0000-0000-00000000e223", "PLAYING_CHANGED", 1_000_300)
+        snapshot["recent_events"] = [early, late]
+        self.publish_additions(snapshot, terminal_headers)
+        record = {
+            **self.event("00000000-0000-0000-0000-00000000e222", "OTHER", 1_000_200),
+            "machine_id": None,
+            "registration_ids": [],
+            "title": "设置已修改",
+            "detail": "共同游玩预览已关闭。",
+            "kind": "SETTINGS",
+        }
+        snapshot["revision"] += 1
+        snapshot["private_events"] = [record]
+        self.publish_additions(snapshot, terminal_headers)
+
+        first = self.client.get(
+            "/api/queue-management/logs?limit=2", headers=self.management_headers
+        ).get_json()
+        self.assertEqual(
+            [late["event_id"], record["event_id"]], [log["event_id"] for log in first["logs"]]
+        )
+        rest = self.client.get(
+            f"/api/queue-management/logs?limit=2&before={first['next_cursor']}",
+            headers=self.management_headers,
+        ).get_json()
+        self.assertEqual([early["event_id"]], [log["event_id"] for log in rest["logs"]])
+        self.assertIsNone(rest["next_cursor"])
+        public = self.client.get("/api/queue-logs").get_json()["logs"]
+        self.assertEqual([late["event_id"], early["event_id"]], [log["event_id"] for log in public])
+
     def test_logs_of_a_past_day_follow_the_venues_calendar(self):
         snapshot, terminal_headers = self.additions_snapshot()
         zone = app_module.VENUE_TIMEZONE
@@ -18100,6 +19063,1399 @@ class QueueStatusApiTest(unittest.TestCase):
             connection.close()
         self.assertTrue({"visibility", "kind"} <= columns)
         self.assertIn("terminal_connection", tables)
+
+    # ---- 玩家操作现场队列 and 终端操作前扫码认证 (1.4.0) -------------------------------------------
+    # docs/plans/remote-player-operations-contract-2026-12.md
+
+    def remote_operations_snapshot(
+        self, *, supported=True, revision=11, round_seconds=600, own_contact=None, **fields
+    ):
+        """The venue's queue at 机台 A: "其他玩家" playing, then the bound profile's "a" * 24
+        (position 1), then "第三玩家" (position 2)."""
+        snapshot, terminal_headers = self.management_control_snapshot()
+        snapshot["revision"] = revision
+        snapshot["terminal_status"] = dict(self.terminal_status_report)
+        machine = snapshot["machines"]["A"]
+        machine["playing"] = [self.registration("c" * 24, "其他玩家")]
+        machine["playing_started_at"] = snapshot["captured_at"] - round_seconds * 1000
+        machine["waiting_positions"] = [
+            {
+                "index": index,
+                "position_id": position_id,
+                "fixed_pair": False,
+                "estimated_wait_minutes": 0,
+                "registrations": [self.registration(registration_id, name)],
+            }
+            for index, (position_id, registration_id, name) in enumerate(
+                (("b" * 24, "a" * 24, "公开昵称"), ("e" * 24, "d" * 24, "第三玩家")), start=1
+            )
+        ]
+        machine["registration_count"] = 3
+        machine["waiting_position_count"] = 2
+        snapshot["private_player_contacts"] = [
+            {
+                "registration_id": "a" * 24,
+                "profile_id": self.profile_id,
+                "qq_number": "12345678",
+                **(own_contact or {}),
+            }
+        ]
+        if supported:
+            snapshot["player_queue_actions_supported"] = True
+            snapshot["operation_confirmation_supported"] = True
+        snapshot.update(fields)
+        return snapshot, terminal_headers
+
+    def remote_operations_ready(self, *, validity="UNLIMITED", enabled=True, **fields):
+        """The queue published, self.client signed in to the bound profile's account, and the
+        feature switched on with [validity]."""
+        snapshot, terminal_headers = self.remote_operations_snapshot(**fields)
+        self.publish_additions(snapshot, terminal_headers)
+        self.signed_in_account()
+        if enabled:
+            self.set_player_queue_actions(enabled=True, validity=validity)
+        return snapshot, terminal_headers
+
+    def set_player_queue_actions(self, **fields):
+        path = "/api/queue-management/player-queue-actions"
+        current = self.client.get(path, headers=self.management_headers).get_json()
+        saved = self.client.put(
+            path,
+            json={
+                "expected_revision": current["revision"],
+                "enabled": current["enabled"],
+                "validity": current["validity"],
+                **fields,
+            },
+            headers=self.management_headers,
+        )
+        self.assertEqual(200, saved.status_code, saved.get_json())
+        return saved.get_json()
+
+    def player_queue(self, client=None, headers=None):
+        answer = (client or self.client).get("/api/player-account/queue", headers=headers or {})
+        self.assertEqual(200, answer.status_code, answer.get_json())
+        return answer.get_json()["queue"]
+
+    def player_action(self, snapshot, number, *, client=None, headers=None, **fields):
+        client = client or self.client
+        return client.post(
+            "/api/player-account/queue-actions",
+            json=self.management_terminal_action_body(snapshot, number, **fields),
+            headers=self.csrf_headers(client) if headers is None else headers,
+        )
+
+    def assert_refused(self, answer, status_code, code, error):
+        self.assertEqual(
+            (status_code, code, error),
+            (answer.status_code, answer.get_json().get("code"), answer.get_json()["error"]),
+        )
+
+    def player_queue_action_rows(self):
+        return self.sql(
+            "SELECT command_id, status FROM terminal_command WHERE command_type = 'PLAYER_QUEUE_ACTION'"
+        )
+
+    def test_the_server_keeps_whether_players_may_operate_the_queue(self):
+        path = "/api/queue-management/player-queue-actions"
+        self.assertEqual(401, self.client.get(path).status_code)
+        older, terminal_headers = self.remote_operations_snapshot(supported=False)
+        self.publish_additions(older, terminal_headers)
+        # Off until an admin turns it on; an older terminal never said it can.
+        self.assertEqual(
+            {
+                "enabled": False,
+                "validity": "HOURS_2",
+                "revision": 0,
+                "terminal_supported": False,
+                "blocked": [],
+            },
+            self.client.get(path, headers=self.management_headers).get_json(),
+        )
+        newer, _ = self.remote_operations_snapshot(revision=12)
+        self.publish_additions(newer, terminal_headers)
+        saved = self.client.put(
+            path,
+            json={"expected_revision": 0, "enabled": True, "validity": "TODAY"},
+            headers=self.management_headers,
+        )
+        self.assertEqual(
+            {
+                "enabled": True,
+                "validity": "TODAY",
+                "revision": 1,
+                "terminal_supported": True,
+                "blocked": [],
+            },
+            saved.get_json(),
+        )
+        stale = self.client.put(
+            path,
+            json={"expected_revision": 0, "enabled": False, "validity": "HOURS_1"},
+            headers=self.management_headers,
+        )
+        self.assert_refused(stale, 409, "SETTINGS_CHANGED", "设置已经更新，请刷新后重试。")
+        for body in (
+            {"expected_revision": 1, "enabled": True, "validity": "HOURS_4"},
+            {"expected_revision": 1, "enabled": "true", "validity": "HOURS_1"},
+            {"expected_revision": 1, "enabled": True, "validity": "HOURS_1", "blocked": []},
+            {"enabled": True, "validity": "HOURS_1"},
+        ):
+            with self.subTest(body=body):
+                refused = self.client.put(path, json=body, headers=self.management_headers)
+                self.assertEqual(400, refused.status_code, refused.get_json())
+        self.assertEqual(
+            {"enabled": True, "validity": "TODAY", "terminal_supported": True},
+            self.overview()["player_queue_actions"],
+        )
+
+        # The list of players who may not, both ways sent again as often as needed.
+        blocked_path = f"{path}/blocked/{self.profile_id}"
+        for _ in range(2):
+            blocked = self.client.put(blocked_path, headers=self.management_headers)
+            self.assertEqual(200, blocked.status_code, blocked.get_json())
+        entries = blocked.get_json()["blocked"]
+        self.assertEqual(
+            [(self.profile_id, "公开昵称", "12345678")],
+            [(entry["profile_id"], entry["nickname"], entry["qq_number"]) for entry in entries],
+        )
+        self.assertEqual(
+            {"profile_id", "public_player_id", "nickname", "gender", "qq_number", "avatar_url", "added_at"},
+            set(entries[0]),
+        )
+        self.assertEqual(1, blocked.get_json()["revision"])
+        profiles = {profile["profile_id"]: profile for profile in self.overview()["profiles"]}
+        self.assertTrue(profiles[self.profile_id]["player_queue_actions_blocked"])
+        for _ in range(2):
+            removed = self.client.delete(blocked_path, headers=self.management_headers)
+            self.assertEqual(200, removed.status_code, removed.get_json())
+        self.assertEqual([], removed.get_json()["blocked"])
+        profiles = {profile["profile_id"]: profile for profile in self.overview()["profiles"]}
+        self.assertFalse(profiles[self.profile_id]["player_queue_actions_blocked"])
+        for missing in ("00000000-0000-0000-0000-000000000999", "not-a-profile"):
+            answer = self.client.put(f"{path}/blocked/{missing}", headers=self.management_headers)
+            self.assert_refused(answer, 404, "PROFILE_NOT_FOUND", "没有找到这份玩家资料。")
+        self.assertEqual(401, self.client.put(blocked_path).status_code)
+
+        # The web console the same way, with its page token for changes.
+        browser, csrf = self.web_login()
+        self.assertEqual(200, browser.get(path).status_code)
+        body = {"expected_revision": 1, "enabled": False, "validity": "UNLIMITED"}
+        self.assertEqual(403, browser.put(path, json=body).status_code)
+        changed = browser.put(path, json=body, headers={"X-CSRF-Token": csrf})
+        self.assertEqual((2, "UNLIMITED"), (changed.get_json()["revision"], changed.get_json()["validity"]))
+
+    def test_nothing_is_offered_where_players_may_not_operate_the_queue(self):
+        snapshot, terminal_headers = self.remote_operations_ready()
+        self.assertTrue(self.player_queue()["player_queue_actions"]["available"])
+
+        def pending_check_in(snapshot):
+            snapshot["machines"]["A"]["waiting_positions"][0]["registrations"][0][
+                "online_registration_pending_check_in"
+            ] = True
+
+        def not_in_queue(snapshot):
+            snapshot["private_player_contacts"] = []
+
+        cases = (
+            ("现场终端尚未更新", {"supported": False}, None),
+            ("网页端远程操作已关闭", {"website_remote_enabled": False}, None),
+            ("线上登记尚未签到", {}, pending_check_in),
+            ("没有登记", {}, not_in_queue),
+        )
+        for revision, (label, fields, change) in enumerate(cases, start=20):
+            with self.subTest(label=label):
+                case, _ = self.remote_operations_snapshot(revision=revision, **fields)
+                if change is not None:
+                    change(case)
+                self.publish_additions(case, terminal_headers)
+                self.assertEqual(
+                    {"available": False}, self.player_queue()["player_queue_actions"]
+                )
+                refused = self.player_action(case, f"{revision}", action="FINISH_ROUND")
+                self.assert_refused(
+                    refused, 403, "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能操作现场队列，请刷新后查看。"
+                )
+        # Switched off by the admin.
+        case, _ = self.remote_operations_snapshot(revision=30)
+        self.publish_additions(case, terminal_headers)
+        self.assertTrue(self.player_queue()["player_queue_actions"]["available"])
+        self.set_player_queue_actions(enabled=False)
+        self.assertEqual({"available": False}, self.player_queue()["player_queue_actions"])
+        self.assertEqual([], self.player_queue_action_rows())
+
+    def test_who_may_operate_the_queue_is_told_with_the_first_reason_that_applies(self):
+        snapshot, _ = self.remote_operations_ready(validity="HOURS_2")
+        queue = self.player_queue()
+        self.assertEqual(
+            {
+                "available": True,
+                "allowed": False,
+                "reason": "ON_SITE_CONFIRMATION_REQUIRED",
+                "reason_text": "扫描现场终端上的二维码后，可以操作现场队列。",
+                "confirmed_until": None,
+                "operator_name": "公开昵称",
+                "registration_id": "a" * 24,
+            },
+            queue["player_queue_actions"],
+        )
+        self.assertEqual((None, True), (queue["terminal_offline_since"], queue["terminal_offline_notice"]))
+        self.assert_refused(
+            self.player_action(snapshot, "01", action="FINISH_ROUND"),
+            403,
+            "ON_SITE_CONFIRMATION_REQUIRED",
+            "扫描现场终端上的二维码后，可以操作现场队列。",
+        )
+
+        # An offline terminal comes before.
+        self.sql("UPDATE queue_snapshot SET received_at = received_at - 600")
+        received_at = self.sql("SELECT received_at FROM queue_snapshot")[0][0]
+        queue = self.player_queue()
+        self.assertEqual("TERMINAL_OFFLINE", queue["player_queue_actions"]["reason"])
+        self.assertEqual(received_at * 1000, queue["terminal_offline_since"])
+        # The app measures the 5 minutes on the server's clock.
+        self.assertGreaterEqual(queue["server_time"] - queue["terminal_offline_since"], 600 * 1000)
+        self.assert_refused(
+            self.player_action(snapshot, "02", action="FINISH_ROUND"),
+            503,
+            "TERMINAL_OFFLINE",
+            "现场终端离线，暂不能操作现场队列。",
+        )
+
+        # And the admin's list before both.
+        self.client.put(
+            f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+            headers=self.management_headers,
+        )
+        self.assertEqual("BLOCKED", self.player_queue()["player_queue_actions"]["reason"])
+        self.assert_refused(
+            self.player_action(snapshot, "03", action="FINISH_ROUND"),
+            403,
+            "BLOCKED",
+            "管理员已停用这个账户操作现场队列的功能。",
+        )
+
+        # 不限: no confirmation needed.
+        self.client.delete(
+            f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+            headers=self.management_headers,
+        )
+        self.sql("UPDATE queue_snapshot SET received_at = ?", (int(time.time()),))
+        self.set_player_queue_actions(validity="UNLIMITED")
+        state = self.player_queue()["player_queue_actions"]
+        self.assertEqual(
+            (True, None, None, None),
+            (state["allowed"], state["reason"], state["reason_text"], state["confirmed_until"]),
+        )
+        self.assertEqual([], self.player_queue_action_rows())
+
+    def test_a_confirmation_at_the_venue_lasts_for_the_hours_the_admin_chose(self):
+        now = int(time.time())
+        snapshot, terminal_headers = self.remote_operations_ready(
+            validity="HOURS_2", own_contact={"on_site_confirmed_at": (now - 3600) * 1000}
+        )
+        self.assertEqual(
+            [(now - 3600, None)],
+            [
+                tuple(row)
+                for row in self.sql(
+                    "SELECT on_site_confirmed_at, on_site_confirmation_voided_at FROM queue_private_contact"
+                )
+            ],
+        )
+        state = self.player_queue()["player_queue_actions"]
+        self.assertEqual((True, (now + 3600) * 1000), (state["allowed"], state["confirmed_until"]))
+        for validity, allowed in (("HOURS_1", False), ("HOURS_3", True), ("HOURS_5", True)):
+            self.set_player_queue_actions(validity=validity)
+            self.assertEqual(allowed, self.player_queue()["player_queue_actions"]["allowed"], validity)
+
+        # Marked 未到场 by the terminal: what this server saw before does not count any more.
+        self.set_player_queue_actions(validity="HOURS_2")
+        queue_storage_id = self.sql("SELECT queue_id FROM queue_private_contact")[0][0]
+        self.sql(
+            "INSERT INTO player_on_site_confirmation (queue_id, registration_id, confirmed_at) VALUES (?, ?, ?)",
+            (queue_storage_id, "a" * 24, now - 120),
+        )
+        voided, _ = self.remote_operations_snapshot(
+            revision=12, own_contact={"on_site_confirmation_voided_at": (now - 60) * 1000}
+        )
+        self.publish_additions(voided, terminal_headers)
+        self.assertEqual(
+            "ON_SITE_CONFIRMATION_REQUIRED", self.player_queue()["player_queue_actions"]["reason"]
+        )
+        self.sql("UPDATE player_on_site_confirmation SET confirmed_at = ?", (now - 10,))
+        state = self.player_queue()["player_queue_actions"]
+        self.assertEqual((True, (now - 10 + 7200) * 1000), (state["allowed"], state["confirmed_until"]))
+
+        unreadable, _ = self.remote_operations_snapshot(
+            revision=13, own_contact={"on_site_confirmed_at": "soon"}
+        )
+        answer = self.client.post("/api/queue-status", json=unreadable, headers=terminal_headers)
+        self.assertEqual(400, answer.status_code, answer.get_json())
+
+    def test_today_lasts_until_the_business_day_ends(self):
+        from datetime import datetime
+
+        def at(day, hour, minute=0):
+            return int(datetime(2026, 12, day, hour, minute, tzinfo=app_module.VENUE_TIMEZONE).timestamp())
+
+        def hours(enabled, opening, closing):
+            schedule = self.management_business_hours()
+            schedule["enabled"] = enabled
+            schedule["default_hours"] = {"opening_minutes": opening, "closing_minutes": closing}
+            return {"business_hours_settings": schedule}
+
+        connection = app_module.connect_database(self.database_path)
+        try:
+            def validity(snapshot, confirmed_at, now, choice="TODAY"):
+                with self.app.app_context():
+                    return app_module.on_site_confirmation_validity(
+                        connection, snapshot, choice, confirmed_at, now
+                    )
+
+            # Without business hours: until midnight at the venue.
+            plain = hours(False, 600, 1320)
+            self.assertEqual((True, at(15, 0)), validity(plain, at(14, 9), at(14, 12)))
+            self.assertFalse(validity(plain, at(13, 23), at(14, 12))[0])
+            # 10:00 to 22:00: from the opening on, until the closing; nothing outside them.
+            day = hours(True, 600, 1320)
+            self.assertEqual((True, at(14, 22)), validity(day, at(14, 10, 30), at(14, 12)))
+            self.assertFalse(validity(day, at(14, 9), at(14, 12))[0])
+            self.assertEqual((False, None), validity(day, at(14, 21), at(14, 23)))
+            # 18:00 to 02:00 the next day.
+            night = hours(True, 1080, 120)
+            self.assertEqual((True, at(15, 2)), validity(night, at(14, 19), at(15, 1)))
+            self.assertFalse(validity(night, at(14, 17), at(15, 1))[0])
+            # 不限 needs no confirmation; the hours need one.
+            self.assertEqual((True, None), validity(day, None, at(14, 23), "UNLIMITED"))
+            self.assertEqual((False, None), validity(day, None, at(14, 12), "HOURS_2"))
+        finally:
+            connection.close()
+
+    def test_a_scan_at_the_venue_confirms_a_player_already_in_the_queue(self):
+        before = int(time.time())
+        self.remote_operations_ready(validity="HOURS_2")
+        self.assertFalse(self.player_queue()["player_queue_actions"]["allowed"])
+
+        def scan(number, headers, **fields):
+            return self.client.post(
+                "/api/queue-mobile/on-site",
+                json={
+                    "request_id": f"00000000-0000-0000-0000-000000000f{number:02d}",
+                    "code": self.on_site_code(),
+                    **fields,
+                },
+                headers=headers,
+            )
+
+        # An older website or app: the answer it always got, and the confirmation all the same.
+        older = scan(1, self.csrf_headers(self.client))
+        self.assertEqual((201, "JOIN"), (older.status_code, older.get_json()["kind"]))
+        self.assertEqual(1, len(self.sql("SELECT * FROM player_on_site_confirmation")))
+        self.assertTrue(self.player_queue()["player_queue_actions"]["allowed"])
+        self.sql("DELETE FROM player_on_site_confirmation")
+
+        # Without the page token nothing is kept.
+        refused = scan(2, {}, accepts_on_site_confirmed=True)
+        self.assertEqual(403, refused.status_code, refused.get_json())
+        self.assertEqual([], self.sql("SELECT * FROM player_on_site_confirmation"))
+        self.assertEqual(400, scan(3, self.csrf_headers(self.client), accepts_on_site_confirmed="yes").status_code)
+
+        confirmed = scan(4, self.csrf_headers(self.client), accepts_on_site_confirmed=True)
+        self.assertEqual(
+            (200, {"kind": "ON_SITE_CONFIRMED", "registration_id": "a" * 24, "machine_id": "A"}),
+            (confirmed.status_code, confirmed.get_json()),
+        )
+        state = self.player_queue()["player_queue_actions"]
+        self.assertTrue(state["allowed"])
+        self.assertGreaterEqual(state["confirmed_until"], (before + 7200) * 1000)
+        self.assertLessEqual(state["confirmed_until"], (int(time.time()) + 7200) * 1000)
+
+    def confirming_scan(self, number):
+        return self.client.post(
+            "/api/queue-mobile/on-site",
+            json={
+                "request_id": f"00000000-0000-0000-0000-000000000e{number:02d}",
+                "code": self.on_site_code(),
+                "accepts_on_site_confirmed": True,
+            },
+            headers=self.csrf_headers(self.client),
+        )
+
+    def test_a_scan_answers_on_site_confirmed_only_where_the_player_may_operate_the_queue(self):
+        # “现在可以操作现场队列。” is shown for ON_SITE_CONFIRMED: where it is not true, the answer an
+        # older client gets, and the confirmation is kept all the same.
+        _, terminal_headers = self.remote_operations_ready(validity="HOURS_2", enabled=False)
+        switched_off = self.confirming_scan(1)
+        self.assertEqual((201, "JOIN"), (switched_off.status_code, switched_off.get_json()["kind"]))
+        self.assertEqual(
+            ["a" * 24], [row[0] for row in self.sql("SELECT registration_id FROM player_on_site_confirmation")]
+        )
+
+        self.set_player_queue_actions(enabled=True)
+        blocked_path = f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}"
+        self.client.put(blocked_path, headers=self.management_headers)
+        blocked = self.confirming_scan(2)
+        self.assertEqual((201, "JOIN"), (blocked.status_code, blocked.get_json()["kind"]))
+        self.client.delete(blocked_path, headers=self.management_headers)
+
+        older, _ = self.remote_operations_snapshot(revision=12, supported=False)
+        self.publish_additions(older, terminal_headers)
+        not_supported = self.confirming_scan(3)
+        self.assertEqual((201, "JOIN"), (not_supported.status_code, not_supported.get_json()["kind"]))
+
+        newer, _ = self.remote_operations_snapshot(revision=13)
+        self.publish_additions(newer, terminal_headers)
+        confirmed = self.confirming_scan(4)
+        self.assertEqual(
+            (200, {"kind": "ON_SITE_CONFIRMED", "registration_id": "a" * 24, "machine_id": "A"}),
+            (confirmed.status_code, confirmed.get_json()),
+        )
+
+    def test_confirmations_at_the_venue_are_kept_forty_eight_hours(self):
+        self.remote_operations_ready(validity="HOURS_2")
+        now = int(time.time())
+        queue_storage_id = self.sql("SELECT queue_id FROM queue_private_contact")[0][0]
+        for registration_id, confirmed_at in (
+            ("1" * 24, now - 48 * 3600 - 60),
+            ("2" * 24, now - 47 * 3600),
+        ):
+            self.sql(
+                "INSERT INTO player_on_site_confirmation (queue_id, registration_id, confirmed_at) VALUES (?, ?, ?)",
+                (queue_storage_id, registration_id, confirmed_at),
+            )
+        self.assertEqual(200, self.confirming_scan(1).status_code)
+        self.assertEqual(
+            ["2" * 24, "a" * 24],
+            [
+                row[0]
+                for row in self.sql(
+                    "SELECT registration_id FROM player_on_site_confirmation ORDER BY registration_id"
+                )
+            ],
+        )
+
+    def test_a_check_in_by_the_on_site_code_confirms_at_the_venue(self):
+        # Also for an app that knows ON_SITE_CONFIRMED: a check-in is still a check-in.
+        self.publish(self.scan_ready_snapshot(4, pending_check_in=True))
+        bearer = self.mobile_bearer_for_bound_profile()
+        checked_in = self.app.test_client().post(
+            "/api/queue-mobile/on-site",
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000f31",
+                "code": self.on_site_code(),
+                "accepts_on_site_confirmed": True,
+            },
+            headers=bearer,
+        )
+        self.assertEqual((202, "CHECK_IN"), (checked_in.status_code, checked_in.get_json()["kind"]))
+        self.assertEqual(["a" * 24], [row[0] for row in self.sql("SELECT registration_id FROM player_on_site_confirmation")])
+
+    def test_a_registration_made_by_the_on_site_code_is_confirmed_at_the_scan(self):
+        snapshot = self.remote_ready_snapshot(revision=5)
+        self.publish(snapshot)
+        token = self.open_mobile_session(snapshot, 90)
+        session_created_at = self.sql(
+            "SELECT created_at FROM mobile_registration_session WHERE session_token = ?", (token,)
+        )[0][0]
+        submitted = self.client.post(
+            f"/api/queue-mobile/sessions/{token}/submit",
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000893",
+                "profile_id": self.profile_id,
+                "expected_profile_revision": 3,
+            },
+        )
+        self.assertEqual(202, submitted.status_code, submitted.get_json())
+        commands = self.client.get("/api/queue-terminal/commands", headers=self.headers).get_json()["commands"]
+        self.assertEqual(1, len(commands))
+        self.assertEqual([], self.sql("SELECT * FROM player_on_site_confirmation"))
+        self.client.post(
+            f"/api/queue-terminal/commands/{commands[0]['command_id']}/result",
+            json={"status": "APPLIED", "detail": "已加入", "result_registration_id": "f" * 24},
+            headers=self.headers,
+        )
+        self.assertEqual(
+            [("f" * 24, session_created_at)],
+            [
+                tuple(row)
+                for row in self.sql("SELECT registration_id, confirmed_at FROM player_on_site_confirmation")
+            ],
+        )
+
+    def test_a_players_operation_goes_to_the_terminal_with_the_player_named(self):
+        snapshot, terminal_headers = self.remote_operations_ready()
+        sent = self.player_action(snapshot, "01", action="FINISH_ROUND")
+        self.assertEqual(202, sent.status_code, sent.get_json())
+        command = sent.get_json()
+        self.assertEqual(("PLAYER_QUEUE_ACTION", "PENDING"), (command["type"], command["status"]))
+        payload = dict(command["payload"])
+        self.assertEqual(self.profile_id, payload.pop("_request")["actor_profile_id"])
+        machine = snapshot["machines"]["A"]
+        self.assertEqual(
+            {
+                "operation_source": "WEBSITE_REMOTE",
+                "queue_id": snapshot["queue_id"],
+                "queue_revision": 11,
+                "expected_management_policy_revision": None,
+                "machine_configuration_revision": snapshot["machine_configuration_revision"],
+                "action": "FINISH_ROUND",
+                "machine_id": "A",
+                "machine_stable_id": machine["stable_id"],
+                "expected_playing_registration_ids": ["c" * 24],
+                "expected_waiting_positions": [["a" * 24], ["d" * 24]],
+                "registration_ids": [],
+                "start_next_when_playing_becomes_empty": True,
+                "advance_when_playing_empty": False,
+                "actor_profile_id": self.profile_id,
+                "actor_name": "公开昵称",
+                "actor_registration_id": "a" * 24,
+            },
+            payload,
+        )
+        # The player reads the result where the website reads its commands; nobody else does.
+        command_id = command["command_id"]
+        read = self.client.get(f"/api/queue-online/commands/{command_id}")
+        self.assertEqual(("PENDING", None), (read.get_json()["status"], read.get_json().get("payload")))
+        self.assertEqual(404, self.app.test_client().get(f"/api/queue-online/commands/{command_id}").status_code)
+        # Sent again without an answer: the same command; the same id for another one is refused.
+        again = self.player_action(snapshot, "01", action="FINISH_ROUND")
+        self.assertEqual((200, command_id), (again.status_code, again.get_json()["command_id"]))
+        other = self.player_action(snapshot, "01", action="END_ROUND_ONLY")
+        self.assertEqual((409, "request_id 已用于其他命令。"), (other.status_code, other.get_json()["error"]))
+
+        listed = self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()["commands"]
+        self.assertEqual([command_id], [item["command_id"] for item in listed])
+        self.client.post(
+            f"/api/queue-terminal/commands/{command_id}/result",
+            json={"status": "APPLIED", "detail": "本轮已结束。"},
+            headers=terminal_headers,
+        )
+        self.assertEqual("APPLIED", self.client.get(f"/api/queue-online/commands/{command_id}").get_json()["status"])
+
+        # From the app: named as such, and 未到场 carries how it is handled.
+        login = self.mobile_login(password="first-password").get_json()
+        bearer = {"Authorization": f"Bearer {login['session_token']}"}
+        app_client = self.app.test_client()
+        from_app = self.player_action(
+            snapshot,
+            "02",
+            client=app_client,
+            headers=bearer,
+            action="MARK_NO_SHOW",
+            registration_ids=["c" * 24],
+            no_show_resolution="MOVE_TO_TAIL",
+        )
+        self.assertEqual(202, from_app.status_code, from_app.get_json())
+        self.assertEqual(
+            ("MOBILE", "MOVE_TO_TAIL", ["c" * 24]),
+            tuple(from_app.get_json()["payload"][key] for key in ("operation_client", "no_show_resolution", "registration_ids")),
+        )
+        self.assertEqual(
+            "PENDING",
+            app_client.get(f"/api/queue-online/commands/{from_app.get_json()['command_id']}", headers=bearer).get_json()["status"],
+        )
+        self.assertNotIn("operation_client", command["payload"])
+
+    def test_a_players_operation_is_checked_in_the_contracts_order(self):
+        snapshot, terminal_headers = self.remote_operations_ready()
+        anonymous = self.app.test_client().post(
+            "/api/player-account/queue-actions",
+            json=self.management_terminal_action_body(snapshot, "01", action="FINISH_ROUND"),
+        )
+        self.assert_refused(anonymous, 401, "ACCOUNT_LOGIN_REQUIRED", "请先登录玩家账户。")
+        no_page_token = self.player_action(snapshot, "01", headers={}, action="FINISH_ROUND")
+        self.assertEqual((403, "CSRF_TOKEN_INVALID"), (no_page_token.status_code, no_page_token.get_json()["code"]))
+        for fields in (
+            {"action": "START_NEXT"},
+            {"action": "FINISH_ROUND", "registration_ids": ["c" * 24]},
+            {"action": "MARK_NO_SHOW", "registration_ids": ["c" * 24]},
+            {"action": "REMOVE_REGISTRATIONS", "registration_ids": ["d" * 24], "no_show_resolution": "REMOVE"},
+            {"action": "REMOVE_REGISTRATIONS"},
+            {"action": "FINISH_ROUND", "reason": "玩家操作"},
+            {"action": "FINISH_ROUND", "expected_machine_stable_id": "A"},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(400, self.player_action(snapshot, "02", **fields).status_code)
+
+        changed = "现场队列已经更新，请刷新后重试。"
+        stale = self.player_action(snapshot, "03", action="FINISH_ROUND", expected_queue_revision=10)
+        self.assert_refused(stale, 409, "QUEUE_CONTEXT_CHANGED", changed)
+        for fields in (
+            # Two positions at once, part of a position, or the operation of the other kind.
+            {"action": "REMOVE_REGISTRATIONS", "registration_ids": ["c" * 24, "d" * 24]},
+            {"action": "RETURN_PLAYING_TO_WAITING_FRONT", "registration_ids": ["d" * 24]},
+            {"action": "ADVANCE_TO_WAITING_POSITION", "registration_ids": ["c" * 24]},
+            {"action": "MARK_NO_SHOW", "registration_ids": ["f" * 24], "no_show_resolution": "REMOVE"},
+        ):
+            with self.subTest(fields=fields):
+                self.assert_refused(self.player_action(snapshot, "04", **fields), 409, "QUEUE_CONTEXT_CHANGED", changed)
+
+        own_removal = self.player_action(
+            snapshot, "05", action="REMOVE_REGISTRATIONS", registration_ids=["a" * 24]
+        )
+        self.assert_refused(own_removal, 409, "OWN_REGISTRATION", "移除本人的登记，请使用“退出排队”。")
+        own_position = self.player_action(
+            snapshot, "06", action="ADVANCE_TO_WAITING_POSITION", registration_ids=["a" * 24]
+        )
+        self.assert_refused(
+            own_position,
+            409,
+            "OWN_POSITION",
+            "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。",
+        )
+        self.assertEqual([], self.player_queue_action_rows())
+
+        # Another position may be advanced, but one operation of the machine at a time.
+        advanced = self.player_action(
+            snapshot, "07", action="ADVANCE_TO_WAITING_POSITION", registration_ids=["d" * 24]
+        )
+        self.assertEqual(202, advanced.status_code, advanced.get_json())
+        pending = "这台机台已有一项操作正在等待现场终端处理，请稍后重试。"
+        self.assert_refused(
+            self.player_action(snapshot, "08", action="FINISH_ROUND"), 409, "OPERATION_PENDING", pending
+        )
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{advanced.get_json()['command_id']}/result",
+            json={"status": "REJECTED", "detail": "现场队列已经更新，请刷新后重试。"},
+            headers=terminal_headers,
+        )
+        managed = self.management_action(snapshot, "50", action="FINISH_ROUND")
+        self.assertEqual(202, managed.status_code, managed.get_json())
+        self.assert_refused(
+            self.player_action(snapshot, "09", action="FINISH_ROUND"), 409, "OPERATION_PENDING", pending
+        )
+
+    def test_a_player_may_end_but_not_remove_or_mark_absent_their_own_registration(self):
+        own_removal = "移除本人的登记，请使用“退出排队”。"
+        own_no_show = "这个位置中有本人的登记，不能记录为未到场。"
+        # Waiting: 未到场 of the own position is refused; another's round may be removed.
+        snapshot, terminal_headers = self.remote_operations_ready()
+        self.assert_refused(
+            self.player_action(
+                snapshot, "01", action="MARK_NO_SHOW", registration_ids=["a" * 24], no_show_resolution="MOVE_TO_TAIL"
+            ),
+            409,
+            "OWN_NO_SHOW",
+            own_no_show,
+        )
+        self.assertEqual(
+            202, self.player_action(snapshot, "02", action="REMOVE_CURRENT_ROUND_AND_START_NEXT").status_code
+        )
+        self.sql("UPDATE terminal_command SET status = 'APPLIED'")
+
+        # Playing: the own round may be ended, but not removed or marked 未到场.
+        playing, _ = self.remote_operations_snapshot(revision=12)
+        machine = playing["machines"]["A"]
+        machine["playing"] = [self.registration("a" * 24, "公开昵称")]
+        machine["waiting_positions"][0]["registrations"] = [self.registration("c" * 24, "其他玩家")]
+        self.publish_additions(playing, terminal_headers)
+        self.assert_refused(
+            self.player_action(playing, "03", action="REMOVE_CURRENT_ROUND_AND_START_NEXT"),
+            409,
+            "OWN_REGISTRATION",
+            own_removal,
+        )
+        self.assert_refused(
+            self.player_action(
+                playing, "04", action="MARK_NO_SHOW", registration_ids=["a" * 24], no_show_resolution="REMOVE"
+            ),
+            409,
+            "OWN_NO_SHOW",
+            own_no_show,
+        )
+        for number, action in (("05", "FINISH_ROUND"), ("06", "END_ROUND_ONLY")):
+            with self.subTest(action=action):
+                sent = self.player_action(playing, number, action=action)
+                self.assertEqual(202, sent.status_code, sent.get_json())
+                self.sql("UPDATE terminal_command SET status = 'APPLIED'")
+
+    def test_a_round_may_be_ended_by_a_player_only_once_it_is_under_way(self):
+        snapshot, terminal_headers = self.remote_operations_ready(round_seconds=170)
+        just_started = self.player_action(snapshot, "01", action="REMOVE_CURRENT_ROUND_AND_START_NEXT")
+        self.assert_refused(just_started, 409, "ROUND_JUST_STARTED", "这一轮刚刚开始，请稍后再结束本轮。")
+        # Other operations of the round wait for nothing.
+        returned = self.player_action(
+            snapshot, "02", action="RETURN_PLAYING_TO_WAITING_FRONT", registration_ids=["c" * 24]
+        )
+        self.assertEqual(202, returned.status_code, returned.get_json())
+        self.sql("UPDATE terminal_command SET status = 'APPLIED'")
+        # The time since the upload counts on this server's clock.
+        self.sql("UPDATE queue_snapshot SET received_at = received_at - 15")
+        self.assertEqual(202, self.player_action(snapshot, "03", action="END_ROUND_ONLY").status_code)
+        self.sql("UPDATE terminal_command SET status = 'APPLIED'")
+
+        # Nobody playing: nothing to end.
+        empty, _ = self.remote_operations_snapshot(revision=12)
+        machine = empty["machines"]["A"]
+        machine["playing"] = []
+        machine["playing_started_at"] = None
+        machine["registration_count"] = 2
+        self.publish_additions(empty, terminal_headers)
+        self.assert_refused(
+            self.player_action(empty, "04", action="FINISH_ROUND"),
+            409,
+            "QUEUE_CONTEXT_CHANGED",
+            "现场队列已经更新，请刷新后重试。",
+        )
+
+    def test_a_player_sends_at_most_six_operations_in_ten_minutes(self):
+        snapshot, _ = self.remote_operations_ready()
+        for number in range(6):
+            sent = self.player_action(
+                snapshot, f"{number:02d}", action="REMOVE_REGISTRATIONS", registration_ids=["d" * 24]
+            )
+            self.assertEqual(202, sent.status_code, sent.get_json())
+            self.sql("UPDATE terminal_command SET status = 'APPLIED'")
+        body = {"action": "REMOVE_REGISTRATIONS", "registration_ids": ["d" * 24]}
+        limited = self.player_action(snapshot, "06", **body)
+        self.assert_refused(limited, 429, "RATE_LIMITED", "请求过于频繁，请稍后再试。")
+        # Before who may operate; a request sent again is still answered.
+        self.client.put(
+            f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+            headers=self.management_headers,
+        )
+        self.assertEqual(429, self.player_action(snapshot, "06", **body).status_code)
+        self.assertEqual(200, self.player_action(snapshot, "00", **body).status_code)
+        self.client.delete(
+            f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+            headers=self.management_headers,
+        )
+        self.sql("UPDATE terminal_command SET created_at = created_at - 600")
+        self.assertEqual(202, self.player_action(snapshot, "06", **body).status_code)
+
+    def test_an_operation_the_terminal_does_not_take_within_thirty_seconds_is_not_carried_out(self):
+        snapshot, terminal_headers = self.remote_operations_ready()
+        first = self.player_action(snapshot, "01", action="FINISH_ROUND").get_json()["command_id"]
+        self.sql("UPDATE terminal_command SET created_at = created_at - 31")
+        read = self.client.get(f"/api/queue-online/commands/{first}").get_json()
+        self.assertEqual(
+            ("REJECTED", "现场终端没有及时处理这项操作，操作未执行。请刷新后重试。"),
+            (read["status"], read["result_detail"]),
+        )
+        self.assertEqual(
+            [], self.client.get("/api/queue-terminal/commands", headers=terminal_headers).get_json()["commands"]
+        )
+        # Taken in time: it waits for the terminal's answer as other commands do.
+        second = self.player_action(snapshot, "02", action="FINISH_ROUND").get_json()["command_id"]
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.sql("UPDATE terminal_command SET created_at = created_at - 120 WHERE command_id = ?", (second,))
+        self.assertEqual("PENDING", self.client.get(f"/api/queue-online/commands/{second}").get_json()["status"])
+        # The management side's own operations keep their time.
+        self.sql("UPDATE terminal_command SET status = 'APPLIED' WHERE command_id = ?", (second,))
+        managed = self.management_action(snapshot, "51", action="FINISH_ROUND").get_json()["command_id"]
+        self.sql("UPDATE terminal_command SET created_at = created_at - 31 WHERE command_id = ?", (managed,))
+        self.client.get(f"/api/queue-online/commands/{first}")
+        self.assertEqual(
+            [("PENDING",)],
+            [tuple(row) for row in self.sql("SELECT status FROM terminal_command WHERE command_id = ?", (managed,))],
+        )
+
+    def test_an_operation_is_not_handed_to_the_terminal_once_the_player_may_no_longer_operate(self):
+        snapshot, terminal_headers = self.remote_operations_ready()
+        blocked_path = f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}"
+        unavailable = ("REJECTED", "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能操作现场队列，请刷新后查看。")
+
+        def send(number):
+            sent = self.player_action(snapshot, number, action="FINISH_ROUND")
+            self.assertEqual(202, sent.status_code, sent.get_json())
+            return sent.get_json()["command_id"]
+
+        def result(command_id):
+            return tuple(
+                self.sql(
+                    "SELECT status, result_source, result_detail FROM terminal_command WHERE command_id = ?",
+                    (command_id,),
+                )[0]
+            )
+
+        def terminal_takes():
+            return [
+                command["command_id"]
+                for command in self.client.get(
+                    "/api/queue-terminal/commands", headers=terminal_headers
+                ).get_json()["commands"]
+            ]
+
+        # Refused at once when the admin switches the feature off or adds the player to the list.
+        switched_off = send("01")
+        self.set_player_queue_actions(enabled=False)
+        self.assertEqual(unavailable, result(switched_off))
+        read = self.client.get(f"/api/queue-online/commands/{switched_off}").get_json()
+        self.assertEqual(unavailable[::2], (read["status"], read["result_detail"]))
+        self.set_player_queue_actions(enabled=True)
+        listed = send("02")
+        self.client.put(blocked_path, headers=self.management_headers)
+        self.assertEqual(unavailable, result(listed))
+        self.client.delete(blocked_path, headers=self.management_headers)
+
+        # One the terminal has taken may have been carried out: it is left to the terminal.
+        taken = send("03")
+        self.assertEqual([taken], terminal_takes())
+        self.client.put(blocked_path, headers=self.management_headers)
+        self.assertEqual(("PENDING", None, None), result(taken))
+        self.client.delete(blocked_path, headers=self.management_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{taken}/result",
+            json={"status": "APPLIED", "detail": "本轮已结束。"},
+            headers=terminal_headers,
+        )
+
+        # Where the terminal takes its commands, whatever changed since the operation was sent.
+        late_switch = send("04")
+        self.sql("UPDATE player_queue_action_settings SET enabled = 0")
+        self.assertEqual([], terminal_takes())
+        self.assertEqual(unavailable, result(late_switch))
+        self.sql("UPDATE player_queue_action_settings SET enabled = 1")
+        late_list = send("05")
+        self.sql(
+            "INSERT INTO player_queue_action_block (profile_scope_id, profile_id, added_at)"
+            " SELECT profile_scope_id, profile_id, 1 FROM player_account"
+        )
+        self.assertEqual([], terminal_takes())
+        self.assertEqual(unavailable, result(late_list))
+        self.sql("DELETE FROM player_queue_action_block")
+        account_gone = send("06")
+        self.sql("DELETE FROM player_web_session")
+        self.sql("DELETE FROM player_account")
+        self.assertEqual([], terminal_takes())
+        self.assertEqual(unavailable, result(account_gone))
+
+    def test_the_player_of_a_remote_operation_is_named_to_the_management_side_only(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        ended_id = "00000000-0000-0000-0000-00000000e301"
+        record_id = "00000000-0000-0000-0000-00000000e302"
+        unreadable_id = "00000000-0000-0000-0000-00000000e303"
+        ended = {
+            **self.event(ended_id, "PLAYING_CHANGED", 1_000_100),
+            "detail": "本轮已结束。由“公开昵称”操作。",
+            "actor_profile_id": self.profile_id,
+            "actor_name": " 公开昵称 ",
+            # A kind of notice this server has not heard of before is kept like any other.
+            "player_notices": [
+                {
+                    "registration_id": "a" * 24,
+                    "kind": "ROUND_ENDED",
+                    "category": "REGISTRATION",
+                    "topic": "turn",
+                    "title": "本轮已结束",
+                    "text": "“公开昵称”在网页端结束了本轮。",
+                    "quiet": False,
+                }
+            ],
+        }
+        record = {
+            **self.event(record_id, "OTHER", 1_000_200),
+            "machine_id": None,
+            "registration_ids": ["a" * 24],
+            "title": "登记已移除",
+            "detail": "由“公开昵称”操作。",
+            "kind": "SYSTEM",
+            "actor_profile_id": self.profile_id,
+            "actor_name": "公开昵称",
+        }
+        unreadable = {
+            **self.event(unreadable_id, "PLAYING_CHANGED", 1_000_300),
+            "actor_profile_id": "someone",
+            "actor_name": "名" * 61,
+        }
+        snapshot["recent_events"] = [ended, unreadable]
+        snapshot["private_events"] = [record]
+        snapshot["player_notices_supported"] = True
+        self.publish_additions(snapshot, terminal_headers)
+
+        def managed():
+            logs = self.client.get(
+                "/api/queue-management/logs", headers=self.management_headers
+            ).get_json()["logs"]
+            return {log["event_id"]: (log["actor_profile_id"], log["actor_name"]) for log in logs}
+
+        self.assertEqual(
+            {
+                ended_id: (self.profile_id, "公开昵称"),
+                record_id: (self.profile_id, "公开昵称"),
+                unreadable_id: (None, None),
+            },
+            managed(),
+        )
+        one = self.client.get(
+            f"/api/queue-management/logs/{ended_id}", headers=self.management_headers
+        ).get_json()["log"]
+        self.assertEqual((self.profile_id, "公开昵称"), (one["actor_profile_id"], one["actor_name"]))
+        # Players read the name in the detail only.
+        for path, headers in (
+            ("/api/queue-logs", {}),
+            (f"/api/queue-logs/{ended_id}", {}),
+            ("/api/queue-status", {}),
+            ("/api/queue-bot/events?after=0", self.bot_headers),
+        ):
+            text = json.dumps(self.client.get(path, headers=headers).get_json(), ensure_ascii=False)
+            self.assertNotIn("actor_profile_id", text)
+            self.assertNotIn("actor_name", text)
+            self.assertNotIn(self.profile_id, text)
+        self.assertEqual(
+            [("ROUND_ENDED", "REGISTRATION", "turn")],
+            [tuple(row) for row in self.sql("SELECT kind, category, topic FROM queue_event_notice")],
+        )
+        # An entry sent again keeps its player, and one that had none gets it.
+        again = copy.deepcopy(snapshot)
+        again["revision"] += 1
+        again["recent_events"] = [
+            {**ended, "actor_profile_id": None, "actor_name": None},
+            {**unreadable, "actor_profile_id": self.profile_id, "actor_name": "公开昵称"},
+        ]
+        again["private_events"] = []
+        self.publish_additions(again, terminal_headers)
+        self.assertEqual(
+            {
+                ended_id: (self.profile_id, "公开昵称"),
+                record_id: (self.profile_id, "公开昵称"),
+                unreadable_id: (self.profile_id, "公开昵称"),
+            },
+            managed(),
+        )
+
+    @staticmethod
+    def business_hours_around(now, inside):
+        """Business hours an hour long that [now] falls in, or that it does not."""
+        minute = ((now + 8 * 3600) // 60) % 1440
+        opening, closing = ((minute - 30) % 1440, (minute + 30) % 1440) if inside else (
+            (minute + 60) % 1440,
+            (minute + 120) % 1440,
+        )
+        default_hours = {"opening_minutes": opening, "closing_minutes": closing}
+        return {
+            "enabled": True,
+            "use_weekly_schedule": False,
+            "default_hours": default_hours,
+            "weekly_hours": {
+                day: dict(default_hours)
+                for day in ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+            },
+        }
+
+    def set_venue_notices(self, client=None, headers=None, **fields):
+        client = client or self.client
+        profile = client.get("/api/player-account", headers=headers or {}).get_json()["account"]["profile"]
+        changed = client.patch(
+            "/api/player-account/profile",
+            json={"expected_profile_revision": profile["profile_revision"], **fields},
+            headers=headers or self.csrf_headers(client),
+        )
+        self.assertEqual(200, changed.status_code, changed.get_json())
+
+    def test_players_in_the_queue_are_told_when_the_terminal_has_been_offline_five_minutes(self):
+        sent, _ = self.enable_push()
+        self.app.config["PROCESS_STARTED_AT"] = 0
+        snapshot, terminal_headers = self.remote_operations_ready(enabled=False)
+        key, auth, keys = self.browser_keys()
+        self.assertEqual(201, self.subscribe(keys=keys).status_code)
+        self.set_venue_notices(notify_venue=True)
+        admin, admin_csrf = self.web_login()
+        self.management_subscribe(
+            admin, admin_csrf, "https://push.example.test/manage/1",
+            terminal_offline=True, command_failed=False,
+        )
+
+        now = int(time.time())
+        self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 200,))
+        with self.app.app_context():
+            app_module.run_management_checks(now)
+        self.assertEqual(["https://push.example.test/manage/1"], [message["endpoint"] for message in sent])
+        with self.app.app_context():
+            app_module.run_management_checks(now + 100)
+            app_module.run_management_checks(now + 160)
+        self.assertEqual(self.push_endpoint, sent[1]["endpoint"])
+        self.assertEqual(2, len(sent))
+        message = json.loads(decrypt_message(sent[1]["body"], key, auth))
+        self.assertEqual(
+            (
+                "现场终端离线",
+                "现场终端已离线 5 分钟。恢复连接前，排队状态不会更新，轮到游玩时也不会收到通知。",
+                "VENUE",
+                None,
+            ),
+            (message["title"], message["body"], message["category"], message["registration_id"]),
+        )
+        offline_notice_id = message["notice_id"]
+
+        # A browser that asked only after it was told is not told the recovery.
+        late_key, late_auth, late_keys = self.browser_keys()
+        self.assertEqual(
+            201,
+            self.subscribe(endpoint="https://push.example.test/send/late", keys=late_keys).status_code,
+        )
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.assertEqual(
+            ["https://push.example.test/manage/1", self.push_endpoint],
+            [message["endpoint"] for message in sent[2:]],
+        )
+        recovered = json.loads(decrypt_message(sent[3]["body"], key, auth))
+        self.assertEqual(
+            ("现场终端已恢复连接", "排队状态已恢复更新。", offline_notice_id),
+            (recovered["title"], recovered["body"], recovered["notice_id"]),
+        )
+
+    def test_nobody_is_told_of_an_offline_terminal_while_registration_is_closed_or_the_venue_is_closed(self):
+        sent, _ = self.enable_push()
+        self.app.config["PROCESS_STARTED_AT"] = 0
+        snapshot, terminal_headers = self.remote_operations_ready(enabled=False)
+        self.assertEqual(201, self.subscribe().status_code)
+        self.set_venue_notices(notify_venue=True)
+        admin, admin_csrf = self.web_login()
+        self.management_subscribe(
+            admin, admin_csrf, "https://push.example.test/manage/1",
+            terminal_offline=True, command_failed=False,
+        )
+        now = int(time.time())
+        cases = (
+            ("登记排队未开启", {"registration_control_open": False}, False),
+            ("营业时间外", {"business_hours_settings": self.business_hours_around(now, False)}, False),
+            ("营业时间内", {"business_hours_settings": self.business_hours_around(now, True)}, True),
+        )
+        for revision, (label, fields, told) in enumerate(cases, start=20):
+            with self.subTest(label=label):
+                sent.clear()
+                case, _ = self.remote_operations_snapshot(revision=revision, **fields)
+                self.publish_additions(case, terminal_headers)
+                self.assertEqual(told, self.player_queue()["terminal_offline_notice"])
+                self.sql("UPDATE terminal_status SET last_contact_at = ?", (now - 100,))
+                with self.app.app_context():
+                    app_module.run_management_checks(now)
+                    app_module.run_management_checks(now + 30)
+                    app_module.run_management_checks(now + 210)
+                    app_module.run_management_checks(now + 400)
+                self.assertEqual(
+                    ["https://push.example.test/manage/1", self.push_endpoint] if told else [],
+                    [message["endpoint"] for message in sent],
+                )
+                # Its end is told to those told of it only.
+                self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+                self.assertEqual(4 if told else 0, len(sent))
+
+    def test_terminal_operation_allowed_is_the_players_own_setting(self):
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        self.signed_in_account()
+
+        def synced():
+            return self.client.get(
+                "/api/queue-terminal/profiles", headers=terminal_headers
+            ).get_json()["profiles"][0]
+
+        def stored():
+            return self.sql(
+                "SELECT terminal_operation_allowed FROM player_profile WHERE profile_id = ?",
+                (self.profile_id,),
+            )[0][0]
+
+        profile = self.client.get("/api/player-account").get_json()["account"]["profile"]
+        self.assertTrue(profile["terminal_operation_allowed"])
+        self.assertTrue(synced()["terminal_operation_allowed"])
+        refused = self.client.patch(
+            "/api/player-account/profile",
+            json={"expected_profile_revision": profile["profile_revision"], "terminal_operation_allowed": 0},
+            headers=self.csrf_headers(self.client),
+        )
+        self.assertEqual(400, refused.status_code, refused.get_json())
+        self.set_venue_notices(terminal_operation_allowed=False)
+        self.assertFalse(
+            self.client.get("/api/player-account").get_json()["account"]["profile"]["terminal_operation_allowed"]
+        )
+        profile = synced()
+        self.assertFalse(profile["terminal_operation_allowed"])
+
+        # The terminal cannot change it: an upload that says otherwise keeps the player's choice.
+        uploaded = copy.deepcopy(snapshot)
+        uploaded["revision"] += 1
+        uploaded["private_player_profiles"][0].update(
+            public_player_id=profile["public_player_id"],
+            web_account_bound=True,
+            terminal_editing_allowed=False,
+            visited_venues_public=True,
+            web_profile_revision=profile["web_profile_revision"],
+            profile_revision=profile["profile_revision"],
+            terminal_operation_allowed=True,
+        )
+        self.publish_additions(uploaded, terminal_headers)
+        self.assertEqual(0, stored())
+        # Unbound, the profile is the terminal's again, and nobody needs to confirm.
+        unbound = self.addition_request(
+            "POST", f"/api/queue-management/profiles/{self.profile_id}/unbind-account", "61"
+        )
+        self.assertEqual(202, unbound.status_code, unbound.get_json())
+        self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
+        self.client.post(
+            f"/api/queue-terminal/commands/{unbound.get_json()['command_id']}/result",
+            json={"status": "APPLIED"},
+            headers=terminal_headers,
+        )
+        self.assertEqual(1, stored())
+
+    def operation_confirmation_body(self, number, **fields):
+        return {
+            "request_id": f"00000000-0000-0000-0000-0000000009{number}",
+            "queue_id": "00000000-0000-0000-0000-000000000001",
+            "machine_id": "A",
+            "registration_ids": ["a" * 24],
+            "profile_ids": [self.profile_id],
+            "operation": "LEAVE_QUEUE",
+            "display_name": "公开昵称",
+            "position_label": "左侧·机台 A·位置 A1",
+            "operation_label": "退出排队",
+            **fields,
+        }
+
+    def test_a_terminal_operation_waits_for_the_players_confirmation_by_scan(self):
+        import hashlib
+
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        self.signed_in_account()
+        path = "/api/queue-terminal/operation-confirmations"
+        self.assertEqual(401, self.client.post(path, json=self.operation_confirmation_body("01")).status_code)
+
+        # Allowed: the terminal's list was old, it goes on.
+        not_required = self.client.post(path, json=self.operation_confirmation_body("01"), headers=terminal_headers)
+        self.assertEqual((200, {"status": "NOT_REQUIRED"}), (not_required.status_code, not_required.get_json()))
+        self.set_venue_notices(terminal_operation_allowed=False)
+        for fields in (
+            {"operation": "REMOVE"},
+            {"profile_ids": []},
+            {"registration_ids": []},
+            {"display_name": ""},
+            {"extra": True},
+        ):
+            with self.subTest(fields=fields):
+                refused = self.client.post(
+                    path, json=self.operation_confirmation_body("02", **fields), headers=terminal_headers
+                )
+                self.assertEqual(400, refused.status_code, refused.get_json())
+
+        before = int(time.time())
+        created = self.client.post(path, json=self.operation_confirmation_body("03"), headers=terminal_headers)
+        self.assertEqual(201, created.status_code, created.get_json())
+        payload = created.get_json()
+        self.assertEqual({"confirmation_id", "status", "link", "expires_at"}, set(payload))
+        self.assertEqual("PENDING", payload["status"])
+        prefix = "https://queue.example.test/queue-status?operation_confirmation="
+        self.assertTrue(payload["link"].startswith(prefix), payload["link"])
+        token = payload["link"][len(prefix):]
+        self.assertGreaterEqual(payload["expires_at"], (before + 120) * 1000)
+        self.assertLessEqual(payload["expires_at"], (int(time.time()) + 120) * 1000)
+        # Only the token's hash is kept.
+        stored = self.sql("SELECT token_hash FROM operation_confirmation")
+        self.assertEqual([hashlib.sha256(token.encode()).hexdigest()], [row[0] for row in stored])
+        status_path = f"{path}/{payload['confirmation_id']}"
+        self.assertEqual(
+            {"status": "PENDING", "confirmed_by_name": None},
+            self.client.get(status_path, headers=terminal_headers).get_json(),
+        )
+
+        page = f"/api/player-account/operation-confirmations/{token}"
+        self.assert_refused(self.app.test_client().get(page), 401, "ACCOUNT_LOGIN_REQUIRED", "请先登录玩家账户。")
+        unknown = self.client.get("/api/player-account/operation-confirmations/" + "x" * 43)
+        self.assertEqual(
+            (404, "二维码无效或已过期，请在现场终端上重新操作。"),
+            (unknown.status_code, unknown.get_json()["error"]),
+        )
+        shown = self.client.get(page).get_json()
+        self.assertEqual(
+            {
+                "status": "PENDING",
+                "operation": "LEAVE_QUEUE",
+                "operation_label": "退出排队",
+                "display_name": "公开昵称",
+                "position_label": "左侧·机台 A·位置 A1",
+                "expires_at": payload["expires_at"],
+                "can_confirm": True,
+                "refusal": None,
+            },
+            shown,
+        )
+        self.assertEqual(403, self.client.post(f"{page}/confirm").status_code)
+        for _ in range(2):
+            confirmed = self.client.post(f"{page}/confirm", headers=self.csrf_headers(self.client))
+            self.assertEqual((200, {"status": "CONFIRMED"}), (confirmed.status_code, confirmed.get_json()))
+        self.assertEqual(
+            {"status": "CONFIRMED", "confirmed_by_name": "公开昵称"},
+            self.client.get(status_path, headers=terminal_headers).get_json(),
+        )
+
+        # Closed on the terminal, or not confirmed in time: too late.
+        cancelled = self.client.post(path, json=self.operation_confirmation_body("04"), headers=terminal_headers).get_json()
+        answer = self.client.post(f"{path}/{cancelled['confirmation_id']}/cancel", headers=terminal_headers)
+        self.assertEqual((200, {"status": "CANCELLED"}), (answer.status_code, answer.get_json()))
+        cancelled_token = cancelled["link"][len(prefix):]
+        late = self.client.post(
+            f"/api/player-account/operation-confirmations/{cancelled_token}/confirm",
+            headers=self.csrf_headers(self.client),
+        )
+        self.assert_refused(late, 410, "OPERATION_CONFIRMATION_EXPIRED", "二维码已过期，请在现场终端上重新操作。")
+        expired = self.client.post(path, json=self.operation_confirmation_body("05"), headers=terminal_headers).get_json()
+        self.sql(
+            "UPDATE operation_confirmation SET expires_at = expires_at - 121 WHERE confirmation_id = ?",
+            (expired["confirmation_id"],),
+        )
+        self.assertEqual(
+            "EXPIRED",
+            self.client.get(f"{path}/{expired['confirmation_id']}", headers=terminal_headers).get_json()["status"],
+        )
+        expired_token = expired["link"][len(prefix):]
+        self.assertEqual(
+            410,
+            self.client.post(
+                f"/api/player-account/operation-confirmations/{expired_token}/confirm",
+                headers=self.csrf_headers(self.client),
+            ).status_code,
+        )
+        self.assertEqual(
+            404,
+            self.client.get(f"{path}/00000000-0000-0000-0000-000000000999", headers=terminal_headers).status_code,
+        )
+
+        # Sent again with the same request: the same confirmation, with a new code while it is
+        # open; the first code stops working.
+        repeated = self.client.post(path, json=self.operation_confirmation_body("05"), headers=terminal_headers)
+        self.assertEqual(
+            (201, expired["confirmation_id"], "EXPIRED", None),
+            (
+                repeated.status_code,
+                repeated.get_json()["confirmation_id"],
+                repeated.get_json()["status"],
+                repeated.get_json()["link"],
+            ),
+        )
+        opened = self.client.post(path, json=self.operation_confirmation_body("06"), headers=terminal_headers).get_json()
+        again = self.client.post(path, json=self.operation_confirmation_body("06"), headers=terminal_headers).get_json()
+        self.assertEqual((opened["confirmation_id"], "PENDING"), (again["confirmation_id"], again["status"]))
+        self.assertNotEqual(opened["link"], again["link"])
+        self.assertEqual(
+            404,
+            self.client.get(
+                "/api/player-account/operation-confirmations/" + opened["link"][len(prefix):]
+            ).status_code,
+        )
+        self.assertEqual(
+            200,
+            self.client.get(
+                "/api/player-account/operation-confirmations/" + again["link"][len(prefix):]
+            ).status_code,
+        )
+        other = self.client.post(
+            path, json=self.operation_confirmation_body("06", operation="POSTPONE"), headers=terminal_headers
+        )
+        self.assertEqual(409, other.status_code, other.get_json())
+
+    def test_only_a_player_of_the_registration_confirms_a_terminal_operation(self):
+        snapshot = self.two_profile_snapshot()
+        self.upgrade_snapshot_to_schema_v7(snapshot)
+        snapshot["schema_version"] = 8
+        snapshot["venue"] = {
+            "id": self.client.get("/api/queue-terminal/installation", headers=self.headers).get_json()["venue"]["id"]
+        }
+        terminal_headers = self.schema_eight_terminal_headers()
+        self.publish_additions(snapshot, terminal_headers)
+        first = self.bound_client(self.profile_id)
+        second = self.bound_client(self.second_profile_id)
+        self.set_venue_notices(client=first, terminal_operation_allowed=False)
+        path = "/api/queue-terminal/operation-confirmations"
+
+        # Only the first one asks; a fixed pair is confirmed by either player.
+        pair = self.operation_confirmation_body(
+            "11",
+            registration_ids=["a" * 24, "c" * 24],
+            profile_ids=[self.profile_id, self.second_profile_id],
+            operation="TRANSFER_MACHINE",
+            operation_label="转至其他机台",
+        )
+        created = self.client.post(path, json=pair, headers=terminal_headers)
+        self.assertEqual(201, created.status_code, created.get_json())
+        token = created.get_json()["link"].split("operation_confirmation=")[1]
+        confirmed = second.post(
+            f"/api/player-account/operation-confirmations/{token}/confirm",
+            headers=self.csrf_headers(second),
+        )
+        self.assertEqual((200, "CONFIRMED"), (confirmed.status_code, confirmed.get_json()["status"]))
+        self.assertEqual(
+            "另一玩家",
+            self.client.get(
+                f"{path}/{created.get_json()['confirmation_id']}", headers=terminal_headers
+            ).get_json()["confirmed_by_name"],
+        )
+
+        alone = self.client.post(path, json=self.operation_confirmation_body("12"), headers=terminal_headers)
+        token = alone.get_json()["link"].split("operation_confirmation=")[1]
+        page = f"/api/player-account/operation-confirmations/{token}"
+        shown = second.get(page).get_json()
+        self.assertEqual(
+            (False, "这项操作须由这份登记的玩家本人确认。"), (shown["can_confirm"], shown["refusal"])
+        )
+        refused = second.post(f"{page}/confirm", headers=self.csrf_headers(second))
+        self.assert_refused(refused, 403, "NOT_REGISTRATION_OWNER", "这项操作须由这份登记的玩家本人确认。")
+        self.assertEqual(200, first.post(f"{page}/confirm", headers=self.csrf_headers(first)).status_code)
+
+        # Without a site to send the player to, there is no code to show.
+        self.app.config["PUBLIC_SITE_URL"] = ""
+        self.app.config["PLAYER_ACCOUNT_SITE_URL"] = ""
+        unconfigured = self.client.post(path, json=self.operation_confirmation_body("13"), headers=terminal_headers)
+        self.assert_refused(
+            unconfigured,
+            503,
+            "PLAYER_ACCOUNT_SITE_NOT_CONFIGURED",
+            "服务端尚未配置网页端地址，暂不能使用扫码认证。",
+        )
+
+
+    def test_a_test_sync_copy_keeps_the_settings_but_not_the_confirmations_of_the_venue(self):
+        self.remote_operations_ready(validity="HOURS_3")
+        self.client.put(
+            f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}",
+            headers=self.management_headers,
+        )
+        queue_storage_id = self.sql("SELECT queue_id FROM queue_private_contact")[0][0]
+        self.sql(
+            "INSERT INTO player_on_site_confirmation (queue_id, registration_id, confirmed_at) VALUES (?, ?, 1)",
+            (queue_storage_id, "a" * 24),
+        )
+        self.sql(
+            """
+            INSERT INTO operation_confirmation
+                (confirmation_id, request_id, device_id, token_hash, profile_scope_id, queue_id,
+                 machine_id, registration_ids, profile_ids, operation, display_name,
+                 position_label, operation_label, status, created_at, expires_at)
+            VALUES ('c1', 'r1', 'terminal-1', 'h1', 's', 'q', 'A', '[]', '[]', 'LEAVE_QUEUE',
+                    '公开昵称', '位置 A1', '退出排队', 'PENDING', 1, 121)
+            """
+        )
+        copy_path = app_module.test_database_path(
+            self.database_path, "22222222-2222-2222-2222-222222222222"
+        )
+        with self.app.app_context():
+            app_module.copy_database_for_test(self.database_path, copy_path)
+        connection = sqlite3.connect(copy_path)
+        try:
+            counts = {
+                table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in (
+                    "player_queue_action_settings",
+                    "player_queue_action_block",
+                    "player_on_site_confirmation",
+                    "operation_confirmation",
+                )
+            }
+        finally:
+            connection.close()
+        self.assertEqual(
+            {
+                "player_queue_action_settings": 1,
+                "player_queue_action_block": 1,
+                "player_on_site_confirmation": 0,
+                "operation_confirmation": 0,
+            },
+            counts,
+        )
 
 if __name__ == "__main__":
     unittest.main()
