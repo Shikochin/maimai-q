@@ -328,8 +328,13 @@ PLAYER_QUEUE_ACTIONS = (
     "REMOVE_REGISTRATIONS",
     "ADVANCE_TO_WAITING_POSITION",
     "RETURN_PLAYING_TO_WAITING_FRONT",
+    # 1.4.1 (maintainer 2026-12-15: every grey-card operation of the terminal's menus): only for
+    # a terminal that lists it in player_queue_action_types.
+    "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND",
 )
 PLAYER_ROUND_END_ACTIONS = frozenset(PLAYER_QUEUE_ACTIONS[:3])
+# What a 1.4.0 terminal carries out without saying so (it sends no player_queue_action_types).
+PLAYER_QUEUE_ACTIONS_OF_1_4_0 = frozenset(PLAYER_QUEUE_ACTIONS[:7])
 # How long a confirmation at the venue lasts (有效时间); the default is HOURS_2.
 PLAYER_QUEUE_ACTION_VALIDITIES = {
     "HOURS_1": 3600,
@@ -352,11 +357,13 @@ PLAYER_QUEUE_ACTION_CLAIM_TIMEOUT_SECONDS = 30
 # 方案 4.3: a round that began less than three minutes ago cannot be ended remotely.
 PLAYER_ROUND_MINIMUM_SECONDS = 180
 PLAYER_QUEUE_ACTION_REFUSALS = {
-    "BLOCKED": "管理员已停用这个账户操作现场队列的功能。",
-    "TERMINAL_OFFLINE": "现场终端离线，暂不能操作现场队列。",
-    "ON_SITE_CONFIRMATION_REQUIRED": "扫描现场终端上的二维码后，可以操作现场队列。",
+    "BLOCKED": "管理员已停用这个账户使用移动设备操作队列的功能。",
+    "TERMINAL_OFFLINE": "现场终端离线，暂不能使用移动设备操作队列。",
+    "ON_SITE_CONFIRMATION_REQUIRED": "扫描现场终端上的二维码后，可以使用移动设备操作队列。",
 }
-PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL = "当前不能操作现场队列，请刷新后查看。"
+PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL = "当前不能使用移动设备操作队列，请刷新后查看。"
+# 扫码确认 from 在现场扫码后可以操作 (1.4.1) by a player with no registration in the queue.
+PLAYER_NOT_QUEUED_DETAIL = "本人当前没有正在排队的登记。"
 PLAYER_QUEUE_CONTEXT_CHANGED_DETAIL = "现场队列已经更新，请刷新后重试。"
 PLAYER_ROUND_JUST_STARTED_DETAIL = "这一轮刚刚开始，请稍后再结束本轮。"
 PLAYER_OWN_REMOVAL_DETAIL = "移除本人的登记，请使用“退出排队”。"
@@ -364,6 +371,10 @@ PLAYER_OWN_NO_SHOW_DETAIL = "这个位置中有本人的登记，不能记录为
 PLAYER_OWN_POSITION_DETAIL = (
     "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
 )
+PLAYER_OWN_MOVE_INTO_PLAYING_DETAIL = (
+    "不能将本人的登记补入至游玩位置；需要时，请由其他玩家或现场终端操作。"
+)
+PLAYER_QUEUE_ACTION_UNSUPPORTED_DETAIL = "现场终端不能执行这项操作。"
 PLAYER_QUEUE_ACTION_PENDING_DETAIL = "这台机台已有一项操作正在等待现场终端处理，请稍后重试。"
 PLAYER_QUEUE_ACTION_TIMEOUT_DETAIL = "现场终端没有及时处理这项操作，操作未执行。请刷新后重试。"
 PLAYER_QUEUE_ACTION_RATE_DETAIL = "请求过于频繁，请稍后再试。"
@@ -14736,6 +14747,7 @@ def open_on_site_code():
         "code",
         "machine_id",
         "accepts_on_site_confirmed",
+        "confirm_on_site",
     }:
         return jsonify({"ok": False, "error": "请求包含不支持的字段。"}), 400
     try:
@@ -14746,6 +14758,8 @@ def open_on_site_code():
         machine_id = read_optional_machine_id(source, "machine_id")
         # Websites and player apps from 1.4.0 understand ON_SITE_CONFIRMED (contract 五 2).
         accepts_on_site_confirmed = read_optional_flag(source, "accepts_on_site_confirmed")
+        # 1.4.1: the scan of 在现场扫码后可以操作, which only confirms being on site.
+        confirm_on_site = read_optional_flag(source, "confirm_on_site")
     except ValidationError as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     address = (request.headers.get("X-Real-IP") or request.remote_addr or "")[:64]
@@ -14768,7 +14782,8 @@ def open_on_site_code():
                 code,
                 machine_id,
                 now,
-                accepts_on_site_confirmed=accepts_on_site_confirmed,
+                accepts_on_site_confirmed=accepts_on_site_confirmed or confirm_on_site,
+                confirm_on_site=confirm_on_site,
             )
             if answer is not ON_SITE_REGISTRATION_SYNCING:
                 return answer
@@ -14786,6 +14801,31 @@ def open_on_site_code():
     finally:
         if waiting:
             ON_SITE_SYNC_WAITS.release()
+
+
+def on_site_confirmed_answer(
+    state: dict[str, Any], registration_id: str, machine_id: str
+) -> dict[str, Any]:
+    """ON_SITE_CONFIRMED (contract 五 2) with what the player may do now (1.4.1): allowed, and
+    otherwise the reason as the account queue gives it."""
+    if state["allowed"]:
+        reason = None
+    elif not state["available"]:
+        reason = "PLAYER_QUEUE_ACTIONS_UNAVAILABLE"
+    else:
+        reason = state["reason"]
+    return {
+        "kind": "ON_SITE_CONFIRMED",
+        "allowed": bool(state["allowed"]),
+        "reason": reason,
+        "reason_text": (
+            None
+            if reason is None
+            else PLAYER_QUEUE_ACTION_REFUSALS.get(reason, PLAYER_QUEUE_ACTIONS_UNAVAILABLE_DETAIL)
+        ),
+        "registration_id": registration_id,
+        "machine_id": machine_id,
+    }
 
 
 # What one look at the queue answers while the signed-in player's own online registration is on
@@ -14876,6 +14916,7 @@ def open_on_site_code_once(
     arrived_at: float,
     *,
     accepts_on_site_confirmed: bool = False,
+    confirm_on_site: bool = False,
 ):
     """One look at the queue for open_on_site_code: its answer, or ON_SITE_REGISTRATION_SYNCING.
     The code is judged by the time the scan arrived, whatever was made of it by the time now.
@@ -14885,7 +14926,12 @@ def open_on_site_code_once(
     or app that says it understands it is answered ON_SITE_CONFIRMED when the player may now
     operate the queue (三 3: switched on, not on the admin's list, the terminal able to); older
     ones, and the player who may not, get the answer they always got, and the confirmation is
-    kept all the same."""
+    kept all the same.
+
+    [confirm_on_site] (1.4.1): the scan of 在现场扫码后可以操作, which never opens a join. A
+    signed-in player with a registration is answered ON_SITE_CONFIRMED whether or not they may
+    operate the queue now (allowed, reason and reason_text say), one with none is answered so
+    (NOT_QUEUED); a waiting online registration is checked in as by any scan."""
     now = time.time()
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -14983,9 +15029,7 @@ def open_on_site_code_once(
                     if accepts_on_site_confirmed and csrf_error is not None:
                         connection.commit()
                         return csrf_error
-                    # “现在可以操作现场队列。” only where it is true; otherwise the answer an
-                    # older client gets.
-                    if accepts_on_site_confirmed and player_queue_action_state(
+                    state = player_queue_action_state(
                         connection,
                         snapshot_row=snapshot_row,
                         snapshot=snapshot,
@@ -14993,15 +15037,35 @@ def open_on_site_code_once(
                         profile_id=account["profile_id"],
                         nickname=account["nickname"],
                         now=int(now),
-                    )["allowed"]:
+                    )
+                    # “现在可以操作现场队列。” only where it is true; otherwise the answer an
+                    # older client gets, unless the scan only confirms (1.4.1).
+                    if accepts_on_site_confirmed and (state["allowed"] or confirm_on_site):
                         connection.commit()
                         return jsonify(
-                            {
-                                "kind": "ON_SITE_CONFIRMED",
-                                "registration_id": present["registration"]["registration_id"],
-                                "machine_id": present["machine_id"],
-                            }
+                            on_site_confirmed_answer(
+                                state,
+                                present["registration"]["registration_id"],
+                                present["machine_id"],
+                            )
                         ), 200
+            if confirm_on_site:
+                connection.commit()
+                return jsonify(
+                    {
+                        "kind": "ON_SITE_CONFIRMED",
+                        "allowed": False,
+                        "reason": "NOT_QUEUED",
+                        "reason_text": PLAYER_NOT_QUEUED_DETAIL,
+                        "registration_id": None,
+                        "machine_id": None,
+                    }
+                ), 200
+        elif confirm_on_site:
+            connection.commit()
+            return jsonify(
+                {"ok": False, "code": "ACCOUNT_LOGIN_REQUIRED", "error": "请先登录玩家账户。"}
+            ), 401
 
         refusal = mobile_join_refusal(snapshot)
         if refusal is not None:
@@ -17986,6 +18050,7 @@ LOG_POSTPONE_TITLES = {
 }
 LOG_TITLE_OPERATIONS = {
     "结束本轮": "END_ROUND",
+    "仅结束本轮": "END_ROUND",
     "进入游玩位置": "ENTER_PLAYING",
     "签到": "CHECK_IN",
     "转至其他机台": "TRANSFER",
@@ -18094,9 +18159,12 @@ def log_entry_group(
 
 
 # 来源 of the log filters (plan 三): 管理端 is one source; a scan join before 1.4.0 (MOBILE_DEVICE)
-# may have come from either the player app or the website, so it is listed under both.
+# may have come from either the player app or the website, so it is listed under both. From 1.4.1
+# the clients offer one 移动设备 for the website and the player app (maintainer 2026-12-15:
+# “区分这两者并没有必要”); MOBILE_APP and WEBSITE_REMOTE stay for the 1.4.0 clients.
 LOG_SOURCE_FILTERS = {
     "MANAGEMENT_APP": ("MANAGEMENT_APP", "MANAGEMENT_WEB"),
+    "MOBILE_DEVICE": ("MOBILE_APP", "WEBSITE_REMOTE", "MOBILE_DEVICE"),
     "MOBILE_APP": ("MOBILE_APP", "MOBILE_DEVICE"),
     "WEBSITE_REMOTE": ("WEBSITE_REMOTE", "MOBILE_DEVICE"),
 }
@@ -18564,6 +18632,11 @@ def normalize_snapshot(payload: dict[str, Any], device_id: str) -> dict[str, Any
     # 1.4.0 terminals carry out PLAYER_QUEUE_ACTION and ask for 终端操作前扫码认证
     # (docs/plans/remote-player-operations-contract-2026-12.md 四); older ones leave both out.
     player_queue_actions_supported = read_optional_flag(payload, "player_queue_actions_supported")
+    # 1.4.1 terminals name the player operations they carry out (补入至游玩位置 is new); 1.4.0
+    # ones leave the list out, which means PLAYER_QUEUE_ACTIONS_OF_1_4_0.
+    player_queue_action_types = normalize_player_queue_action_types(
+        payload.get("player_queue_action_types")
+    )
     operation_confirmation_supported = read_optional_flag(
         payload, "operation_confirmation_supported"
     )
@@ -18683,6 +18756,7 @@ def normalize_snapshot(payload: dict[str, Any], device_id: str) -> dict[str, Any
         "on_site_code_supported": on_site_code_supported,
         "player_notices_supported": player_notices_supported,
         "player_queue_actions_supported": player_queue_actions_supported,
+        "player_queue_action_types": player_queue_action_types,
         "operation_confirmation_supported": operation_confirmation_supported,
         "online_check_in": online_check_in,
         "queue_rules": queue_rules,
@@ -20784,6 +20858,22 @@ def read_passing_over(source: dict[str, Any]) -> list[str]:
     return result
 
 
+def normalize_player_queue_action_types(source: Any) -> list[str] | None:
+    """player_queue_action_types of a 1.4.1 terminal's upload, or None for an older one. A name
+    this server does not know is dropped, as in normalize_supported_queue_operations."""
+    if source is None:
+        return None
+    if not isinstance(source, list) or len(source) > MAX_SUPPORTED_QUEUE_OPERATIONS:
+        raise ValidationError("player_queue_action_types 必须是操作名称的数组。")
+    result: list[str] = []
+    for item in source:
+        if not isinstance(item, str) or QUEUE_OPERATION_NAME_PATTERN.fullmatch(item) is None:
+            raise ValidationError("player_queue_action_types 必须是操作名称的数组。")
+        if item in PLAYER_QUEUE_ACTIONS and item not in result:
+            result.append(item)
+    return result
+
+
 def normalize_supported_queue_operations(source: Any) -> list[str]:
     """
     The remote operations the terminal can carry out, in the order it names them. Older
@@ -21250,7 +21340,7 @@ def command_source_label(payload: dict[str, Any]) -> str:
             return "移动端"
         if client == "WEB" or source == "WEBSITE_REMOTE":
             return "网页端"
-        return "网页端或移动端"
+        return "移动设备"
     if source == "QQ_BOT":
         return "QQ Bot"
     return "其他来源"
@@ -23656,6 +23746,46 @@ def active_business_interval(schedule: dict[str, Any], now: int) -> tuple[int, i
     return None
 
 
+def business_period(schedule: dict[str, Any], now: int) -> tuple[int, int]:
+    """The stretch of time [now] falls in, in seconds: the business day it is part of (opening,
+    closing), or, outside the hours, the time from the last closing to the next opening (1.4.1:
+    a player confirmed at the venue after closing time, while the queue goes on, stays
+    confirmed until the venue opens again)."""
+    interval = active_business_interval(schedule, now)
+    if interval is not None:
+        return interval
+    moment = datetime.fromtimestamp(now, VENUE_TIMEZONE)
+    default_hours = schedule.get("default_hours") or {}
+    closings: list[int] = []
+    openings: list[int] = []
+    # A week either way holds the closing before and the opening after, whatever the days' hours.
+    for offset in range(-8, 9):
+        day = moment.date() + timedelta(days=offset)
+        hours = (
+            (schedule.get("weekly_hours") or {}).get(BUSINESS_WEEKDAYS[day.weekday()])
+            if schedule.get("use_weekly_schedule")
+            else None
+        ) or default_hours
+        opening_minutes = int(hours.get("opening_minutes", 600))
+        closing_minutes = int(hours.get("closing_minutes", 1320))
+        start = datetime(day.year, day.month, day.day, tzinfo=VENUE_TIMEZONE)
+        openings.append(int((start + timedelta(minutes=opening_minutes)).timestamp()))
+        closings.append(
+            int(
+                (
+                    start
+                    + timedelta(
+                        days=0 if closing_minutes > opening_minutes else 1,
+                        minutes=closing_minutes,
+                    )
+                ).timestamp()
+            )
+        )
+    last_closing = max((value for value in closings if value <= now), default=venue_day_start(now))
+    next_opening = min((value for value in openings if value > now), default=last_closing + 86400)
+    return last_closing, next_opening
+
+
 def read_player_queue_action_settings(connection: sqlite3.Connection) -> dict[str, Any]:
     """The switch and 有效时间 of 玩家操作现场队列 (contract 一); off until an admin turns it on."""
     row = connection.execute(
@@ -23692,6 +23822,17 @@ def terminal_supports_player_queue_actions(snapshot: dict[str, Any] | None) -> b
     """Whether the terminal carries out PLAYER_QUEUE_ACTION (contract 四); older ones do not
     say so, and are never sent one."""
     return bool(snapshot and snapshot.get("player_queue_actions_supported", False))
+
+
+def terminal_player_queue_action_types(snapshot: dict[str, Any] | None) -> list[str]:
+    """The player operations the terminal carries out, in PLAYER_QUEUE_ACTIONS order: those it
+    names (1.4.1), or the seven of 1.4.0 for a terminal that names none."""
+    if not terminal_supports_player_queue_actions(snapshot):
+        return []
+    assert snapshot is not None
+    declared = snapshot.get("player_queue_action_types")
+    known = PLAYER_QUEUE_ACTIONS_OF_1_4_0 if declared is None else set(declared)
+    return [action for action in PLAYER_QUEUE_ACTIONS if action in known]
 
 
 def serialize_player_queue_action_settings(connection: sqlite3.Connection) -> dict[str, Any]:
@@ -23968,7 +24109,10 @@ def on_site_confirmation_validity(
     """Whether a confirmation at the venue still lets the player operate the queue (contract 三
     5), and until when (None for UNLIMITED). TODAY lasts until the business day ends, by the
     terminal's business hours or, without them, until midnight at the venue; a confirmation
-    from before the business day began does not count, and none counts outside the hours."""
+    from before the business day began does not count. Outside the hours the stretch from the
+    last closing to the next opening counts as one (1.4.1: up to 1.4.0 none counted there, so a
+    player queueing after closing time could scan as often as they liked and stay unconfirmed;
+    the venue, 2026-12-15 23:31)."""
     if validity == "UNLIMITED":
         return True, None
     if confirmed_at is None:
@@ -23981,10 +24125,8 @@ def on_site_confirmation_validity(
     if schedule is None:
         day_start = venue_day_start(now)
         return confirmed_at >= day_start, day_start + 86400
-    interval = active_business_interval(schedule, now)
-    if interval is None:
-        return False, None
-    return confirmed_at >= interval[0], interval[1]
+    start, end = business_period(schedule, now)
+    return confirmed_at >= start, end
 
 
 def player_queue_action_state(
@@ -24007,6 +24149,7 @@ def player_queue_action_state(
         "confirmed_until": None,
         "context": None,
         "operator_name": nickname,
+        "operations": [],
     }
     if snapshot_row is None or snapshot is None:
         return state
@@ -24034,6 +24177,7 @@ def player_queue_action_state(
     ):
         return state
     state["available"] = True
+    state["operations"] = terminal_player_queue_action_types(snapshot)
     registration_id = state["context"]["registration"]["registration_id"]
     valid, until = on_site_confirmation_validity(
         connection,
@@ -24067,6 +24211,8 @@ def serialize_player_queue_action_state(state: dict[str, Any]) -> dict[str, Any]
         "confirmed_until": state["confirmed_until"],
         "operator_name": state["operator_name"],
         "registration_id": state["context"]["registration"]["registration_id"],
+        # 1.4.1: what the terminal carries out; 补入至游玩位置 only with a 1.4.1 terminal.
+        "operations": state["operations"],
     }
 
 
@@ -24325,14 +24471,30 @@ def create_player_queue_action():
             or current_waiting != fields["expected_waiting_positions"]
         ):
             return context_changed()
-        # The four operations of a position name all of its registrations (contract 六).
+        # A terminal that does not carry it out is never sent it (补入至游玩位置 needs 1.4.1).
+        if action not in terminal_player_queue_action_types(snapshot):
+            connection.rollback()
+            return player_queue_action_refusal(
+                409, "PLAYER_QUEUE_ACTION_UNSUPPORTED", PLAYER_QUEUE_ACTION_UNSUPPORTED_DETAIL
+            )
+        # Which registrations an operation may name (contract 六; 1.4.1 for single ones, as the
+        # terminal's registration menu offers them): 推进至此位置 a whole waiting position;
+        # 撤回至等待顺序 the playing registrations or some of them; 移除登记 and 未到场 those of
+        # the playing position or of one waiting position, all or some; 补入至游玩位置 one waiting
+        # registration while one plays.
         chosen = set(registration_ids)
         if action not in PLAYER_ROUND_END_ACTIONS:
-            playing_chosen = bool(current_playing) and chosen == set(current_playing)
-            waiting_chosen = any(chosen == set(position) for position in current_waiting)
-            if not (playing_chosen or waiting_chosen) or (
-                action == "RETURN_PLAYING_TO_WAITING_FRONT" and not playing_chosen
-            ) or (action == "ADVANCE_TO_WAITING_POSITION" and not waiting_chosen):
+            playing_chosen = bool(chosen) and chosen <= set(current_playing)
+            whole_waiting = any(chosen == set(position) for position in current_waiting)
+            within_waiting = bool(chosen) and any(chosen <= set(position) for position in current_waiting)
+            allowed_choice = {
+                "ADVANCE_TO_WAITING_POSITION": whole_waiting,
+                "RETURN_PLAYING_TO_WAITING_FRONT": playing_chosen,
+                "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND": (
+                    len(chosen) == 1 and within_waiting and len(current_playing) == 1
+                ),
+            }.get(action, playing_chosen or within_waiting)
+            if not allowed_choice:
                 return context_changed()
         if action in PLAYER_ROUND_END_ACTIONS:
             if not current_playing:
@@ -24365,6 +24527,14 @@ def create_player_queue_action():
         if action == "ADVANCE_TO_WAITING_POSITION" and own_registration_id in chosen:
             connection.rollback()
             return player_queue_action_refusal(409, "OWN_POSITION", PLAYER_OWN_POSITION_DETAIL)
+        if (
+            action == "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND"
+            and own_registration_id in chosen
+        ):
+            connection.rollback()
+            return player_queue_action_refusal(
+                409, "OWN_MOVE_INTO_PLAYING", PLAYER_OWN_MOVE_INTO_PLAYING_DETAIL
+            )
         pending = connection.execute(
             """
             SELECT 1 FROM terminal_command

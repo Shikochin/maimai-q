@@ -6816,7 +6816,11 @@ class QueueStatusApiTest(unittest.TestCase):
             ["创建登记/MOBILE_DEVICE", "创建登记/WEBSITE_REMOTE"], listed(source="WEBSITE_REMOTE")
         )
         self.assertEqual(["暂缓一次/MANAGEMENT_WEB"], listed(source="MANAGEMENT_WEB"))
-        self.assertEqual(["创建登记/MOBILE_DEVICE"], listed(source="MOBILE_DEVICE"))
+        # From 1.4.1 the clients offer one 移动设备 for the website and the player app.
+        self.assertEqual(
+            ["创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP", "创建登记/WEBSITE_REMOTE"],
+            listed(source="MOBILE_DEVICE"),
+        )
         for bad in ({"machine": "Z"}, {"group": "OTHER"}, {"source": "SOMEWHERE"}):
             self.assertEqual(400, self.client.get("/api/queue-logs", query_string=bad).status_code)
 
@@ -19274,7 +19278,7 @@ class QueueStatusApiTest(unittest.TestCase):
                 )
                 refused = self.player_action(case, f"{revision}", action="FINISH_ROUND")
                 self.assert_refused(
-                    refused, 403, "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能操作现场队列，请刷新后查看。"
+                    refused, 403, "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能使用移动设备操作队列，请刷新后查看。"
                 )
         # Switched off by the admin.
         case, _ = self.remote_operations_snapshot(revision=30)
@@ -19292,10 +19296,12 @@ class QueueStatusApiTest(unittest.TestCase):
                 "available": True,
                 "allowed": False,
                 "reason": "ON_SITE_CONFIRMATION_REQUIRED",
-                "reason_text": "扫描现场终端上的二维码后，可以操作现场队列。",
+                "reason_text": "扫描现场终端上的二维码后，可以使用移动设备操作队列。",
                 "confirmed_until": None,
                 "operator_name": "公开昵称",
                 "registration_id": "a" * 24,
+                # A 1.4.0 terminal names none: the seven it carries out (1.4.1).
+                "operations": list(app_module.PLAYER_QUEUE_ACTIONS[:7]),
             },
             queue["player_queue_actions"],
         )
@@ -19304,7 +19310,7 @@ class QueueStatusApiTest(unittest.TestCase):
             self.player_action(snapshot, "01", action="FINISH_ROUND"),
             403,
             "ON_SITE_CONFIRMATION_REQUIRED",
-            "扫描现场终端上的二维码后，可以操作现场队列。",
+            "扫描现场终端上的二维码后，可以使用移动设备操作队列。",
         )
 
         # An offline terminal comes before.
@@ -19319,7 +19325,7 @@ class QueueStatusApiTest(unittest.TestCase):
             self.player_action(snapshot, "02", action="FINISH_ROUND"),
             503,
             "TERMINAL_OFFLINE",
-            "现场终端离线，暂不能操作现场队列。",
+            "现场终端离线，暂不能使用移动设备操作队列。",
         )
 
         # And the admin's list before both.
@@ -19332,7 +19338,7 @@ class QueueStatusApiTest(unittest.TestCase):
             self.player_action(snapshot, "03", action="FINISH_ROUND"),
             403,
             "BLOCKED",
-            "管理员已停用这个账户操作现场队列的功能。",
+            "管理员已停用这个账户使用移动设备操作队列的功能。",
         )
 
         # 不限: no confirmation needed.
@@ -19417,15 +19423,25 @@ class QueueStatusApiTest(unittest.TestCase):
             plain = hours(False, 600, 1320)
             self.assertEqual((True, at(15, 0)), validity(plain, at(14, 9), at(14, 12)))
             self.assertFalse(validity(plain, at(13, 23), at(14, 12))[0])
-            # 10:00 to 22:00: from the opening on, until the closing; nothing outside them.
+            # 10:00 to 22:00: from the opening on, until the closing.
             day = hours(True, 600, 1320)
             self.assertEqual((True, at(14, 22)), validity(day, at(14, 10, 30), at(14, 12)))
             self.assertFalse(validity(day, at(14, 9), at(14, 12))[0])
-            self.assertEqual((False, None), validity(day, at(14, 21), at(14, 23)))
+            # Outside the hours (1.4.1): from the closing to the next opening is one stretch. A
+            # confirmation of the business day before does not count; one after the closing does,
+            # until the venue opens again (the venue, 2026-12-15: 10:00 to 21:00, scans at 23:31).
+            self.assertEqual((False, at(15, 10)), validity(day, at(14, 21), at(14, 23)))
+            self.assertEqual((True, at(15, 10)), validity(day, at(14, 22, 30), at(14, 23)))
+            self.assertEqual((True, at(15, 10)), validity(day, at(14, 23, 31), at(15, 0, 8)))
+            self.assertEqual((True, at(15, 10)), validity(day, at(15, 9), at(15, 9, 30)))
+            self.assertFalse(validity(day, at(15, 9), at(15, 10, 1))[0])
             # 18:00 to 02:00 the next day.
             night = hours(True, 1080, 120)
             self.assertEqual((True, at(15, 2)), validity(night, at(14, 19), at(15, 1)))
             self.assertFalse(validity(night, at(14, 17), at(15, 1))[0])
+            # From 02:00 to 18:00 the next day, after the closing.
+            self.assertEqual((True, at(15, 18)), validity(night, at(15, 3), at(15, 12)))
+            self.assertFalse(validity(night, at(15, 1), at(15, 12))[0])
             # 不限 needs no confirmation; the hours need one.
             self.assertEqual((True, None), validity(day, None, at(14, 23), "UNLIMITED"))
             self.assertEqual((False, None), validity(day, None, at(14, 12), "HOURS_2"))
@@ -19463,7 +19479,17 @@ class QueueStatusApiTest(unittest.TestCase):
 
         confirmed = scan(4, self.csrf_headers(self.client), accepts_on_site_confirmed=True)
         self.assertEqual(
-            (200, {"kind": "ON_SITE_CONFIRMED", "registration_id": "a" * 24, "machine_id": "A"}),
+            (
+                200,
+                {
+                    "kind": "ON_SITE_CONFIRMED",
+                    "allowed": True,
+                    "reason": None,
+                    "reason_text": None,
+                    "registration_id": "a" * 24,
+                    "machine_id": "A",
+                },
+            ),
             (confirmed.status_code, confirmed.get_json()),
         )
         state = self.player_queue()["player_queue_actions"]
@@ -19508,9 +19534,255 @@ class QueueStatusApiTest(unittest.TestCase):
         self.publish_additions(newer, terminal_headers)
         confirmed = self.confirming_scan(4)
         self.assertEqual(
-            (200, {"kind": "ON_SITE_CONFIRMED", "registration_id": "a" * 24, "machine_id": "A"}),
+            (
+                200,
+                {
+                    "kind": "ON_SITE_CONFIRMED",
+                    "allowed": True,
+                    "reason": None,
+                    "reason_text": None,
+                    "registration_id": "a" * 24,
+                    "machine_id": "A",
+                },
+            ),
             (confirmed.status_code, confirmed.get_json()),
         )
+
+    def test_a_player_may_operate_single_registrations_as_the_terminal_menu_offers(self):
+        # 1.4.1 (maintainer 2026-12-15): every grey-card operation of the terminal's menus. 机台 A:
+        # "其他玩家" and "第四玩家" playing, then "a" * 24 (own), then "第三玩家" and "第五玩家".
+        snapshot, terminal_headers = self.remote_operations_snapshot()
+        machine = snapshot["machines"]["A"]
+        machine["playing"].append(self.registration("f" * 24, "第四玩家"))
+        machine["waiting_positions"][1]["registrations"].append(self.registration("9" * 24, "第五玩家"))
+        machine["registration_count"] = 5
+        self.publish_additions(snapshot, terminal_headers)
+        self.signed_in_account()
+        self.set_player_queue_actions(enabled=True, validity="UNLIMITED")
+        changed = "现场队列已经更新，请刷新后重试。"
+
+        def accepted(number, **fields):
+            answer = self.player_action(snapshot, number, **fields)
+            self.assertEqual(202, answer.status_code, answer.get_json())
+            self.sql("DELETE FROM terminal_command")
+
+        accepted("01", action="REMOVE_REGISTRATIONS", registration_ids=["f" * 24])
+        accepted("02", action="REMOVE_REGISTRATIONS", registration_ids=["9" * 24])
+        accepted("03", action="MARK_NO_SHOW", registration_ids=["c" * 24], no_show_resolution="REMOVE")
+        accepted("04", action="MARK_NO_SHOW", registration_ids=["d" * 24], no_show_resolution="MOVE_TO_TAIL")
+        accepted("05", action="RETURN_PLAYING_TO_WAITING_FRONT", registration_ids=["f" * 24])
+        accepted("06", action="RETURN_PLAYING_TO_WAITING_FRONT", registration_ids=["c" * 24, "f" * 24])
+        for fields in (
+            # 推进至此位置 stays whole; nothing spans two positions; 撤回 is of those playing.
+            {"action": "ADVANCE_TO_WAITING_POSITION", "registration_ids": ["9" * 24]},
+            {"action": "REMOVE_REGISTRATIONS", "registration_ids": ["f" * 24, "9" * 24]},
+            {"action": "MARK_NO_SHOW", "registration_ids": ["d" * 24, "a" * 24], "no_show_resolution": "REMOVE"},
+            {"action": "RETURN_PLAYING_TO_WAITING_FRONT", "registration_ids": ["9" * 24]},
+        ):
+            with self.subTest(fields=fields):
+                self.assert_refused(self.player_action(snapshot, "07", **fields), 409, "QUEUE_CONTEXT_CHANGED", changed)
+
+        # 补入至游玩位置: a 1.4.0 terminal cannot carry it out, and is never sent it.
+        self.assertEqual(
+            [
+                "FINISH_ROUND",
+                "REMOVE_CURRENT_ROUND_AND_START_NEXT",
+                "END_ROUND_ONLY",
+                "MARK_NO_SHOW",
+                "REMOVE_REGISTRATIONS",
+                "ADVANCE_TO_WAITING_POSITION",
+                "RETURN_PLAYING_TO_WAITING_FRONT",
+            ],
+            self.player_queue()["player_queue_actions"]["operations"],
+        )
+        self.assert_refused(
+            self.player_action(
+                snapshot, "08", action="MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND", registration_ids=["d" * 24]
+            ),
+            409,
+            "PLAYER_QUEUE_ACTION_UNSUPPORTED",
+            "现场终端不能执行这项操作。",
+        )
+
+        # A 1.4.1 terminal: one waiting registration, while one plays, never one's own.
+        newer, _ = self.remote_operations_snapshot(
+            revision=12,
+            player_queue_action_types=[
+                "FINISH_ROUND",
+                "MARK_NO_SHOW",
+                "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND",
+                "SOMETHING_LATER",
+            ],
+        )
+        self.publish_additions(newer, terminal_headers)
+        self.assertEqual(
+            ["FINISH_ROUND", "MARK_NO_SHOW", "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND"],
+            self.player_queue()["player_queue_actions"]["operations"],
+        )
+        self.assert_refused(
+            self.player_action(newer, "09", action="REMOVE_REGISTRATIONS", registration_ids=["d" * 24]),
+            409,
+            "PLAYER_QUEUE_ACTION_UNSUPPORTED",
+            "现场终端不能执行这项操作。",
+        )
+        self.assert_refused(
+            self.player_action(
+                newer, "10", action="MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND", registration_ids=["a" * 24]
+            ),
+            409,
+            "OWN_MOVE_INTO_PLAYING",
+            "不能将本人的登记补入至游玩位置；需要时，请由其他玩家或现场终端操作。",
+        )
+        for registration_ids in (["c" * 24], ["d" * 24, "a" * 24]):
+            with self.subTest(registration_ids=registration_ids):
+                self.assert_refused(
+                    self.player_action(
+                        newer,
+                        "11",
+                        action="MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND",
+                        registration_ids=registration_ids,
+                    ),
+                    409,
+                    "QUEUE_CONTEXT_CHANGED",
+                    changed,
+                )
+        moved = self.player_action(
+            newer, "12", action="MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND", registration_ids=["d" * 24]
+        )
+        self.assertEqual(202, moved.status_code, moved.get_json())
+        payload = moved.get_json()["payload"]
+        self.assertEqual(
+            ("PLAYER_QUEUE_ACTION", "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND", ["d" * 24]),
+            (moved.get_json()["type"], payload["action"], payload["registration_ids"]),
+        )
+        self.assertEqual(
+            400,
+            self.client.post(
+                "/api/queue-status",
+                json={**newer, "revision": 13, "player_queue_action_types": "FINISH_ROUND"},
+                headers=terminal_headers,
+            ).status_code,
+        )
+
+    def only_confirming_scan(self, number, client=None, headers=None):
+        client = client or self.client
+        return client.post(
+            "/api/queue-mobile/on-site",
+            json={
+                "request_id": f"00000000-0000-0000-0000-000000000d{number:02d}",
+                "code": self.on_site_code(),
+                "accepts_on_site_confirmed": True,
+                "confirm_on_site": True,
+            },
+            headers=self.csrf_headers(client) if headers is None else headers,
+        )
+
+    def test_the_scan_of_the_gate_only_confirms_and_never_opens_a_join(self):
+        # 1.4.1 (maintainer 2026-12-15): the scan of 在现场扫码后可以操作 goes back to the page it
+        # came from; it is never answered JOIN, and says what the player may do now.
+        _, terminal_headers = self.remote_operations_ready(validity="HOURS_2", enabled=False)
+        switched_off = self.only_confirming_scan(1)
+        self.assertEqual(200, switched_off.status_code, switched_off.get_json())
+        self.assertEqual(
+            {
+                "kind": "ON_SITE_CONFIRMED",
+                "allowed": False,
+                "reason": "PLAYER_QUEUE_ACTIONS_UNAVAILABLE",
+                "reason_text": "当前不能使用移动设备操作队列，请刷新后查看。",
+                "registration_id": "a" * 24,
+                "machine_id": "A",
+            },
+            switched_off.get_json(),
+        )
+        # The confirmation is kept all the same.
+        self.assertEqual(1, len(self.sql("SELECT * FROM player_on_site_confirmation")))
+
+        self.set_player_queue_actions(enabled=True)
+        blocked_path = f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}"
+        self.client.put(blocked_path, headers=self.management_headers)
+        blocked = self.only_confirming_scan(2).get_json()
+        self.assertEqual(
+            (False, "BLOCKED", "管理员已停用这个账户使用移动设备操作队列的功能。"),
+            (blocked["allowed"], blocked["reason"], blocked["reason_text"]),
+        )
+        self.client.delete(blocked_path, headers=self.management_headers)
+
+        confirmed = self.only_confirming_scan(3).get_json()
+        self.assertEqual(("ON_SITE_CONFIRMED", True), (confirmed["kind"], confirmed["allowed"]))
+        self.assertTrue(self.player_queue()["player_queue_actions"]["allowed"])
+
+        # Without the page token nothing is kept, and the answer says so.
+        self.sql("DELETE FROM player_on_site_confirmation")
+        self.assertEqual(403, self.only_confirming_scan(4, headers={}).status_code)
+        self.assertEqual([], self.sql("SELECT * FROM player_on_site_confirmation"))
+
+        # Not in the queue: no join either.
+        empty, _ = self.remote_operations_snapshot(revision=12)
+        empty["machines"]["A"]["waiting_positions"] = empty["machines"]["A"]["waiting_positions"][1:]
+        empty["machines"]["A"]["registration_count"] = 2
+        empty["machines"]["A"]["waiting_position_count"] = 1
+        empty["private_player_contacts"] = []
+        self.publish_additions(empty, terminal_headers)
+        not_queued = self.only_confirming_scan(5)
+        self.assertEqual(
+            (
+                200,
+                {
+                    "kind": "ON_SITE_CONFIRMED",
+                    "allowed": False,
+                    "reason": "NOT_QUEUED",
+                    "reason_text": "本人当前没有正在排队的登记。",
+                    "registration_id": None,
+                    "machine_id": None,
+                },
+            ),
+            (not_queued.status_code, not_queued.get_json()),
+        )
+
+        # Signed out: asked to sign in, never a join.
+        signed_out = self.app.test_client()
+        answer = signed_out.post(
+            "/api/queue-mobile/on-site",
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000d06",
+                "code": self.on_site_code(),
+                "accepts_on_site_confirmed": True,
+                "confirm_on_site": True,
+            },
+        )
+        self.assertEqual((401, "ACCOUNT_LOGIN_REQUIRED"), (answer.status_code, answer.get_json()["code"]))
+        self.assertEqual(400, self.client.post(
+            "/api/queue-mobile/on-site",
+            json={
+                "request_id": "00000000-0000-0000-0000-000000000d07",
+                "code": self.on_site_code(),
+                "confirm_on_site": "yes",
+            },
+            headers=self.csrf_headers(self.client),
+        ).status_code)
+
+    def test_a_scan_after_closing_counts_until_the_venue_opens_again(self):
+        # The venue, 2026-12-15: 有效时间 当天, open 10:00 to 21:00, scans at 23:31 were never
+        # counted. A confirmation after the closing lasts until the next opening.
+        from datetime import datetime
+
+        now = int(time.time())
+        moment = datetime.fromtimestamp(now, app_module.VENUE_TIMEZONE)
+        minutes = moment.hour * 60 + moment.minute
+        # Closed since an hour ago, opening again in ten hours, wherever the clock stands.
+        schedule = self.management_business_hours()
+        schedule["enabled"] = True
+        schedule["default_hours"] = {
+            "opening_minutes": (minutes + 600) % 1440,
+            "closing_minutes": (minutes - 60) % 1440,
+        }
+        self.remote_operations_ready(validity="TODAY", business_hours_settings=schedule)
+        self.assertFalse(self.player_queue()["player_queue_actions"]["allowed"])
+        confirmed = self.only_confirming_scan(1).get_json()
+        self.assertEqual(("ON_SITE_CONFIRMED", True), (confirmed["kind"], confirmed["allowed"]))
+        state = self.player_queue()["player_queue_actions"]
+        self.assertTrue(state["allowed"])
+        self.assertAlmostEqual((now + 600 * 60) // 60, state["confirmed_until"] // 60000, delta=2)
 
     def test_confirmations_at_the_venue_are_kept_forty_eight_hours(self):
         self.remote_operations_ready(validity="HOURS_2")
@@ -19682,7 +19954,8 @@ class QueueStatusApiTest(unittest.TestCase):
         stale = self.player_action(snapshot, "03", action="FINISH_ROUND", expected_queue_revision=10)
         self.assert_refused(stale, 409, "QUEUE_CONTEXT_CHANGED", changed)
         for fields in (
-            # Two positions at once, part of a position, or the operation of the other kind.
+            # Two positions at once, a registration not in the queue, or the operation of the
+            # other kind.
             {"action": "REMOVE_REGISTRATIONS", "registration_ids": ["c" * 24, "d" * 24]},
             {"action": "RETURN_PLAYING_TO_WAITING_FRONT", "registration_ids": ["d" * 24]},
             {"action": "ADVANCE_TO_WAITING_POSITION", "registration_ids": ["c" * 24]},
@@ -19855,7 +20128,7 @@ class QueueStatusApiTest(unittest.TestCase):
     def test_an_operation_is_not_handed_to_the_terminal_once_the_player_may_no_longer_operate(self):
         snapshot, terminal_headers = self.remote_operations_ready()
         blocked_path = f"/api/queue-management/player-queue-actions/blocked/{self.profile_id}"
-        unavailable = ("REJECTED", "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能操作现场队列，请刷新后查看。")
+        unavailable = ("REJECTED", "PLAYER_QUEUE_ACTIONS_UNAVAILABLE", "当前不能使用移动设备操作队列，请刷新后查看。")
 
         def send(number):
             sent = self.player_action(snapshot, number, action="FINISH_ROUND")
