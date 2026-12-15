@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { drawings as baseDrawings } from './drawings.mjs'
 import { drawings as drawings12 } from './drawings-1.2.mjs'
 import { drawings as drawings14 } from './drawings-1.4.mjs'
-const drawings = { ...baseDrawings, ...drawings12, ...drawings14 }
+import { drawings as drawingsPhone } from './drawings-phone.mjs'
+import { phoneGuide } from './phone-guide.mjs'
+const drawings = { ...baseDrawings, ...drawings12, ...drawings14, ...drawingsPhone }
 import { covers } from './covers.mjs'
 import * as coming from './drawings-next.mjs'
 
@@ -264,6 +266,12 @@ ordered.forEach((c, i) => {
   })
 })
 
+// 在手机上使用: a page of the guide for the players' posts, not in its chapter list.
+page({
+  path: 'phone/', active: 'guide/', title: '在手机上使用', description: '把机厅的网页端添加到 iPhone 的主屏幕，或者在安卓手机上安装移动端，并开启排队通知。',
+  body: phoneGuide({ figure, esc })
+})
+
 // --- design ---------------------------------------------------------------
 const tile = (name, status, cls = '') => `<span class="rt ${cls}"><b>${name}</b><small>${status}</small></span>`
 const place = (label, tiles, { right = '', cls = '' } = {}) => `<div class="pl ${cls}"><div class="plh"><i>${label}</i>${right ? `<em>${right}</em>` : ''}</div><div class="plt">${tiles.join('')}</div></div>`
@@ -376,7 +384,7 @@ page({
 <div class="label">源代码</div><div class="card rows">${row('GitHub', '按 GPL-3.0 发布。', site.repository)}</div>`
 })
 
-const urls = ['', 'guide/', ...ordered.map((c) => `guide/${c.slug}/`), 'design/', 'news/', ...posts.map((p) => `news/${p.slug}/`), 'versions/', 'venues/']
+const urls = ['', 'guide/', ...ordered.map((c) => `guide/${c.slug}/`), 'design/', 'news/', ...posts.map((p) => `news/${p.slug}/`), 'versions/', 'venues/', 'phone/']
 writeFileSync(join(DIST, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${site.origin}/${u}</loc></url>`).join('')}</urlset>\n`)
 writeFileSync(join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${site.origin}/sitemap.xml\n`)
 console.log(`built ${urls.length} pages, ${posts.length} articles`)
