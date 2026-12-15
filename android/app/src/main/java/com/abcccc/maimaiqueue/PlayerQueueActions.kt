@@ -1,10 +1,12 @@
 package com.abcccc.maimaiqueue
 
 /**
- * 玩家操作现场队列 (1.4.0, docs/plans/remote-player-operations-2026-12.md): a player queueing here,
- * signed in on the phone or the website and seen on site lately, ends a round, reports a no-show,
- * removes a registration, advances the queue to a position or takes the playing registrations
- * back to the waiting order. The server decides who may (contract 三, 六); the terminal carries
+ * 使用移动设备操作队列 (1.4.0, docs/plans/remote-player-operations-2026-12.md; was 玩家操作现场队列):
+ * a player queueing here, signed in on the phone or the website and seen on site lately, ends a
+ * round, reports a no-show, removes a registration, advances the queue to a position, takes the
+ * playing registrations back to the waiting order or (1.4.1) moves a waiting one into the
+ * playing position: every grey-card operation of the terminal's menus, for a position or one
+ * registration. The server decides who may (contract 三, 六); the terminal carries
  * out the same management queue action the management app would send, names the player and
  * checks again what only it knows exactly.
  */
@@ -15,7 +17,9 @@ internal val PLAYER_QUEUE_ACTIONS = setOf(
     ManagementQueueAction.MARK_NO_SHOW,
     ManagementQueueAction.REMOVE_REGISTRATIONS,
     ManagementQueueAction.ADVANCE_TO_WAITING_POSITION,
-    ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT
+    ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT,
+    // 1.4.1: the server sends it only to a terminal that lists it (player_queue_action_types).
+    ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND
 )
 
 private val PLAYER_ROUND_END_ACTIONS = setOf(
@@ -38,6 +42,7 @@ internal const val PLAYER_ROUND_JUST_STARTED = "这一轮刚刚开始，请稍�
 internal const val PLAYER_OWN_POSITION_ADVANCE = "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
 internal const val PLAYER_OWN_REMOVAL = "移除本人的登记，请使用“退出排队”。"
 internal const val PLAYER_OWN_NO_SHOW = "这个位置中有本人的登记，不能记录为未到场。"
+internal const val PLAYER_OWN_MOVE_INTO_PLAYING = "不能将本人的登记补入至游玩位置；需要时，请由其他玩家或现场终端操作。"
 
 internal data class PlayerQueueActionCommand(
     override val commandId: String,
@@ -118,6 +123,10 @@ internal fun decidePlayerQueueAction(
             if (actorId != null && actorId in base.registrationIds) return reject(PLAYER_OWN_POSITION_ADVANCE)
             if (!playerMayAdvanceTo(queue, state, base, appliedAtMillis)) return reject(PLAYER_QUEUE_CHANGED)
         }
+        ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> {
+            if (actorId != null && actorId in base.registrationIds) return reject(PLAYER_OWN_MOVE_INTO_PLAYING)
+            if (!playerMayMoveIntoPlaying(queue, state, base)) return reject(PLAYER_QUEUE_CHANGED)
+        }
         else -> Unit
     }
     val decision = decideManagementQueueAction(
@@ -173,6 +182,25 @@ private fun playerMayAdvanceTo(
     if (next == selected) return false
     val byKey = queue.waiting.associateBy(Registration::key)
     return positions[index].all { key -> byKey[key]?.canEnterPlayingPosition == true }
+}
+
+/**
+ * The terminal's own conditions for 补入至游玩位置 (its registration menu's canMoveIntoPlaying): a
+ * machine for two with one registration playing, and a waiting registration of the group that
+ * enters next, which can enter. The engine checks the position again.
+ */
+private fun playerMayMoveIntoPlaying(
+    queue: MachineQueue,
+    state: RemoteQueueExecutionState,
+    command: ManagementQueueActionCommand
+): Boolean {
+    if (state.machineCapacities[command.machineId] != 2 || queue.playing.size != 1) return false
+    val registration = queue.waiting.singleOrNull { registration ->
+        publicRegistrationId(state.queueId, registration.key) in command.registrationIds
+    } ?: return false
+    return command.registrationIds.size == 1 &&
+        queue.nextWaitingGroup().any { it.key == registration.key } &&
+        registration.canEnterPlayingPosition
 }
 
 /** The home banner after a player's remote operation (plan 5.3 and 七): the terminal's own titles. */
@@ -254,6 +282,15 @@ internal fun playerQueueActionFeedback(
                 "登记已撤回至等待顺序",
                 "${who}将${names(returned)}撤回至等待顺序，" +
                     if (after.playing.isEmpty()) "$playing 保持空缺。" else "${names(after.playing)}仍在$playing。",
+                warning = false
+            )
+        }
+        is QueueAction.MoveWaitingRegistrationIntoCurrentRound -> {
+            val moved = before.waiting.filter { it.key == action.registrationKey }
+            // The title of the terminal's own 补入至游玩位置.
+            PlayerQueueActionFeedback(
+                "登记已加入本轮",
+                "${who}将${names(moved)}补入至$playing，与${names(before.playing)}共同游玩。",
                 warning = false
             )
         }

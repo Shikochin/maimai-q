@@ -96,10 +96,17 @@ data class AuditMachineIdentity(
  */
 internal val AUDIT_LOG_SOURCE_FILTERS = listOf(
     AuditLogSource.ON_SITE_TERMINAL,
-    AuditLogSource.MOBILE_APP,
-    AuditLogSource.WEBSITE_REMOTE,
+    // 网页端 and 移动端 as one (1.4.1, maintainer 2026-12-15: “区分这两者并没有必要”).
+    AuditLogSource.MOBILE_DEVICE,
     AuditLogSource.MANAGEMENT_APP,
     AuditLogSource.SYSTEM_AUTOMATIC
+)
+
+/** The sources 移动设备 stands for, in the filter and in a row. */
+internal val AUDIT_LOG_MOBILE_DEVICE_SOURCES = setOf(
+    AuditLogSource.MOBILE_APP,
+    AuditLogSource.WEBSITE_REMOTE,
+    AuditLogSource.MOBILE_DEVICE
 )
 
 /** Whether an entry from [source] is listed under the filter [filter] (null is 全部). */
@@ -107,11 +114,18 @@ internal fun auditLogSourceMatches(source: AuditLogSource, filter: AuditLogSourc
     null -> true
     AuditLogSource.MANAGEMENT_APP, AuditLogSource.MANAGEMENT_WEB ->
         source == AuditLogSource.MANAGEMENT_APP || source == AuditLogSource.MANAGEMENT_WEB
-    // A scan join before 1.4.0 may have come from either.
-    AuditLogSource.MOBILE_APP, AuditLogSource.WEBSITE_REMOTE ->
-        source == filter || source == AuditLogSource.MOBILE_DEVICE
+    // 移动设备: the website and the player app, and a scan join before 1.4.0 from either.
+    AuditLogSource.MOBILE_DEVICE, AuditLogSource.MOBILE_APP, AuditLogSource.WEBSITE_REMOTE ->
+        source in AUDIT_LOG_MOBILE_DEVICE_SOURCES
     else -> source == filter
 }
+
+/**
+ * Who did an entry, by a player profile: the nickname in its closing 由“X”操作。 (or 由“X”本人操作。)
+ * opens that profile, on the terminal and on the management side (1.4.1: the operator of a removal
+ * on the terminal, as a remote player operation names its player).
+ */
+internal data class AuditLogActor(val profileId: String, val name: String)
 
 data class AuditLogEntry(
     val id: String,
@@ -626,6 +640,74 @@ fun createQueueAuditLog(
     )
 }
 
+/**
+ * The title of the entry of [action] itself, in the words the terminal has always written (they
+ * are shown as 1.4.0 names them, [modernAuditLogTitle]); null where the change says it best: an
+ * added registration, a no-show (its own entries by resolution, the rest is what followed), a
+ * transfer, an online registration's timeout, a restore.
+ */
+internal fun semanticQueueLogTitle(action: QueueAction, before: MachineQueue? = null): String? = when (action) {
+    is QueueAction.FinishRound -> "本轮已结束"
+    is QueueAction.EndRoundOnly -> AUDIT_LOG_END_ROUND_ONLY_TITLE
+    is QueueAction.RemoveCurrentRoundAndStartNext -> "本轮登记已移除"
+    is QueueAction.EnterPlayingPosition -> "游玩位置已更新"
+    is QueueAction.RestartPlayingTimer -> "本轮计时已重置"
+    is QueueAction.RestartPendingCheckInTimers -> "待签到计时已重新开始"
+    is QueueAction.RestartMachineTimers -> "机台全部计时已重新开始"
+    is QueueAction.ReturnPlayingToWaitingFront -> "游玩登记已撤回至等待顺序"
+    is QueueAction.MoveWaitingRegistrationIntoCurrentRound -> "等待登记已补入至游玩位置"
+    is QueueAction.AdvanceToWaitingPosition -> "指定等待位置已进入游玩位置"
+    is QueueAction.DeferOneRound -> "登记将暂缓一次"
+    is QueueAction.CancelDeferOneRound -> "暂缓一次已取消"
+    is QueueAction.TemporarilyLeave -> "登记已设为暂时离开"
+    is QueueAction.CancelTemporaryLeave -> "暂时离开已取消"
+    is QueueAction.SkipOneTurn -> "登记将轮空一次"
+    is QueueAction.CancelSkipOneTurn -> "轮空一次已取消"
+    // A preference change of a fixed pair's registration releases the pair (解除固定组合 on the
+    // terminal is one), as the management app's RELEASE_FIXED_PAIR writes it.
+    is QueueAction.ChangePreference ->
+        if (before?.allRegistrations?.firstOrNull { it.key == action.registrationKey }?.fixedPartnerKey != null) {
+            "固定组合已解除"
+        } else {
+            "游玩偏好已更改"
+        }
+    is QueueAction.SetAllowsPassing -> "游玩偏好已更改"
+    is QueueAction.SetPairedMachineQueueing -> "两台机台之间的安排已更改"
+    is QueueAction.CreateFixedPair, is QueueAction.CreateFixedPairWithRegistration -> "固定组合已建立"
+    is QueueAction.RenameRegistration -> "登记昵称已修改"
+    is QueueAction.SyncPlayerProfileDetails -> "登记资料已更新"
+    is QueueAction.ClaimRegistration, is QueueAction.ClaimWithPlayerProfile -> "登记已认领"
+    is QueueAction.RemoveRegistrations -> "登记已移除"
+    is QueueAction.LeaveQueue -> "登记已退出排队"
+    is QueueAction.MoveWaitingPosition, is QueueAction.ReplaceOrder -> "等待顺序已调整"
+    else -> null
+}
+
+/**
+ * The public event of a no-show [action] by its resolution, as the terminal's own no-show writes
+ * it: the reported registrations get their own entry (记录未到场并……), and what followed its own.
+ */
+internal fun noShowPublicEventType(action: QueueAction): PublicQueueEventType? =
+    (action as? QueueAction.MarkNoShow)?.let {
+        when (it.resolution) {
+            NoShowResolution.DEFER_ONE_ROUND,
+            NoShowResolution.DEFER_GROUP_ONE_ROUND -> PublicQueueEventType.NO_SHOW_DEFERRED
+            NoShowResolution.MOVE_TO_TAIL -> PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL
+            NoShowResolution.REMOVE -> PublicQueueEventType.NO_SHOW_REMOVED
+        }
+    }
+
+/** The title of a no-show's own entry by its resolution, as the generated one ([noShowPublicEventType]). */
+internal fun noShowLogTitle(action: QueueAction): String? = when (noShowPublicEventType(action)) {
+    PublicQueueEventType.NO_SHOW_DEFERRED -> "未到场，已暂缓一次"
+    PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> "未到场，已移至队尾"
+    PublicQueueEventType.NO_SHOW_REMOVED -> "未到场，已移除登记"
+    else -> null
+}
+
+/** 仅结束本轮 has its own entry (1.4.1); it was written as 本轮已结束 (结束本轮) before. */
+internal const val AUDIT_LOG_END_ROUND_ONLY_TITLE = "仅结束本轮"
+
 fun createQueueAuditLogs(
     category: AuditLogCategory,
     machineLabel: String,
@@ -640,6 +722,11 @@ fun createQueueAuditLogs(
     semanticAction: QueueAction? = null
 ): List<AuditLogEntry> {
     if (before == after) return emptyList()
+    // The entry of what was done names that operation (maintainer 2026-12-15: “每条日志都应该精准的
+    // 是那一个操作”), not what the change looks like: 补入至游玩位置 also corrects preferences and was
+    // read as 更改游玩偏好, 撤回至等待顺序 as 进入游玩位置.
+    @Suppress("NAME_SHADOWING")
+    val titleOverride = titleOverride ?: semanticAction?.let { semanticQueueLogTitle(it, before) }
 
     val beforeByKey = before.allRegistrations.associateBy(Registration::key)
     val afterByKey = after.allRegistrations.associateBy(Registration::key)
@@ -648,14 +735,20 @@ fun createQueueAuditLogs(
         PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL,
         PublicQueueEventType.NO_SHOW_REMOVED
     )
+    // Only registrations of this machine's queue: one the system brought over from the other
+    // machine goes back there without a no-show (QueueEngine), and is not on this baseline
+    // (review 2026-12-16).
     val noShowKeys = if (publicEventTypeOverride in noShowEventTypes) {
         when (semanticAction) {
             is QueueAction.MarkNoShow -> semanticAction.registrationKeys
             else -> affectedRegistrationKeysOverride.toSet()
-        }
+        }.filterTo(mutableSetOf()) { it in beforeByKey || it in afterByKey }
     } else {
         emptySet()
     }
+    @Suppress("NAME_SHADOWING")
+    val publicEventTypeOverride = publicEventTypeOverride
+        ?.takeUnless { it in noShowEventTypes && noShowKeys.isEmpty() }
     val removed = before.allRegistrations.filter { it.key !in afterByKey }
     // What somebody did to a registration by name is that action. It is not an outcome of the
     // registration's turn: one that is removed while its check-in is pending did not miss the

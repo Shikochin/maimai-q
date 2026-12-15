@@ -21,14 +21,29 @@ sealed interface OnSiteAnswer {
 
     /**
      * The player, already queueing, has confirmed being on site (玩家操作现场队列, contract 五.2):
-     * back to the queue with 已在现场确认.
+     * back to the queue with 已在现场确认. A scan for the confirmation alone (1.4.1,
+     * `confirm_on_site`) is answered so whatever came of it: [allowed] false with the server's
+     * [reason] and [reasonText] (NOT_QUEUED for a player without a registration, BLOCKED, …);
+     * the answer of a 1.4.0 server, without these fields, is a confirmation.
      */
-    data class OnSiteConfirmed(val registrationId: String?, val machineId: String?) : OnSiteAnswer
+    data class OnSiteConfirmed(
+        val registrationId: String?,
+        val machineId: String?,
+        val allowed: Boolean = true,
+        val reason: String? = null,
+        val reasonText: String = ""
+    ) : OnSiteAnswer
 
     companion object {
         fun fromJson(payload: JSONObject): OnSiteAnswer? = when (payload.string("kind")) {
             "CHECK_IN" -> payload.obj("command")?.string("command_id")?.takeIf(String::isNotEmpty)?.let(::CheckIn)
-            "ON_SITE_CONFIRMED" -> OnSiteConfirmed(payload.string("registration_id"), payload.string("machine_id"))
+            "ON_SITE_CONFIRMED" -> OnSiteConfirmed(
+                registrationId = payload.string("registration_id"),
+                machineId = payload.string("machine_id"),
+                allowed = payload.value("allowed") as? Boolean ?: true,
+                reason = payload.string("reason")?.trim()?.takeIf(String::isNotEmpty),
+                reasonText = payload.string("reason_text")?.trim().orEmpty()
+            )
             "JOIN" -> payload.string("session_token")?.takeIf(String::isNotEmpty)?.let { token ->
                 Join(token, payload.string("registration_url")?.takeIf(String::isNotEmpty))
             }
@@ -39,29 +54,45 @@ sealed interface OnSiteAnswer {
 
 /** The request the app sends for a code it read; [requestId] makes a resend harmless. */
 object OnSiteCodeRequest {
-    fun payload(requestId: String, link: QrLink): JSONObject = JSONObject()
+    /**
+     * [confirmOnSite]: the scan of 在现场扫码后可以操作 (1.4.1), for the on-site confirmation alone:
+     * a player already queueing is answered ON_SITE_CONFIRMED whatever came of it, never a scan
+     * session.
+     */
+    fun payload(requestId: String, link: QrLink, confirmOnSite: Boolean = false): JSONObject = JSONObject()
         .put("request_id", requestId)
         .put("code", link.token)
         // Answered ON_SITE_CONFIRMED for a player already queueing (1.4.0). A server before 1.4.0
         // refuses the request for it: see [sendToAnyServer].
         .put(ACCEPTS_ON_SITE_CONFIRMED, true)
+        .apply { if (confirmOnSite) put(CONFIRM_ON_SITE, true) }
         .apply { link.machineId?.let { put("machine_id", it) } }
 
     const val ACCEPTS_ON_SITE_CONFIRMED = "accepts_on_site_confirmed"
+    const val CONFIRM_ON_SITE = "confirm_on_site"
 
     /**
-     * [send]s [payload]. A server before 1.4.0 refuses a field it does not know with 400 and no
-     * code (“请求包含不支持的字段。”), before it looks at the code: [ACCEPTS_ON_SITE_CONFIRMED] is
-     * then taken out of [payload] and the request sent once more, as the website does
-     * (MobileRegistrationFlow.vue, openOnSiteCode). The field stays out of the payload's later
-     * sends (the retries of [sendWhileSyncing]); any other refusal is passed on as it came.
+     * [send]s [payload]. An older server refuses a field it does not know with 400 and no code
+     * (“请求包含不支持的字段。”), before it looks at the code: the newest field is then taken out
+     * of [payload] and the request sent once more, as the website does (MobileRegistrationFlow.vue,
+     * openOnSiteCode). First [CONFIRM_ON_SITE] (a server before 1.4.1, which still answers
+     * ON_SITE_CONFIRMED for a player already queueing), then [ACCEPTS_ON_SITE_CONFIRMED] (before
+     * 1.4.0). The fields stay out of the payload's later sends (the retries of [sendWhileSyncing]);
+     * any other refusal is passed on as it came.
      */
-    fun <T> sendToAnyServer(payload: JSONObject, send: (JSONObject) -> T): T = try {
-        send(payload)
-    } catch (error: PlayerApiException) {
-        if (error.status != 400 || !error.code.isNullOrEmpty() || !payload.has(ACCEPTS_ON_SITE_CONFIRMED)) throw error
-        payload.remove(ACCEPTS_ON_SITE_CONFIRMED)
-        send(payload)
+    fun <T> sendToAnyServer(payload: JSONObject, send: (JSONObject) -> T): T {
+        while (true) {
+            try {
+                return send(payload)
+            } catch (error: PlayerApiException) {
+                if (error.status != 400 || !error.code.isNullOrEmpty()) throw error
+                when {
+                    payload.has(CONFIRM_ON_SITE) -> payload.remove(CONFIRM_ON_SITE)
+                    payload.has(ACCEPTS_ON_SITE_CONFIRMED) -> payload.remove(ACCEPTS_ON_SITE_CONFIRMED)
+                    else -> throw error
+                }
+            }
+        }
     }
 
     /** The server's answer while the player's online registration made a moment ago has not reached it yet. */

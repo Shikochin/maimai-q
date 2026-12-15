@@ -300,6 +300,11 @@ internal data class QueueUndoAction(
     val beforeQueue: MachineQueue,
     val afterQueue: MachineQueue,
     val message: String,
+    /**
+     * The title of the operation's own log entry, for 撤销：…: [message] is the banner's words,
+     * which say 本轮已结束 for 仅结束本轮 too (1.4.1).
+     */
+    val logTitle: String? = null,
     val feedbackTitle: String,
     val feedbackDetail: String,
     val contextLabel: String,

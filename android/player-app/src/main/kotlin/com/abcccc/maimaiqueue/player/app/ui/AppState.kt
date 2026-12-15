@@ -46,6 +46,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URI
 
+/**
+ * 扫码 of 在现场扫码后可以操作 (1.4.1, maintainer 2026-12-15): the on-site code read is sent for
+ * the confirmation alone, never for a new registration; afterwards the app goes back to
+ * [returnTo], the detail sheet open before (null: the queue page itself), with the result.
+ */
+data class OnSiteConfirmScan(val returnTo: DetailSheet?)
+
 /** Where the app is (the pages of design 二 that are not tabs or sheets). */
 sealed interface Screen {
     /** S1: no venue saved yet. */
@@ -60,8 +67,11 @@ sealed interface Screen {
     /** The four tabs. */
     data object Main : Screen
 
-    /** C1, full screen; [returnTo] is where 返回 goes. */
-    data class Scan(val returnTo: Screen) : Screen
+    /**
+     * C1, full screen; [returnTo] is where 返回 goes. [confirmOnSite]: opened from 扫码 of
+     * 在现场扫码后可以操作 (1.4.1), for the on-site confirmation alone.
+     */
+    data class Scan(val returnTo: Screen, val confirmOnSite: OnSiteConfirmScan? = null) : Screen
 
     /** J1–J3-a: the code of 使用移动设备登记 (AppState.scanJoin). */
     data object ScanJoin : Screen
@@ -680,6 +690,47 @@ class AppState(private val context: Context) {
     private val ownProfileAvailable: Boolean
         get() = (signedIn && repository?.state?.value?.sessionExpired != true) || profileKept
 
+    /**
+     * 扫码 of 在现场扫码后可以操作 (1.4.1): the camera for the on-site confirmation alone; [returnTo],
+     * the detail sheet open now, comes back afterwards.
+     */
+    fun scanToConfirmOnSite(returnTo: DetailSheet?) {
+        onSiteConfirmResult = null
+        onSiteConfirmSheet = null
+        screen = Screen.Scan(Screen.Main, OnSiteConfirmScan(returnTo))
+    }
+
+    /** The detail sheet to open again after the scan of 在现场扫码后可以操作; the queue page takes it. */
+    var detailToReopen by mutableStateOf<DetailSheet?>(null)
+
+    /**
+     * What the scan of 在现场扫码后可以操作 came to, shown where the gate was on the detail sheet it
+     * went back to, as the website shows it (the page's banner would sit under the sheet); cleared
+     * when the sheet changes.
+     */
+    var onSiteConfirmResult by mutableStateOf<ResultBanner?>(null)
+
+    /** The sheet [onSiteConfirmResult] belongs to: it is shown there only, as long as that sheet stays open. */
+    var onSiteConfirmSheet by mutableStateOf<DetailSheet?>(null)
+
+    /** The end of the scan of 在现场扫码后可以操作: back where it was opened, with [result]. */
+    private fun finishOnSiteConfirm(confirm: OnSiteConfirmScan, result: ResultBanner) {
+        scanSheet = null
+        screen = Screen.Main
+        tab = AppTab.QUEUE
+        if (confirm.returnTo != null) {
+            onSiteConfirmSheet = confirm.returnTo
+            detailToReopen = confirm.returnTo
+            onSiteConfirmResult = result
+        } else {
+            ownActions.banner = result
+        }
+    }
+
+    /** The banner of what the on-site confirmation came to: 已在现场确认, or why not (1.4.1). */
+    private fun onSiteConfirmationBanner(result: com.abcccc.maimaiqueue.player.OnSiteConfirmationResult): ResultBanner =
+        ResultBanner(if (result.ok) BannerKind.SUCCESS else BannerKind.FAILURE, result.title, result.text)
+
     // 扫码 (design 3.7)
     /** The sheet over the camera (C2, C2-a, C2-c). */
     var scanSheet by mutableStateOf<ScanSheet?>(null)
@@ -760,6 +811,9 @@ class AppState(private val context: Context) {
 
     /** 返回 and the tabs of 扫码: what the code read last leads to does not come up afterwards. */
     fun leaveScan(to: Screen, toTab: AppTab? = null) {
+        // Back from the scan of 在现场扫码后可以操作: to the sheet it was opened from.
+        val confirm = (screen as? Screen.Scan)?.confirmOnSite
+        if (confirm != null && to == Screen.Main && (toTab == null || toTab == AppTab.QUEUE)) detailToReopen = confirm.returnTo
         scanReadings += 1
         scanJob?.cancel()
         scanJob = null
@@ -910,7 +964,7 @@ class AppState(private val context: Context) {
             QrLinkKind.PROFILE_CREATION -> openCreation(link)
             // The on-site code (S7) needs the player's sign-in as the scan code does: C2-c first.
             QrLinkKind.ON_SITE -> if (ownProfileAvailable) {
-                openOnSite(link)
+                openOnSite(link, confirm = (screen as? Screen.Scan)?.confirmOnSite)
             } else {
                 showScanSheet(ScanSheet.SignInFirst(link))
             }
@@ -1014,10 +1068,16 @@ class AppState(private val context: Context) {
     /**
      * The terminal's on-site code (design 3.7): the server checks the player's waiting online
      * registration in, or opens a scan session, which goes on as the code of 使用移动设备登记.
+     * With [confirm] (the scan of 在现场扫码后可以操作, 1.4.1) the code is sent for the on-site
+     * confirmation alone: never a scan session or the join page, and back where it was opened.
      */
-    private suspend fun openOnSite(link: QrLink, sentAgainAfterJoin: Boolean = false) {
+    private suspend fun openOnSite(link: QrLink, sentAgainAfterJoin: Boolean = false, confirm: OnSiteConfirmScan? = null) {
         val api = api() ?: return
-        val payload = com.abcccc.maimaiqueue.player.OnSiteCodeRequest.payload(java.util.UUID.randomUUID().toString(), link)
+        val payload = com.abcccc.maimaiqueue.player.OnSiteCodeRequest.payload(
+            java.util.UUID.randomUUID().toString(),
+            link,
+            confirmOnSite = confirm != null
+        )
         // Whether the player is already in the queue (U35) is read meanwhile, not afterwards.
         val queue = scope.async { repository?.refresh() }
         val answer = try {
@@ -1028,7 +1088,8 @@ class AppState(private val context: Context) {
                 withContext(Dispatchers.IO) {
                     // The same request, with the same request_id, while it gets no answer, and
                     // while the server waits for the player's online registration made a moment ago;
-                    // without accepts_on_site_confirmed for a server before 1.4.0, which refuses it.
+                    // without confirm_on_site for a server before 1.4.1, and without
+                    // accepts_on_site_confirmed too for one before 1.4.0, which refuse them.
                     com.abcccc.maimaiqueue.player.OnSiteCodeRequest.sendWhileSyncing(ThreadSleepWaiter) {
                         com.abcccc.maimaiqueue.player.OnSiteCodeRequest.sendToAnyServer(payload) { sent ->
                             com.abcccc.maimaiqueue.player.CommandDelivery.retryWhileConnectionLost(ThreadSleepWaiter) { api.openOnSite(sent) }
@@ -1041,6 +1102,13 @@ class AppState(private val context: Context) {
             if ((error as? com.abcccc.maimaiqueue.player.PlayerApiException)?.status == 401) {
                 scope.launch { repository?.refresh() }
                 showScanSheet(ScanSheet.SignInFirst(link))
+            } else if (confirm != null) {
+                // The scan of 在现场扫码后可以操作 goes back to the sheet with the reason, as the
+                // website's leaveConfirmScan does (review 2026-12-16).
+                finishOnSiteConfirm(
+                    confirm,
+                    onSiteConfirmationBanner(com.abcccc.maimaiqueue.player.PlayerQueueActions.onSiteConfirmationError(messageOf(error)))
+                )
             } else {
                 // The website's title over the server's sentence (an outdated code, an old terminal, ...).
                 showScanSheet(ScanSheet.Failed(ON_SITE_FAILED_TITLE, messageOf(error)))
@@ -1068,9 +1136,22 @@ class AppState(private val context: Context) {
                         return
                     }
                     if (waiting) {
-                        openOnSite(link, sentAgainAfterJoin = true)
+                        openOnSite(link, sentAgainAfterJoin = true, confirm = confirm)
                         return
                     }
+                }
+                if (confirm != null) {
+                    // A server before 1.4.1 (it took the request without confirm_on_site and offered
+                    // a new registration): the scan of 在现场扫码后可以操作 never leads to the join
+                    // page or 已在排队; the account's queue, read again now, says what came of it.
+                    queue.await()
+                    repository?.refresh()
+                    val access = repository?.state?.value?.accountQueue?.queue?.playerQueueActions
+                    finishOnSiteConfirm(
+                        confirm,
+                        onSiteConfirmationBanner(com.abcccc.maimaiqueue.player.PlayerQueueActions.onSiteConfirmationOutcome(null, access))
+                    )
+                    return
                 }
                 openScanJoin(
                     QrLink(
@@ -1085,15 +1166,20 @@ class AppState(private val context: Context) {
             }
             // A signed-in player already in the queue: confirmed at the venue for 玩家操作现场队列
             // (1.4.0, contract 五 2), back on 排队状态 with the green banner.
+            // The scan of 在现场扫码后可以操作 goes back to the sheet it was opened from (1.4.1);
+            // a refusal (not queueing, blocked, …) says why there.
             is com.abcccc.maimaiqueue.player.OnSiteAnswer.OnSiteConfirmed -> {
-                screen = Screen.Main
-                tab = AppTab.QUEUE
-                scanSheet = null
-                ownActions.banner = ResultBanner(
-                    BannerKind.SUCCESS,
-                    com.abcccc.maimaiqueue.player.PlayerQueueCopy.ON_SITE_CONFIRMED_TITLE,
-                    com.abcccc.maimaiqueue.player.PlayerQueueCopy.ON_SITE_CONFIRMED_TEXT
+                val banner = onSiteConfirmationBanner(
+                    com.abcccc.maimaiqueue.player.PlayerQueueActions.onSiteConfirmationResult(answer.allowed, answer.reasonText)
                 )
+                if (confirm != null) {
+                    finishOnSiteConfirm(confirm, banner)
+                } else {
+                    screen = Screen.Main
+                    tab = AppTab.QUEUE
+                    scanSheet = null
+                    ownActions.banner = banner
+                }
                 queue.await()
                 repository?.refresh()
             }

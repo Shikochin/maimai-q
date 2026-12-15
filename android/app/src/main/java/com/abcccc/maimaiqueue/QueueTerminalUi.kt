@@ -703,7 +703,17 @@ internal fun RegistrationApp() {
     var noShowTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
     var groupNoShowTarget by remember { mutableStateOf<PositionSelection?>(null) }
     var exitTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
+    /** 移除登记 of one registration: a long press of 退出排队, or the small button on its confirmation. */
+    var removeRegistrationTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
     var removeGroupTarget by remember { mutableStateOf<PositionSelection?>(null) }
+    /**
+     * 由谁操作 → 现场其他玩家 (1.4.1): the player library above the removal dialog, which keeps its
+     * state underneath; the chosen profile goes to this.
+     */
+    var operatorPicker by remember { mutableStateOf<((PlayerProfile) -> Unit)?>(null) }
+    var operatorPickerSearch by remember { mutableStateOf("") }
+    var operatorPickerSort by remember { mutableStateOf(ProfileSortMode.RECOMMENDED) }
+    val operatorPickerListState = rememberLazyListState()
     var machineTransferTarget by remember { mutableStateOf<MachineTransferRequest?>(null) }
     var friendPairTarget by remember { mutableStateOf<SelectedRegistration?>(null) }
     // Set when the pair flow is opened from a position menu with both registrations known: the
@@ -1604,6 +1614,45 @@ internal fun RegistrationApp() {
     }
 
     /**
+     * Opens the no-show choices for one registration: from its menu's 这名玩家未到场 and from the
+     * same button on its removal confirmation. A fixed pair is reported together.
+     */
+    fun openRegistrationNoShow(selection: SelectedRegistration) {
+        val currentQueue = queueFor(selection.machineId)
+        if (!canMarkNoShowNow(selection.machineId, selection.registrationKey)) return
+        val registration = currentQueue.allRegistrations
+            .firstOrNull { it.key == selection.registrationKey }
+        val wasPlaying = currentQueue.playing
+            .any { it.key == selection.registrationKey }
+        val partner = registration?.fixedPartnerKey?.let { partnerKey ->
+            currentQueue.allRegistrations.firstOrNull { it.key == partnerKey }
+        }?.takeIf { it.fixedPartnerKey == registration?.key }
+        if (partner != null) {
+            val groupKeys = setOf(selection.registrationKey, partner.key)
+            val waitingIndex = currentQueue.waitingPositions()
+                .indexOfFirst { position ->
+                    position.any { it.key == selection.registrationKey }
+                }
+            groupNoShowTarget = PositionSelection(
+                machineId = selection.machineId,
+                label = if (wasPlaying) {
+                    playingPositionName(selection.machineId)
+                } else {
+                    val name = shownPositionNames(selection.machineId)[selection.registrationKey]
+                        ?: "${selection.machineId.name}${waitingIndex + 1}"
+                    "位置 $name·固定组合"
+                },
+                registrationKeys = groupKeys.toList(),
+                isPlayingPosition = wasPlaying,
+                waitingPositionIndex = waitingIndex.takeIf { it >= 0 },
+                fromPlayingPosition = wasPlaying
+            )
+        } else {
+            noShowTarget = selection.copy(fromPlayingPosition = wasPlaying)
+        }
+    }
+
+    /**
      * How the home screen would group [machineId]'s own registrations once its order is
      * [proposedQueue]'s, in that order; the previews of the other machine left out.
      */
@@ -2334,7 +2383,9 @@ internal fun RegistrationApp() {
         /** The registration whose own player asked for this from a phone or a computer. */
         actorKey: Int? = null,
         /** 玩家操作现场队列: the player who did this to others' registrations (PlayerQueueActions.kt). */
-        playerOperator: PlayerQueueActionCommand? = null
+        playerOperator: PlayerQueueActionCommand? = null,
+        /** Who did it on the terminal, by a player profile (1.4.1, the operator of a removal). */
+        actor: AuditLogActor? = null
     ): List<AuditLogEntry> {
         val notices = queueChangeNotices(
             before = beforeQueue,
@@ -2374,7 +2425,7 @@ internal fun RegistrationApp() {
             source = source,
             classifyAvailabilityOutcomes = classifyAvailabilityOutcomes,
             semanticAction = semanticAction
-        ).withOperatorNote(detailNote, playerOperator).withPlayerNotices(notices)
+        ).withOperatorNote(detailNote, playerOperator, actor).withPlayerNotices(notices)
         val contactRegistrations = beforeQueue.allRegistrations + afterQueue.allRegistrations
         entries.asReversed().forEach { entry ->
             appendAuditLog(
@@ -2577,6 +2628,7 @@ internal fun RegistrationApp() {
         homeFeedbackTitle: String? = null,
         semanticAction: QueueAction? = null,
         auditDetailNote: String? = null,
+        auditActor: AuditLogActor? = null,
         engineResult: () -> QueueEngineState? = { null },
         transform: (MachineQueue) -> MachineQueue
     ): Boolean {
@@ -2618,7 +2670,8 @@ internal fun RegistrationApp() {
                 source = source,
                 classifyAvailabilityOutcomes = classifyMissedOnlineRegistrations,
                 semanticAction = semanticAction,
-                detailNote = auditDetailNote
+                detailNote = auditDetailNote,
+                actor = auditActor
             ).also(::markAuditOperationMain)
         }
         if (surfaceHomeFeedback && auditEntries.isNotEmpty()) {
@@ -2658,7 +2711,8 @@ internal fun RegistrationApp() {
         homeFeedbackTone: HomeSidePanelFeedbackTone = HomeSidePanelFeedbackTone.SUCCESS,
         homeFeedbackTitle: String? = null,
         executionAtMillis: Long = plan.context.atMillis,
-        auditDetailNote: String? = null
+        auditDetailNote: String? = null,
+        auditActor: AuditLogActor? = null
     ): Boolean {
         val machineId = MachineId.entries.firstOrNull { it.name == plan.action.machineId }
             ?: return false
@@ -2666,6 +2720,7 @@ internal fun RegistrationApp() {
         return updateQueue(
             machineId = machineId,
             auditDetailNote = auditDetailNote,
+            auditActor = auditActor,
             engineResult = { appliedState },
             soundCue = soundCue,
             publicEventTypeOverride = publicEventTypeOverride,
@@ -2705,7 +2760,9 @@ internal fun RegistrationApp() {
         origin: QueueActionOrigin = QueueActionOrigin.ON_SITE_TERMINAL,
         atMillis: Long = System.currentTimeMillis(),
         /** Added to the log entry, such as who removed a registration. */
-        auditDetailNote: String? = null
+        auditDetailNote: String? = null,
+        /** Whose profile the note's name opens (1.4.1). */
+        auditActor: AuditLogActor? = null
     ): Boolean = updateQueueByPlan(
         plan = planQueueAction(action, origin, atMillis),
         soundCue = soundCue,
@@ -2716,7 +2773,8 @@ internal fun RegistrationApp() {
         surfaceHomeFeedback = surfaceHomeFeedback,
         homeFeedbackTone = homeFeedbackTone,
         homeFeedbackTitle = homeFeedbackTitle,
-        auditDetailNote = auditDetailNote
+        auditDetailNote = auditDetailNote,
+        auditActor = auditActor
     )
 
     fun updateQueueAfterOnSiteRegistration(
@@ -2791,7 +2849,8 @@ internal fun RegistrationApp() {
                 machineId = machineId,
                 beforeQueue = pairedAuditBaseline(machineId.name, beforeQueues, afterQueues),
                 afterQueue = afterQueue,
-                titleOverride = message,
+                // The operation's own title where it has one (仅结束本轮 is not 结束本轮).
+                titleOverride = semanticAction?.let { semanticQueueLogTitle(it, beforeQueue) } ?: message,
                 publicEventTypeOverride = PublicQueueEventType.ONLINE_CHECK_IN_MISSED
                     .takeIf { nonRestorableRegistrationKeys.isNotEmpty() },
                 affectedRegistrationKeysOverride = nonRestorableRegistrationKeys,
@@ -2805,6 +2864,7 @@ internal fun RegistrationApp() {
             beforeQueue = beforeQueue,
             afterQueue = afterQueue,
             message = message,
+            logTitle = semanticAction?.let { semanticQueueLogTitle(it, beforeQueue) },
             feedbackTitle = feedbackTitle,
             feedbackDetail = if (feedbackOutcome.detailLines.isEmpty()) {
                 feedbackDetail
@@ -2920,7 +2980,7 @@ internal fun RegistrationApp() {
                 action.machineId,
                 action.afterQueue,
                 restoredQueue,
-                "撤销：${action.message}",
+                "撤销：${action.logTitle ?: action.message}",
                 publicEventTypeOverride = PublicQueueEventType.QUEUE_RESTORED
             )
             restored = restoredQueue != action.afterQueue
@@ -3646,6 +3706,13 @@ internal fun RegistrationApp() {
             contextLabel = "本机队列恢复",
             tone = HomeSidePanelFeedbackTone.WARNING
         )
+    }
+
+    /** 由谁操作 → 现场其他玩家: the player library above the dialog, queued players first (1.4.1). */
+    fun openOperatorPicker(onPicked: (PlayerProfile) -> Unit) {
+        operatorPickerSearch = ""
+        coroutineScope.launch { operatorPickerListState.scrollToItem(0) }
+        operatorPicker = onPicked
     }
 
     fun openPlayerLibrary(context: PlayerProfileContext) {
@@ -4751,6 +4818,8 @@ internal fun RegistrationApp() {
         keys: Collection<Int>,
         operation: ConfirmedOperation,
         operationLabel: String,
+        /** What the dialog's small 移除登记 opens, where it has one (退出排队). */
+        remove: (() -> Unit)? = null,
         proceed: () -> Unit
     ) {
         val queue = queueFor(machineId)
@@ -4800,7 +4869,8 @@ internal fun RegistrationApp() {
                     displayName = displayName,
                     operationLabel = operationLabel,
                     group = askingRegistrations.size > 1,
-                    proceed = proceed
+                    proceed = proceed,
+                    remove = remove
                 )
                 OperationConfirmationStart.NotRequired,
                 OperationConfirmationStart.Unavailable -> proceed()
@@ -5443,7 +5513,11 @@ internal fun RegistrationApp() {
                 machineId = machineId,
                 beforeQueue = commandAuditBaseline(machineName, beforeQueues, result.state.queues, result.action),
                 afterQueue = afterQueue,
-                titleOverride = result.logTitle,
+                // A no-show is written by its resolution, as the terminal's own (1.4.1).
+                titleOverride = result.logTitle.takeIf { noShowPublicEventType(result.action) == null },
+                publicEventTypeOverride = noShowPublicEventType(result.action),
+                affectedRegistrationKeysOverride = (result.action as? QueueAction.MarkNoShow)
+                    ?.registrationKeys.orEmpty(),
                 source = source,
                 classifyAvailabilityOutcomes = true,
                 semanticAction = result.action
@@ -5504,7 +5578,10 @@ internal fun RegistrationApp() {
                 machineId = changedId,
                 beforeQueue = commandAuditBaseline(machineName, beforeQueues, result.state.queues, result.action),
                 afterQueue = result.state.queues.getValue(machineName),
-                titleOverride = result.logTitle,
+                titleOverride = result.logTitle.takeIf { noShowPublicEventType(result.action) == null },
+                publicEventTypeOverride = noShowPublicEventType(result.action),
+                affectedRegistrationKeysOverride = (result.action as? QueueAction.MarkNoShow)
+                    ?.registrationKeys.orEmpty(),
                 source = source,
                 classifyAvailabilityOutcomes = true,
                 semanticAction = result.action,
@@ -5538,6 +5615,7 @@ internal fun RegistrationApp() {
             beforeQueue = beforeQueue,
             afterQueue = afterQueue,
             message = feedback.title,
+            logTitle = semanticQueueLogTitle(result.action, beforeQueue) ?: noShowLogTitle(result.action),
             feedbackTitle = feedback.title,
             feedbackDetail = (listOf(feedback.detail) + outcome.detailLines).joinToString("\n"),
             contextLabel = configuredMachineName(machineId),
@@ -6915,7 +6993,9 @@ internal fun RegistrationApp() {
         noShowTarget = null
         groupNoShowTarget = null
         exitTarget = null
+        removeRegistrationTarget = null
         removeGroupTarget = null
+        operatorPicker = null
         machineTransferTarget = null
         friendPairTarget = null
         friendPairProfileTarget = null
@@ -6977,7 +7057,9 @@ internal fun RegistrationApp() {
         noShowTarget != null ||
         groupNoShowTarget != null ||
         exitTarget != null ||
+        removeRegistrationTarget != null ||
         removeGroupTarget != null ||
+        operatorPicker != null ||
         closeQueueConfirmation ||
         onSiteCodeEnlarged ||
         playerProfileCreationSession != null ||
@@ -8631,39 +8713,7 @@ internal fun RegistrationApp() {
                                 }
                             },
                             onNoShow = {
-                                val currentQueue = queueFor(selection.machineId)
-                                if (canMarkNoShowNow(selection.machineId, selection.registrationKey)) {
-                                    val registration = currentQueue.allRegistrations
-                                        .firstOrNull { it.key == selection.registrationKey }
-                                    val wasPlaying = currentQueue.playing
-                                        .any { it.key == selection.registrationKey }
-                                    val partner = registration?.fixedPartnerKey?.let { partnerKey ->
-                                        currentQueue.allRegistrations.firstOrNull { it.key == partnerKey }
-                                    }?.takeIf { it.fixedPartnerKey == registration?.key }
-                                    if (partner != null) {
-                                        val groupKeys = setOf(selection.registrationKey, partner.key)
-                                        val waitingIndex = currentQueue.waitingPositions()
-                                            .indexOfFirst { position ->
-                                                position.any { it.key == selection.registrationKey }
-                                            }
-                                        groupNoShowTarget = PositionSelection(
-                                            machineId = selection.machineId,
-                                            label = if (wasPlaying) {
-                                                playingPositionName(selection.machineId)
-                                            } else {
-                                                val name = shownPositionNames(selection.machineId)[selection.registrationKey]
-                                                    ?: "${selection.machineId.name}${waitingIndex + 1}"
-                                                "位置 $name·固定组合"
-                                            },
-                                            registrationKeys = groupKeys.toList(),
-                                            isPlayingPosition = wasPlaying,
-                                            waitingPositionIndex = waitingIndex.takeIf { it >= 0 },
-                                            fromPlayingPosition = wasPlaying
-                                        )
-                                    } else {
-                                        noShowTarget = selection.copy(fromPlayingPosition = wasPlaying)
-                                    }
-                                }
+                                openRegistrationNoShow(selection)
                                 selectedRegistration = null
                             },
                             checkInWay = checkInWay(linkedPlayerProfile),
@@ -8682,7 +8732,18 @@ internal fun RegistrationApp() {
                                     selection.machineId,
                                     listOf(selection.registrationKey),
                                     ConfirmedOperation.LEAVE_QUEUE,
-                                    "退出排队"
+                                    "退出排队",
+                                    // As the exit dialog's: not for an online registration still
+                                    // to check in, which the position menu does not remove either.
+                                    remove = if (registration.requiresOnSiteCheckIn) null else {
+                                        {
+                                            removeRegistrationTarget = selection.copy(
+                                                confirmationSnapshots = queueFor(selection.machineId)
+                                                    .registrationConfirmationSnapshots(setOf(selection.registrationKey))
+                                            )
+                                            selectedRegistration = null
+                                        }
+                                    }
                                 ) {
                                     val currentQueue = queueFor(selection.machineId)
                                     exitTarget = selection.copy(
@@ -8693,6 +8754,14 @@ internal fun RegistrationApp() {
                                     )
                                     selectedRegistration = null
                                 }
+                            },
+                            onRemove = {
+                                // As 移除登记 of a position: no confirmation by scan, the operator asked.
+                                removeRegistrationTarget = selection.copy(
+                                    confirmationSnapshots = queueFor(selection.machineId)
+                                        .registrationConfirmationSnapshots(setOf(selection.registrationKey))
+                                )
+                                selectedRegistration = null
                             }
                         )
                     } else {
@@ -9223,7 +9292,9 @@ internal fun RegistrationApp() {
                                 configuredMachineName(machineId)
                             )
                         ),
-                        onRemoveAndStartNext = {
+                        playingRegistrations = playingRegistrations,
+                        onPickOperator = ::openOperatorPicker,
+                        onRemoveAndStartNext = { operator ->
                             if (!request.queueSnapshot.hasSameQueueOperationState(queueFor(machineId))) {
                                 finishConfirmation = null
                                 showQueueConfirmationNotApplied(
@@ -9233,6 +9304,8 @@ internal fun RegistrationApp() {
                                 )
                                 return@RoundEndConfirmation
                             }
+                            // Who did it, as 移除登记 of a position (maintainer, 2026-12-15).
+                            val (operatorNote, operatorActor) = removalOperatorNote(operator, playingRegistrations)
                             val changed = updateQueueByPlan(
                                 plan = removalPlan,
                                 soundCue = QueueSoundCue.CAUTION,
@@ -9240,7 +9313,9 @@ internal fun RegistrationApp() {
                                 surfaceHomeFeedback = true,
                                 homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
                                 homeFeedbackTitle = "本轮登记已移除",
-                                executionAtMillis = System.currentTimeMillis()
+                                executionAtMillis = System.currentTimeMillis(),
+                                auditDetailNote = operatorNote,
+                                auditActor = operatorActor
                             )
                             finishConfirmation = null
                             if (!changed) {
@@ -10576,6 +10651,15 @@ internal fun RegistrationApp() {
                             notice = "只有玩家本人可以退出排队。即使认为这名玩家已经离开，现场其他玩家也不得代为退出。如果这名玩家轮到时不在现场，现场玩家应点按“这名玩家未到场”，按引导处理这份登记。",
                             confirmText = "确认退出",
                             icon = OperationIcon.LEAVE_QUEUE,
+                            // 移除登记 of this registration, as small as the position menu's
+                            // (maintainer, 2026-12-15); not for an online registration still to
+                            // check in, which the position menu does not remove either.
+                            onRemove = if (exitRegistration.requiresOnSiteCheckIn) null else {
+                                {
+                                    exitTarget = null
+                                    removeRegistrationTarget = selection
+                                }
+                            },
                             onDismiss = { exitTarget = null },
                             onConfirm = {
                                 if (queueFor(selection.machineId)
@@ -10603,6 +10687,99 @@ internal fun RegistrationApp() {
                     } else {
                         LaunchedEffect(selection, exitQueue) {
                             exitTarget = null
+                            showStalePositionActionNotApplied(selection.machineId)
+                        }
+                    }
+                }
+
+                removeRegistrationTarget?.let { selection ->
+                    val queue = queueFor(selection.machineId)
+                    val registration = queue.allRegistrations
+                        .firstOrNull { it.key == selection.registrationKey }
+                    if (
+                        registration != null && !registration.requiresOnSiteCheckIn &&
+                        queue.matchesRegistrationConfirmationSnapshots(selection.confirmationSnapshots)
+                    ) {
+                        val fixedPartner = registration.fixedPartnerKey?.let { partnerKey ->
+                            queue.allRegistrations.firstOrNull { it.key == partnerKey }
+                                ?.takeIf { it.fixedPartnerKey == registration.key }
+                        }
+                        val machineOperational = statusFor(selection.machineId).isOperational
+                        val canReportNoShow = canMarkNoShowNow(selection.machineId, registration.key)
+                        val noShowReason = noShowUnavailableReason(
+                            machineOperational,
+                            listOfNotNull(registration, fixedPartner),
+                            canReportNoShow
+                        )
+                        RemoveWithOperatorConfirmation(
+                            title = "移除登记？",
+                            message = if (fixedPartner != null) {
+                                buildString {
+                                    append("确认后会移除“${registration.displayId}”的登记。与“${fixedPartner.displayId}”的固定组合也会解除；对方会保留在原位置，并恢复为允许他人加入。")
+                                    remainingPartnerAbsenceNotice(fixedPartner)?.let { append(it) }
+                                    append("玩家如需继续游玩，需要重新加入队尾。")
+                                }
+                            } else {
+                                "确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。"
+                            },
+                            reminder = removalReminder(group = false),
+                            noShow = MenuAction(
+                                if (fixedPartner != null) "这组玩家未到场" else "这名玩家未到场",
+                                noShowReason.orEmpty(),
+                                {
+                                    removeRegistrationTarget = null
+                                    openRegistrationNoShow(selection)
+                                },
+                                destructive = true,
+                                enabled = noShowReason == null,
+                                icon = OperationIcon.NO_SHOW
+                            ),
+                            noShowDescription = noShowReason ?: removalNoShowExplanation(fixedPartner != null),
+                            registrations = listOf(registration),
+                            confirmText = "移除登记",
+                            onDismiss = { removeRegistrationTarget = null },
+                            onPickOperator = ::openOperatorPicker,
+                            onConfirm = { operator ->
+                                if (
+                                    queueFor(selection.machineId)
+                                        .matchesRegistrationConfirmationSnapshots(selection.confirmationSnapshots)
+                                ) {
+                                    if (operator == RemovalOperator.OwnRegistration(registration.key)) {
+                                        // The player removing their own registration leaves the queue.
+                                        updateQueueByAction(
+                                            action = QueueAction.LeaveQueue(selection.machineId.name, registration.key),
+                                            publicEventTypeOverride = PublicQueueEventType.REGISTRATION_REMOVED,
+                                            surfaceHomeFeedback = true,
+                                            homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
+                                            homeFeedbackTitle = "登记已退出排队",
+                                            auditDetailNote = "由“${registration.displayId}”本人操作。",
+                                            auditActor = registration.auditActor()
+                                        )
+                                    } else {
+                                        val (operatorNote, operatorActor) =
+                                            removalOperatorNote(operator, listOf(registration))
+                                        updateQueueByAction(
+                                            action = QueueAction.RemoveRegistrations(
+                                                selection.machineId.name,
+                                                setOf(registration.key)
+                                            ),
+                                            publicEventTypeOverride = PublicQueueEventType.REGISTRATION_REMOVED,
+                                            surfaceHomeFeedback = true,
+                                            homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
+                                            homeFeedbackTitle = "登记已移除",
+                                            auditDetailNote = operatorNote,
+                                            auditActor = operatorActor
+                                        )
+                                    }
+                                } else {
+                                    showStalePositionActionNotApplied(selection.machineId)
+                                }
+                                removeRegistrationTarget = null
+                            }
+                        )
+                    } else {
+                        LaunchedEffect(selection, queue) {
+                            removeRegistrationTarget = null
                             showStalePositionActionNotApplied(selection.machineId)
                         }
                     }
@@ -10651,9 +10828,11 @@ internal fun RegistrationApp() {
                             registrations = targetRegistrations,
                             confirmText = if (group) "移除这组登记" else "移除登记",
                             onDismiss = { removeGroupTarget = null },
-                            onConfirm = { operatorKey ->
+                            onPickOperator = ::openOperatorPicker,
+                            onConfirm = { chosenOperator ->
                                 if (queueFor(selection.machineId).matchesExactPosition(selection)) {
-                                    val operator = targetRegistrations.firstOrNull { it.key == operatorKey }
+                                    val operator = (chosenOperator as? RemovalOperator.OwnRegistration)
+                                        ?.let { own -> targetRegistrations.firstOrNull { it.key == own.key } }
                                     if (!group && operator != null) {
                                         // The player removing their own registration leaves the queue.
                                         updateQueueByAction(
@@ -10666,9 +10845,12 @@ internal fun RegistrationApp() {
                                             surfaceHomeFeedback = true,
                                             homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
                                             homeFeedbackTitle = "登记已退出排队",
-                                            auditDetailNote = "由“${operator.displayId}”本人操作。"
+                                            auditDetailNote = "由“${operator.displayId}”本人操作。",
+                                            auditActor = operator.auditActor()
                                         )
                                     } else {
+                                        val (operatorNote, operatorActor) =
+                                            removalOperatorNote(chosenOperator, targetRegistrations)
                                         updateQueueByAction(
                                             action = QueueAction.RemoveRegistrations(
                                                 selection.machineId.name,
@@ -10679,8 +10861,8 @@ internal fun RegistrationApp() {
                                             surfaceHomeFeedback = true,
                                             homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
                                             homeFeedbackTitle = if (group) "这组登记已移除" else "登记已移除",
-                                            auditDetailNote = operator?.let { "由“${it.displayId}”操作。" }
-                                                ?: "由现场其他玩家操作。"
+                                            auditDetailNote = operatorNote,
+                                            auditActor = operatorActor
                                         )
                                     }
                                 } else {
@@ -10875,6 +11057,14 @@ internal fun RegistrationApp() {
                         onDismiss = {
                             operationConfirmation = null
                             withdrawOperationConfirmation(pending.session.confirmationId)
+                        },
+                        onRemove = pending.remove?.let { remove ->
+                            {
+                                // Another player removes it instead: the player's code is no longer wanted.
+                                operationConfirmation = null
+                                withdrawOperationConfirmation(pending.session.confirmationId)
+                                remove()
+                            }
                         }
                     )
                 }
@@ -10961,6 +11151,47 @@ internal fun RegistrationApp() {
                         countsDown = pairedMachineQueueIntroductionCountsDown,
                         onDismiss = { pairedMachineQueueIntroduction = null }
                     )
+                }
+                // 由谁操作 → 现场其他玩家 (maintainer 2026-12-15: “打开玩家资料库来选择一名玩家。依然
+                // 是那个玩家资料库的样式：已在排队的玩家在前”): the whole screen, above the removal
+                // dialog, which keeps what was chosen underneath.
+                operatorPicker?.let { onPicked ->
+                    BackHandler { operatorPicker = null }
+                    Box(
+                        Modifier.fillMaxSize().background(PageBackground)
+                            .pointerInput(Unit) { detectTapGestures {} }
+                    ) {
+                        PlayerLibraryScreen(
+                            profiles = playerProfiles,
+                            searchQuery = operatorPickerSearch,
+                            sortMode = operatorPickerSort,
+                            listState = operatorPickerListState,
+                            summary = null,
+                            title = "选择操作者",
+                            subtitle = "选择正在操作的玩家的玩家资料。操作日志会记录操作者。",
+                            queuedProfilesOpen = true,
+                            columns = 4,
+                            onSearchQueryChange = {
+                                operatorPickerSearch = it
+                                hostActivity?.recordUserInteraction()
+                            },
+                            onSortModeChange = { operatorPickerSort = it },
+                            // Not here: a profile is created from ⋮ 更多 → 玩家资料库.
+                            onNewProfile = null,
+                            onProfileClick = { profile ->
+                                operatorPicker = null
+                                onPicked(profile)
+                            },
+                            queuedLine = queuedPlayerProfileLines(),
+                            recentRegistrations = {
+                                recentRegistrations(
+                                    configuredMachineIds.flatMap { queueFor(it).allRegistrations },
+                                    playerProfiles
+                                )
+                            },
+                            onBack = { operatorPicker = null }
+                        )
+                    }
                 }
                 }
                 if (!queuePersistenceReady || !playerProfilesLoaded) {
@@ -11237,14 +11468,18 @@ private fun AuditLogEntryDetail(
  */
 internal fun List<AuditLogEntry>.withOperatorNote(
     detailNote: String?,
-    operator: PlayerQueueActionCommand?
+    operator: PlayerQueueActionCommand?,
+    /** Who did it on the terminal, where a player profile says it (1.4.1, removals). */
+    actor: AuditLogActor? = null
 ): List<AuditLogEntry> = map { entry ->
     if (entry.parentId != null) return@map entry
     val noted = if (detailNote == null) entry else entry.copy(detail = entry.detail.trimEnd() + detailNote)
-    if (operator == null) {
+    val actorProfileId = operator?.actorProfileId ?: actor?.profileId
+    val actorName = operator?.actorName ?: actor?.name
+    if (actorProfileId == null || actorName == null) {
         noted
     } else {
-        noted.copy(actorProfileId = operator.actorProfileId, actorName = operator.actorName)
+        noted.copy(actorProfileId = actorProfileId, actorName = actorName)
     }
 }
 
@@ -11258,7 +11493,8 @@ internal fun auditLogDetailWithActorLink(
 ): AnnotatedString {
     val profileId = entry.actorProfileId
     val name = entry.actorName
-    val marker = name?.let { "由“$it”操作。" }
+    // 由“X”操作。 and 由“X”本人操作。 (a player removing their own registration, 1.4.1).
+    val marker = name?.let { "由“$it”" }
     val start = marker?.let { entry.detail.lastIndexOf(it) } ?: -1
     if (profileId == null || name == null || onOpenActorProfile == null || start < 0) {
         return AnnotatedString(entry.detail)
@@ -13944,11 +14180,18 @@ internal fun auditLogSourceLabel(source: AuditLogSource): String = when (source)
     AuditLogSource.QQ_BOT -> "QQ Bot"
     AuditLogSource.SYSTEM_AUTOMATIC -> "系统"
     AuditLogSource.WEBSITE_REMOTE -> "网页端"
-    AuditLogSource.MOBILE_DEVICE -> "网页端或移动端"
+    AuditLogSource.MOBILE_DEVICE -> "移动设备"
     AuditLogSource.MANAGEMENT_APP -> "管理端"
     AuditLogSource.MOBILE_APP -> "移动端"
     AuditLogSource.MANAGEMENT_WEB -> "管理端"
 }
+
+/**
+ * The source in a list's row: 网页端 and 移动端 are one 移动设备 there (1.4.1, maintainer
+ * 2026-12-15); an opened entry still says which ([auditLogSourceLabel]).
+ */
+internal fun auditLogSourceRowLabel(source: AuditLogSource): String =
+    if (source in AUDIT_LOG_MOBILE_DEVICE_SOURCES) "移动设备" else auditLogSourceLabel(source)
 
 private fun remoteQueueOperationFeedbackTitle(operation: RemoteQueueOperation): String =
     when (operation) {
@@ -18438,7 +18681,8 @@ private fun PlayerLibraryScreen(
     subtitle: String,
     onSearchQueryChange: (String) -> Unit,
     onSortModeChange: (ProfileSortMode) -> Unit,
-    onNewProfile: () -> Unit,
+    /** Null where no profile is created from here (choosing the operator of a removal). */
+    onNewProfile: (() -> Unit)?,
     onProfileClick: (PlayerProfile) -> Unit,
     /** “排队中·位置 A7” for a profile that already has a registration; such a card is grey. */
     queuedLine: (PlayerProfile) -> String? = { null },
@@ -18503,16 +18747,18 @@ private fun PlayerLibraryScreen(
                 modifier = Modifier.weight(1f)
             )
             ProfileSortControl(selected = sortMode, onSelect = onSortModeChange)
-            Row(
-                Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(CardBackground)
-                    .border(1.dp, SystemBlue.copy(alpha = .28f), RoundedCornerShape(12.dp))
-                    .clickable(onClick = onNewProfile)
-                    .padding(start = QueueSpacing.M, end = QueueSpacing.L),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = SystemBlue, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(QueueSpacing.XS))
-                Text("创建玩家资料", color = SystemBlue, fontSize = QueueTextSize.Body, fontWeight = FontWeight.SemiBold)
+            if (onNewProfile != null) {
+                Row(
+                    Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(CardBackground)
+                        .border(1.dp, SystemBlue.copy(alpha = .28f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onNewProfile)
+                        .padding(start = QueueSpacing.M, end = QueueSpacing.L),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = SystemBlue, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(QueueSpacing.XS))
+                    Text("创建玩家资料", color = SystemBlue, fontSize = QueueTextSize.Body, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -18527,7 +18773,9 @@ private fun PlayerLibraryScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (profiles.isEmpty()) {
+                        if (profiles.isEmpty() && onNewProfile == null) {
+                            "依次点按右上角的 ⋮ 和“玩家资料库”，可以创建玩家资料。"
+                        } else if (profiles.isEmpty()) {
                             "创建后，可以更快地加入排队。"
                         } else {
                             "请尝试其他昵称、QQ 号或玩家编号。"
@@ -20284,7 +20532,9 @@ private fun RegistrationActions(
     onNoShow: () -> Unit,
     checkInWay: OnlineCheckInWay = OnlineCheckInWay.ON_TERMINAL,
     onCheckIn: () -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    /** A long press of 退出排队: 移除登记 of this registration, which asks who is doing it. */
+    onRemove: () -> Unit = {}
 ) {
     val context = LocalContext.current
     // On a stopped machine a registration can still leave the queue or move to another machine.
@@ -20839,7 +21089,15 @@ private fun RegistrationActions(
                 )
                 // 认领 and 编辑 sit beside the registration's tag in the heading.
                 val registrationActions = listOf(
-                    MenuAction("退出排队", "", onExit, destructive = true, icon = OperationIcon.LEAVE_QUEUE)
+                    // A long press removes it instead (maintainer, 2026-12-15).
+                    MenuAction(
+                        "退出排队",
+                        "",
+                        onExit,
+                        destructive = true,
+                        icon = OperationIcon.LEAVE_QUEUE,
+                        onLongClick = onRemove
+                    )
                 )
                 val correctionActions = listOfNotNull(
                     MenuAction(
@@ -21063,7 +21321,7 @@ internal fun registrationLogLines(
             title = entry.title,
             detail = entry.detail,
             time = formatRegistrationLogTime(entry.timestampMillis, nowMillis, zone),
-            meta = listOfNotNull(machine, auditLogSourceLabel(entry.source)).joinToString("·"),
+            meta = listOfNotNull(machine, auditLogSourceRowLabel(entry.source)).joinToString("·"),
             machine = machine,
             entry = entry
         )
@@ -21213,10 +21471,16 @@ private fun RoundEndConfirmation(
     onEndOnly: () -> Unit,
     removalNextPlayingNames: String?,
     removalNextPlayingNotice: String?,
-    onRemoveAndStartNext: () -> Unit
+    /** Those playing: who may be doing 移除本轮玩家的登记并开始下一轮, besides another player. */
+    playingRegistrations: List<Registration>,
+    /** Opens the player library to choose 现场其他玩家; the chosen profile comes back. */
+    onPickOperator: ((PlayerProfile) -> Unit) -> Unit,
+    onRemoveAndStartNext: (RemovalOperator) -> Unit
 ) {
     var confirmEndOnly by remember { mutableStateOf(false) }
     var confirmRemoveRegistrations by remember { mutableStateOf(false) }
+    // Asked as 移除登记 asks it (maintainer, 2026-12-15; a scan may confirm it in a later version).
+    var removalOperator by remember { mutableStateOf<RemovalOperator?>(null) }
     ModalSurface(onDismiss, width = 540.dp) {
         if (confirmRemoveRegistrations) {
                 // The result is that registrations are removed, so it carries 移除登记's icon.
@@ -21251,15 +21515,24 @@ private fun RoundEndConfirmation(
                             .padding(horizontal = 13.dp, vertical = 11.dp)
                     )
                 }
-                Spacer(Modifier.height(18.dp))
-                DestructiveButton(
-                    "确认移除并开始下一轮",
-                    onRemoveAndStartNext,
-                    Modifier.fillMaxWidth(),
-                    icon = OperationIcon.REMOVE_REGISTRATION
+                Spacer(Modifier.height(QueueSpacing.L))
+                OperatorChoice(
+                    playingRegistrations,
+                    removalOperator,
+                    onChoose = { removalOperator = it },
+                    onPickOther = {
+                        onPickOperator { profile ->
+                            removalOperator = removalOperatorFor(profile, playingRegistrations)
+                        }
+                    }
                 )
+                Spacer(Modifier.height(QueueSpacing.L))
+                OperatorConfirmButton("确认移除并开始下一轮", removalOperator) { onRemoveAndStartNext(it) }
                 Spacer(Modifier.height(8.dp))
-                CancelAction { confirmRemoveRegistrations = false }
+                CancelAction {
+                    confirmRemoveRegistrations = false
+                    removalOperator = null
+                }
         } else if (confirmEndOnly && !closingGracePeriod) {
                 // 仅结束本轮 has no icon: the return arrow cannot tell it from 结束本轮并开始下一轮
                 // (maintainer, 2026-11-28).
@@ -23217,12 +23490,11 @@ private fun RemoveWithOperatorConfirmation(
     registrations: List<Registration>,
     confirmText: String,
     onDismiss: () -> Unit,
-    /** The key of the registration whose player is doing it, or null for another player. */
-    onConfirm: (Int?) -> Unit
+    /** Opens the player library to choose 现场其他玩家; the chosen profile comes back. */
+    onPickOperator: ((PlayerProfile) -> Unit) -> Unit,
+    onConfirm: (RemovalOperator) -> Unit
 ) {
-    val context = LocalContext.current
-    val otherPlayer = Int.MIN_VALUE
-    var operator by remember { mutableStateOf<Int?>(null) }
+    var operator by remember { mutableStateOf<RemovalOperator?>(null) }
     ModalSurface(onDismiss, width = 480.dp) {
         OperationDialogTitle(title, OperationIcon.REMOVE_REGISTRATION)
         Spacer(Modifier.height(QueueSpacing.S))
@@ -23238,50 +23510,147 @@ private fun RemoveWithOperatorConfirmation(
         )
         SeparateMenuSection(null, noShowDescription, listOf(noShow))
         Spacer(Modifier.height(QueueSpacing.L))
-        MenuSectionHeader("由谁操作")
-        Text("请选择正在操作的人，日志会记录操作者。", color = SecondaryText, fontSize = QueueTextSize.Caption)
-        Spacer(Modifier.height(QueueSpacing.S))
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(ControlRadius))
-                .border(1.dp, Separator.copy(alpha = .8f), RoundedCornerShape(ControlRadius))
-        ) {
-            val choices = registrations.map { it.key to "“${it.displayId}”" } + (otherPlayer to "现场其他玩家")
-            choices.forEachIndexed { index, (key, label) ->
-                if (index > 0) HorizontalDivider(color = Separator.copy(alpha = .6f))
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = MinTouchTarget + 4.dp)
-                        .clickable { operator = key }
-                        .padding(horizontal = QueueSpacing.M),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Only one person can be doing it: a radio dot, not a tick box.
-                    RadioDot(selected = operator == key)
-                    Spacer(Modifier.width(QueueSpacing.M))
-                    Text(label, color = PrimaryText, fontSize = QueueTextSize.Body)
-                }
-            }
-        }
+        OperatorChoice(
+            registrations,
+            operator,
+            onChoose = { operator = it },
+            onPickOther = { onPickOperator { profile -> operator = removalOperatorFor(profile, registrations) } }
+        )
         Spacer(Modifier.height(QueueSpacing.L))
-        val chosen = operator
-        if (chosen != null) {
-            DestructiveButton(
-                confirmText,
-                { onConfirm(chosen.takeIf { it != otherPlayer }) },
-                Modifier.fillMaxWidth(),
-                icon = OperationIcon.REMOVE_REGISTRATION
-            )
-        } else {
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(ControlRadius))
-                    .background(DisabledBackground)
-                    .clickable { showDisabledActionReason(context, confirmText, "请先选择由谁操作。") },
-                contentAlignment = Alignment.Center
-            ) {
-                ButtonIconAndText(confirmText, OperationIcon.REMOVE_REGISTRATION, TertiaryText, QueueTextSize.Control)
-            }
-        }
+        OperatorConfirmButton(confirmText, operator, onConfirm)
         Spacer(Modifier.height(QueueSpacing.S))
         CancelAction(onDismiss)
+    }
+}
+
+/** Who is doing a removal: the player of one of its registrations, or another player on site. */
+internal sealed interface RemovalOperator {
+    /** The player of the registration [key] of the dialog. */
+    data class OwnRegistration(val key: Int) : RemovalOperator
+
+    /** Another player on site, chosen in the player library (1.4.1, maintainer 2026-12-15). */
+    data class OtherPlayer(val profileId: String, val nickname: String) : RemovalOperator
+}
+
+/**
+ * [profile] as the operator of a removal of [registrations]: the player of one of them where it
+ * is theirs, another player otherwise.
+ */
+internal fun removalOperatorFor(profile: PlayerProfile, registrations: List<Registration>): RemovalOperator =
+    registrations.firstOrNull { it.playerProfileId == profile.id }
+        ?.let { RemovalOperator.OwnRegistration(it.key) }
+        ?: RemovalOperator.OtherPlayer(profile.id, profile.nickname)
+
+/**
+ * What the log says of [operator] (a removal by someone other than the registration's own player,
+ * which says 本人): the note, and the profile its name opens where there is one (1.4.1: as a remote
+ * player operation names its player; a temporary registration has no profile).
+ */
+internal fun removalOperatorNote(
+    operator: RemovalOperator,
+    registrations: List<Registration>
+): Pair<String, AuditLogActor?> = when (operator) {
+    is RemovalOperator.OwnRegistration -> {
+        val registration = registrations.first { it.key == operator.key }
+        "由“${registration.displayId}”操作。" to registration.auditActor()
+    }
+    is RemovalOperator.OtherPlayer ->
+        "由“${operator.nickname}”操作。" to AuditLogActor(operator.profileId, operator.nickname)
+}
+
+/** This registration's player as the operator of a log entry, where it has a profile. */
+internal fun Registration.auditActor(): AuditLogActor? =
+    playerProfileId?.let { AuditLogActor(it, displayId) }
+
+/**
+ * 由谁操作 of a removal: one of the players of [registrations], or another player on site, whom
+ * [onPickOther] lets the operator choose in the player library (maintainer 2026-12-15: “选择现场其他
+ * 玩家的时候，打开玩家资料库来选择一名玩家”). Only one person can be doing it: radio dots, not tick
+ * boxes.
+ */
+@Composable
+private fun OperatorChoice(
+    registrations: List<Registration>,
+    chosen: RemovalOperator?,
+    onChoose: (RemovalOperator) -> Unit,
+    onPickOther: () -> Unit
+) {
+    MenuSectionHeader("由谁操作")
+    Text("请选择正在操作的人，日志会记录操作者。", color = SecondaryText, fontSize = QueueTextSize.Caption)
+    Spacer(Modifier.height(QueueSpacing.S))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(ControlRadius))
+            .border(1.dp, Separator.copy(alpha = .8f), RoundedCornerShape(ControlRadius))
+    ) {
+        registrations.forEachIndexed { index, registration ->
+            if (index > 0) HorizontalDivider(color = Separator.copy(alpha = .6f))
+            val choice = RemovalOperator.OwnRegistration(registration.key)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = MinTouchTarget + 4.dp)
+                    .clickable { onChoose(choice) }
+                    .padding(horizontal = QueueSpacing.M),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioDot(selected = chosen == choice)
+                Spacer(Modifier.width(QueueSpacing.M))
+                Text("“${registration.displayId}”", color = PrimaryText, fontSize = QueueTextSize.Body)
+            }
+        }
+        if (registrations.isNotEmpty()) HorizontalDivider(color = Separator.copy(alpha = .6f))
+        val other = chosen as? RemovalOperator.OtherPlayer
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = MinTouchTarget + 4.dp)
+                .clickable(onClick = onPickOther)
+                .padding(start = QueueSpacing.M, end = QueueSpacing.S, top = QueueSpacing.XS, bottom = QueueSpacing.XS),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioDot(selected = other != null)
+            Spacer(Modifier.width(QueueSpacing.M))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (other != null) "现场其他玩家：“${other.nickname}”" else "现场其他玩家",
+                    color = PrimaryText,
+                    fontSize = QueueTextSize.Body
+                )
+                Text(
+                    if (other != null) "点按可以重新选择。" else "从玩家资料库中选择正在操作的玩家。",
+                    color = SecondaryText,
+                    fontSize = QueueTextSize.Caption
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = TertiaryText,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/**
+ * The removal's confirmation under [OperatorChoice]: grey until someone is chosen, then red.
+ * [onConfirm] gets who is doing it.
+ */
+@Composable
+private fun OperatorConfirmButton(confirmText: String, chosen: RemovalOperator?, onConfirm: (RemovalOperator) -> Unit) {
+    val context = LocalContext.current
+    if (chosen != null) {
+        DestructiveButton(
+            confirmText,
+            { onConfirm(chosen) },
+            Modifier.fillMaxWidth(),
+            icon = OperationIcon.REMOVE_REGISTRATION
+        )
+    } else {
+        Box(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(ControlRadius))
+                .background(DisabledBackground)
+                .clickable { showDisabledActionReason(context, confirmText, "请先选择由谁操作。") },
+            contentAlignment = Alignment.Center
+        ) {
+            ButtonIconAndText(confirmText, OperationIcon.REMOVE_REGISTRATION, TertiaryText, QueueTextSize.Control)
+        }
     }
 }
 
@@ -23334,7 +23703,12 @@ private fun RemoveRegistrationConfirmation(
     /** A reminder in its own box under the message (docs/ui-guide.md, 弹窗). */
     notice: String? = null,
     /** The operation's icon, for a key operation (退出排队), on the title and the button. */
-    icon: OperationIcon? = null
+    icon: OperationIcon? = null,
+    /**
+     * A small 移除登记 under the notice, right-aligned, as small as the position menu's (退出排队,
+     * maintainer 2026-12-15): for another player doing it, who then says who they are.
+     */
+    onRemove: (() -> Unit)? = null
 ) {
     ModalSurface(onDismiss, width = 430.dp) {
         if (icon != null) {
@@ -23355,7 +23729,20 @@ private fun RemoveRegistrationConfirmation(
                     .background(WarningBackground).padding(horizontal = 13.dp, vertical = 11.dp)
             )
         }
-        Spacer(Modifier.height(18.dp))
+        if (onRemove != null) {
+            Spacer(Modifier.height(QueueSpacing.XS))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                SmallMenuAction(
+                    "移除登记",
+                    destructive = true,
+                    icon = OperationIcon.REMOVE_REGISTRATION,
+                    onClick = onRemove
+                )
+            }
+            Spacer(Modifier.height(QueueSpacing.XS))
+        } else {
+            Spacer(Modifier.height(18.dp))
+        }
         DestructiveButton(confirmText, onConfirm, Modifier.fillMaxWidth(), icon = icon)
         Spacer(Modifier.height(8.dp))
         CancelAction(onDismiss)
@@ -23533,7 +23920,9 @@ private fun OperationConfirmationDialog(
     pollStatus: suspend () -> OperationConfirmationStatus?,
     onConfirmed: () -> Unit,
     onServerUnreachable: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The small 移除登记 above 关闭, as in the exit dialog (退出排队, 2026-12-15). */
+    onRemove: (() -> Unit)? = null
 ) {
     val session = pending.session
     // Its own clock: the root of the terminal does not compose every second (performance, 2026-11-29).
@@ -23600,7 +23989,20 @@ private fun OperationConfirmationDialog(
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(17.dp))
+        if (onRemove != null) {
+            Spacer(Modifier.height(QueueSpacing.XS))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                SmallMenuAction(
+                    "移除登记",
+                    destructive = true,
+                    icon = OperationIcon.REMOVE_REGISTRATION,
+                    onClick = onRemove
+                )
+            }
+            Spacer(Modifier.height(QueueSpacing.XS))
+        } else {
+            Spacer(Modifier.height(17.dp))
+        }
         SecondaryButton("关闭", onDismiss, Modifier.fillMaxWidth())
     }
 }
@@ -26254,7 +26656,6 @@ private fun MenuSectionHeader(
     actionDisabledReason: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (actionText != null) MinTouchTarget else 0.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -26264,36 +26665,52 @@ private fun MenuSectionHeader(
         HorizontalDivider(Modifier.weight(1f), color = Separator.copy(alpha = .72f))
         if (actionText != null && onAction != null) {
             Spacer(Modifier.width(QueueSpacing.S))
-            Box(
-                Modifier.heightIn(min = MinTouchTarget).clip(RoundedCornerShape(ControlRadius))
-                    .clickable {
-                        if (actionDisabledReason == null) onAction()
-                        else showDisabledActionReason(context, actionText, actionDisabledReason)
-                    }
-                    .padding(horizontal = QueueSpacing.XS),
-                contentAlignment = Alignment.Center
-            ) {
-                val actionColor = when {
-                    actionDisabledReason != null -> TertiaryText
-                    actionDestructive -> Destructive
-                    else -> SystemBlue
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    actionIcon?.let { icon ->
-                        OperationIconImage(icon, actionColor, 14.dp)
-                        Spacer(Modifier.width(QueueSpacing.XS))
-                    }
-                    Text(
-                        actionText,
-                        color = actionColor,
-                        fontSize = QueueTextSize.Caption,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+            SmallMenuAction(actionText, actionDestructive, actionIcon, actionDisabledReason, onAction)
         }
     }
     Spacer(Modifier.height(if (actionText != null) QueueSpacing.XS else 10.dp))
+}
+
+/**
+ * The small action at the end of a menu heading (移除登记 of a position), in the caption size, blue
+ * or red for removing; also on its own where a dialog offers it as a side way (退出排队).
+ */
+@Composable
+private fun SmallMenuAction(
+    text: String,
+    destructive: Boolean = false,
+    icon: OperationIcon? = null,
+    disabledReason: String? = null,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Box(
+        Modifier.heightIn(min = MinTouchTarget).clip(RoundedCornerShape(ControlRadius))
+            .clickable {
+                if (disabledReason == null) onClick()
+                else showDisabledActionReason(context, text, disabledReason)
+            }
+            .padding(horizontal = QueueSpacing.XS),
+        contentAlignment = Alignment.Center
+    ) {
+        val actionColor = when {
+            disabledReason != null -> TertiaryText
+            destructive -> Destructive
+            else -> SystemBlue
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            icon?.let {
+                OperationIconImage(it, actionColor, 14.dp)
+                Spacer(Modifier.width(QueueSpacing.XS))
+            }
+            Text(
+                text,
+                color = actionColor,
+                fontSize = QueueTextSize.Caption,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
 }
 
 /**

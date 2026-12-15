@@ -445,7 +445,7 @@ internal fun managementLogRowContent(row: ManagementLogRow): LogRowContent = Log
     tiles = row.entry.logTiles(),
     sentence = row.entry.detail,
     outcomes = row.outcomes.map { LogOutcomeLine(it.title, it.logTiles()) },
-    meta = "${managementLogMachine(row.entry) ?: "机厅"}·${managementLogSourceWord(row.entry.operationSource)}"
+    meta = "${managementLogMachine(row.entry) ?: "机厅"}·${logSourceRowWord(row.entry.operationSource)}"
 )
 
 /**

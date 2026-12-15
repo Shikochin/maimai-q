@@ -158,7 +158,9 @@ fun QueueStatusTab(
     /** 登录 of A7 and of a kept profile that ended otherwise. */
     onKeptEnded: () -> Unit = {},
     /** 结束本轮 on 我的排队 while the player's registration plays (P1); null where not offered. */
-    ownEndRound: OwnEndRound? = null
+    ownEndRound: OwnEndRound? = null,
+    /** 结束本轮 in place of a machine's 新登记预计等待 (1.4.1); null shows the estimate. */
+    machineRound: (QueueMachine) -> MachineRound? = { null }
 ) {
     val state = view.state
     val snapshot = view.snapshot
@@ -214,7 +216,7 @@ fun QueueStatusTab(
     } ?: groups.firstOrNull { it.id == snapshot.layout.defaultGroupId } ?: groups.firstOrNull()
     if (groups.size > 1) GroupSwitcher(groups, activeGroup?.id, view, onSelectGroup)
     view.machines.filter { groups.size <= 1 || it.groupId == activeGroup?.id }.forEach { machine ->
-        MachineCard(view, machine, onRegistration, onMachine, onPosition)
+        MachineCard(view, machine, onRegistration, onMachine, onPosition, machineRound(machine))
     }
     Text(
         if (view.data.loadError) "连接中断，当前显示上次同步结果" else "现场数据每 10 秒自动刷新",
@@ -456,8 +458,11 @@ fun ownActionUnavailableReason(view: QueueView, mode: QueueActionMode): String {
     }
 }
 
-/** 结束本轮 among the round buttons of 我的排队 (P1): [reason] non-empty greys it and says why. */
-class OwnEndRound(val reason: String, val onClick: () -> Unit)
+/**
+ * 结束本轮 among the round buttons of 我的排队 (P1): [reason] non-empty greys it and says why;
+ * [onGate], under 在现场扫码后可以操作, opens its dialog with 扫码 in place of the reason (1.4.1).
+ */
+class OwnEndRound(val reason: String, val onGate: (() -> Unit)? = null, val onClick: () -> Unit)
 
 /** The four round buttons of 我的排队 (design 2.3), as the registration menu's. */
 @Composable
@@ -510,7 +515,9 @@ private fun OwnActionCircles(
                     red = mode == QueueActionMode.LEAVE,
                     modifier = Modifier.width(buttonWidth)
                 ) {
+                    val gate = ownEndRound?.onGate
                     when {
+                        why.isNotEmpty() && mode == null && gate != null -> gate()
                         why.isNotEmpty() -> onExplain(label, why, icon)
                         mode == null -> ownEndRound?.onClick?.invoke()
                         else -> onOwnAction(mode)
@@ -593,12 +600,13 @@ private fun MachineCard(
     machine: QueueMachine,
     onRegistration: (QueueMachine, QueueRegistration) -> Unit,
     onMachine: (QueueMachine) -> Unit,
-    onPosition: (QueueMachine, Int?) -> Unit = { _, _ -> }
+    onPosition: (QueueMachine, Int?) -> Unit = { _, _ -> },
+    round: MachineRound? = null
 ) {
     val state = view.state
     val online = state?.terminalOnline == true
     Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBackground).padding(12.dp)) {
-        MachineHeading(view, machine, online) { onMachine(machine) }
+        MachineHeading(view, machine, online, round) { onMachine(machine) }
         if (!machine.operational) {
             Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)) {
                 Text("${machine.name} 已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -648,12 +656,16 @@ private fun MachineCard(
     }
 }
 
-/** A machine card's heading: name (with “›” when it opens 机台详情), counts and 新登记预计等待. */
+/**
+ * A machine card's heading: name (with “›” when it opens 机台详情), counts and 新登记预计等待, or
+ * in its place [round], 结束本轮 while the player queues here and someone plays (1.4.1, as the
+ * management app's heading).
+ */
 @Composable
-private fun MachineHeading(view: QueueView, machine: QueueMachine, online: Boolean, onClick: (() -> Unit)?) {
+private fun MachineHeading(view: QueueView, machine: QueueMachine, online: Boolean, round: MachineRound? = null, onClick: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = if (round != null) Alignment.CenterVertically else Alignment.Top
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -661,6 +673,10 @@ private fun MachineHeading(view: QueueView, machine: QueueMachine, online: Boole
                 if (onClick != null) Text("›", color = TertiaryText, fontSize = 20.sp, modifier = Modifier.padding(start = 3.dp))
             }
             Text(QueueSnapshot.machineSummary(machine), color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 1.dp))
+        }
+        if (round != null) {
+            MachineRoundButtonView(round.enabled, round.onClick)
+            return@Row
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp)

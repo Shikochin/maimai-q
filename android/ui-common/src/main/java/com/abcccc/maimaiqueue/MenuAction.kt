@@ -27,5 +27,10 @@ data class MenuAction(
      * such as the current preference under 更改游玩偏好 (maintainer, 2026-12-05). Round buttons
      * without names (the player app's card) leave it out.
      */
-    val subtitle: String = ""
+    val subtitle: String = "",
+    /**
+     * What a long press does, for the few entries that offer a second operation that way (the
+     * terminal's 退出排队: 移除登记, maintainer 2026-12-15). Round buttons only.
+     */
+    val onLongClick: (() -> Unit)? = null
 )

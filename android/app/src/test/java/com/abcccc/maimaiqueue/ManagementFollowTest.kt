@@ -60,11 +60,15 @@ class ManagementFollowTest {
         ManagementQueueAction.entries.forEach { action ->
             val title = managementQueueActionLogTitle(action)
             assertFalse(title, title.startsWith("管理端"))
-            assertTrue(title, title.contains("已") || title.startsWith("登记将"))
+            // 仅结束本轮 has only the 1.4.0 words (1.4.1): it was written as 本轮已结束 before.
+            assertTrue(title, title.contains("已") || title.startsWith("登记将") || title == AUDIT_LOG_END_ROUND_ONLY_TITLE)
             assertFalse(title, title.endsWith("。"))
         }
         assertEquals("登记已设为暂时离开", managementQueueActionLogTitle(ManagementQueueAction.TEMPORARILY_LEAVE))
         assertEquals("暂缓一次已取消", managementQueueActionLogTitle(ManagementQueueAction.CANCEL_DEFER_ONE_ROUND))
+        // 仅结束本轮 is not 结束本轮 (maintainer 2026-12-15: “每条日志都应该精准的是那一个操作”).
+        assertEquals("仅结束本轮", shownAuditLogTitle(managementQueueActionLogTitle(ManagementQueueAction.END_ROUND_ONLY)))
+        assertEquals("结束本轮", shownAuditLogTitle(managementQueueActionLogTitle(ManagementQueueAction.FINISH_ROUND)))
     }
 
     @Test

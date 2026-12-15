@@ -16,20 +16,25 @@ import java.util.UUID
 /** The sentences of plan 七 and contract 五, 六. */
 object PlayerQueueCopy {
     const val ON_SITE_CONFIRMATION_TITLE = "在现场扫码后可以操作"
-    const val ON_SITE_CONFIRMATION_TEXT = "扫描现场终端上的二维码后，可以操作现场队列。"
-    const val BLOCKED_TEXT = "管理员已停用这个账户操作现场队列的功能。"
-    const val TERMINAL_OFFLINE_TEXT = "现场终端离线，暂不能操作现场队列。"
+    const val ON_SITE_CONFIRMATION_TEXT = "扫描现场终端上的二维码后，可以使用移动设备操作队列。"
+    const val BLOCKED_TEXT = "管理员已停用这个账户使用移动设备操作队列的功能。"
+    const val TERMINAL_OFFLINE_TEXT = "现场终端离线，暂不能使用移动设备操作队列。"
     const val ROUND_JUST_STARTED_TEXT = "这一轮刚刚开始，请稍后再结束本轮。"
     const val OWN_POSITION_TEXT = "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
     const val OWN_REMOVAL_TEXT = "移除本人的登记，请使用“退出排队”。"
     const val OWN_NO_SHOW_TEXT = "这个位置中有本人的登记，不能记录为未到场。"
-    const val UNAVAILABLE_TEXT = "当前不能操作现场队列，请刷新后查看。"
+    const val UNAVAILABLE_TEXT = "当前不能使用移动设备操作队列，请刷新后查看。"
     const val QUEUE_CHANGED_TEXT = "现场队列已经更新，请刷新后重试。"
     /** While a request waits for the terminal (the own operations' sentence). */
     const val SUBMITTED_NOTICE = "操作已提交，正在等待现场终端确认。"
     /** After ON_SITE_CONFIRMED (contract 五.2). */
     const val ON_SITE_CONFIRMED_TITLE = "已在现场确认"
-    const val ON_SITE_CONFIRMED_TEXT = "现在可以操作现场队列。"
+    const val ON_SITE_CONFIRMED_TEXT = "现在可以使用移动设备操作队列。"
+    /** The title of a refusal, as the green banner's counterpart. */
+    const val NOT_DONE_TITLE = "操作未完成"
+    /** The sentence of 补入至游玩位置？ (the management app's, ManagementQueueSheets.kt; 1.4.1). */
+    const val MOVE_INTO_PLAYING_CONFIRMATION_TEXT =
+        "确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。"
 
     // The terminal's sentences (QueueTerminalUi.kt).
     const val CORRECTION_SECTION_TITLE = "屏幕记录与现场不一致时"
@@ -90,6 +95,7 @@ object PlayerQueueCopy {
         PlayerQueueActions.REMOVE_REGISTRATIONS -> "登记已移除"
         PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "游玩位置已校正"
         PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT -> "登记已撤回至等待顺序"
+        PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "登记已补入至游玩位置"
         else -> "操作已完成"
     }
 }
@@ -102,7 +108,13 @@ data class PlayerQueueAccess(
     val reasonText: String,
     val operatorName: String,
     /** The player's own registration. */
-    val registrationId: String?
+    val registrationId: String?,
+    /**
+     * The actions the terminal carries out for players (`operations`, 1.4.1): 补入至游玩位置 is
+     * offered only where it lists MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND; empty where the
+     * server leaves the field out (before 1.4.1).
+     */
+    val operations: List<String> = emptyList()
 )
 
 /** Why nothing can be sent now (plan 2.4, P10): with 扫码 ([scan]), or a reason alone. */
@@ -119,11 +131,18 @@ data class RegistrationExtras(
 )
 
 /**
- * 结束本轮 of the playing position: whether it can be used, and why not where that part alone is in
- * the way; [removeCurrent]: its step offers 移除本轮玩家的登记并开始下一轮 (not over the player's own
- * registration).
+ * 结束本轮 of the playing position, or of the waiting position that enters next (位置 A1, the
+ * terminal's showsRoundEndShortcut; 1.4.1): whether it can be used, and why not where that part
+ * alone is in the way; [removeCurrent]: its step offers 移除本轮玩家的登记并开始下一轮 (not over the
+ * player's own registration in the playing position); [description]: the terminal's sentence under
+ * the button on 位置 A1, empty on the playing position.
  */
-data class EndRoundPart(val enabled: Boolean, val reason: String = "", val removeCurrent: Boolean = true)
+data class EndRoundPart(
+    val enabled: Boolean,
+    val reason: String = "",
+    val removeCurrent: Boolean = true,
+    val description: String = ""
+)
 
 data class RemovePart(val title: String, val enabled: Boolean, val reason: String)
 
@@ -135,6 +154,25 @@ data class CorrectionPart(
 )
 
 data class NoShowPart(val title: String, val description: String, val enabled: Boolean)
+
+/**
+ * What another player's registration offers (1.4.1, the terminal's registration menu): [remove]
+ * 移除登记; [correction] 撤回至等待顺序 on the playing position or 补入至游玩位置 on the group that
+ * enters next; [noShow] 这名玩家未到场, null for a pending online registration.
+ */
+data class RegistrationActions(
+    val gate: PlayerQueueGate?,
+    val remove: RemovePart,
+    val correction: CorrectionPart?,
+    val noShow: NoShowPart?
+)
+
+/**
+ * 结束本轮 in place of a machine's 新登记预计等待 while the player queues here (1.4.1, as the
+ * management app's QueueRoundButton): the rules of the playing position's 结束本轮; [reason] is
+ * empty under [gate], whose text then says why.
+ */
+data class MachineRoundButton(val enabled: Boolean, val reason: String, val gate: PlayerQueueGate?)
 
 /** What the position sheet offers (P2–P4, P10). */
 data class PositionActions(
@@ -172,6 +210,9 @@ data class NoShowConfirmation(val title: String, val confirm: String, val text: 
 
 data class EndRoundTexts(val main: String, val remove: String, val endOnly: String)
 
+/** What the scan of 在现场扫码后可以操作 came to (1.4.1): [ok] the green banner, otherwise why not. */
+data class OnSiteConfirmationResult(val ok: Boolean, val title: String, val text: String)
+
 object PlayerQueueActions {
     const val FINISH_ROUND = "FINISH_ROUND"
     const val REMOVE_CURRENT_ROUND_AND_START_NEXT = "REMOVE_CURRENT_ROUND_AND_START_NEXT"
@@ -180,6 +221,8 @@ object PlayerQueueActions {
     const val REMOVE_REGISTRATIONS = "REMOVE_REGISTRATIONS"
     const val ADVANCE_TO_WAITING_POSITION = "ADVANCE_TO_WAITING_POSITION"
     const val RETURN_PLAYING_TO_WAITING_FRONT = "RETURN_PLAYING_TO_WAITING_FRONT"
+    /** 补入至游玩位置 (1.4.1): only where [PlayerQueueAccess.operations] lists it. */
+    const val MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND = "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND"
 
     /** The ways of settling a no-show, as the terminal takes them. */
     const val NO_SHOW_DEFER = "DEFER_ONE_ROUND"
@@ -205,7 +248,10 @@ object PlayerQueueActions {
             reason = if (allowed) null else source.string("reason")?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: "UNAVAILABLE",
             reasonText = source.string("reason_text")?.trim().orEmpty(),
             operatorName = source.string("operator_name")?.trim().orEmpty(),
-            registrationId = source.string("registration_id")
+            registrationId = source.string("registration_id"),
+            operations = (source.value("operations") as? JSONArray)?.let { array ->
+                (0 until array.length()).mapNotNull { (array.opt(it) as? String)?.trim()?.uppercase()?.takeIf(String::isNotEmpty) }
+            }.orEmpty()
         )
     }
 
@@ -281,9 +327,17 @@ object PlayerQueueActions {
         if (waiting.any { extraOf(extras, it).nextGroup != null }) {
             return waiting.filter { extraOf(extras, it).nextGroup == true && canEnterPlaying(it) }
         }
-        return positions.firstOrNull { position -> position.registrations.isNotEmpty() && position.registrations.all(::canEnterPlaying) }
-            ?.registrations.orEmpty()
+        return firstEnterableWaitingPosition(machine)
     }
+
+    /**
+     * The machine's own first waiting position whose registrations can all enter: who enters next
+     * without the other machine of a pair (the terminal's queue.nextWaitingGroup()).
+     */
+    private fun firstEnterableWaitingPosition(machine: QueueMachine): List<QueueRegistration> =
+        ownWaitingPositions(machine)
+            .firstOrNull { position -> position.registrations.isNotEmpty() && position.registrations.all(::canEnterPlaying) }
+            ?.registrations.orEmpty()
 
     private fun canMarkNoShow(machine: QueueMachine, registration: QueueRegistration, extras: Map<String, RegistrationExtras>): Boolean {
         if (!canEnterPlaying(registration)) return false
@@ -355,6 +409,42 @@ object PlayerQueueActions {
             registrations.all(::canEnterPlaying)
     }
 
+    /** The player's own registration plays on [machine]. */
+    private fun ownPlaying(access: PlayerQueueAccess, machine: QueueMachine): Boolean =
+        !access.registrationId.isNullOrEmpty() && machine.playing.any { it.registrationId == access.registrationId }
+
+    /** [registrations] are exactly those who enter the playing position next (the terminal's nextGroupKeys). */
+    private fun isNextGroup(machine: QueueMachine, registrations: List<QueueRegistration>, extras: Map<String, RegistrationExtras>): Boolean {
+        val next = nextWaitingGroup(machine, extras).map { it.registrationId }
+        return next.isNotEmpty() && next.none { it.isNullOrEmpty() } && next.toSet() == registrations.map { it.registrationId }.toSet()
+    }
+
+    /**
+     * 结束本轮 of [machine]'s playing position, wherever it is offered (the position, 位置 A1, the
+     * machine's heading): grey on a stopped machine, while the round has just started, and during
+     * closing grace over the player's own playing registration, which only 退出排队 removes.
+     */
+    private fun endRoundPart(access: PlayerQueueAccess, machine: QueueMachine, nowMillis: Long, open: Boolean, closingGrace: Boolean): EndRoundPart {
+        val own = ownPlaying(access, machine)
+        val reason = when {
+            !machine.operational -> PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON
+            closingGrace && own -> PlayerQueueCopy.OWN_REMOVAL_TEXT
+            roundJustStarted(machine, nowMillis) -> PlayerQueueCopy.ROUND_JUST_STARTED_TEXT
+            else -> ""
+        }
+        return EndRoundPart(enabled = open && reason.isEmpty(), reason = if (open) reason else "", removeCurrent = !own)
+    }
+
+    /** 补入至游玩位置 is offered for [registration] (the terminal's canMoveIntoPlaying, as section 四 of the 1.4.1 spec words it). */
+    private fun canMoveIntoPlaying(machine: QueueMachine, registration: QueueRegistration, extras: Map<String, RegistrationExtras>): Boolean =
+        machine.capacity == 2 &&
+            machine.playing.size == 1 &&
+            canEnterPlaying(registration) &&
+            // Next both by the machine's own order and by the pair's: the terminal refuses it
+            // otherwise, as when the registration ahead is to go to the other machine (review 2026-12-16).
+            nextWaitingGroup(machine, extras).any { it.registrationId == registration.registrationId } &&
+            firstEnterableWaitingPosition(machine).any { it.registrationId == registration.registrationId }
+
     /**
      * What the position sheet offers (P2–P4, P10), or null when nothing is shown: no access, or a
      * waiting position that does not match one of the machine's own. Under a gate everything is
@@ -385,16 +475,16 @@ object PlayerQueueActions {
         val stopped = !machine.operational
         val own = !access.registrationId.isNullOrEmpty() && registrations.any { it.registrationId == access.registrationId }
 
-        val endRound = if (isPlaying) {
-            val reason = when {
-                stopped -> PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON
-                closingGrace && own -> PlayerQueueCopy.OWN_REMOVAL_TEXT
-                roundJustStarted(machine, nowMillis) -> PlayerQueueCopy.ROUND_JUST_STARTED_TEXT
-                else -> ""
-            }
-            EndRoundPart(enabled = open && reason.isEmpty(), reason = if (open) reason else "", removeCurrent = !own)
-        } else {
-            null
+        // 位置 A1 too, when it is the group that enters next and someone plays (1.4.1): the same
+        // part, with the terminal's sentence; its rules look at the playing position.
+        val endRound = when {
+            isPlaying -> endRoundPart(access, machine, nowMillis, open, closingGrace)
+            isNextGroup(machine, registrations, extras) && machine.playing.isNotEmpty() ->
+                endRoundPart(access, machine, nowMillis, open, closingGrace).copy(
+                    description = "结束${PlayerQueueCopy.playingPositionName(machine)} 中的本轮游玩，并选择本轮登记与下一轮的处理方式。" +
+                        "此位置中的登记不会被视为本轮玩家。"
+                )
+            else -> null
         }
 
         val remove = RemovePart(
@@ -446,6 +536,98 @@ object PlayerQueueActions {
         }
 
         return PositionActions(gate, group, own, endRound, remove, correction, noShow)
+    }
+
+    /**
+     * What another player's [registration] offers (1.4.1, the terminal's registration menu), or
+     * null: no access, the player's own registration (its operations are the player's own), or a
+     * registration that is not [machine]'s own (a preview of the other machine of a pair). Under a
+     * gate everything is grey and the descriptions stay as they are, as on a position.
+     * [nowMillis] and [closingGrace] are taken as positionActions takes them; nothing of a single
+     * registration depends on them yet.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun registrationActions(
+        access: PlayerQueueAccess?,
+        machine: QueueMachine?,
+        registration: QueueRegistration?,
+        isPlaying: Boolean,
+        extras: Map<String, RegistrationExtras>,
+        nowMillis: Long,
+        terminalOnline: Boolean,
+        busy: Boolean,
+        closingGrace: Boolean = false
+    ): RegistrationActions? {
+        if (access == null || machine == null || registration == null) return null
+        val id = registration.registrationId
+        if (id.isNullOrEmpty() || id == access.registrationId) return null
+        val held = if (isPlaying) machine.playing else ownWaitingPositions(machine).flatMap { it.registrations }
+        if (held.none { it.registrationId == id }) return null
+        val gate = accessGate(access, terminalOnline, busy)
+        val open = gate == null
+        val stopped = !machine.operational
+        val playingName = PlayerQueueCopy.playingPositionName(machine)
+
+        val remove = RemovePart(title = "移除登记", enabled = open, reason = "")
+
+        var correction = when {
+            isPlaying -> CorrectionPart(
+                action = RETURN_PLAYING_TO_WAITING_FRONT,
+                title = "撤回至等待顺序",
+                description = withdrawRegistrationText(machine, registration),
+                enabled = open && !stopped
+            )
+            MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND in access.operations && canMoveIntoPlaying(machine, registration, extras) -> CorrectionPart(
+                action = MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
+                title = "补入至游玩位置",
+                description = "现场实际为共同游玩时，将这份登记移入$playingName，并同步修正相关游玩偏好。",
+                enabled = open && !stopped
+            )
+            else -> null
+        }
+        if (correction != null && open && stopped) correction = correction.copy(description = PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON)
+
+        val noShow = if (!registration.onlineRegistrationPendingCheckIn) {
+            val reason = noShowReason(machine, listOf(registration), extras)
+            NoShowPart(
+                title = "这名玩家未到场",
+                description = if (open && reason.isNotEmpty()) reason else "由在场的其他玩家报告这名玩家未到场。",
+                enabled = open && reason.isEmpty()
+            )
+        } else {
+            null
+        }
+
+        return RegistrationActions(gate, remove, correction, noShow)
+    }
+
+    /** What 撤回至等待顺序 does to [registration] alone of the playing position (the terminal's sentences). */
+    fun withdrawRegistrationText(machine: QueueMachine, registration: QueueRegistration): String {
+        val playingName = PlayerQueueCopy.playingPositionName(machine)
+        return when {
+            machine.playing.size < 2 -> "将这份登记撤回等待顺序，$playingName 会保持空缺。"
+            registration.fixedPair -> "只撤回这份登记；确认后会解除固定组合，另一份登记继续留在$playingName。"
+            else -> "只撤回这份登记；另一份登记会继续留在$playingName，双方游玩偏好保持不变。"
+        }
+    }
+
+    /**
+     * 结束本轮 in place of [machine]'s 新登记预计等待 (1.4.1): while the player queues at the venue
+     * with these operations offered ([access] not null) and someone plays on [machine]; null shows
+     * the estimate as before. Grey for the playing position's reasons.
+     */
+    fun machineRoundButton(
+        access: PlayerQueueAccess?,
+        machine: QueueMachine?,
+        nowMillis: Long,
+        terminalOnline: Boolean,
+        busy: Boolean,
+        closingGrace: Boolean = false
+    ): MachineRoundButton? {
+        if (access == null || machine == null || machine.playing.isEmpty()) return null
+        val gate = accessGate(access, terminalOnline, busy)
+        val part = endRoundPart(access, machine, nowMillis, gate == null, closingGrace)
+        return MachineRoundButton(enabled = part.enabled, reason = part.reason, gate = gate)
     }
 
     /** The no-show cards (P7), word for word as the console's NoShowChoices. */
@@ -606,6 +788,52 @@ object PlayerQueueActions {
         return "$names${suffix}已允许系统在当前机台和 $pairedMachineName 之间安排登记。" +
             "撤回后，${subject}游玩一轮之前，不会被安排到另一机台。"
     }
+
+    /**
+     * The sentence of 撤回至等待顺序？: the position's, or for one registration of two playing (1.4.1)
+     * what it does to that one alone.
+     */
+    fun withdrawConfirmationText(machine: QueueMachine, registrations: List<QueueRegistration>): String =
+        if (registrations.size == 1 && machine.playing.size > 1) {
+            withdrawRegistrationText(machine, registrations[0])
+        } else {
+            "所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。"
+        }
+
+    /**
+     * What removing one registration of a fixed pair adds (1.4.1, the management app's
+     * 移除这份登记？); empty otherwise.
+     */
+    fun removalFixedPairNotice(registrations: List<QueueRegistration>): String =
+        if (registrations.size == 1 && registrations[0].fixedPair) "固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。" else ""
+
+    /**
+     * What an ON_SITE_CONFIRMED answer means to the player (spec 二.5): 1.4.0 answered it only where
+     * the player may act, without `allowed`; from 1.4.1 a scan that only confirms is answered
+     * whether or not, with the reason in reason_text.
+     */
+    fun onSiteConfirmationResult(allowed: Boolean, reasonText: String): OnSiteConfirmationResult =
+        if (allowed) {
+            OnSiteConfirmationResult(true, PlayerQueueCopy.ON_SITE_CONFIRMED_TITLE, PlayerQueueCopy.ON_SITE_CONFIRMED_TEXT)
+        } else {
+            OnSiteConfirmationResult(false, PlayerQueueCopy.NOT_DONE_TITLE, reasonText.trim().ifEmpty { PlayerQueueCopy.UNAVAILABLE_TEXT })
+        }
+
+    /**
+     * The result shown after the scan of 在现场扫码后可以操作: [result] as the answer gave it, or,
+     * where an older server answered without saying (it opened a join), what the account's queue
+     * says now ([access]).
+     */
+    fun onSiteConfirmationOutcome(result: OnSiteConfirmationResult?, access: PlayerQueueAccess?): OnSiteConfirmationResult {
+        if (result != null) return result
+        if (access?.allowed == true) return onSiteConfirmationResult(true, "")
+        val gate = accessGate(access)
+        return OnSiteConfirmationResult(false, PlayerQueueCopy.NOT_DONE_TITLE, if (gate != null && !gate.scan) gate.text else PlayerQueueCopy.UNAVAILABLE_TEXT)
+    }
+
+    /** A refusal of the code's request in that scan (a stale code, say): its sentence. */
+    fun onSiteConfirmationError(message: String?): OnSiteConfirmationResult =
+        OnSiteConfirmationResult(false, PlayerQueueCopy.NOT_DONE_TITLE, message?.trim().orEmpty().ifEmpty { PlayerQueueCopy.UNAVAILABLE_TEXT })
 
     /**
      * The request of [action] on [machine] as the player sees it: the queue, the machine and its

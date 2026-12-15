@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 玩家操作现场队列 on the terminal (PlayerQueueActions.kt, contract 七). */
+/** 使用移动设备操作队列 on the terminal (PlayerQueueActions.kt, contract 七). */
 class PlayerQueueActionsTest {
     @Test
     fun aRoundEndedByAPlayerCountsAsOnSiteForTheOthersButNotForThePlayer() {
@@ -420,6 +420,95 @@ class PlayerQueueActionsTest {
         ).withOperatorNote("由“北川”操作。", null).single()
         assertTrue(single.detail.endsWith("由“北川”操作。"))
         assertNull(single.actorProfileId)
+    }
+
+    @Test
+    fun aPlayerOperatesSingleRegistrationsAsTheTerminalMenuOffers() {
+        // 1.4.1: one of the playing registrations, or one of a waiting position.
+        val current = state(
+            MachineQueue(
+                playing = listOf(registration(1, "甲"), registration(2, "乙")),
+                waiting = listOf(profiled(3, "北川", ACTOR_PROFILE_ID), registration(4, "丁")),
+                playingStartedAtMillis = 1_000L
+            )
+        )
+        val later = 1_000L + 10 * 60_000L
+        val returned = decidePlayerQueueAction(
+            command(ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT, current, keys = listOf(2), actorKey = 3),
+            current,
+            appliedAtMillis = later
+        ) as ManagementQueueActionDecision.Apply
+        assertEquals(listOf(1), returned.state.queues.getValue("A").playing.map { it.key })
+        val removed = decidePlayerQueueAction(
+            command(ManagementQueueAction.REMOVE_REGISTRATIONS, current, keys = listOf(1), actorKey = 3),
+            current,
+            appliedAtMillis = later
+        ) as ManagementQueueActionDecision.Apply
+        assertTrue(removed.state.queues.getValue("A").allRegistrations.none { it.key == 1 })
+    }
+
+    @Test
+    fun aPlayerMovesAnotherWaitingRegistrationIntoTheRoundAsTheTerminalMenuOffers() {
+        val current = state(
+            MachineQueue(
+                playing = listOf(registration(1, "甲")),
+                waiting = listOf(registration(2, "乙"), profiled(3, "北川", ACTOR_PROFILE_ID)),
+                playingStartedAtMillis = 1_000L
+            )
+        )
+        val later = 1_000L + 10 * 60_000L
+        val moved = decidePlayerQueueAction(
+            command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, current, keys = listOf(2), actorKey = 3),
+            current,
+            appliedAtMillis = later
+        )
+        assertTrue(moved.toString(), moved is ManagementQueueActionDecision.Apply)
+        val after = (moved as ManagementQueueActionDecision.Apply).state.queues.getValue("A")
+        assertEquals(listOf(1, 2), after.playing.map { it.key })
+        val feedback = playerQueueActionFeedback(
+            command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, current, keys = listOf(2), actorKey = 3),
+            moved.action,
+            current.queues.getValue("A"),
+            after
+        )
+        assertEquals(
+            PlayerQueueActionFeedback("登记已加入本轮", "“北川”在网页端将“乙”补入至游玩位置 A，与“甲”共同游玩。", warning = false),
+            feedback
+        )
+
+        // Not one's own, not one that does not enter next, not on a machine for one.
+        val own = state(
+            MachineQueue(
+                playing = listOf(registration(1, "甲")),
+                waiting = listOf(profiled(3, "北川", ACTOR_PROFILE_ID), registration(4, "丙"), registration(2, "乙")),
+                playingStartedAtMillis = 1_000L
+            )
+        )
+        assertEquals(
+            PLAYER_OWN_MOVE_INTO_PLAYING,
+            (decidePlayerQueueAction(
+                command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, own, keys = listOf(3), actorKey = 3),
+                own,
+                appliedAtMillis = later
+            ) as ManagementQueueActionDecision.Reject).detail
+        )
+        assertEquals(
+            PLAYER_QUEUE_CHANGED,
+            (decidePlayerQueueAction(
+                command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, own, keys = listOf(2), actorKey = 3),
+                own,
+                appliedAtMillis = later
+            ) as ManagementQueueActionDecision.Reject).detail
+        )
+        val single = current.copy(machineCapacities = mapOf("A" to 1, "B" to 2))
+        assertEquals(
+            PLAYER_QUEUE_CHANGED,
+            (decidePlayerQueueAction(
+                command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, single, keys = listOf(2), actorKey = 3),
+                single,
+                appliedAtMillis = later
+            ) as ManagementQueueActionDecision.Reject).detail
+        )
     }
 
     @Test

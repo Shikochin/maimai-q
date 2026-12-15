@@ -225,7 +225,7 @@ internal fun logRowContent(row: LogRow, machines: List<QueueMachine>, own: Set<S
         tiles = tiles(event),
         sentence = event.detail,
         outcomes = row.outcomes.map { LogOutcomeLine(it.title, tiles(it)) },
-        meta = listOf(logRowMachine(machines, event), QueueSnapshot.operationSourceLabel(event.operationSource)).joinToString("·"),
+        meta = listOf(logRowMachine(machines, event), QueueSnapshot.operationSourceRowLabel(event.operationSource)).joinToString("·"),
         mine = tag && (listOf(event) + row.outcomes).any { entry -> entry.registrationIds.any(own::contains) }
     )
 }

@@ -3033,6 +3033,8 @@ internal fun buildPublicQueueSnapshot(
     // who require it to confirm on their phone before an operation of their registration
     // (终端操作前扫码认证); the server offers neither to older terminals.
     put("player_queue_actions_supported", true)
+    // 1.4.1: which of them, so that 补入至游玩位置 is offered only by a terminal that carries it out.
+    put("player_queue_action_types", JSONArray(PLAYER_QUEUE_ACTIONS.map { it.name }))
     put("operation_confirmation_supported", true)
     // The events say what the players concerned are told (player_notices), in four kinds.
     put("player_notices_supported", true)

@@ -41,8 +41,8 @@ const val LOG_FILTER_ALL = "ALL"
  */
 val LOG_SOURCE_FILTER_OPTIONS = listOf(
     LogFilterOption("ON_SITE_TERMINAL", "现场终端", "在现场终端上操作。"),
-    LogFilterOption("MOBILE_APP", "移动端", "在移动端上操作，包括在移动端扫描现场终端上的二维码加入排队。"),
-    LogFilterOption("WEBSITE_REMOTE", "网页端", "在网页端上操作，包括扫描现场终端上的二维码后在网页上加入排队。"),
+    // 网页端 and 移动端 as one (1.4.1, maintainer 2026-12-15: “区分这两者并没有必要”).
+    LogFilterOption("MOBILE_DEVICE", "移动设备", "在网页端或移动端上操作，包括扫描现场终端上的二维码加入排队。"),
     LogFilterOption("MANAGEMENT_APP", "管理端", "机厅管理员在管理端或网页端管理端上操作。"),
     LogFilterOption("SYSTEM_AUTOMATIC", "系统", "系统按排队规则自动完成。")
 )
@@ -55,15 +55,25 @@ fun logSourceWord(operationSource: String?): String = when (operationSource) {
     "MANAGEMENT_APP", "MANAGEMENT_WEB" -> "管理端"
     "SYSTEM_AUTOMATIC" -> "系统"
     "QQ_BOT" -> "QQ Bot"
-    "MOBILE_DEVICE" -> "网页端或移动端"
+    "MOBILE_DEVICE" -> "移动设备"
     null, "" -> "未知来源"
     else -> operationSource
 }
+
+/** The sources 移动设备 stands for: the player app, the website, and a scan join before 1.4.0. */
+private val MOBILE_DEVICE_SOURCES = setOf("MOBILE_APP", "WEBSITE_REMOTE", "MOBILE_DEVICE")
+
+/**
+ * The 来源 of an entry in a list's row: 网页端 and 移动端 are one 移动设备 there (1.4.1); an
+ * opened entry still says which ([logSourceWord]).
+ */
+fun logSourceRowWord(operationSource: String?): String =
+    if (operationSource in MOBILE_DEVICE_SOURCES) "移动设备" else logSourceWord(operationSource)
 
 /** Whether an entry from [operationSource] is listed under the source filter [filter]. */
 fun logSourceMatches(operationSource: String?, filter: String): Boolean = when (filter) {
     LOG_FILTER_ALL -> true
     "MANAGEMENT_APP", "MANAGEMENT_WEB" -> operationSource == "MANAGEMENT_APP" || operationSource == "MANAGEMENT_WEB"
-    "MOBILE_APP", "WEBSITE_REMOTE" -> operationSource == filter || operationSource == "MOBILE_DEVICE"
+    "MOBILE_DEVICE", "MOBILE_APP", "WEBSITE_REMOTE" -> operationSource in MOBILE_DEVICE_SOURCES
     else -> operationSource == filter
 }

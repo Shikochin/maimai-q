@@ -72,7 +72,24 @@ class AuditLogVisualsTest {
         assertTrue(auditLogSourceMatches(AuditLogSource.QQ_BOT, null))
         assertEquals("管理端", auditLogSourceLabel(AuditLogSource.MANAGEMENT_WEB))
         assertEquals("系统", auditLogSourceLabel(AuditLogSource.SYSTEM_AUTOMATIC))
-        assertEquals("网页端或移动端", auditLogSourceLabel(AuditLogSource.MOBILE_DEVICE))
+        assertEquals("移动设备", auditLogSourceLabel(AuditLogSource.MOBILE_DEVICE))
+        // 网页端 and 移动端 are one 移动设备 in the filter and a row, not in an opened entry (1.4.1).
+        assertEquals(
+            listOf("现场终端", "移动设备", "管理端", "系统"),
+            AUDIT_LOG_SOURCE_FILTERS.map(::auditLogSourceLabel)
+        )
+        listOf(AuditLogSource.MOBILE_APP, AuditLogSource.WEBSITE_REMOTE, AuditLogSource.MOBILE_DEVICE).forEach {
+            assertTrue(auditLogSourceMatches(it, AuditLogSource.MOBILE_DEVICE))
+            assertEquals("移动设备", auditLogSourceRowLabel(it))
+        }
+        assertTrue(!auditLogSourceMatches(AuditLogSource.MANAGEMENT_APP, AuditLogSource.MOBILE_DEVICE))
+        assertEquals("网页端", auditLogSourceLabel(AuditLogSource.WEBSITE_REMOTE))
+        assertEquals("移动端", auditLogSourceLabel(AuditLogSource.MOBILE_APP))
+        assertEquals("管理端", auditLogSourceRowLabel(AuditLogSource.MANAGEMENT_WEB))
+        assertEquals(listOf("现场终端", "移动设备", "管理端", "系统"), LOG_SOURCE_FILTER_OPTIONS.map { it.label })
+        assertTrue(logSourceMatches("WEBSITE_REMOTE", "MOBILE_DEVICE"))
+        assertEquals("移动设备", logSourceRowWord("MOBILE_APP"))
+        assertEquals("移动端", logSourceWord("MOBILE_APP"))
     }
 
     @Test
@@ -299,6 +316,113 @@ class AuditLogVisualsTest {
         // The diagram of the round's end also shows the registration removed with it.
         val ghosts = drawn.single { it.parentId == null }.layout!!.machines.single().positions.filter { it.departed }
         assertEquals(setOf("本轮已结束", "已移除"), ghosts.flatMap { it.tiles }.map { it.state }.toSet())
+    }
+
+    @Test
+    fun aNoShowOfARegistrationThatWentBackToTheOtherMachineIsNotLoggedHere() {
+        // Review 2026-12-16: one the system brought over from the other machine goes back there
+        // without a no-show; this machine's log must not write a nameless 未到场.
+        val playing = registration(1, "甲")
+        val next = registration(2, "乙")
+        val before = MachineQueue(playing = listOf(playing), waiting = listOf(next), playingStartedAtMillis = 1_000L)
+        val after = MachineQueue(playing = listOf(next), waiting = emptyList(), playingStartedAtMillis = 2_000L)
+        val entries = createQueueAuditLogs(
+            category = AuditLogCategory.MACHINE_A,
+            machineLabel = "左侧·机台 A",
+            before = before.copy(playing = emptyList()),
+            after = after,
+            publicEventTypeOverride = PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL,
+            affectedRegistrationKeysOverride = setOf(9),
+            classifyAvailabilityOutcomes = true,
+            semanticAction = QueueAction.MarkNoShow("A", setOf(9), NoShowResolution.MOVE_TO_TAIL)
+        )
+        assertTrue(entries.isNotEmpty())
+        assertTrue(entries.none { it.publicEventType == PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL })
+        assertTrue(entries.none { it.detail.contains("未到场") })
+    }
+
+    @Test
+    fun everyOperationIsLoggedAsItselfNotAsWhatItsChangeLooksLike() {
+        // Maintainer 2026-12-15: 补入至游玩位置 was logged as 更改游玩偏好, 撤回至等待顺序 as 进入游玩位置.
+        val playing = registration(1, "甲")
+        val waiting = registration(2, "乙", PlayPreference.OPEN_TO_JOIN)
+        fun title(action: QueueAction, before: MachineQueue, after: MachineQueue) = createQueueAuditLogs(
+            category = AuditLogCategory.MACHINE_A,
+            machineLabel = "左侧·机台 A",
+            before = before,
+            after = after,
+            classifyAvailabilityOutcomes = true,
+            semanticAction = action
+        ).single { it.parentId == null }.let { it.title to it.operation }
+
+        val oneWaiting = MachineQueue(playing = listOf(playing), waiting = listOf(waiting), playingStartedAtMillis = 1_000L)
+        assertEquals(
+            "补入至游玩位置" to AuditLogOperation.MOVE_INTO_PLAYING,
+            title(
+                QueueAction.MoveWaitingRegistrationIntoCurrentRound("A", 2),
+                oneWaiting,
+                oneWaiting.copy(
+                    playing = listOf(playing.copy(preference = PlayPreference.OPEN_TO_JOIN), waiting),
+                    waiting = emptyList()
+                )
+            )
+        )
+        assertEquals(
+            "撤回至等待顺序" to AuditLogOperation.RETURN_TO_WAITING,
+            title(
+                QueueAction.ReturnPlayingToWaitingFront("A", setOf(1)),
+                oneWaiting,
+                oneWaiting.copy(playing = emptyList(), waiting = listOf(playing, waiting), playingStartedAtMillis = null)
+            )
+        )
+        assertEquals(
+            "仅结束本轮" to AuditLogOperation.END_ROUND,
+            title(
+                QueueAction.EndRoundOnly("A"),
+                oneWaiting,
+                oneWaiting.copy(playing = emptyList(), waiting = listOf(waiting, playing), playingStartedAtMillis = null)
+            )
+        )
+        assertEquals(
+            "推进至指定等待位置" to AuditLogOperation.ADVANCE_TO_POSITION,
+            title(
+                QueueAction.AdvanceToWaitingPosition("A", setOf(2)),
+                oneWaiting,
+                oneWaiting.copy(playing = listOf(waiting), waiting = listOf(playing))
+            )
+        )
+        // 解除固定组合 on the terminal is a preference change of one of the pair (review 2026-12-16).
+        val pairFirst = registration(3, "丙", PlayPreference.OPEN_TO_JOIN).copy(fixedPartnerKey = 4)
+        val pairSecond = registration(4, "丁", PlayPreference.OPEN_TO_JOIN).copy(fixedPartnerKey = 3)
+        val pairWaiting = MachineQueue(playing = listOf(playing), waiting = listOf(pairFirst, pairSecond), playingStartedAtMillis = 1_000L)
+        assertEquals(
+            "解除固定组合" to AuditLogOperation.DISSOLVE_PAIR,
+            title(
+                QueueAction.ChangePreference("A", 3, PlayPreference.OPEN_TO_JOIN),
+                pairWaiting,
+                pairWaiting.copy(waiting = listOf(pairFirst.copy(fixedPartnerKey = null), pairSecond.copy(fixedPartnerKey = null)))
+            )
+        )
+        assertEquals("解除固定组合", shownAuditLogTitle("固定组合已解除"))
+        // A preference change of a registration without a partner stays 更改游玩偏好.
+        assertEquals(
+            "更改游玩偏好" to AuditLogOperation.CHANGE_PREFERENCE,
+            title(
+                QueueAction.ChangePreference("A", 2, PlayPreference.SOLO),
+                oneWaiting,
+                oneWaiting.copy(waiting = listOf(waiting.copy(preference = PlayPreference.SOLO)))
+            )
+        )
+        // Without an operation, the change still names itself.
+        assertEquals(
+            "进入游玩位置",
+            createQueueAuditLogs(
+                category = AuditLogCategory.MACHINE_A,
+                machineLabel = "左侧·机台 A",
+                before = MachineQueue(waiting = listOf(waiting)),
+                after = MachineQueue(playing = listOf(waiting))
+            ).single().title
+        )
     }
 
     @Test

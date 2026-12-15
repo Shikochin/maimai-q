@@ -61,7 +61,7 @@ class ManagementPlayerQueueActionsTest {
         assertEquals("已开启·当天", managementPlayerQueueActionsSummary(true, "TODAY"))
         assertEquals("已开启·不限", managementPlayerQueueActionsSummary(true, "UNLIMITED"))
         assertEquals(
-            "已登录玩家账户、正在排队并且在现场确认过的玩家，可以在移动端和网页端结束本轮、记录未到场、移除登记、推进至指定位置和撤回至等待顺序。操作日志会写明操作者。",
+            "已登录玩家账户、正在排队并且在现场确认过的玩家，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。",
             managementPlayerQueueActionsIntro("HOURS_2")
         )
         assertTrue(managementPlayerQueueActionsIntro("UNLIMITED").startsWith("已登录玩家账户、正在排队的玩家，"))
@@ -99,6 +99,11 @@ class ManagementPlayerQueueActionsTest {
         assertNull(managementLogActorParts(entry.copy(actorProfileId = null)))
         assertNull(managementLogActorParts(entry.copy(actorName = null)))
         assertNull(managementLogActorParts(entry.copy(detail = "“机台甲玩家”未到场，已移至队尾。")))
+        // The terminal's 由“X”本人操作。 (1.4.1).
+        assertEquals(
+            Triple("“北川”退出了排队。由“", "北川", "”本人操作。"),
+            managementLogActorParts(entry.copy(detail = "“北川”退出了排队。由“北川”本人操作。"))
+        )
     }
 
     // ---- the settings page's draft ------------------------------------------------------------

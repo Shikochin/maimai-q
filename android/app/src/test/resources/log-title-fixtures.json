@@ -768,5 +768,13 @@
   "shown": "一项不认识的标题",
   "operation": "OTHER",
   "group": "VENUE"
+ },
+ {
+  "title": "仅结束本轮",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "仅结束本轮",
+  "operation": "END_ROUND",
+  "group": "PLAYING"
  }
 ]

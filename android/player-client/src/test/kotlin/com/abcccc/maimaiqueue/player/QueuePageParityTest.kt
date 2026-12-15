@@ -106,6 +106,7 @@ class QueuePageParityTest {
                         "machineLabel" to QueueSnapshot.logMachineLabel(machines, event),
                         "typeLabel" to QueueSnapshot.eventTypeLabel(event.type),
                         "sourceLabel" to QueueSnapshot.operationSourceLabel(event.operationSource),
+                        "sourceRowLabel" to QueueSnapshot.operationSourceRowLabel(event.operationSource),
                         "outcomeTitle" to QueueSnapshot.eventOutcomeTitle(event)
                     )
                 })

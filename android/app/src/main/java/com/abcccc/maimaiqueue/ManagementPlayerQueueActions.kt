@@ -57,16 +57,16 @@ import java.time.Instant
 // sentences are those of the web management console (public-site/src/manage/settings/
 // playerQueueActions.js), word for word.
 
-internal const val PLAYER_QUEUE_ACTIONS_TITLE = "玩家操作现场队列"
+internal const val PLAYER_QUEUE_ACTIONS_TITLE = "使用移动设备操作队列"
 internal const val PLAYER_QUEUE_ACTIONS_BLOCKED_TITLE = "不允许操作的玩家"
-internal const val PLAYER_QUEUE_ACTIONS_BLOCKED_INTRO = "这些玩家不能在移动端和网页端操作现场队列；本人的登记仍可以正常操作。"
-internal const val PLAYER_QUEUE_ACTIONS_SWITCH = "允许玩家操作现场队列"
+internal const val PLAYER_QUEUE_ACTIONS_BLOCKED_INTRO = "这些玩家不能使用移动设备操作队列；本人的登记仍可以正常操作。"
+internal const val PLAYER_QUEUE_ACTIONS_SWITCH = "允许使用移动设备操作队列"
 internal const val PLAYER_QUEUE_ACTIONS_VALIDITY_LABEL = "有效时间"
 internal const val PLAYER_QUEUE_ACTIONS_VALIDITY_HELP =
     "在现场扫码、在现场终端上用玩家资料登记，或正常游玩一轮，都算在现场确认；超过有效时间后，需要再次确认。"
 /** The switch on a profile's page, in 玩家账户: the same list as 不允许操作的玩家. */
-internal const val PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH = "允许操作现场队列"
-internal const val PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH_TEXT = "关闭后，这名玩家不能在移动端和网页端操作现场队列；本人的登记仍可以正常操作。"
+internal const val PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH = "允许使用移动设备操作队列"
+internal const val PLAYER_QUEUE_ACTIONS_PROFILE_SWITCH_TEXT = "关闭后，这名玩家不能使用移动设备操作队列；本人的登记仍可以正常操作。"
 private const val ADD_TITLE = "从玩家资料库添加"
 
 internal const val PLAYER_QUEUE_ACTION_VALIDITY_DEFAULT = "HOURS_2"
@@ -195,7 +195,7 @@ internal fun parseManagementPlayerQueueActions(source: JSONObject): ManagementPl
 /** The sentence under the page's title; with 不限 chosen it drops “在现场确认过”. */
 internal fun managementPlayerQueueActionsIntro(validity: String): String =
     (if (validity == "UNLIMITED") "已登录玩家账户、正在排队的玩家" else "已登录玩家账户、正在排队并且在现场确认过的玩家") +
-        "，可以在移动端和网页端结束本轮、记录未到场、移除登记、推进至指定位置和撤回至等待顺序。操作日志会写明操作者。"
+        "，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。"
 
 /** The value of the row in 设置 (M1): 已开启·2 小时, or 未开启. */
 internal fun managementPlayerQueueActionsSummary(enabled: Boolean, validity: String): String {
@@ -232,7 +232,8 @@ internal fun managementBlockedPlayerView(player: ManagementBlockedPlayer, librar
 internal fun managementLogActorParts(entry: ManagementLogEntry): Triple<String, String, String>? {
     val name = entry.actorName ?: return null
     if (entry.actorProfileId == null) return null
-    val at = entry.detail.lastIndexOf("由“$name”操作")
+    // 由“X”操作。 and 由“X”本人操作。 (the terminal names its own operator from 1.4.1).
+    val at = entry.detail.lastIndexOf("由“$name”")
     if (at < 0) return null
     val start = at + "由“".length
     return Triple(entry.detail.substring(0, start), name, entry.detail.substring(start + name.length))
@@ -279,9 +280,9 @@ internal fun ManagementState.setPlayerQueueActionsBlocked(
     val generation = lookedAt
     direct(
         ManagementOperationLabel(
-            if (blocked) "停用操作现场队列" else "恢复操作现场队列",
+            if (blocked) "不允许使用移动设备操作队列" else "允许使用移动设备操作队列",
             nickname,
-            if (blocked) "已停用这名玩家操作现场队列的功能。" else "已恢复这名玩家操作现场队列的功能。"
+            if (blocked) "已停用这名玩家使用移动设备操作队列的功能。" else "已恢复这名玩家使用移动设备操作队列的功能。"
         ),
         onFinished = onFinished
     ) { api ->

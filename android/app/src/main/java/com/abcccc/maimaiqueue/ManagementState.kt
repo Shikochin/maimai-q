@@ -180,7 +180,7 @@ internal class ManagementState(
         val generation = dataGeneration
         var done = false
         direct(
-            ManagementOperationLabel("保存玩家操作现场队列设置", overview?.venueName.orEmpty(), "玩家操作现场队列设置已更新。"),
+            ManagementOperationLabel("保存使用移动设备操作队列的设置", overview?.venueName.orEmpty(), "使用移动设备操作队列的设置已更新。"),
             onDone = onDone,
             onFinished = {
                 if (generation == dataGeneration) {

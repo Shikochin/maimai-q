@@ -2,9 +2,11 @@ package com.abcccc.maimaiqueue
 
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -297,6 +299,7 @@ fun OperationCircleRow(actions: List<MenuAction>) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OperationCircleButton(action: MenuAction, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -313,13 +316,16 @@ fun OperationCircleButton(action: MenuAction, modifier: Modifier = Modifier) {
     }
     Column(
         modifier.heightIn(min = MinTouchTarget).clip(RoundedCornerShape(ControlRadius))
-            .clickable {
-                if (enabled) action.onClick() else showDisabledActionReason(
-                    context,
-                    action.title,
-                    action.description.takeIf { it.isNotBlank() }
-                )
-            }
+            .combinedClickable(
+                onClick = {
+                    if (enabled) action.onClick() else showDisabledActionReason(
+                        context,
+                        action.title,
+                        action.description.takeIf { it.isNotBlank() }
+                    )
+                },
+                onLongClick = action.onLongClick
+            )
             .padding(vertical = QueueSpacing.XS),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

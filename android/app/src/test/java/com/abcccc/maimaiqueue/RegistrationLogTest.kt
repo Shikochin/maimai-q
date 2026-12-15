@@ -60,7 +60,8 @@ class RegistrationLogTest {
         )
         assertEquals("15:40", lines[1].time)
         assertEquals("左侧·机台 A·现场终端", lines[1].meta)
-        assertEquals("左侧·机台 A·网页端", lines[2].meta)
+        // A row says 移动设备 for the website and the player app (1.4.1); the opened entry says which.
+        assertEquals("左侧·机台 A·移动设备", lines[2].meta)
         assertEquals("11 月 27 日 20:20", lines[3].time)
         // An entry outside the machines names only who did it.
         assertEquals("现场终端", lines[0].meta)

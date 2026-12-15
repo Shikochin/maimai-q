@@ -1346,13 +1346,23 @@ object QueueSnapshot {
         "MOBILE_APP" to "移动端",
         "WEBSITE_REMOTE" to "网页端",
         // A scan join before 1.4.0 did not say which client scanned (log categories 三).
-        "MOBILE_DEVICE" to "网页端或移动端",
+        "MOBILE_DEVICE" to "移动设备",
         // One 管理端 for the app and the web management console (log categories 三, 1.4.0).
         "MANAGEMENT_APP" to "管理端",
         "MANAGEMENT_WEB" to "管理端"
     )
 
     fun operationSourceLabel(source: String): String = OPERATION_SOURCE_LABELS[source] ?: "现场终端"
+
+    /** The sources 移动设备 stands for: the player app, the website, and a scan join before 1.4.0. */
+    private val MOBILE_DEVICE_SOURCES = setOf("MOBILE_APP", "WEBSITE_REMOTE", "MOBILE_DEVICE")
+
+    /**
+     * The source in a log row: 网页端 and 移动端 are one 移动设备 there (1.4.1, maintainer
+     * 2026-12-15); an opened entry still says which ([operationSourceLabel]).
+     */
+    fun operationSourceRowLabel(source: String): String =
+        if (source in MOBILE_DEVICE_SOURCES) "移动设备" else operationSourceLabel(source)
 
     fun hasRestartedOnlineCheckInWindow(registration: QueueRegistration?): Boolean {
         val createdAt = registration?.createdAt

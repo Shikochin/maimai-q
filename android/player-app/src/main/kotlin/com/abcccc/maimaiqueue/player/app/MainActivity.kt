@@ -99,6 +99,8 @@ import com.abcccc.maimaiqueue.player.app.ui.QueueView
 import com.abcccc.maimaiqueue.player.app.ui.QueueOperationSheets
 import com.abcccc.maimaiqueue.player.app.ui.ownEndRound
 import com.abcccc.maimaiqueue.player.app.ui.positionOperations
+import com.abcccc.maimaiqueue.player.app.ui.registrationOperations
+import com.abcccc.maimaiqueue.player.app.ui.machineRound
 import com.abcccc.maimaiqueue.player.app.ui.ScanScreen
 import com.abcccc.maimaiqueue.player.app.ui.Screen
 import com.abcccc.maimaiqueue.phone.TabPageHeader
@@ -492,6 +494,22 @@ private fun MainTabs(state: AppState) {
     var joinChooserVisible by remember { mutableStateOf(false) }
     var detailSheet by remember { mutableStateOf<DetailSheet?>(null) }
     val detailLog = remember { RegistrationLogState() }
+    // Back from the scan of 在现场扫码后可以操作 (1.4.1): the sheet it was opened from.
+    LaunchedEffect(state.detailToReopen) {
+        state.detailToReopen?.let { sheet ->
+            detailSheet = sheet
+            state.detailToReopen = null
+        }
+    }
+    // What that scan came to belongs to the sheet it went back to: closing the sheet (after an
+    // operation is sent too) or opening another clears it, as the website's closeDetail() does
+    // (review 2026-12-16).
+    LaunchedEffect(detailSheet) {
+        if (state.detailToReopen == null && detailSheet != state.onSiteConfirmSheet) {
+            state.onSiteConfirmResult = null
+            state.onSiteConfirmSheet = null
+        }
+    }
 
     // Read every 10 seconds while the app is in front (design 3.1); the clock of the page moves
     // with each minute only, so the page is not drawn again every second (design 10.3).
@@ -697,13 +715,26 @@ private fun MainTabs(state: AppState) {
                                 onScanCheckIn = { state.screen = Screen.Scan(Screen.Main) },
                                 onKeptBinding = { state.keptBindingVisible = true },
                                 onKeptEnded = state::signInAfterKeptProfileEnded,
-                                ownEndRound = ownEndRound(view, operations)
+                                ownEndRound = ownEndRound(view, operations),
+                                machineRound = { machine ->
+                                    machineRound(view, operations, machine) { title, reason, icon -> own.explain(title, reason, icon) }
+                                }
                             )
                             OwnActionSheets(own, view, onLog = { own.openLog(view) })
                             // A confirmation of 玩家操作现场队列 stands in place of the position's sheet,
                             // which comes back on 取消 (P5–P9).
                             if (operations.sheet != null) {
-                                QueueOperationSheets(operations, view, closeDetail = { detailSheet = null })
+                                QueueOperationSheets(
+                                    operations,
+                                    view,
+                                    closeDetail = { detailSheet = null },
+                                    // 扫码 of 在现场扫码后可以操作 (1.4.1): back to the sheet under the dialog afterwards.
+                                    onScan = {
+                                        operations.close()
+                                        state.scanToConfirmOnSite(detailSheet)
+                                        detailSheet = null
+                                    }
+                                )
                             } else detailSheet?.let { sheet ->
                                 DetailSheetView(
                                     sheet,
@@ -712,7 +743,10 @@ private fun MainTabs(state: AppState) {
                                     onLoadLog = { id, reset ->
                                         scope.launch { state.api()?.let { detailLog.load(it, data.snapshot?.fields?.queueId, id, reset) } }
                                     },
-                                    onOpen = { detailSheet = it },
+                                    onOpen = {
+                                        detailSheet = it
+                                        state.onSiteConfirmResult = null
+                                    },
                                     onOwn = {
                                         if (view.profileKept) {
                                             view.resolution.location?.registration?.registrationId?.let { detailSheet = DetailSheet.Registration(it) }
@@ -723,10 +757,25 @@ private fun MainTabs(state: AppState) {
                                     },
                                     positionOperations = { machine, index ->
                                         positionOperations(view, operations, machine, index) {
+                                            // The scan for the on-site confirmation alone, back to this sheet (1.4.1).
+                                            state.scanToConfirmOnSite(detailSheet)
                                             detailSheet = null
-                                            state.screen = Screen.Scan(Screen.Main)
                                         }
-                                    }
+                                    },
+                                    registrationOperations = { location ->
+                                        registrationOperations(
+                                            view,
+                                            operations,
+                                            location.machine,
+                                            location.registration,
+                                            isPlaying = location.kind == com.abcccc.maimaiqueue.player.RegistrationPlace.PLAYING
+                                        ) {
+                                            state.scanToConfirmOnSite(detailSheet)
+                                            detailSheet = null
+                                        }
+                                    },
+                                    onSiteConfirmResult = state.onSiteConfirmResult
+                                        ?.takeIf { sheet == state.onSiteConfirmSheet }
                                 )
                             }
                             if (joinChooserVisible) {

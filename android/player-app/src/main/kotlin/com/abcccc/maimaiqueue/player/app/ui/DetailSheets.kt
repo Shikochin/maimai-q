@@ -54,8 +54,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // The details of the queue page (design 4.2, mockup Q2, Q4, A7): a machine, another player's
-// registration (details only, no operations) and a registration's log, with the website's rows
-// and sentences (QueueStatusPanel.vue, the detail dialog).
+// registration (its details, and since 1.4.1 the operations of the queue) and a registration's
+// log, with the website's rows and sentences (QueueStatusPanel.vue, the detail dialog).
 
 /** What the detail sheet shows. */
 sealed interface DetailSheet {
@@ -205,9 +205,20 @@ fun MachineDetailContent(view: QueueView, machine: QueueMachine, onClose: () -> 
     SheetTextButton("关闭", onClose)
 }
 
-/** Q4 他人的登记: details only, no operations (design 4.2). */
+/**
+ * Q4 他人的登记: the details, and since 1.4.1 the operations of the terminal's registration menu
+ * ([operations]; none for a player who does not queue here). [result]: what the scan of
+ * 在现场扫码后可以操作 came to, back on this sheet.
+ */
 @Composable
-fun RegistrationDetailContent(view: QueueView, location: RegistrationLocation, onLog: () -> Unit, onClose: () -> Unit) {
+fun RegistrationDetailContent(
+    view: QueueView,
+    location: RegistrationLocation,
+    onLog: () -> Unit,
+    onClose: () -> Unit,
+    operations: RegistrationOperationsCallbacks = RegistrationOperationsCallbacks(null),
+    result: ResultBanner? = null
+) {
     val registration = location.registration
     val machine = location.machine
     val now = view.nowMillis
@@ -230,6 +241,10 @@ fun RegistrationDetailContent(view: QueueView, location: RegistrationLocation, o
         }
         if (registration.noShowCount > 0) add("未到场 ${registration.noShowCount} 次" to PillTone.WARNING)
     })
+    // The website's order (1.4.1): the gate, or the scan's result in its place, above the details;
+    // 移除登记 and the panels under them.
+    val actions = operations.actions
+    if (result != null) OnSiteConfirmNotice(result) else if (actions != null) RegistrationOperationsTop(actions, operations.onScan)
     if (registration.onlineRegistrationPendingCheckIn) {
         val rule = view.snapshot?.fields?.onlineCheckIn ?: OnlineCheckInRule.BEFORE_1_1_0
         val skippedTurns = registration.temporaryAwaySkippedTurns
@@ -278,11 +293,36 @@ fun RegistrationDetailContent(view: QueueView, location: RegistrationLocation, o
             KeyValueRow(label, value)
         }
     }
-    if (!registration.registrationId.isNullOrEmpty()) {
-        Row(Modifier.padding(top = 12.dp).clickable(onClick = onLog), verticalAlignment = Alignment.CenterVertically) {
-            Icon(OperationIcon.LOG.imageVector, null, tint = SystemBlue, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("查看日志", color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    // 查看日志 on the left and, for another player's registration (1.4.1), 移除登记 in small text on
+    // the right of the same line, not as a round button (maintainer 2026-12-16: “移动端远程移除登记
+    // 按钮不要大按钮，要小字和日志左右分布”).
+    val remove = actions?.remove
+    if (!registration.registrationId.isNullOrEmpty() || remove != null) {
+        Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!registration.registrationId.isNullOrEmpty()) {
+                Row(Modifier.clickable(onClick = onLog), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(OperationIcon.LOG.imageVector, null, tint = SystemBlue, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("查看日志", color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (remove != null) {
+                val color = if (remove.enabled) com.abcccc.maimaiqueue.Destructive else com.abcccc.maimaiqueue.TertiaryText
+                Row(
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            // A grey 移除登记 under 在现场扫码后可以操作 still answers a tap (1.4.1).
+                            if (remove.enabled) operations.onRemove() else if (actions.gate?.scan == true) operations.onGate()
+                        }
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.abcccc.maimaiqueue.OperationIconImage(OperationIcon.REMOVE_REGISTRATION, color, 14.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(remove.title, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
         }
     }
     // The notes under the times, as on the website.
@@ -300,6 +340,7 @@ fun RegistrationDetailContent(view: QueueView, location: RegistrationLocation, o
     if (!playing && QueueSnapshot.positionEstimateUnavailableText(minutes, location.registrations, machine, estimateState) == null) {
         WaitEstimateCopy.onlineMissingWaitNote("这份登记", registration.waitMinutesIfOnlineMissing)?.let { PageNote(it) }
     }
+    if (actions != null) RegistrationOperationsBottom(actions, operations.onCorrection, operations.onNoShow, operations.onGate)
     SheetTextButton("关闭", onClose)
 }
 
@@ -363,7 +404,22 @@ class PositionOperationsCallbacks(
     val onEndRound: () -> Unit = {},
     val onRemove: () -> Unit = {},
     val onCorrection: () -> Unit = {},
-    val onNoShow: () -> Unit = {}
+    val onNoShow: () -> Unit = {},
+    /** A grey operation tapped under 在现场扫码后可以操作 (1.4.1): its dialog with 扫码. */
+    val onGate: () -> Unit = {}
+)
+
+/**
+ * What another player's registration sheet offers (1.4.1, the terminal's registration menu) and
+ * where its buttons lead; [actions] null shows the details alone, as before.
+ */
+class RegistrationOperationsCallbacks(
+    val actions: com.abcccc.maimaiqueue.player.RegistrationActions?,
+    val onScan: () -> Unit = {},
+    val onRemove: () -> Unit = {},
+    val onCorrection: () -> Unit = {},
+    val onNoShow: () -> Unit = {},
+    val onGate: () -> Unit = {}
 )
 
 /** Q3 位置详情 (the website's position detail), with the operations of the queue (P2–P4). */
@@ -374,7 +430,8 @@ fun PositionDetailContent(
     index: Int?,
     onRegistration: (QueueRegistration) -> Unit,
     onClose: () -> Unit,
-    operations: PositionOperationsCallbacks = PositionOperationsCallbacks(null)
+    operations: PositionOperationsCallbacks = PositionOperationsCallbacks(null),
+    result: ResultBanner? = null
 ) {
     val playing = index == null
     val position = index?.let { machine.waitingPositions.getOrNull(it) }
@@ -404,8 +461,12 @@ fun PositionDetailContent(
         if (registrations.any { it.onlineRegistrationPendingCheckIn }) add("包含待签到登记" to PillTone.ONLINE)
         if (preview != null) add("预计与“${preview.displayId}”共同游玩" to null)
     })
+    // The scan's result where the gate was (1.4.1).
+    result?.let { OnSiteConfirmNotice(it) }
     val actions = operations.actions
-    if (actions != null) PositionOperationsTop(actions, operations.onScan, operations.onEndRound, operations.onRemove)
+    if (actions != null) {
+        PositionOperationsTop(actions, operations.onScan, operations.onEndRound, operations.onRemove, operations.onGate, showGate = result == null)
+    }
     RowGroup(top = if (actions != null) 10.dp else 14.dp) {
         registrations.forEachIndexed { rowIndex, registration ->
             if (rowIndex > 0) RowDivider()
@@ -433,7 +494,7 @@ fun PositionDetailContent(
             }
         }
     }
-    if (actions != null) PositionOperationsBottom(actions, operations.onCorrection, operations.onNoShow)
+    if (actions != null) PositionOperationsBottom(actions, operations.onCorrection, operations.onNoShow, operations.onGate)
     if (!playing) {
         val minutes = position!!.estimatedWaitMinutes
         if (QueueSnapshot.positionEstimateUncertain(minutes, registrations, machine, position.estimatedWaitUncertain, estimateState)) {
@@ -507,7 +568,11 @@ fun DetailSheetView(
     /** The player's own registration was chosen in Q3: its menu opens instead. */
     onOwn: () -> Unit = {},
     /** What a position's sheet offers of 玩家操作现场队列, for [DetailSheet.Position]. */
-    positionOperations: (QueueMachine, Int?) -> PositionOperationsCallbacks = { _, _ -> PositionOperationsCallbacks(null) }
+    positionOperations: (QueueMachine, Int?) -> PositionOperationsCallbacks = { _, _ -> PositionOperationsCallbacks(null) },
+    /** What another player's registration offers (1.4.1), for [DetailSheet.Registration]. */
+    registrationOperations: (RegistrationLocation) -> RegistrationOperationsCallbacks = { RegistrationOperationsCallbacks(null) },
+    /** What the scan of 在现场扫码后可以操作 came to, shown on the sheet it went back to (1.4.1). */
+    onSiteConfirmResult: ResultBanner? = null
 ) {
     AppSheet(onDismiss = { onOpen(null) }) {
         when (sheet) {
@@ -519,7 +584,7 @@ fun DetailSheetView(
                         id == view.resolution.location?.registration?.registrationId -> onOwn()
                         else -> onOpen(DetailSheet.Registration(id))
                     }
-                }, onClose = { onOpen(null) }, operations = positionOperations(machine, sheet.index))
+                }, onClose = { onOpen(null) }, operations = positionOperations(machine, sheet.index), result = onSiteConfirmResult)
             } ?: SheetTextButton("关闭") { onOpen(null) }
             is DetailSheet.Machine -> view.machines.firstOrNull { it.id == sheet.machineId }?.let { machine ->
                 MachineDetailContent(view, machine) { onOpen(null) }
@@ -532,7 +597,9 @@ fun DetailSheetView(
                         onOpen(DetailSheet.Log(sheet.registrationId, location.registration.displayId))
                         onLoadLog(sheet.registrationId, true)
                     },
-                    onClose = { onOpen(null) }
+                    onClose = { onOpen(null) },
+                    operations = registrationOperations(location),
+                    result = onSiteConfirmResult
                 )
             } ?: run {
                 // The registration has left the queue since the sheet opened.

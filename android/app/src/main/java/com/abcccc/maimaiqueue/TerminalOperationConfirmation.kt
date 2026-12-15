@@ -171,7 +171,12 @@ internal data class PendingOperationConfirmation(
     val displayName: String,
     val operationLabel: String,
     val group: Boolean,
-    val proceed: () -> Unit
+    val proceed: () -> Unit,
+    /**
+     * A small 移除登记 in the dialog, for another player doing it instead (退出排队, maintainer
+     * 2026-12-15: “如果弹出的是使用移动设备扫码认证，也加一个小小的移除登记按钮”); null where none.
+     */
+    val remove: (() -> Unit)? = null
 )
 
 /** What replaces the countdown once the code has expired. */

@@ -199,6 +199,7 @@ private val AUDIT_LOG_POSTPONE_TITLES = setOf(
 
 private val AUDIT_LOG_TITLE_OPERATIONS = mapOf(
     "结束本轮" to AuditLogOperation.END_ROUND,
+    "仅结束本轮" to AuditLogOperation.END_ROUND,
     "进入游玩位置" to AuditLogOperation.ENTER_PLAYING,
     "签到" to AuditLogOperation.CHECK_IN,
     "转至其他机台" to AuditLogOperation.TRANSFER,
@@ -810,7 +811,7 @@ internal fun AuditLogListRow.content(machineLabel: String, zone: ZoneId = ZoneId
         tiles = entry.logTiles(),
         sentence = entry.detail,
         outcomes = outcomes.map { LogOutcomeLine(it.title, it.logTiles()) },
-        meta = "$machineLabel·${auditLogSourceLabel(entry.source)}"
+        meta = "$machineLabel·${auditLogSourceRowLabel(entry.source)}"
     )
 
 /** The queue right after [entry]: its own, or for an outcome its main entry's (kept in [all]). */

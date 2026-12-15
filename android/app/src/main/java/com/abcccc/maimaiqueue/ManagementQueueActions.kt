@@ -665,8 +665,8 @@ internal fun managementQueueActionLogTitle(action: ManagementQueueAction): Strin
     when (action) {
         ManagementQueueAction.ADD_TEMPORARY_REGISTRATION,
         ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "登记已创建"
-        ManagementQueueAction.FINISH_ROUND,
-        ManagementQueueAction.END_ROUND_ONLY -> "本轮已结束"
+        ManagementQueueAction.FINISH_ROUND -> "本轮已结束"
+        ManagementQueueAction.END_ROUND_ONLY -> AUDIT_LOG_END_ROUND_ONLY_TITLE
         ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "本轮登记已移除"
         ManagementQueueAction.ENTER_PLAYING_POSITION -> "游玩位置已更新"
         ManagementQueueAction.RESTART_PLAYING_TIMER -> "本轮计时已重置"

@@ -195,6 +195,53 @@ class PlayerQueueActionNoticesTest {
         assertTrue(auditLogDetailWithActorLink(entry, null).getLinkAnnotations(0, entry.detail.length).isEmpty())
     }
 
+    @Test
+    fun aRemovalOnTheTerminalNamesItsOperatorWithALinkToTheirProfile() {
+        // Maintainer 2026-12-15: 现场其他玩家 is chosen in the player library, and the log links the
+        // name to that profile as a remote player operation does.
+        val kai = registration(1, "Kai").copy(playerProfileId = "00000000-0000-0000-0000-000000000101")
+        val guest = registration(2, "临时玩家")
+        val beiChuan = PlayerProfile(
+            id = "00000000-0000-0000-0000-000000000901",
+            nickname = "北川",
+            gender = PlayerGender.UNDISCLOSED,
+            defaultPreference = ProfilePlayPreference.SOLO
+        )
+        val other = removalOperatorFor(beiChuan, listOf(kai, guest))
+        assertEquals(RemovalOperator.OtherPlayer(beiChuan.id, "北川"), other)
+        assertEquals("由“北川”操作。" to AuditLogActor(beiChuan.id, "北川"), removalOperatorNote(other, listOf(kai, guest)))
+        // Kai's own profile picked in the library is Kai's registration, not another player.
+        val ownProfile = beiChuan.copy(id = kai.playerProfileId!!, nickname = "Kai 的资料")
+        assertEquals(RemovalOperator.OwnRegistration(1), removalOperatorFor(ownProfile, listOf(kai, guest)))
+        assertEquals(
+            "由“Kai”操作。" to AuditLogActor(kai.playerProfileId!!, "Kai"),
+            removalOperatorNote(RemovalOperator.OwnRegistration(1), listOf(kai, guest))
+        )
+        // A temporary registration has no profile to open.
+        assertEquals("由“临时玩家”操作。" to null, removalOperatorNote(RemovalOperator.OwnRegistration(2), listOf(kai, guest)))
+
+        val entry = AuditLogEntry(
+            id = "e2",
+            timestampMillis = 1_000L,
+            category = AuditLogCategory.MACHINE_A,
+            title = "登记已移除",
+            detail = "“甲”的登记已移除。",
+            source = AuditLogSource.ON_SITE_TERMINAL
+        )
+        val noted = listOf(entry).withOperatorNote("由“北川”操作。", null, AuditLogActor(beiChuan.id, "北川")).single()
+        assertEquals("“甲”的登记已移除。由“北川”操作。", noted.detail)
+        assertEquals(beiChuan.id, noted.actorProfileId)
+        assertEquals("北川", noted.actorName)
+        // 由“X”本人操作。 links the name too.
+        val own = listOf(entry).withOperatorNote("由“Kai”本人操作。", null, kai.auditActor()).single()
+        val text = auditLogDetailWithActorLink(own) {}
+        val link = text.getLinkAnnotations(0, text.length).single()
+        assertEquals("Kai", text.text.substring(link.start, link.end))
+        // An outcome keeps no operator.
+        val outcome = listOf(entry.copy(parentId = "e1")).withOperatorNote("由“北川”操作。", null, AuditLogActor(beiChuan.id, "北川")).single()
+        assertEquals(null, outcome.actorProfileId)
+    }
+
     private fun profile(id: String, bound: Boolean, allowed: Boolean) = PlayerProfile(
         id = id,
         nickname = "资料-$id".takeLast(6),

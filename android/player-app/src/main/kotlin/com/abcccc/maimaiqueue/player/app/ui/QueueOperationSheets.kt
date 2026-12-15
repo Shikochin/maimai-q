@@ -2,7 +2,22 @@ package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.abcccc.maimaiqueue.DisabledBackground
+import com.abcccc.maimaiqueue.OperationIconImage
+import com.abcccc.maimaiqueue.TertiaryText
+import com.abcccc.maimaiqueue.Text
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +40,7 @@ import com.abcccc.maimaiqueue.player.PlayerQueueActionSender
 import com.abcccc.maimaiqueue.player.PlayerQueueActions
 import com.abcccc.maimaiqueue.player.PlayerQueueCopy
 import com.abcccc.maimaiqueue.player.PositionActions
+import com.abcccc.maimaiqueue.player.RegistrationActions
 import com.abcccc.maimaiqueue.player.QueueCommandOutcome
 import com.abcccc.maimaiqueue.player.QueueMachine
 import com.abcccc.maimaiqueue.player.QueueRegistration
@@ -59,6 +75,8 @@ sealed interface OperationStep {
     data object Advance : OperationStep
     /** 撤回至等待顺序？ (P9). */
     data object Withdraw : OperationStep
+    /** 补入至游玩位置？ (1.4.1, the management app's confirmation). */
+    data object MoveIntoPlaying : OperationStep
 }
 
 /**
@@ -97,6 +115,11 @@ sealed interface OperationSheet {
     data class Confirm(val flow: OperationFlow) : OperationSheet
     data class Waiting(val title: String) : OperationSheet
     data class Failed(val title: String, val heading: String, val text: String) : OperationSheet
+    /**
+     * 在现场扫码后可以操作 with 扫码 and 关闭 (1.4.1): a grey operation tapped while the player has
+     * not confirmed being on site.
+     */
+    data object ScanGate : OperationSheet
 }
 
 /** The open confirmation or waiting, and the operation being followed. */
@@ -156,6 +179,11 @@ class QueueOperations(
 
     fun close() {
         sheet = null
+    }
+
+    /** A grey operation tapped under 在现场扫码后可以操作 (1.4.1): the dialog with 扫码. */
+    fun showScanGate() {
+        if (!running) sheet = OperationSheet.ScanGate
     }
 
     fun viewOf(flow: OperationFlow, view: QueueView): OperationFlowView? {
@@ -252,29 +280,43 @@ class QueueOperations(
             PlayerQueueActions.MARK_NO_SHOW -> if (group) "这组玩家未到场" else "这名玩家未到场"
             PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "推进至此位置"
             PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT -> "撤回至等待顺序"
-            else -> "操作现场队列"
+            PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "补入至游玩位置"
+            else -> "使用移动设备操作队列"
         }
     }
 }
 
 /**
  * The parts a position's sheet adds above its registrations (P2, P10): 在现场扫码后可以操作 with
- * 扫码 (or why nothing can be done), and 结束本轮 on the playing position; then the label
- * 此位置中的登记 with 移除登记 on its right.
+ * 扫码 (or why nothing can be done), and 结束本轮 on the playing position and on 位置 A1 (1.4.1,
+ * with the terminal's sentence there); then the label 此位置中的登记 with 移除登记 on its right.
+ * A grey button tapped under 在现场扫码后可以操作 calls [onGate] (1.4.1).
  */
 @Composable
-fun PositionOperationsTop(actions: PositionActions, onScan: () -> Unit, onEndRound: () -> Unit, onRemove: () -> Unit) {
-    actions.gate?.let { gate -> OperationGate(gate.title, gate.text, if (gate.scan) onScan else null) }
+fun PositionOperationsTop(
+    actions: PositionActions,
+    onScan: () -> Unit,
+    onEndRound: () -> Unit,
+    onRemove: () -> Unit,
+    onGate: () -> Unit = {},
+    /** False while the result of the scan of 在现场扫码后可以操作 stands where the gate was (1.4.1). */
+    showGate: Boolean = true
+) {
+    val scanGate = actions.gate?.scan == true
+    if (showGate) actions.gate?.let { gate -> OperationGate(gate.title, gate.text, if (gate.scan) onScan else null) }
     actions.endRound?.let { endRound ->
-        SheetPrimary("结束本轮", onClick = onEndRound, enabled = endRound.enabled, icon = OperationIcon.END_ROUND)
-        if (endRound.reason.isNotEmpty()) PageNote(endRound.reason, top = 6.dp)
+        OperationPrimary("结束本轮", OperationIcon.END_ROUND, endRound.enabled) {
+            if (endRound.enabled) onEndRound() else if (scanGate) onGate()
+        }
+        val note = endRound.reason.ifEmpty { endRound.description }
+        if (note.isNotEmpty()) PageNote(note, top = 6.dp)
     }
     PositionRegistrationsHeading(
         top = 18.dp,
         action = actions.remove.title,
         icon = OperationIcon.REMOVE_REGISTRATION,
         enabled = actions.remove.enabled,
-        onAction = { if (actions.remove.enabled) onRemove() }
+        onAction = { if (actions.remove.enabled) onRemove() else if (scanGate) onGate() }
     )
 }
 
@@ -283,34 +325,153 @@ fun PositionOperationsTop(actions: PositionActions, onScan: () -> Unit, onEndRou
  * 屏幕记录与现场不一致时 (撤回至等待顺序 or 推进至此位置) and 玩家不在现场时.
  */
 @Composable
-fun PositionOperationsBottom(actions: PositionActions, onCorrection: () -> Unit, onNoShow: () -> Unit) {
+fun PositionOperationsBottom(actions: PositionActions, onCorrection: () -> Unit, onNoShow: () -> Unit, onGate: () -> Unit = {}) {
     if (actions.remove.reason.isNotEmpty()) PageNote(actions.remove.reason, top = 6.dp)
-    actions.correction?.let { correction ->
-        QueuePanel(PlayerQueueCopy.CORRECTION_SECTION_TITLE, correction.description) {
+    OperationPanels(actions.gate, actions.correction, actions.noShow, onCorrection, onNoShow, onGate)
+}
+
+/**
+ * The two light panels of a position or a registration: 屏幕记录与现场不一致时 (撤回至等待顺序,
+ * 推进至此位置 or 补入至游玩位置) and 玩家不在现场时. A grey button tapped under 在现场扫码后可以操作
+ * calls [onGate].
+ */
+@Composable
+private fun OperationPanels(
+    gate: com.abcccc.maimaiqueue.player.PlayerQueueGate?,
+    correction: com.abcccc.maimaiqueue.player.CorrectionPart?,
+    noShow: com.abcccc.maimaiqueue.player.NoShowPart?,
+    onCorrection: () -> Unit,
+    onNoShow: () -> Unit,
+    onGate: () -> Unit
+) {
+    val scanGate = gate?.scan == true
+    correction?.let { part ->
+        QueuePanel(PlayerQueueCopy.CORRECTION_SECTION_TITLE, part.description) {
             QueuePanelButton(
-                correction.title,
-                if (correction.action == PlayerQueueActions.ADVANCE_TO_WAITING_POSITION) OperationIcon.ADVANCE_TO_POSITION else OperationIcon.RETURN_TO_WAITING,
+                part.title,
+                when (part.action) {
+                    PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> OperationIcon.ADVANCE_TO_POSITION
+                    PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> OperationIcon.MOVE_INTO_PLAYING
+                    else -> OperationIcon.RETURN_TO_WAITING
+                },
                 danger = true,
-                enabled = correction.enabled
-            ) { if (correction.enabled) onCorrection() }
+                enabled = part.enabled
+            ) { if (part.enabled) onCorrection() else if (scanGate) onGate() }
         }
     }
-    actions.noShow?.let { noShow ->
-        QueuePanel(PlayerQueueCopy.NO_SHOW_SECTION_TITLE, noShow.description) {
-            QueuePanelButton(noShow.title, OperationIcon.NO_SHOW, danger = true, enabled = noShow.enabled) {
-                if (noShow.enabled) onNoShow()
+    noShow?.let { part ->
+        QueuePanel(PlayerQueueCopy.NO_SHOW_SECTION_TITLE, part.description) {
+            QueuePanelButton(part.title, OperationIcon.NO_SHOW, danger = true, enabled = part.enabled) {
+                if (part.enabled) onNoShow() else if (scanGate) onGate()
             }
         }
     }
 }
 
-/** The confirmation, waiting or failure of these operations, over 排队状态. */
+/**
+ * The parts another player's registration sheet adds above its details (1.4.1, as the website's
+ * PlayerQueuePositionActions kind registration): 在现场扫码后可以操作 with 扫码, or why nothing can
+ * be done.
+ */
 @Composable
-fun QueueOperationSheets(operations: QueueOperations, view: QueueView, closeDetail: () -> Unit) {
+fun RegistrationOperationsTop(actions: RegistrationActions, onScan: () -> Unit) {
+    actions.gate?.let { gate -> OperationGate(gate.title, gate.text, if (gate.scan) onScan else null) }
+}
+
+/**
+ * Under the registration's details (1.4.1, as the website): why 移除登记 (the small text beside
+ * 查看日志) is grey, then the two light panels.
+ */
+@Composable
+fun RegistrationOperationsBottom(
+    actions: RegistrationActions,
+    onCorrection: () -> Unit,
+    onNoShow: () -> Unit,
+    onGate: () -> Unit
+) {
+    // 移除登记 itself is the small text on the right of 查看日志 (2026-12-16); why it is grey here.
+    val remove = actions.remove
+    if (remove.reason.isNotEmpty()) PageNote(remove.reason, top = 6.dp)
+    OperationPanels(actions.gate, actions.correction, actions.noShow, onCorrection, onNoShow, onGate)
+}
+
+/**
+ * What the scan of 在现场扫码后可以操作 came to (1.4.1), where the gate was on the sheet it went
+ * back to, as the website shows it: 已在现场确认 in the gate's blue, or why not in its grey.
+ */
+@Composable
+fun OnSiteConfirmNotice(result: ResultBanner) {
+    if (result.kind != BannerKind.SUCCESS) {
+        OperationGate(null, result.detail, null)
+        return
+    }
+    Column(
+        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftBlue)
+            .padding(horizontal = 13.dp, vertical = 10.dp)
+    ) {
+        Text(result.title, color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+        Text(result.detail, color = com.abcccc.maimaiqueue.SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 1.dp))
+    }
+}
+
+/**
+ * The main button of an operation with its icon (SheetPrimary's), which stays tappable when grey,
+ * so that a tap can say why (在现场扫码后可以操作, 1.4.1).
+ */
+@Composable
+private fun OperationPrimary(text: String, icon: OperationIcon, enabled: Boolean, onClick: () -> Unit) {
+    Spacer(Modifier.height(16.dp))
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) SystemBlue else DisabledBackground)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val color = if (enabled) Color.White else TertiaryText
+        OperationIconImage(icon, color, 18.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * 结束本轮 in place of a machine's 新登记预计等待 (1.4.1, as the management app's QueueRoundButton):
+ * soft blue, grey when it cannot be used; a grey one stays tappable so that it can say why.
+ */
+@Composable
+fun MachineRoundButtonView(enabled: Boolean, onClick: () -> Unit) {
+    val color = if (enabled) SystemBlue else TertiaryText
+    Row(
+        Modifier.padding(start = 8.dp).height(38.dp).clip(RoundedCornerShape(11.dp))
+            .background(if (enabled) SoftBlue else DisabledBackground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        OperationIconImage(OperationIcon.END_ROUND, color, 16.dp)
+        Spacer(Modifier.width(6.dp))
+        Text("结束本轮", color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/**
+ * The confirmation, waiting or failure of these operations, over 排队状态; [onScan]: 扫码 of
+ * 在现场扫码后可以操作 (1.4.1), the scan for the on-site confirmation alone.
+ */
+@Composable
+fun QueueOperationSheets(operations: QueueOperations, view: QueueView, closeDetail: () -> Unit, onScan: () -> Unit = {}) {
     val sheet = operations.sheet ?: return
     val waiting = sheet is OperationSheet.Waiting
     AppSheet(onDismiss = { if (sheet is OperationSheet.Confirm) operations.back() else operations.close() }, dismissible = !waiting) {
         when (sheet) {
+            OperationSheet.ScanGate -> {
+                SheetTitle(PlayerQueueCopy.ON_SITE_CONFIRMATION_TITLE)
+                SheetText(PlayerQueueCopy.ON_SITE_CONFIRMATION_TEXT)
+                SheetPrimary("扫码", onClick = onScan)
+                SheetTextButton("关闭", operations::close)
+            }
             is OperationSheet.Waiting -> {
                 SheetTitle(sheet.title)
                 Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
@@ -426,6 +587,8 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
                     "确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。"
                 }
             )
+            // One registration of a fixed pair (its own sheet, 1.4.1): the management app's sentence.
+            PlayerQueueActions.removalFixedPairNotice(registrations).takeIf { it.isNotEmpty() }?.let { SheetNotice(it) }
             SheetNotice(PlayerQueueCopy.removalReminder(group))
             // The 未到场 button in its panel without a heading (P6): grey with the position's reason.
             if (registrations.none { it.onlineRegistrationPendingCheckIn }) {
@@ -495,7 +658,9 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
         }
         OperationStep.Withdraw -> {
             SheetTitle("撤回至等待顺序？", OperationIcon.RETURN_TO_WAITING)
-            SheetText("所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。")
+            // One registration of two that play (its own sheet, 1.4.1): the other stays, as the
+            // management app's confirmation says.
+            SheetText(PlayerQueueActions.withdrawConfirmationText(machine, registrations))
             val pairedName = machine.pairedMachineId?.let { id -> view.machines.firstOrNull { it.id == id }?.name }
             PlayerQueueActions.withdrawPairedNotice(registrations, pairedName).takeIf { it.isNotEmpty() }?.let { SheetNotice(it) }
             OperatorNote(PlayerQueueCopy.affectedOperatorNote(name))
@@ -504,6 +669,19 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
                 onClick = { send(PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT) },
                 danger = true,
                 icon = OperationIcon.RETURN_TO_WAITING
+            )
+            SheetTextButton("取消", operations::back)
+        }
+        OperationStep.MoveIntoPlaying -> {
+            // The management app's confirmation, with the line naming who acts (1.4.1).
+            SheetTitle("补入至游玩位置？", OperationIcon.MOVE_INTO_PLAYING)
+            SheetText(PlayerQueueCopy.MOVE_INTO_PLAYING_CONFIRMATION_TEXT)
+            OperatorNote(PlayerQueueCopy.affectedOperatorNote(name))
+            SheetPrimary(
+                "确认补入",
+                onClick = { send(PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND) },
+                danger = true,
+                icon = OperationIcon.MOVE_INTO_PLAYING
             )
             SheetTextButton("取消", operations::back)
         }
@@ -544,10 +722,49 @@ fun ownEndRound(view: QueueView, operations: QueueOperations): OwnEndRound? {
     if (machine.playing.isEmpty()) return null
     val actions = operationActions(view, machine, machine.playing, isPlaying = true, busy = operations.running) ?: return null
     val endRound = actions.endRound ?: return null
-    // Grey for the same reasons as on the position; a tap says why (the gate's first).
+    // Grey for the same reasons as on the position; a tap says why (the gate's first), and under
+    // 在现场扫码后可以操作 opens its dialog with 扫码 (1.4.1).
     val reason = actions.gate?.text ?: endRound.reason
-    return OwnEndRound(if (endRound.enabled) "" else reason.ifEmpty { PlayerQueueCopy.UNAVAILABLE_TEXT }) {
+    return OwnEndRound(
+        if (endRound.enabled) "" else reason.ifEmpty { PlayerQueueCopy.UNAVAILABLE_TEXT },
+        onGate = if (actions.gate?.scan == true) operations::showScanGate else null
+    ) {
         operations.start(OperationStep.EndRound, machine, machine.playing, isPlaying = true, fromOwn = true, view = view)
+    }
+}
+
+/** 结束本轮 in place of a machine's 新登记预计等待 (1.4.1): whether it can be used, and its tap. */
+class MachineRound(val enabled: Boolean, val onClick: () -> Unit)
+
+/**
+ * 结束本轮 on [machine]'s heading while the player queues here and someone plays (1.4.1); null
+ * shows the estimate. A tap opens the end-round confirmation; grey, the dialog of 在现场扫码后可以
+ * 操作 or the reason ([onExplain]).
+ */
+fun machineRound(
+    view: QueueView,
+    operations: QueueOperations,
+    machine: QueueMachine,
+    onExplain: (String, String, OperationIcon) -> Unit
+): MachineRound? {
+    val button = PlayerQueueActions.machineRoundButton(
+        view.playerQueueAccess,
+        machine,
+        view.nowMillis,
+        view.operationsTerminalOnline,
+        operations.running,
+        closingGrace = operationsClosingGrace(view)
+    ) ?: return null
+    return MachineRound(button.enabled) {
+        when {
+            button.enabled -> operations.start(OperationStep.EndRound, machine, machine.playing, isPlaying = true, fromOwn = true, view = view)
+            button.gate?.scan == true -> operations.showScanGate()
+            else -> onExplain(
+                "结束本轮",
+                button.gate?.text ?: button.reason.ifEmpty { PlayerQueueCopy.UNAVAILABLE_TEXT },
+                OperationIcon.END_ROUND
+            )
+        }
     }
 }
 
@@ -568,12 +785,56 @@ fun positionOperations(
     return PositionOperationsCallbacks(
         actions = actions,
         onScan = onScan,
-        onEndRound = { start(OperationStep.EndRound, machine.playing) },
+        // The playing position's, also from 位置 A1 (1.4.1).
+        onEndRound = { operations.start(OperationStep.EndRound, machine, machine.playing, isPlaying = true, fromOwn = false, view = view) },
+        onGate = operations::showScanGate,
         onRemove = { start(OperationStep.Remove, registrations) },
         onCorrection = {
             val advance = actions.correction?.action == PlayerQueueActions.ADVANCE_TO_WAITING_POSITION
             start(if (advance) OperationStep.Advance else OperationStep.Withdraw, registrations)
         },
         onNoShow = { start(OperationStep.NoShow, registrations) }
+    )
+}
+
+/**
+ * What another player's registration [registration] of [machine] offers (1.4.1, the terminal's
+ * registration menu) and where its buttons lead; null actions show the details alone.
+ */
+fun registrationOperations(
+    view: QueueView,
+    operations: QueueOperations,
+    machine: QueueMachine,
+    registration: QueueRegistration,
+    isPlaying: Boolean,
+    onScan: () -> Unit
+): RegistrationOperationsCallbacks {
+    val actions = PlayerQueueActions.registrationActions(
+        view.playerQueueAccess,
+        machine,
+        registration,
+        isPlaying,
+        view.data.registrationExtras,
+        view.nowMillis,
+        view.operationsTerminalOnline,
+        operations.running,
+        closingGrace = operationsClosingGrace(view)
+    ) ?: return RegistrationOperationsCallbacks(null)
+    fun start(step: OperationStep) =
+        operations.start(step, machine, listOf(registration), isPlaying = isPlaying, fromOwn = false, view = view)
+    return RegistrationOperationsCallbacks(
+        actions = actions,
+        onScan = onScan,
+        onRemove = { start(OperationStep.Remove) },
+        onCorrection = {
+            start(
+                when (actions.correction?.action) {
+                    PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> OperationStep.MoveIntoPlaying
+                    else -> OperationStep.Withdraw
+                }
+            )
+        },
+        onNoShow = { start(OperationStep.NoShow) },
+        onGate = operations::showScanGate
     )
 }

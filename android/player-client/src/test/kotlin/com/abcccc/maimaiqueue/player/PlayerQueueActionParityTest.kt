@@ -10,9 +10,10 @@ import java.math.BigDecimal
 import java.security.MessageDigest
 
 /**
- * Holds PlayerQueueActions (玩家操作现场队列, 1.4.0) to the website's playerQueueActions.js: the same
- * gates, parts of a position's sheet, no-show cards, confirmations and requests for the queue
- * page's scenario snapshots, word for word. The expected answers were written by the website's own
+ * Holds PlayerQueueActions (使用移动设备操作队列, 1.4.0; 1.4.1) to the website's playerQueueActions.js:
+ * the same gates, parts of a position's sheet and of a single registration's, the machine's
+ * 结束本轮, no-show cards, confirmations, requests and the results of the on-site confirmation for
+ * the queue page's scenario snapshots, word for word. The expected answers were written by the website's own
  * code (public-site/scripts/export-player-queue-action-fixtures.mjs).
  *
  * A field left out and a field that is null compare as equal.
@@ -24,6 +25,7 @@ class PlayerQueueActionParityTest {
     private val now = fixtures.getLong("now")
     private val snapshots = fixtures.getJSONObject("snapshots")
     private val accessSources = fixtures.getJSONObject("access")
+    private val onSiteAnswers = fixtures.getJSONObject("on_site_answers")
     private val read = mutableMapOf<String, Pair<QueueSnapshotData, Map<String, RegistrationExtras>>>()
 
     private fun snapshot(name: String): Pair<QueueSnapshotData, Map<String, RegistrationExtras>> = read.getOrPut(name) {
@@ -83,6 +85,7 @@ class PlayerQueueActionParityTest {
             )
             "copy" -> {
                 val name = args.getString("name")
+                if (name == "moveIntoPlaying") return JSONArray(listOf(PlayerQueueCopy.MOVE_INTO_PLAYING_CONFIRMATION_TEXT))
                 val group = args.getBoolean("group")
                 return JSONArray(
                     listOf(
@@ -94,6 +97,16 @@ class PlayerQueueActionParityTest {
                     )
                 )
             }
+            "onSiteConfirmationResult" -> return resultJson(onSiteResult(args.getString("answer")))
+            "onSiteConfirmationOutcome" -> return resultJson(
+                PlayerQueueActions.onSiteConfirmationOutcome(
+                    if (args.isNull("answer")) null else onSiteResult(args.getString("answer")),
+                    access(args.getString("access"))
+                )
+            )
+            "onSiteConfirmationError" -> return resultJson(
+                PlayerQueueActions.onSiteConfirmationError(if (args.isNull("message")) null else args.getString("message"))
+            )
         }
         val (data, extras) = snapshot(args.getString("snapshot"))
         if (fn == "extras") {
@@ -112,6 +125,14 @@ class PlayerQueueActionParityTest {
         val machine = data.machines.first { it.id == args.getString("machine") }
         when (fn) {
             "nextWaitingGroup" -> return JSONArray(PlayerQueueActions.nextWaitingGroup(machine, extras).map { it.registrationId })
+            "machineRoundButton" -> return PlayerQueueActions.machineRoundButton(
+                access(args.getString("access")),
+                machine,
+                now + args.getLong("now"),
+                args.getBoolean("terminalOnline"),
+                args.getBoolean("busy"),
+                args.getBoolean("closingGrace")
+            )?.let { JSONObject().put("enabled", it.enabled).put("reason", it.reason).put("gate", gateJson(it.gate)) }
             "endRoundTexts" -> {
                 val texts = PlayerQueueActions.endRoundTexts(
                     machine,
@@ -124,8 +145,25 @@ class PlayerQueueActionParityTest {
         }
         val index = if (args.isNull("index")) null else args.getInt("index")
         val isPlaying = index == null
-        val registrations = if (index == null) machine.playing else machine.waitingPositions[index].registrations
+        val position = if (index == null) machine.playing else machine.waitingPositions[index].registrations
+        // One registration of the position (1.4.1): the cases that name it take it alone.
+        val single = if (args.has("registration")) position[args.getInt("registration")] else null
+        val registrations = single?.let(::listOf) ?: position
         return when (fn) {
+            "registrationActions" -> PlayerQueueActions.registrationActions(
+                access(args.getString("access")),
+                machine,
+                single,
+                isPlaying,
+                extras,
+                now + args.getLong("now"),
+                args.getBoolean("terminalOnline"),
+                args.getBoolean("busy"),
+                args.optBoolean("closingGrace", false)
+            )?.let(::registrationActionsJson)
+            "withdrawRegistrationText" -> PlayerQueueActions.withdrawRegistrationText(machine, checkNotNull(single))
+            "withdrawConfirmationText" -> PlayerQueueActions.withdrawConfirmationText(machine, registrations)
+            "removalFixedPairNotice" -> PlayerQueueActions.removalFixedPairNotice(registrations)
             "roundJustStarted" -> PlayerQueueActions.roundJustStarted(machine, now + args.getLong("now"))
             "positionActions" -> PlayerQueueActions.positionActions(
                 access(args.getString("access")),
@@ -155,7 +193,11 @@ class PlayerQueueActionParityTest {
                     queueRevision = 41,
                     machineConfigurationRevision = 3,
                     registrationIds = registrations.mapNotNull { it.registrationId },
-                    noShowResolution = if (action == PlayerQueueActions.MARK_NO_SHOW) PlayerQueueActions.NO_SHOW_MOVE_TO_TAIL else null,
+                    noShowResolution = when {
+                        action != PlayerQueueActions.MARK_NO_SHOW -> null
+                        single != null -> PlayerQueueActions.NO_SHOW_REMOVE
+                        else -> PlayerQueueActions.NO_SHOW_MOVE_TO_TAIL
+                    },
                     requestId = "request"
                 )
             }
@@ -169,6 +211,29 @@ class PlayerQueueActionParityTest {
         .put("reasonText", access.reasonText)
         .put("operatorName", access.operatorName)
         .put("registrationId", access.registrationId ?: JSONObject.NULL)
+        .put("operations", JSONArray(access.operations))
+
+    /** What the website's onSiteConfirmationResult makes of [key]'s answer, read as the app reads it. */
+    private fun onSiteResult(key: String): OnSiteConfirmationResult {
+        val answer = OnSiteAnswer.fromJson(onSiteAnswers.getJSONObject(key)) as OnSiteAnswer.OnSiteConfirmed
+        return PlayerQueueActions.onSiteConfirmationResult(answer.allowed, answer.reasonText)
+    }
+
+    private fun resultJson(result: OnSiteConfirmationResult) = JSONObject().put("ok", result.ok).put("title", result.title).put("text", result.text)
+
+    private fun correctionJson(part: CorrectionPart?): Any = part?.let {
+        JSONObject().put("action", it.action).put("title", it.title).put("description", it.description).put("enabled", it.enabled)
+    } ?: JSONObject.NULL
+
+    private fun noShowJson(part: NoShowPart?): Any = part?.let {
+        JSONObject().put("title", it.title).put("description", it.description).put("enabled", it.enabled)
+    } ?: JSONObject.NULL
+
+    private fun registrationActionsJson(actions: RegistrationActions) = JSONObject()
+        .put("gate", gateJson(actions.gate))
+        .put("remove", JSONObject().put("title", actions.remove.title).put("enabled", actions.remove.enabled).put("reason", actions.remove.reason))
+        .put("correction", correctionJson(actions.correction))
+        .put("noShow", noShowJson(actions.noShow))
 
     private fun gateJson(gate: PlayerQueueGate?): Any = gate?.let {
         JSONObject().put("scan", it.scan).put("title", it.title ?: JSONObject.NULL).put("text", it.text)
@@ -180,8 +245,9 @@ class PlayerQueueActionParityTest {
         .put("own", actions.own)
         .put(
             "endRound",
-            actions.endRound?.let { JSONObject().put("enabled", it.enabled).put("reason", it.reason).put("removeCurrent", it.removeCurrent) }
-                ?: JSONObject.NULL
+            actions.endRound?.let {
+                JSONObject().put("enabled", it.enabled).put("reason", it.reason).put("removeCurrent", it.removeCurrent).put("description", it.description)
+            } ?: JSONObject.NULL
         )
         .put("remove", JSONObject().put("title", actions.remove.title).put("enabled", actions.remove.enabled).put("reason", actions.remove.reason))
         .put(
