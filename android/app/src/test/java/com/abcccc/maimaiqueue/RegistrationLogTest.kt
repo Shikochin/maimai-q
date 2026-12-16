@@ -68,6 +68,20 @@ class RegistrationLogTest {
     }
 
     @Test
+    fun aRollbackStaysInTheLogOfEachRegistrationItChanged() {
+        // Review 2026-12-16: unlike 上次队列已恢复, it names only the registrations it changed.
+        val entries = listOf(
+            entry("登记已创建", at(28, 9, 0), listOf(7)),
+            entry(ROLLBACK_LOG_TITLE, at(28, 9, 30), listOf(7), category = AuditLogCategory.SYSTEM, machineName = null)
+                .copy(publicEventType = PublicQueueEventType.QUEUE_RESTORED),
+            entry(QUEUE_RESTORED_AFTER_RESTART_TITLE, at(28, 9, 40), listOf(3, 7), category = AuditLogCategory.SYSTEM, machineName = null)
+                .copy(publicEventType = PublicQueueEventType.QUEUE_RESTORED)
+        )
+        val lines = registrationLogLines(entries, "queue-1", kai, nowMillis = at(28, 10, 0), zone = zone)
+        assertEquals(listOf(ROLLBACK_LOG_TITLE, "登记已创建"), lines.map(RegistrationLogLine::title))
+    }
+
+    @Test
     fun anEntryWithoutAMachineNameFallsBackToTheMachineLetter() {
         val lines = registrationLogLines(
             listOf(entry("登记已创建", at(28, 9, 5), listOf(7), category = AuditLogCategory.MACHINE_B, machineName = null)),

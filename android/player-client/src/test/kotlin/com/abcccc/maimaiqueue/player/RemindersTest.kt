@@ -248,6 +248,9 @@ class RemindersTest {
 
         val ongoing = Reminders.ongoing(pending(9), true, now, zone)
         assertEquals("请在 19:18 前签到", ongoing.title)
+        assertTrue(ongoing.scansToCheckIn)
+        // No 扫码签到 on a stopped machine (review 2026-12-16).
+        assertFalse(Reminders.ongoing(pending(9) { put("machine_operational", false) }, true, now, zone).scansToCheckIn)
         assertEquals(0.2, ongoing.progress!!, 1e-9)
         assertEquals(
             "即将轮到，请尽快签到",

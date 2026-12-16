@@ -322,7 +322,7 @@ internal object TerminalUpdater {
         withTimeoutOrNull(waitMillis) { while (busy) delay(200) }
         update?.let { found -> return true to "发现新版本 ${found.version}。" }
         return when {
-            busy -> true to "现场终端正在检查更新，结果将显示在现场终端的“应用详情”中。"
+            busy -> true to "现场终端正在检查更新，结果将显示在现场终端的“机厅与系统”中。"
             status == "当前已是最新版本。" -> true to status
             else -> false to status.ifEmpty { "暂时无法连接服务器，请稍后重试。" }
         }

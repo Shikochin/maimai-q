@@ -33,6 +33,7 @@ internal const val ROLLBACK_SAME_NAME_REASON = "当前队列中已有同名的�
 
 /** The title of the entry the terminal writes when it restores its queue after a restart. */
 internal const val QUEUE_RESTORED_AFTER_RESTART_TITLE = "上次队列已恢复"
+internal const val ROLLBACK_LOG_TITLE = "排队状态已回溯"
 
 /** What a player is told when a registration ends; the last of them says how it ended. */
 private val ENDING_NOTICES = setOf(
@@ -413,7 +414,7 @@ internal data class QueueRollbackPlan(
     /** The log entry of the rollback: 排队状态已回溯, with a notice for every changed registration. */
     fun logEntry(source: AuditLogSource, nowMillis: Long): AuditLogEntry = createAuditLogEntry(
         category = AuditLogCategory.SYSTEM,
-        title = "排队状态已回溯",
+        title = ROLLBACK_LOG_TITLE,
         detail = rollbackLogDetail(eventClockTime, undone.size),
         source = source,
         timestampMillis = nowMillis,

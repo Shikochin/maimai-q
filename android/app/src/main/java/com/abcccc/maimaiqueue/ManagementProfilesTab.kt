@@ -295,7 +295,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                 RowDivider()
                 SwitchRow(
                     "允许现场终端编辑资料",
-                    "关闭后，现场终端不能修改这份资料，只能由玩家本人或管理端修改。",
+                    "关闭后，在现场终端编辑这份资料前，须由玩家本人扫码认证；玩家本人和管理端可以直接修改。",
                     editingShown,
                     enabled = editable
                 ) { value ->
@@ -832,7 +832,7 @@ private fun ProfileListRow(
                 )
                 val pills = buildList {
                     if (profile.webAccountBound) add("已绑定玩家账户" to false)
-                    if (profile.webAccountBound && !profile.terminalEditingAllowed) add("终端编辑已锁定" to true)
+                    if (profile.webAccountBound && !profile.terminalEditingAllowed) add("终端编辑须扫码认证" to true)
                     if (profileNeedsCompletion(profile, readsContact)) add("需要补全玩家资料" to true)
                 }
                 if (pills.isNotEmpty()) {

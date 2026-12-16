@@ -51,7 +51,7 @@ import java.time.ZoneId
 // the player app draws them, and the footer. A registration, a position or a machine opens its
 // own sheet (ManagementQueueSheets.kt); 创建登记 and 调整等待顺序 are full pages.
 
-/** The plus of 创建登记. */
+/** The plus of 添加 (blocked players, player profiles); 加入排队 has OperationIcon.JOIN_QUEUE. */
 internal val ManagementQueuePlusIcon: ImageVector by lazy {
     strokeIcon("ManagementQueuePlus", OperationIconPath("M12 5v14M5 12h14"))
 }
@@ -99,15 +99,15 @@ internal fun ManagementQueueTab(state: ManagementState) {
                 val createReason = overview?.let { managementCreateRegistrationReason(it) } ?: ""
                 TabPageHeader("排队登记") {
                     HeaderButton(
-                        "创建登记",
+                        "加入排队",
                         enabled = overview != null && createReason.isEmpty(),
-                        icon = ManagementQueuePlusIcon,
+                        icon = OperationIcon.JOIN_QUEUE.imageVector,
                         secondary = true
                     ) {
                         when {
                             overview == null -> Unit
                             createReason.isEmpty() -> state.open(ManagementPage.CreateRegistration)
-                            else -> state.fail(createReason, "暂不能创建登记")
+                            else -> state.fail(createReason, "暂不能加入排队")
                         }
                     }
                 }

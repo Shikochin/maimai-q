@@ -77,7 +77,8 @@ internal val PLAYER_QUEUE_ACTION_VALIDITIES: List<Triple<String, String, String?
     Triple("HOURS_2", "2 小时", null),
     Triple("HOURS_3", "3 小时", null),
     Triple("HOURS_5", "5 小时", null),
-    Triple("TODAY", "当天", "到当天营业结束为止。"),
+    // As the server counts it and the manual words it (1.4.2; it said 到当天营业结束为止).
+    Triple("TODAY", "当天", "营业时间内到本次营业结束；营业时间外到下一次营业开始。"),
     // 不限 needs no confirmation on site (mockup M2's note).
     Triple("UNLIMITED", "不限", "正在排队的玩家都可以操作，不需要在现场确认。")
 )

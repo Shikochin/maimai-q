@@ -71,6 +71,9 @@ object OnSiteCodeRequest {
     const val ACCEPTS_ON_SITE_CONFIRMED = "accepts_on_site_confirmed"
     const val CONFIRM_ON_SITE = "confirm_on_site"
 
+    /** How every server up to 1.4.1 refuses a field of this request it does not know. */
+    const val UNKNOWN_FIELD_REFUSAL = "请求包含不支持的字段。"
+
     /**
      * [send]s [payload]. An older server refuses a field it does not know with 400 and no code
      * (“请求包含不支持的字段。”), before it looks at the code: the newest field is then taken out
@@ -78,14 +81,19 @@ object OnSiteCodeRequest {
      * openOnSiteCode). First [CONFIRM_ON_SITE] (a server before 1.4.1, which still answers
      * ON_SITE_CONFIRMED for a player already queueing), then [ACCEPTS_ON_SITE_CONFIRMED] (before
      * 1.4.0). The fields stay out of the payload's later sends (the retries of [sendWhileSyncing]);
-     * any other refusal is passed on as it came.
+     * any other refusal is passed on as it came: only that answer is an older server's, and a
+     * confirming scan resent without its field after any other 400 could open a new scan session
+     * (review 2026-12-16).
      */
     fun <T> sendToAnyServer(payload: JSONObject, send: (JSONObject) -> T): T {
         while (true) {
             try {
                 return send(payload)
             } catch (error: PlayerApiException) {
-                if (error.status != 400 || !error.code.isNullOrEmpty()) throw error
+                if (
+                    error.status != 400 || !error.code.isNullOrEmpty() ||
+                    error.message != UNKNOWN_FIELD_REFUSAL
+                ) throw error
                 when {
                     payload.has(CONFIRM_ON_SITE) -> payload.remove(CONFIRM_ON_SITE)
                     payload.has(ACCEPTS_ON_SITE_CONFIRMED) -> payload.remove(ACCEPTS_ON_SITE_CONFIRMED)

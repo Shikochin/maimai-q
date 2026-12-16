@@ -439,6 +439,13 @@ internal interface QueueCommandClient {
         /** What a command reads, such as the changes a rollback would make (at most 64 KB). */
         resultPayload: JSONObject? = null
     ): Boolean
+
+    /**
+     * Sends again the results [complete] could not deliver. A command the server timed out
+     * meanwhile is no longer handed out, so its result would otherwise never arrive, and the
+     * sender would be told it was not carried out (review 2026-12-16).
+     */
+    suspend fun resendUndeliveredResults() {}
 }
 
 internal data class PlayerProfileSyncPayload(
@@ -885,6 +892,15 @@ internal class HttpQueueCommandClient(
     override suspend fun fetchPendingCommands(
         expectedVenueId: String?
     ): List<RemoteTerminalCommand>? =
+        fetchPendingCommandsOnce(expectedVenueId)?.also {
+            // The server answers again: results that did not arrive before go now, also those of
+            // commands it has timed out since and no longer hands out (review 2026-12-16).
+            resendUndeliveredResults()
+        }
+
+    private suspend fun fetchPendingCommandsOnce(
+        expectedVenueId: String?
+    ): List<RemoteTerminalCommand>? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val requestConfiguration = configuration
@@ -1109,6 +1125,36 @@ internal class HttpQueueCommandClient(
         }
     }
 
+    private class UndeliveredResult(
+        val expectedVenueId: String?,
+        val applied: Boolean,
+        val detail: String,
+        val resultRegistrationId: String?,
+        val resultPayload: JSONObject?,
+        val firstFailedAtMillis: Long
+    )
+
+    /** Results not yet acknowledged, by command id: kept for this run of the app only. */
+    private val undeliveredResults = java.util.concurrent.ConcurrentHashMap<String, UndeliveredResult>()
+
+    override suspend fun resendUndeliveredResults() {
+        val nowMillis = System.currentTimeMillis()
+        undeliveredResults.toList().forEach { (commandId, result) ->
+            if (nowMillis - result.firstFailedAtMillis > UNDELIVERED_RESULT_RETRY_MILLIS) {
+                undeliveredResults.remove(commandId)
+                return@forEach
+            }
+            complete(
+                result.expectedVenueId,
+                commandId,
+                result.applied,
+                result.detail,
+                result.resultRegistrationId,
+                result.resultPayload
+            )
+        }
+    }
+
     override suspend fun complete(
         expectedVenueId: String?,
         commandId: String,
@@ -1133,12 +1179,25 @@ internal class HttpQueueCommandClient(
             }
         }.fold(
             onSuccess = {
+                undeliveredResults.remove(commandId)
                 commandSyncFailureDetail = null
                 true
             },
             onFailure = { error ->
                 if (error is CancellationException) throw error
                 Log.w(LOG_TAG, "Queue command completion failed", error)
+                if (error is QueueEndpointException && error.statusCode in 400..499 && error.statusCode != 408 && error.statusCode != 429) {
+                    // The server answered and refused it: sending it again changes nothing.
+                    undeliveredResults.remove(commandId)
+                } else {
+                    undeliveredResults.putIfAbsent(
+                        commandId,
+                        UndeliveredResult(
+                            expectedVenueId, applied, detail, resultRegistrationId, resultPayload,
+                            firstFailedAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
                 commandSyncFailureDetail = queuePublishFailureDetail(error)
                 commandSyncLastErrorAtMillis = System.currentTimeMillis()
                 false
@@ -2479,6 +2538,9 @@ private fun isValidQueueOperationCommand(command: RemoteQueueOperationCommand): 
                 command.targetMachineId == null && command.preference == null
     }
 }
+
+/** How long a result that could not be delivered is sent again (above the server's 10-minute timeout). */
+private const val UNDELIVERED_RESULT_RETRY_MILLIS = 30 * 60_000L
 
 internal class QueueEndpointException(
     val statusCode: Int,

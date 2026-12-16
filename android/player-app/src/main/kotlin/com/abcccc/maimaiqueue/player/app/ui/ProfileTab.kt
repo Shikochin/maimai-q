@@ -147,7 +147,7 @@ fun ProfileTab(
             callbacks.onPrivacyChange("visited_venues_public", it)
         }
         RowDivider()
-        SwitchRow("允许现场终端编辑资料", "关闭后，终端只能查看资料；QQ 始终只能在网页端或移动端修改。", profile.terminalEditingAllowed) {
+        SwitchRow("允许现场终端编辑资料", "关闭后，在终端上编辑资料前，须由本人扫码认证；QQ 始终只能在网页端或移动端修改。", profile.terminalEditingAllowed) {
             callbacks.onPrivacyChange("terminal_editing_allowed", it)
         }
         // 终端操作前扫码认证 (1.4.0): shown where the server knows the switch.

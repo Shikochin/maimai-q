@@ -52,9 +52,12 @@ object AuditLogOperation {
  * same tables; both are tested against src/test/resources/log-title-fixtures.json.
  */
 private val AUDIT_LOG_TITLE_RENAMES = mapOf(
-    "登记已创建" to "创建登记",
+    "登记已创建" to "加入排队",
+    // 1.4.0 and 1.4.1 wrote these two (maintainer 2026-12-16: the button players tap is 加入排队).
+    "创建登记" to "加入排队",
+    "创建线上登记" to "线上加入排队",
     "批量登记已创建" to "批量创建临时登记",
-    "线上登记已创建" to "创建线上登记",
+    "线上登记已创建" to "线上加入排队",
     "线上登记已完成签到" to "签到",
     "登记已退出排队" to "退出排队",
     "登记已移除" to "移除登记",
@@ -83,6 +86,8 @@ private val AUDIT_LOG_TITLE_RENAMES = mapOf(
     "暂缓一次已完成" to "自动解除暂缓一次",
     "暂缓一次、轮空一次或暂时离开状态已更新" to "更改延后游玩",
     "未到场，已暂缓一次" to "记录未到场并暂缓一次",
+    // 暂缓一次 chosen, and used up at once because nobody could take the turn (review 2026-12-16).
+    "未到场，本次机会已跳过" to "记录未到场并暂缓一次",
     "未到场，已移至队尾" to "记录未到场并移至队尾",
     "未到场，已移除登记" to "记录未到场并移除登记",
     "未到场，登记已移除" to "记录未到场并移除登记",
@@ -116,7 +121,7 @@ private val AUDIT_LOG_TITLE_RENAMES = mapOf(
     "本次操作未执行" to "操作未执行",
     "本次调整未执行" to "调整未执行",
     "营业时间已更新" to "更改营业时间",
-    "应用设置已更新" to "更改应用设置",
+    "应用设置已更新" to "更改设置",
     "机厅身份已重新绑定" to "重新绑定机厅身份",
     "管理端操作已执行" to "执行管理端操作",
     "玩家资料已创建" to "创建玩家资料",
@@ -214,9 +219,9 @@ private val AUDIT_LOG_TITLE_OPERATIONS = mapOf(
     "撤回至等待顺序" to AuditLogOperation.RETURN_TO_WAITING,
     "补入至游玩位置" to AuditLogOperation.MOVE_INTO_PLAYING,
     "推进至指定等待位置" to AuditLogOperation.ADVANCE_TO_POSITION,
-    "创建登记" to AuditLogOperation.REGISTRATION_ADDED,
+    "加入排队" to AuditLogOperation.REGISTRATION_ADDED,
     "批量创建临时登记" to AuditLogOperation.REGISTRATION_ADDED,
-    "创建线上登记" to AuditLogOperation.ONLINE_REGISTRATION_ADDED,
+    "线上加入排队" to AuditLogOperation.ONLINE_REGISTRATION_ADDED,
     "调整等待顺序" to AuditLogOperation.QUEUE_REORDERED
 )
 
@@ -795,8 +800,11 @@ internal fun auditLogEntryTimeText(millis: Long, nowMillis: Long, zone: ZoneId =
     "${auditLogDayLabel(millis, nowMillis, zone).replace(Regex(" 周[一二三四五六日]$"), "")} ${auditLogClockText(millis, zone)}"
 
 /** The icon of an entry's operation, when it has one (plan 二.3). */
-internal fun auditLogIcon(entry: AuditLogEntry): OperationIcon? =
-    OperationIcon.entries.firstOrNull { it.name == entry.operation }
+internal fun auditLogIcon(entry: AuditLogEntry): OperationIcon? = when (entry.operation) {
+    // Every way of joining shows the plus of 加入排队 (batch creation and online joins included).
+    AuditLogOperation.REGISTRATION_ADDED, AuditLogOperation.ONLINE_REGISTRATION_ADDED -> OperationIcon.JOIN_QUEUE
+    else -> OperationIcon.entries.firstOrNull { it.name == entry.operation }
+}
 
 internal fun AuditLogEntry.logTiles(): List<LogTile> = subjects.map { subject ->
     LogTile(subject.names, LogTileKind.of(subject.outcome.name))

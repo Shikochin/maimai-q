@@ -3,7 +3,7 @@
   "title": "登记已创建",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "创建登记",
+  "shown": "加入排队",
   "operation": "REGISTRATION_ADDED",
   "group": "JOIN_LEAVE"
  },
@@ -11,7 +11,7 @@
   "title": "左侧·机台 A：登记已创建",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "创建登记",
+  "shown": "加入排队",
   "operation": "REGISTRATION_ADDED",
   "group": "JOIN_LEAVE"
  },
@@ -24,10 +24,26 @@
   "group": "JOIN_LEAVE"
  },
  {
+  "title": "创建登记",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "加入排队",
+  "operation": "REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
+  "title": "创建线上登记",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "线上加入排队",
+  "operation": "ONLINE_REGISTRATION_ADDED",
+  "group": "JOIN_LEAVE"
+ },
+ {
   "title": "线上登记已创建",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "创建线上登记",
+  "shown": "线上加入排队",
   "operation": "ONLINE_REGISTRATION_ADDED",
   "group": "JOIN_LEAVE"
  },
@@ -273,6 +289,14 @@
  },
  {
   "title": "未到场，已暂缓一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并暂缓一次",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场，本次机会已跳过",
   "machine_name": "左侧·机台 A",
   "kind": null,
   "shown": "记录未到场并暂缓一次",
@@ -627,7 +651,7 @@
   "title": "应用设置已更新",
   "machine_name": null,
   "kind": "SETTINGS",
-  "shown": "更改应用设置",
+  "shown": "更改设置",
   "operation": "OTHER",
   "group": "VENUE"
  },

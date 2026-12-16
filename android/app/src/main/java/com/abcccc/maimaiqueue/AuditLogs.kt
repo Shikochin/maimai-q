@@ -1094,6 +1094,9 @@ fun createPlayerProfileAuditLog(
         if (before.qqNumber != after.qqNumber) {
             add("QQ 号已更新")
         }
+        // Named as on the profile page, so a save of these alone says what changed (review 2026-12-16).
+        if (before.qqVisibility != after.qqVisibility) add("QQ 显示范围已修改")
+        if (before.notificationPreferences != after.notificationPreferences) add("排队通知设置已修改")
     }
     return createAuditLogEntry(
         category = AuditLogCategory.PLAYER_PROFILE,

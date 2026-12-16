@@ -338,7 +338,7 @@ internal fun JoinProfilesScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             JoinOtherWayCard(
-                                title = "批量创建登记",
+                                title = "批量创建临时登记",
                                 description = "现场已有多名玩家等待时，可以先按人数创建临时登记，再由玩家按到场先后分别认领。",
                                 onClick = onBatch,
                                 modifier = Modifier.weight(1f)
@@ -597,9 +597,9 @@ internal fun JoinConfirmScreen(
                     "上次加入" to lastJoined
                 )
             )
-            if (!profile.canEditOnTerminal) {
+            if (profile.requiresEditingConfirmation) {
                 Text(
-                    "这份资料已绑定玩家账户，且未允许现场终端编辑。",
+                    "这份资料已绑定玩家账户。在现场终端编辑前，须由玩家本人扫码认证。",
                     color = SecondaryText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -632,12 +632,16 @@ internal fun JoinConfirmScreen(
                             onSelect = onPreferenceChange,
                             passing = soloPassingOption
                         )
-                        Spacer(Modifier.height(12.dp))
-                        FlowCheckRow(
-                            checked = rememberPreference,
-                            text = "将本次选择保存为默认游玩偏好，以后不再询问。",
-                            onToggle = { onRememberPreferenceChange(!rememberPreference) }
-                        )
+                        // Not offered where the player has not allowed the terminal to edit the profile:
+                        // the server would put the default back (1.4.2, no silent ignoring).
+                        if (!profile.requiresEditingConfirmation) {
+                            Spacer(Modifier.height(12.dp))
+                            FlowCheckRow(
+                                checked = rememberPreference,
+                                text = "将本次选择保存为默认游玩偏好，以后不再询问。",
+                                onToggle = { onRememberPreferenceChange(!rememberPreference) }
+                            )
+                        }
                     }
                     else -> {
                         JoinNote(

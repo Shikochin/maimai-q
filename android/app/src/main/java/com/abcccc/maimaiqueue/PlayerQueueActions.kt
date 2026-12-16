@@ -39,6 +39,8 @@ internal const val PLAYER_QUEUE_ACTION_UNDO_MILLIS = 30_000L
 
 internal const val PLAYER_QUEUE_CHANGED = "现场队列已经更新，请刷新后重试。"
 internal const val PLAYER_ROUND_JUST_STARTED = "这一轮刚刚开始，请稍后再结束本轮。"
+/** 结束本轮 or 仅结束本轮 in 闭店收尾, which the pages no longer offer (review 2026-12-16). */
+internal const val PLAYER_CLOSING_GRACE_ROUND_END = "闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。"
 internal const val PLAYER_OWN_POSITION_ADVANCE = "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
 internal const val PLAYER_OWN_REMOVAL = "移除本人的登记，请使用“退出排队”。"
 internal const val PLAYER_OWN_NO_SHOW = "这个位置中有本人的登记，不能记录为未到场。"
@@ -99,11 +101,23 @@ internal fun decidePlayerQueueAction(
     // own registration is still in the queue, at any machine, and is no online registration
     // still waiting for its check-in. The server names it whatever the validity, 不限 included.
     if (actorId != null && !actorStillQueueingOnSite(state, actorId)) return reject(PLAYER_QUEUE_CHANGED)
+    // A fixed pair is absent together, as the terminal's own 这名玩家未到场 reports it: the partner
+    // of a named registration is named too, so a player cannot report their own pair through
+    // their partner, nor leave a partner behind unnamed (review 2026-12-16).
+    val action = if (base.action == ManagementQueueAction.MARK_NO_SHOW) {
+        base.copy(registrationIds = withFixedPartnerIds(queue, state.queueId, base.registrationIds))
+    } else {
+        base
+    }
     when (base.action) {
         in PLAYER_ROUND_END_ACTIONS -> {
             val startedAt = queue.playingStartedAtMillis
             if (startedAt != null && appliedAtMillis - startedAt < PLAYER_ROUND_JUST_STARTED_MILLIS) {
                 return reject(PLAYER_ROUND_JUST_STARTED)
+            }
+            // The terminal's own round end in 闭店收尾 offers removal alone (review 2026-12-16).
+            if (state.closingGracePeriod && base.action != ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT) {
+                return reject(PLAYER_CLOSING_GRACE_ROUND_END)
             }
             // 移除本轮登记 with the player's own registration playing would take it out by name.
             if (
@@ -117,7 +131,7 @@ internal fun decidePlayerQueueAction(
             if (actorId != null && actorId in base.registrationIds) return reject(PLAYER_OWN_REMOVAL)
         }
         ManagementQueueAction.MARK_NO_SHOW -> {
-            if (actorId != null && actorId in base.registrationIds) return reject(PLAYER_OWN_NO_SHOW)
+            if (actorId != null && actorId in action.registrationIds) return reject(PLAYER_OWN_NO_SHOW)
         }
         ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> {
             if (actorId != null && actorId in base.registrationIds) return reject(PLAYER_OWN_POSITION_ADVANCE)
@@ -130,7 +144,7 @@ internal fun decidePlayerQueueAction(
         else -> Unit
     }
     val decision = decideManagementQueueAction(
-        command = base,
+        command = action,
         state = state,
         appliedAtMillis = appliedAtMillis,
         appliedCommandIds = appliedCommandIds,
@@ -142,6 +156,23 @@ internal fun decidePlayerQueueAction(
         is ManagementQueueActionDecision.AlreadyApplied ->
             ManagementQueueActionDecision.AlreadyApplied("这项操作已经由现场终端执行。")
         is ManagementQueueActionDecision.Apply -> decision
+    }
+}
+
+/** [ids] with the fixed partner of each registration they name, in the order named. */
+internal fun withFixedPartnerIds(queue: MachineQueue, queueId: String, ids: List<String>): List<String> {
+    val byId = queue.allRegistrations.associateBy { publicRegistrationId(queueId, it.key) }
+    val byKey = queue.allRegistrations.associateBy(Registration::key)
+    return buildList {
+        ids.forEach { id ->
+            add(id)
+            val registration = byId[id] ?: return@forEach
+            val partner = registration.fixedPartnerKey?.let(byKey::get)
+                ?.takeIf { it.fixedPartnerKey == registration.key }
+                ?: return@forEach
+            val partnerId = publicRegistrationId(queueId, partner.key)
+            if (partnerId !in ids && partnerId !in this) add(partnerId)
+        }
     }
 }
 

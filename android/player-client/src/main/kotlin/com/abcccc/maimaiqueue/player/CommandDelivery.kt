@@ -70,7 +70,10 @@ object CommandDelivery {
      */
     fun isConnectionLost(error: Throwable?): Boolean = when (error) {
         is ConnectionLostException -> true
-        is PlayerApiException -> error.status != null && error.status >= 500
+        // A 5xx with a code is this server's own answer (TERMINAL_OFFLINE is a 503): a refusal,
+        // not to be sent again; one without (a proxy, a crash) may not have reached it (review
+        // 2026-12-16).
+        is PlayerApiException -> error.status != null && error.status >= 500 && error.code.isNullOrEmpty()
         else -> false
     }
 

@@ -241,7 +241,8 @@ private fun PlayerApp(state: AppState) {
                                 onConfirmOperation = state::confirmOperation,
                                 onOperationSignIn = state::signInForOperation,
                                 onRetryOperation = state::retryOperationConfirmation,
-                                onLeaveOperation = state::leaveOperationConfirmation
+                                onLeaveOperation = state::leaveOperationConfirmation,
+                                onViewOwn = { state.leaveScan(Screen.Main, AppTab.QUEUE) }
                             )
                         )
                     }
@@ -261,7 +262,7 @@ private fun PlayerApp(state: AppState) {
                     state.signedInNickname(),
                     onBack = state::leaveAccountFlow,
                     onSubmit = state::submitBinding,
-                    keptNickname = state.keptNicknameOtherThan(binding.binding.publicPlayerId)
+                    keptNickname = state.keptNicknameOtherThan(binding.binding.publicPlayerId, binding.binding.qqNumber)
                 )
             }
         }
@@ -297,7 +298,7 @@ private fun PlayerApp(state: AppState) {
                     creation,
                     state.signedInNickname(),
                     CreationCallbacks(onLeave = state::leaveAccountFlow, onSubmit = state::submitCreation, onReopen = state::reopenCreation),
-                    keptNickname = state.keptNicknameOtherThan(null)
+                    keptNickname = state.keptNickname()
                 )
             }
         }
@@ -718,7 +719,8 @@ private fun MainTabs(state: AppState) {
                                 ownEndRound = ownEndRound(view, operations),
                                 machineRound = { machine ->
                                     machineRound(view, operations, machine) { title, reason, icon -> own.explain(title, reason, icon) }
-                                }
+                                },
+                                ownRunNotice = own.runNotice
                             )
                             OwnActionSheets(own, view, onLog = { own.openLog(view) })
                             // A confirmation of 玩家操作现场队列 stands in place of the position's sheet,
@@ -851,7 +853,17 @@ private fun MainTabs(state: AppState) {
             }
             // Over the page, so that it comes and goes without moving the page under the finger (U80).
             when (state.tab) {
-                AppTab.QUEUE -> FloatingResultBanner(state.ownActions.banner, keepWhileRunning = false, onClose = { state.ownActions.banner = null }, modifier = Modifier.align(Alignment.TopCenter))
+                AppTab.QUEUE -> {
+                    // While an operation on other players waits for the terminal, its blue banner
+                    // stands in place of the others, without 关闭 (the website's playerQueueRunBanner).
+                    val runBanner = com.abcccc.maimaiqueue.player.app.ui.playerQueueRunBanner(state.queueOperations.running, state.queueOperations.confirming)
+                    FloatingResultBanner(
+                        runBanner ?: state.ownActions.banner,
+                        keepWhileRunning = runBanner != null,
+                        onClose = { if (runBanner == null) state.ownActions.banner = null },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
                 AppTab.PROFILE -> FloatingResultBanner(state.profileBanner, keepWhileRunning = false, onClose = { state.profileBanner = null }, modifier = Modifier.align(Alignment.TopCenter))
                 else -> Unit
             }

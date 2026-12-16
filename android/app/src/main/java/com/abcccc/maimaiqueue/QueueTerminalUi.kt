@@ -659,6 +659,8 @@ internal fun RegistrationApp() {
     var claimPreferenceMismatchProfileId by remember { mutableStateOf<String?>(null) }
     var playerProfileWriteInProgress by remember { mutableStateOf(false) }
     var playerProfileWriteFailureDetail by remember { mutableStateOf<String?>(null) }
+    /** 编辑玩家资料 could not ask for 扫码认证 (1.4.2): the editor stays closed. */
+    var profileEditUnavailableShown by remember { mutableStateOf(false) }
     var cloudProfileRestoreFailureDetail by remember { mutableStateOf<String?>(null) }
     var cloudProfileRestoreFailureAtMillis by remember { mutableStateOf<Long?>(null) }
     var initialPlayerProfileDraft by remember { mutableStateOf<PlayerProfileDraftSnapshot?>(null) }
@@ -2155,7 +2157,7 @@ internal fun RegistrationApp() {
                 title = "应用设置已更新",
                 detail = changeDescriptions.takeIf { it.isNotEmpty() }
                     ?.joinToString(separator = "；", postfix = "。")
-                    ?: "应用设置已更新。",
+                    ?: "设置已更新。",
                 source = when {
                     fromManagementCommand -> managementSource
                     fromServer -> AuditLogSource.SYSTEM_AUTOMATIC
@@ -2193,7 +2195,7 @@ internal fun RegistrationApp() {
         if (!updateQueueRuleSettings(settings.applyTo(queueRuleSettings), fromServer = true)) return null
         TerminalSizePreference.set(settings.sizeLevel, chosenHere = false)
         showHomeOperationFeedback(
-            title = "应用设置已更新",
+            title = "设置已更新",
             detail = "已采用服务端保存的机厅设置。",
             contextLabel = "与服务端同步",
             tone = HomeSidePanelFeedbackTone.INFO
@@ -2627,6 +2629,8 @@ internal fun RegistrationApp() {
         homeFeedbackTone: HomeSidePanelFeedbackTone = HomeSidePanelFeedbackTone.SUCCESS,
         homeFeedbackTitle: String? = null,
         semanticAction: QueueAction? = null,
+        /** The log title where the action's own would say less, such as a batch (review 2026-12-16). */
+        auditTitle: String? = null,
         auditDetailNote: String? = null,
         auditActor: AuditLogActor? = null,
         engineResult: () -> QueueEngineState? = { null },
@@ -2669,6 +2673,7 @@ internal fun RegistrationApp() {
                     affectedRegistrationKeysOverride + missedOnlineRegistrationKeys,
                 source = source,
                 classifyAvailabilityOutcomes = classifyMissedOnlineRegistrations,
+                titleOverride = auditTitle,
                 semanticAction = semanticAction,
                 detailNote = auditDetailNote,
                 actor = auditActor
@@ -2712,7 +2717,8 @@ internal fun RegistrationApp() {
         homeFeedbackTitle: String? = null,
         executionAtMillis: Long = plan.context.atMillis,
         auditDetailNote: String? = null,
-        auditActor: AuditLogActor? = null
+        auditActor: AuditLogActor? = null,
+        auditTitle: String? = null
     ): Boolean {
         val machineId = MachineId.entries.firstOrNull { it.name == plan.action.machineId }
             ?: return false
@@ -2721,6 +2727,7 @@ internal fun RegistrationApp() {
             machineId = machineId,
             auditDetailNote = auditDetailNote,
             auditActor = auditActor,
+            auditTitle = auditTitle,
             engineResult = { appliedState },
             soundCue = soundCue,
             publicEventTypeOverride = publicEventTypeOverride,
@@ -2781,7 +2788,8 @@ internal fun RegistrationApp() {
         machineId: MachineId,
         soundCue: QueueSoundCue,
         advanceWhenPlayingEmpty: Boolean = true,
-        action: QueueAction
+        action: QueueAction,
+        auditTitle: String? = null
     ): Boolean {
         if (action.machineId != machineId.name) return false
         val normalizedAction = when (action) {
@@ -2804,7 +2812,8 @@ internal fun RegistrationApp() {
         val changed = updateQueueByPlan(
             plan = plan,
             soundCue = soundCue,
-            classifyMissedOnlineRegistrations = true
+            classifyMissedOnlineRegistrations = true,
+            auditTitle = auditTitle
         )
         if (changed && plan.impact.requiresAvailabilityConfirmation) {
             enterPlayingConfirmation = queueOperationConfirmation(machineId)
@@ -2963,6 +2972,10 @@ internal fun RegistrationApp() {
         if (restoreExecution != null) {
             val restoredQueue = restoreExecution.state.queue(action.machineId.name)
                 ?: action.afterQueue
+            val beforeQueues = configuredMachineIds.associate { it.name to queueFor(it) }
+            val afterQueues = beforeQueues.mapValues { (machineName, queue) ->
+                restoreExecution.state.queue(machineName) ?: queue
+            }
             setQueue(action.machineId, restoredQueue)
             // Every machine the engine changed, as in transferRegistrations.
             configuredMachineIds.forEach { otherId ->
@@ -2976,14 +2989,34 @@ internal fun RegistrationApp() {
                 restoreExecution.state.pairedMachineOrders,
                 restoreExecution.state.pairedArrangements
             )
-            appendQueueAuditLog(
-                action.machineId,
-                action.afterQueue,
-                restoredQueue,
-                "撤销：${action.logTitle ?: action.message}",
-                publicEventTypeOverride = PublicQueueEventType.QUEUE_RESTORED
-            )
-            restored = restoredQueue != action.afterQueue
+            val undoTitle = "撤销：${action.logTitle ?: action.message}"
+            // A registration the undo sends back to the other machine of a pair is not removed,
+            // and that machine's own change is written too (review 2026-12-16).
+            auditOperation {
+                appendQueueAuditLog(
+                    action.machineId,
+                    pairedAuditBaseline(action.machineId.name, beforeQueues, afterQueues),
+                    restoredQueue,
+                    undoTitle,
+                    publicEventTypeOverride = PublicQueueEventType.QUEUE_RESTORED
+                ).also(::markAuditOperationMain)
+                configuredMachineIds.forEach { otherId ->
+                    if (otherId == action.machineId) return@forEach
+                    val otherAfter = afterQueues.getValue(otherId.name)
+                    if (otherAfter == beforeQueues.getValue(otherId.name)) return@forEach
+                    val baseline = pairedAuditBaseline(otherId.name, beforeQueues, afterQueues)
+                    if (baseline != otherAfter) {
+                        appendQueueAuditLog(
+                            otherId,
+                            baseline,
+                            otherAfter,
+                            undoTitle,
+                            publicEventTypeOverride = PublicQueueEventType.QUEUE_RESTORED
+                        )
+                    }
+                }
+            }
+            restored = afterQueues != beforeQueues
         }
         queueUndoAction = null
         if (restored) {
@@ -3895,18 +3928,73 @@ internal fun RegistrationApp() {
         requestPlayerProfileCreationSession()
     }
 
-    fun openEditPlayerProfile(
-        profile: PlayerProfile,
-        returnScreen: Screen = Screen.PLAYER_LIBRARY
-    ) {
-        if (!profile.canEditOnTerminal) {
-            Toast.makeText(
-                context,
-                panguSpacing(terminalProfileEditingDisabledReason),
-                Toast.LENGTH_SHORT
-            ).show()
+    /** The terminal syncs with the server and last reached it: 扫码认证 applies (contract 十). */
+    fun operationConfirmationServerAnswers(): Boolean = cloudSyncAvailable &&
+        queueRuleSettings.websiteSyncEnabled &&
+        queueCommandClient.isConfigured &&
+        terminalInstallation.allowsOnlineAccess(queueRuleSettings.queueSyncEndpoint) &&
+        cloudSyncStatus?.phase != QueueCloudSyncPhase.WAITING_TO_RETRY
+
+    /** Closing the code withdraws it, so that a phone that scans it late is told it has expired. */
+    fun withdrawOperationConfirmation(confirmationId: String) {
+        val venueId = terminalInstallation.expectedServerVenueId
+        coroutineScope.launch { queueCommandClient.cancelOperationConfirmation(venueId, confirmationId) }
+    }
+
+    /**
+     * 编辑玩家资料 of a profile whose player turned 允许现场终端编辑资料 off (1.4.2): [proceed] runs
+     * once the player has confirmed on a phone, or at once if the server says the setting is back
+     * on. Unlike the queue's operations, editing never goes on without the server: it would take
+     * the terminal's change only after a confirmation (upsert_player_profiles).
+     */
+    fun withProfileEditConfirmation(profile: PlayerProfile, proceed: () -> Unit) {
+        if (operationConfirmationRequesting || operationConfirmation != null) return
+        if (!operationConfirmationServerAnswers()) {
+            profileEditUnavailableShown = true
             return
         }
+        val request = OperationConfirmationRequest(
+            requestId = java.util.UUID.randomUUID().toString(),
+            queueId = queueId,
+            machineId = null,
+            registrationIds = emptyList(),
+            profileIds = listOf(profile.id),
+            operation = ConfirmedOperation.EDIT_PROFILE,
+            displayName = profile.nickname,
+            // Which terminal asks: the phone shows it in place of a position.
+            positionLabel = listOf(terminalInstallation.venueName, terminalInstallation.terminalName)
+                .filter(String::isNotBlank).joinToString("·"),
+            operationLabel = PROFILE_EDIT_OPERATION_LABEL
+        )
+        operationConfirmationRequesting = true
+        val requestedOnScreen = screen
+        coroutineScope.launch {
+            val start = try {
+                queueCommandClient.createOperationConfirmation(terminalInstallation.expectedServerVenueId, request)
+            } finally {
+                operationConfirmationRequesting = false
+            }
+            if (screen != requestedOnScreen) return@launch
+            when (start) {
+                is OperationConfirmationStart.Pending -> operationConfirmation = PendingOperationConfirmation(
+                    session = start.session,
+                    displayName = "“${profile.nickname}”",
+                    operationLabel = PROFILE_EDIT_OPERATION_LABEL,
+                    group = false,
+                    proceed = proceed,
+                    intro = profileEditConfirmationIntro(profile.nickname),
+                    expiredLine = PROFILE_EDIT_CONFIRMATION_EXPIRED_LINE,
+                    proceedWhenUnreachable = false
+                )
+                // The player turned the setting back on since the terminal last heard.
+                OperationConfirmationStart.NotRequired -> proceed()
+                OperationConfirmationStart.Unavailable ->
+                    profileEditUnavailableShown = true
+            }
+        }
+    }
+
+    fun startEditingPlayerProfile(profile: PlayerProfile, returnScreen: Screen) {
         playerProfileEditorReturnScreen = returnScreen
         editingPlayerProfileId = profile.id
         profileNicknameDraft = profile.nickname
@@ -3918,6 +4006,23 @@ internal fun RegistrationApp() {
         initialPlayerProfileDraft = currentPlayerProfileDraft()
         discardPlayerProfileDraftConfirmationVisible = false
         screen = Screen.PLAYER_PROFILE_EDITOR
+    }
+
+    fun openEditPlayerProfile(
+        profile: PlayerProfile,
+        returnScreen: Screen = Screen.PLAYER_LIBRARY
+    ) {
+        if (profile.requiresEditingConfirmation) {
+            // 允许现场终端编辑资料 off: the player confirms on a phone first (1.4.2).
+            withProfileEditConfirmation(profile) {
+                // The copy as it is now: a sync may have come in while the player confirmed.
+                playerProfiles.firstOrNull { it.id == profile.id }?.let { latest ->
+                    startEditingPlayerProfile(latest, returnScreen)
+                }
+            }
+            return
+        }
+        startEditingPlayerProfile(profile, returnScreen)
     }
 
     fun requestPlayerProfileEditorBack() {
@@ -4335,7 +4440,8 @@ internal fun RegistrationApp() {
         val preferenceToRemember = preference.takeIf {
                 !singlePlayerMachine &&
                 profile.defaultPreference == ProfilePlayPreference.ASK_EVERY_TIME &&
-                    rememberProfileJoinPreference
+                    rememberProfileJoinPreference &&
+                    !profile.requiresEditingConfirmation
             }
         // The answer to the passing tick box, where it was offered, is remembered for next time.
         val passingChoice = joinAllowsPassing.takeIf {
@@ -4793,19 +4899,6 @@ internal fun RegistrationApp() {
         screen = Screen.JOIN_PROFILES
     }
 
-    /** The terminal syncs with the server and last reached it: 扫码认证 applies (contract 十). */
-    fun operationConfirmationServerAnswers(): Boolean = cloudSyncAvailable &&
-        queueRuleSettings.websiteSyncEnabled &&
-        queueCommandClient.isConfigured &&
-        terminalInstallation.allowsOnlineAccess(queueRuleSettings.queueSyncEndpoint) &&
-        cloudSyncStatus?.phase != QueueCloudSyncPhase.WAITING_TO_RETRY
-
-    /** Closing the code withdraws it, so that a phone that scans it late is told it has expired. */
-    fun withdrawOperationConfirmation(confirmationId: String) {
-        val venueId = terminalInstallation.expectedServerVenueId
-        coroutineScope.launch { queueCommandClient.cancelOperationConfirmation(venueId, confirmationId) }
-    }
-
     /**
      * 终端操作前扫码认证 (contract 十): runs [proceed] at once unless a player of [keys] or of their
      * fixed partners has turned off 允许现场终端操作登记 and the server can be reached; then the
@@ -5010,7 +5103,7 @@ internal fun RegistrationApp() {
     fun batchFlowSummary(page: Int): FlowSummary {
         val machine = selectedMachine?.let { id -> configuredMachines.firstOrNull { it.machineId == id } }
         return FlowSummary(
-            "批量创建登记",
+            "批量创建临时登记",
             listOf(
                 FlowStep(
                     "机台",
@@ -5246,7 +5339,9 @@ internal fun RegistrationApp() {
                 machineId.name,
                 registrations,
                 RegistrationPlacement.ADVANCE_IF_UNAMBIGUOUS
-            )
+            ),
+            // As the management side's batch: shown as 批量创建临时登记, not as one join (review 2026-12-16).
+            auditTitle = "批量登记已创建"
         )
         if (registrationsAdded) {
             showHomeOperationFeedback(
@@ -5425,7 +5520,11 @@ internal fun RegistrationApp() {
         pairedMachineOrders = currentQueueEngineState().pairedMachineOrders,
         pairedArrangements = pairedArrangements,
         machinePartners = queueRuleSettings.machinePartnerNames,
-        machineNames = configuredMachineIds.associate { it.name to configuredMachineName(it) }
+        machineNames = configuredMachineIds.associate { it.name to configuredMachineName(it) },
+        closingGracePeriod = isActiveClosingGracePeriod(
+            evaluateBusinessHours(queueRuleSettings.businessHours, System.currentTimeMillis()),
+            lastHandledClosingOccurrenceId
+        )
     )
 
     // Places held across paired machines depend on the pair settings and on which machines are
@@ -5513,8 +5612,15 @@ internal fun RegistrationApp() {
                 machineId = machineId,
                 beforeQueue = commandAuditBaseline(machineName, beforeQueues, result.state.queues, result.action),
                 afterQueue = afterQueue,
-                // A no-show is written by its resolution, as the terminal's own (1.4.1).
-                titleOverride = result.logTitle.takeIf { noShowPublicEventType(result.action) == null },
+                titleOverride = when {
+                    // A no-show is written by its resolution, as the terminal's own (1.4.1).
+                    noShowPublicEventType(result.action) != null -> null
+                    // A preference change of a fixed pair's registration releases the pair: written
+                    // as on the terminal and for players, not as a plain change (review 2026-12-16).
+                    result.action is QueueAction.ChangePreference ->
+                        semanticQueueLogTitle(result.action, beforeQueues.getValue(machineName))
+                    else -> result.logTitle
+                },
                 publicEventTypeOverride = noShowPublicEventType(result.action),
                 affectedRegistrationKeysOverride = (result.action as? QueueAction.MarkNoShow)
                     ?.registrationKeys.orEmpty(),
@@ -5730,6 +5836,28 @@ internal fun RegistrationApp() {
         var nextCloudProfileRefreshAtMillis = 0L
         var localWriteFailureDetail: String? = null
         var localWriteFailureAtMillis: Long? = null
+        // A management queue action applied here whose profile could not be saved yet, with the
+        // answer it gets once saved: when the command comes again it is not decided a second time
+        // against the changed queue, which refused it (review 2026-12-16).
+        val profilesAwaitingSave = mutableMapOf<String, Pair<PlayerProfile, String>>()
+        // Out of the loop below, whose code is near the size limit of one method.
+        suspend fun persistManagementActionProfile(profile: PlayerProfile, source: AuditLogSource): Boolean {
+            val persisted = playerProfilePersistence.persistAndApply(profile) { saved ->
+                applyPlayerProfileToState(saved, recordAudit = false, source = source)
+            }
+            if (!persisted) {
+                localWriteFailureDetail = "管理队列操作关联的玩家资料暂时无法写入本机，应用将继续重试。"
+                localWriteFailureAtMillis = System.currentTimeMillis()
+            }
+            return persisted
+        }
+        /** The profile of [commandId] still to save, saved now; false while it cannot be. */
+        suspend fun saveProfileAwaitingSave(commandId: String, source: AuditLogSource): Boolean {
+            val awaiting = profilesAwaitingSave[commandId] ?: return true
+            if (!persistManagementActionProfile(awaiting.first, source)) return false
+            profilesAwaitingSave.remove(commandId)
+            return true
+        }
         fun appliedTerminalCommandIds(): Set<String> = terminalCommandReceipts.values
             .asSequence()
             .filter(TerminalCommandReceipt::applied)
@@ -5762,6 +5890,25 @@ internal fun RegistrationApp() {
             detail = detail,
             resultRegistrationId = resultRegistrationId
         )
+
+        /**
+         * A management queue action this terminal has already applied: its profile saved if that
+         * is still owed, then its receipt and answer (out of the command loop for its size).
+         */
+        suspend fun answerAppliedManagementAction(command: ManagementQueueActionCommand, detail: String) {
+            val appliedDetail = profilesAwaitingSave[command.commandId]?.second ?: detail
+            if (!saveProfileAwaitingSave(command.commandId, command.managementLogSource)) return
+            if (!persistTerminalCommandReceipt(
+                    TerminalCommandReceipt(commandId = command.commandId, applied = true, detail = appliedDetail)
+                )
+            ) {
+                localWriteFailureDetail = "管理队列操作的执行结果暂时无法写入本机，应用将继续重试。"
+                localWriteFailureAtMillis = System.currentTimeMillis()
+                return
+            }
+            localWriteFailureDetail = null
+            completeRemoteCommand(command.commandId, applied = true, detail = appliedDetail)
+        }
 
         /**
          * A player's remote operation (PlayerQueueActions.kt), carried out as a management queue
@@ -6247,7 +6394,7 @@ internal fun RegistrationApp() {
                                     command = command,
                                     state = currentRemoteQueueExecutionState(),
                                     appliedAtMillis = commandAppliedAtMillis,
-                                    appliedCommandIds = appliedTerminalCommandIds()
+                                    appliedCommandIds = appliedTerminalCommandIds() + profilesAwaitingSave.keys
                                 )
                                 when (val result = decision) {
                                     is ManagementQueueActionDecision.Apply -> {
@@ -6263,21 +6410,9 @@ internal fun RegistrationApp() {
                                         }
                                         persistQueueStateBeforeRemoteAcknowledgement()
                                         if (result.updatedProfile != null) {
-                                            val persisted = playerProfilePersistence.persistAndApply(
-                                                result.updatedProfile
-                                            ) { profile ->
-                                                applyPlayerProfileToState(
-                                                    profile,
-                                                    recordAudit = false,
-                                                    source = command.managementLogSource
-                                                )
-                                            }
-                                            if (!persisted) {
-                                                localWriteFailureDetail =
-                                                    "管理队列操作关联的玩家资料暂时无法写入本机，应用将继续重试。"
-                                                localWriteFailureAtMillis = System.currentTimeMillis()
-                                                continue
-                                            }
+                                            profilesAwaitingSave[command.commandId] =
+                                                result.updatedProfile to result.detail
+                                            if (!saveProfileAwaitingSave(command.commandId, command.managementLogSource)) continue
                                         }
                                         val resultRegistrationId = result.state.queues.values.asSequence()
                                             .flatMap { it.allRegistrations.asSequence() }
@@ -6309,27 +6444,8 @@ internal fun RegistrationApp() {
                                         )
                                     }
 
-                                    is ManagementQueueActionDecision.AlreadyApplied -> {
-                                        if (!persistTerminalCommandReceipt(
-                                                TerminalCommandReceipt(
-                                                    commandId = command.commandId,
-                                                    applied = true,
-                                                    detail = result.detail
-                                                )
-                                            )
-                                        ) {
-                                            localWriteFailureDetail =
-                                                "管理队列操作的执行结果暂时无法写入本机，应用将继续重试。"
-                                            localWriteFailureAtMillis = System.currentTimeMillis()
-                                            continue
-                                        }
-                                        localWriteFailureDetail = null
-                                        completeRemoteCommand(
-                                            command.commandId,
-                                            applied = true,
-                                            detail = result.detail
-                                        )
-                                    }
+                                    is ManagementQueueActionDecision.AlreadyApplied ->
+                                        answerAppliedManagementAction(command, result.detail)
 
                                     is ManagementQueueActionDecision.Reject -> {
                                         if (!persistTerminalCommandReceipt(
@@ -7123,7 +7239,18 @@ internal fun RegistrationApp() {
         while (true) {
             queueCommandClient.fetchOnSiteCodes(terminalInstallation.expectedServerVenueId)
                 ?.let { onSiteCodes = it }
-            delay(if (onSiteCodes == null) 60_000L else 30 * 60_000L)
+            // The codes follow the server's time through the offset measured now. When the
+            // device's clock is set (a correction by the network, a hand), every code shown would
+            // be stale until the next fetch: asked again within a minute of it (review 2026-12-16).
+            val clockAtFetch = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+            var waited = 0L
+            val wait = if (onSiteCodes == null) 60_000L else 30 * 60_000L
+            while (waited < wait) {
+                delay(60_000L)
+                waited += 60_000L
+                val clockNow = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+                if (kotlin.math.abs(clockNow - clockAtFetch) > ON_SITE_CODE_CLOCK_JUMP_MILLIS) break
+            }
         }
     }
     val debugOnSiteCodes = remember {
@@ -7150,7 +7277,7 @@ internal fun RegistrationApp() {
             profile?.hasValidContact != true || !profile.hasCompleteRequiredDetails ->
                 incompleteCheckInProfileId = registration.playerProfileId.orEmpty()
             way == OnlineCheckInWay.ON_TERMINAL -> {
-                updateQueueByAction(
+                val checkedIn = updateQueueByAction(
                     action = QueueAction.CheckIn(machineId.name, registration.key),
                     soundCue = QueueSoundCue.CONFIRM,
                     publicEventTypeOverride = PublicQueueEventType.ONLINE_CHECK_IN_COMPLETED,
@@ -7158,9 +7285,11 @@ internal fun RegistrationApp() {
                     surfaceHomeFeedback = true,
                     homeFeedbackTitle = "现场签到已完成"
                 )
+                // Named as checked in only when it was (review 2026-12-16: a failed write still
+                // said “已完成现场签到”); otherwise 结束本轮 is asked again as it was.
                 if (resumesRoundEnd) {
                     finishConfirmation = queueOperationConfirmation(machineId)
-                        .copy(checkedInName = registration.displayId)
+                        .copy(checkedInName = registration.displayId.takeIf { checkedIn })
                 }
             }
             else -> {
@@ -7991,10 +8120,10 @@ internal fun RegistrationApp() {
                                             !cloudSyncAvailable ||
                                                 !queueRuleSettings.websiteSyncEnabled ||
                                                 !queueCommandClient.isConfigured ->
-                                                "请先在应用设置中配置并开启与服务端同步。"
+                                                "请先在设置中配置并开启与服务端同步。"
                                             terminalInstallation.registrationState ==
                                                 TerminalInstallationRegistrationState.VENUE_MISMATCH ->
-                                                "当前服务器属于另一机厅，请先在应用设置中修正连接。"
+                                                "当前服务器属于另一机厅，请先在设置中修正连接。"
                                             else -> "正在核对服务器所属机厅，完成后才能绑定玩家账户。"
                                         },
                                         onEditProfile = {
@@ -8119,10 +8248,10 @@ internal fun RegistrationApp() {
                                             !cloudSyncAvailable ||
                                                 !queueRuleSettings.websiteSyncEnabled ||
                                                 !queueCommandClient.isConfigured ->
-                                                "请先在应用设置中配置并开启与服务端同步。"
+                                                "请先在设置中配置并开启与服务端同步。"
                                             terminalInstallation.registrationState ==
                                                 TerminalInstallationRegistrationState.VENUE_MISMATCH ->
-                                                "当前服务器属于另一机厅，请先在应用设置中修正连接。"
+                                                "当前服务器属于另一机厅，请先在设置中修正连接。"
                                             else -> "正在核对服务器所属机厅，完成后才能绑定玩家账户。"
                                         },
                                         onEditProfile = {
@@ -8688,6 +8817,14 @@ internal fun RegistrationApp() {
                             onEditPlayerProfile = {
                                 linkedPlayerProfile?.let { profile ->
                                     openEditPlayerProfile(profile, Screen.HOME)
+                                    selectedRegistration = null
+                                }
+                            },
+                            onViewPlayerProfile = {
+                                linkedPlayerProfile?.let { profile ->
+                                    // In the library, as from ⋮ 更多: its back goes to the library.
+                                    openPlayerLibrary(PlayerProfileContext.BROWSE)
+                                    openPlayerProfile(profile)
                                     selectedRegistration = null
                                 }
                             },
@@ -10745,16 +10882,32 @@ internal fun RegistrationApp() {
                                         .matchesRegistrationConfirmationSnapshots(selection.confirmationSnapshots)
                                 ) {
                                     if (operator == RemovalOperator.OwnRegistration(registration.key)) {
-                                        // The player removing their own registration leaves the queue.
-                                        updateQueueByAction(
-                                            action = QueueAction.LeaveQueue(selection.machineId.name, registration.key),
-                                            publicEventTypeOverride = PublicQueueEventType.REGISTRATION_REMOVED,
-                                            surfaceHomeFeedback = true,
-                                            homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
-                                            homeFeedbackTitle = "登记已退出排队",
-                                            auditDetailNote = "由“${registration.displayId}”本人操作。",
-                                            auditActor = registration.auditActor()
-                                        )
+                                        // The player removing their own registration leaves the queue,
+                                        // after their scan as 退出排队 asks it, where they asked for one:
+                                        // the log says they did it (review 2026-12-16).
+                                        withOperationConfirmation(
+                                            selection.machineId,
+                                            listOf(registration.key),
+                                            ConfirmedOperation.LEAVE_QUEUE,
+                                            "退出排队"
+                                        ) {
+                                            if (
+                                                queueFor(selection.machineId)
+                                                    .matchesRegistrationConfirmationSnapshots(selection.confirmationSnapshots)
+                                            ) {
+                                                updateQueueByAction(
+                                                    action = QueueAction.LeaveQueue(selection.machineId.name, registration.key),
+                                                    publicEventTypeOverride = PublicQueueEventType.REGISTRATION_REMOVED,
+                                                    surfaceHomeFeedback = true,
+                                                    homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
+                                                    homeFeedbackTitle = "登记已退出排队",
+                                                    auditDetailNote = "由“${registration.displayId}”本人操作。",
+                                                    auditActor = registration.auditActor()
+                                                )
+                                            } else {
+                                                showStalePositionActionNotApplied(selection.machineId)
+                                            }
+                                        }
                                     } else {
                                         val (operatorNote, operatorActor) =
                                             removalOperatorNote(operator, listOf(registration))
@@ -10834,20 +10987,32 @@ internal fun RegistrationApp() {
                                     val operator = (chosenOperator as? RemovalOperator.OwnRegistration)
                                         ?.let { own -> targetRegistrations.firstOrNull { it.key == own.key } }
                                     if (!group && operator != null) {
-                                        // The player removing their own registration leaves the queue.
-                                        updateQueueByAction(
-                                            action = QueueAction.LeaveQueue(
-                                                selection.machineId.name,
-                                                operator.key
-                                            ),
-                                            publicEventTypeOverride =
-                                                PublicQueueEventType.REGISTRATION_REMOVED,
-                                            surfaceHomeFeedback = true,
-                                            homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
-                                            homeFeedbackTitle = "登记已退出排队",
-                                            auditDetailNote = "由“${operator.displayId}”本人操作。",
-                                            auditActor = operator.auditActor()
-                                        )
+                                        // The player removing their own registration leaves the queue,
+                                        // after their scan where they asked for one (review 2026-12-16).
+                                        withOperationConfirmation(
+                                            selection.machineId,
+                                            listOf(operator.key),
+                                            ConfirmedOperation.LEAVE_QUEUE,
+                                            "退出排队"
+                                        ) {
+                                            if (queueFor(selection.machineId).matchesExactPosition(selection)) {
+                                                updateQueueByAction(
+                                                    action = QueueAction.LeaveQueue(
+                                                        selection.machineId.name,
+                                                        operator.key
+                                                    ),
+                                                    publicEventTypeOverride =
+                                                        PublicQueueEventType.REGISTRATION_REMOVED,
+                                                    surfaceHomeFeedback = true,
+                                                    homeFeedbackTone = HomeSidePanelFeedbackTone.WARNING,
+                                                    homeFeedbackTitle = "登记已退出排队",
+                                                    auditDetailNote = "由“${operator.displayId}”本人操作。",
+                                                    auditActor = operator.auditActor()
+                                                )
+                                            } else {
+                                                showStalePositionActionNotApplied(selection.machineId)
+                                            }
+                                        }
                                     } else {
                                         val (operatorNote, operatorActor) =
                                             removalOperatorNote(chosenOperator, targetRegistrations)
@@ -11050,9 +11215,15 @@ internal fun RegistrationApp() {
                             pending.proceed()
                         },
                         onServerUnreachable = {
-                            // As when the code could not be made: the terminal goes on as before.
                             operationConfirmation = null
-                            pending.proceed()
+                            if (pending.proceedWhenUnreachable) {
+                                // As when the code could not be made: the terminal goes on as before.
+                                pending.proceed()
+                            } else {
+                                // 编辑玩家资料: never without the player's confirmation.
+                                withdrawOperationConfirmation(pending.session.confirmationId)
+                                profileEditUnavailableShown = true
+                            }
                         },
                         onDismiss = {
                             operationConfirmation = null
@@ -11118,6 +11289,14 @@ internal fun RegistrationApp() {
                     PlayerProfileWriteFailureDialog(
                         detail = detail,
                         onDismiss = { playerProfileWriteFailureDetail = null }
+                    )
+                }
+
+                if (profileEditUnavailableShown) {
+                    PlayerProfileWriteFailureDialog(
+                        title = "暂时不能编辑玩家资料",
+                        detail = PROFILE_EDIT_CONFIRMATION_UNAVAILABLE,
+                        onDismiss = { profileEditUnavailableShown = false }
                     )
                 }
 
@@ -11517,7 +11696,9 @@ private enum class QueueSettingsSection(val title: String) {
     SERVER_AND_LINKS("服务端与联动"),
     BUSINESS_HOURS("营业时间"),
     QUEUE_RULES("排队规则"),
-    MACHINES_AND_GROUPS("机台与分组")
+    MACHINES_AND_GROUPS("机台与分组"),
+    /** From 应用详情 (maintainer 2026-12-16: “缩放放到设置里”); takes effect at once, unsaved. */
+    DISPLAY("界面大小")
 }
 
 /** The line under a section of 应用设置: what it is set to now, with the changes not saved yet. */
@@ -11548,7 +11729,12 @@ private fun queueSettingsSectionValue(
     } 项"
     QueueSettingsSection.MACHINES_AND_GROUPS ->
         "${settings.configuredMachineCount} 台机台·${settings.machineGroups.size} 个分组"
+    QueueSettingsSection.DISPLAY -> terminalSizeLevelLabel(TerminalSizePreference.level.intValue)
 }
+
+/** A level of 界面大小 as the selector shows it: 100%, 104% … */
+private fun terminalSizeLevelLabel(level: Int): String =
+    "${(TERMINAL_SIZE_LEVELS[level.coerceIn(0, TERMINAL_SIZE_LEVELS.lastIndex)] * 100).roundToInt()}%"
 
 @Composable
 private fun QueueSettingsNavigation(
@@ -11786,7 +11972,7 @@ private fun QueueRuleSettingsScreen(
             AppBackButton(requestBack)
             Spacer(Modifier.width(14.dp))
             Text(
-                "应用设置",
+                "设置",
                 color = PrimaryText,
                 fontSize = QueueTextSize.PageTitle,
                 fontWeight = FontWeight.SemiBold
@@ -12389,6 +12575,28 @@ private fun QueueRuleSettingsScreen(
                 }
             }
             }
+            if (visibleSection == QueueSettingsSection.DISPLAY) {
+            SettingsCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+                    Text("界面大小", color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "调整现场终端上文字和按钮的大小。选择后立即生效，不需要点按“保存设置”。",
+                        color = SecondaryText,
+                        fontSize = QueueTextSize.Caption,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    AppDetailSizeSelector(
+                        selectedLevel = TerminalSizePreference.level.intValue,
+                        onSelectLevel = {
+                            TerminalSizePreference.set(it)
+                            hostActivity?.recordUserInteraction()
+                        }
+                    )
+                }
+            }
+            }
                 }
             }
         }
@@ -12435,14 +12643,14 @@ private fun QueueRuleSettingsScreen(
                     if (queueSettingsSaved && installationNamesSaved) {
                         Toast.makeText(
                             context,
-                            panguSpacing("应用设置已保存。"),
+                            panguSpacing("设置已保存。"),
                             Toast.LENGTH_SHORT
                         ).show()
                         onBack()
                     } else if (queueSettingsSaved) {
                         Toast.makeText(
                             context,
-                            panguSpacing("应用设置已保存；机厅与终端名称未能写入本机，请重试。"),
+                            panguSpacing("设置已保存；机厅与终端名称未能写入本机，请重试。"),
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -12696,7 +12904,7 @@ private fun SettingsSyncDialogs(
             if (settings == null) {
                 "服务端保存的设置没有被修改。选择“使用本机的设置”后，本机的设置将替换它。"
             } else {
-                "服务端保存了这个机厅的应用设置，与本机的设置不同。选择其中一份后，另一份将被替换。"
+                "服务端保存了这个机厅的设置，与本机的设置不同。选择其中一份后，另一份将被替换。"
             },
             color = SecondaryText,
             fontSize = QueueTextSize.Body,
@@ -12928,7 +13136,7 @@ private fun TerminalOnboardingScreen(
         1 -> StepFlowPage(
             summary = summary,
             title = "连接服务端",
-            subtitle = "联网后，网页端和 QQ Bot 可以读取队列，并按照终端规则提交线上操作。也可以暂时跳过，之后在应用设置中连接。",
+            subtitle = "联网后，网页端和 QQ Bot 可以读取队列，并按照终端规则提交线上操作。也可以暂时跳过，之后在设置中连接。",
             onBack = goBack
         ) {
             Spacer(Modifier.height(18.dp))
@@ -12945,7 +13153,7 @@ private fun TerminalOnboardingScreen(
                 )
                 FlowListRow(
                     title = "暂时跳过",
-                    description = "终端只在本机使用，之后可以在应用设置中连接。",
+                    description = "终端只在本机使用，之后可以在设置中连接。",
                     onClick = {
                         useServer = false
                         connectionFailure = null
@@ -13016,9 +13224,9 @@ private fun TerminalOnboardingScreen(
             summary = summary,
             title = "设置机厅身份",
             subtitle = if (BuildConfig.CLOUD_SYNC_AVAILABLE) {
-                "机厅名称会显示在现场终端、网页端和 QQ Bot；终端名称用于区分同一机厅内的现场终端。两者都可以在应用设置中修改。"
+                "机厅名称会显示在现场终端、网页端和 QQ Bot；终端名称用于区分同一机厅内的现场终端。两者都可以在设置中修改。"
             } else {
-                "机厅名称会显示在现场终端；终端名称用于区分同一机厅内的现场终端。两者都可以在应用设置中修改。"
+                "机厅名称会显示在现场终端；终端名称用于区分同一机厅内的现场终端。两者都可以在设置中修改。"
             },
             onBack = goBack
         ) {
@@ -13117,7 +13325,7 @@ private fun TerminalOnboardingScreen(
         else -> StepFlowPage(
             summary = summary,
             title = "可以开始使用",
-            subtitle = "请核对以下信息。进入首页后，可以点按右上角的 ⋮，在“应用设置”中继续调整机台配置、营业时间和线上登记。",
+            subtitle = "请核对以下信息。进入首页后，可以点按右上角的 ⋮，在“设置”中继续调整机台配置、营业时间和线上登记。",
             onBack = goBack
         ) {
             Spacer(Modifier.height(18.dp))
@@ -15064,7 +15272,7 @@ private fun HomeActionGroup(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.Add,
+                imageVector = OperationIcon.JOIN_QUEUE.imageVector,
                 contentDescription = null,
                 tint = if (joiningEnabled) Color.White else TertiaryText,
                 modifier = Modifier.size(20.dp)
@@ -18328,7 +18536,7 @@ private fun PlayerProfileBrowseScreen(
                 when {
                     !profile.webAccountBound -> "未绑定"
                     profile.canEditOnTerminal -> "已绑定"
-                    else -> "已绑定，现场终端不能编辑"
+                    else -> "已绑定，在现场终端编辑须扫码认证"
                 }
             )
         }
@@ -18344,21 +18552,22 @@ private fun PlayerProfileBrowseScreen(
 }
 
 @Composable
-internal fun FlowProfileEditButton(profile: PlayerProfile, onEditProfile: () -> Unit) {
-    val context = LocalContext.current
+internal fun FlowProfileEditButton(
+    @Suppress("UNUSED_PARAMETER") profile: PlayerProfile,
+    onEditProfile: () -> Unit
+) {
+    // Always available: where the player turned 允许现场终端编辑资料 off, editing asks for 扫码认证
+    // (openEditPlayerProfile, 1.4.2) instead of being greyed.
     Box(
         Modifier.height(40.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (profile.canEditOnTerminal) SoftBlue else DisabledBackground)
-            .clickable {
-                if (profile.canEditOnTerminal) onEditProfile()
-                else showDisabledActionReason(context, "编辑", terminalProfileEditingDisabledReason)
-            }
+            .background(SoftBlue)
+            .clickable(onClick = onEditProfile)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             "编辑",
-            color = if (profile.canEditOnTerminal) SystemBlue else TertiaryText,
+            color = SystemBlue,
             fontSize = QueueTextSize.Body,
             fontWeight = FontWeight.SemiBold
         )
@@ -19683,18 +19892,12 @@ private fun IncompletePlayerProfileScreen(
         FlowActions {
             FlowSecondaryButton(returnLabel, onBack)
             Spacer(Modifier.width(FlowActionGap))
-            FlowPrimaryButton(
-                "前往补全玩家资料",
-                onEditProfile,
-                enabled = profile.canEditOnTerminal,
-                disabledReason = terminalProfileEditingDisabledReason
-            )
+            // Where editing asks for 扫码认证, the button opens it (1.4.2).
+            FlowPrimaryButton("前往补全玩家资料", onEditProfile)
         }
     }
 }
 
-private const val terminalProfileEditingDisabledReason =
-    "这份资料已绑定玩家账户，且未允许现场终端编辑。请由玩家登录账户，重新开放终端编辑权限。"
 
 @Composable
 private fun ClaimPreferenceMismatchDialog(
@@ -20120,7 +20323,7 @@ private fun FriendPairFlowDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (isWaiting) {
-                        "请选择朋友已有的登记，或为朋友创建登记。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。"
+                        "请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。"
                     } else {
                         "这份登记处于${playingPositionName(machineId)}。请在本轮结束、这份登记回到等待顺序后，再组成固定组合。"
                     },
@@ -20147,7 +20350,7 @@ private fun FriendPairFlowDialog(
                             enabled = machineOperational && ownPostponedReason == null && candidates.isNotEmpty()
                         ),
                         MenuAction(
-                            "为朋友创建登记",
+                            "为朋友加入排队",
                             when {
                                 !isWaiting -> "处于${playingPositionName(machineId)}的登记不能组成固定组合。"
                                 !machineOperational -> "当前机台已停止使用，暂不能创建朋友登记。"
@@ -20332,7 +20535,7 @@ private fun FriendPairFlowDialog(
             }
 
             FriendPairStep.CREATE_FRIEND -> {
-                Text("为朋友创建登记", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("为朋友加入排队", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "可以使用朋友的玩家资料创建登记，也可以创建一份临时登记。两份登记会在当前机台的队尾组成固定组合；其他玩家不会因此延后。",
@@ -20528,6 +20731,8 @@ private fun RegistrationActions(
     onRenameConfirm: () -> Unit,
     onClaim: () -> Unit,
     onEditPlayerProfile: () -> Unit,
+    /** 玩家资料 · 查看: this profile's page in the player library (maintainer 2026-12-16). */
+    onViewPlayerProfile: () -> Unit,
     onTransfer: () -> Unit,
     onNoShow: () -> Unit,
     checkInWay: OnlineCheckInWay = OnlineCheckInWay.ON_TERMINAL,
@@ -20858,10 +21063,12 @@ private fun RegistrationActions(
                             disabledReason = stoppedActionReason,
                             onClick = onClaim
                         )
+                        // 查看, not 编辑 (maintainer 2026-12-16: “玩家资料后面的编辑蓝字，改成查看。点击后
+                        // 跳转的玩家资料库里的这份登记”): the profile's page, where 编辑 is.
                         registration.playerProfileId != null && canEditPlayerProfile -> ActionPill(
                             label = "玩家资料",
-                            action = "编辑",
-                            onClick = onEditPlayerProfile
+                            action = "查看",
+                            onClick = onViewPlayerProfile
                         )
                         else -> DetailPill(
                             if (registration.playerProfileId != null) "玩家资料" else "已认领登记"
@@ -21332,8 +21539,13 @@ internal fun registrationLogLines(
  * one of them; each start of the app would add one to every log. Undoing a removal is a restore
  * on a machine and stays: it does concern the registration.
  */
+/**
+ * 上次队列已恢复, which names every registration and says nothing about any one. A rollback
+ * (排队状态已回溯) names only the registrations it changed, and stays in their logs (review 2026-12-16).
+ */
 private fun AuditLogEntry.isWholeQueueRestore(): Boolean =
-    category == AuditLogCategory.SYSTEM && publicEventType == PublicQueueEventType.QUEUE_RESTORED
+    category == AuditLogCategory.SYSTEM && publicEventType == PublicQueueEventType.QUEUE_RESTORED &&
+        title != ROLLBACK_LOG_TITLE
 
 private fun auditLogMachineLetter(category: AuditLogCategory): String? =
     category.name.removePrefix("MACHINE_").takeIf { category.name.startsWith("MACHINE_") }
@@ -23966,7 +24178,7 @@ private fun OperationConfirmationDialog(
         Text("使用移动设备扫码认证", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(7.dp))
         Text(
-            operationConfirmationIntro(pending.displayName, pending.operationLabel, pending.group),
+            pending.intro ?: operationConfirmationIntro(pending.displayName, pending.operationLabel, pending.group),
             color = SecondaryText,
             fontSize = 14.sp,
             lineHeight = 20.sp
@@ -23980,9 +24192,9 @@ private fun OperationConfirmationDialog(
         Spacer(Modifier.height(12.dp))
         Text(
             if (expired) {
-                operationConfirmationExpiredLine(pending.operationLabel)
+                pending.expiredLine ?: operationConfirmationExpiredLine(pending.operationLabel)
             } else {
-                "二维码将在 ${operationConfirmationCountdown(session.expiresAtMillis, nowMillis)} 过期"
+                "二维码 ${operationConfirmationCountdown(session.expiresAtMillis, nowMillis)}后过期"
             },
             color = if (expired) Destructive else TertiaryText,
             fontSize = if (expired) 13.sp else 11.sp,
@@ -24462,9 +24674,13 @@ private fun formatClockTime(timestampMillis: Long): String =
     SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(timestampMillis))
 
 @Composable
-private fun PlayerProfileWriteFailureDialog(detail: String, onDismiss: () -> Unit) {
+private fun PlayerProfileWriteFailureDialog(
+    detail: String,
+    onDismiss: () -> Unit,
+    title: String = "玩家资料未能保存"
+) {
     ModalSurface(onDismiss) {
-        Text("玩家资料未能保存", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(detail, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp)
         Spacer(Modifier.height(18.dp))
@@ -24717,7 +24933,7 @@ private fun MoreMenu(
         CompactActionGrid(
             listOf(
                 MenuAction(
-                    title = "批量创建登记",
+                    title = "批量创建临时登记",
                     description = batchCreateDisabledReason,
                     onClick = onBatchCreate,
                     enabled = canBatchCreate
@@ -24742,14 +24958,8 @@ private fun MoreMenu(
                     },
                     onClick = onToggleRegistration,
                     destructive = registrationOpen
-                )
-            )
-        )
-
-        Spacer(Modifier.height(QueueSpacing.L))
-        MenuSectionHeader("机台管理")
-        CompactActionGrid(
-            listOf(
+                ),
+                // Next to 关闭登记排队, in 队列管理 (maintainer 2026-12-16: “报告机台停止，和队列管理放一起”).
                 MenuAction(
                     title = "报告机台停止使用",
                     description = when {
@@ -24765,14 +24975,22 @@ private fun MoreMenu(
             )
         )
 
+        // The records in one section, the two settings pages in another; 应用设置 is now 设置 and
+        // 应用详情 机厅与系统 (maintainer 2026-12-16).
         Spacer(Modifier.height(QueueSpacing.L))
-        MenuSectionHeader("记录与应用")
+        MenuSectionHeader("记录与资料")
         CompactActionGrid(
             listOf(
                 MenuAction("操作日志", "查看队列变动和设置修改的记录。", onOpenAuditLog, icon = OperationIcon.LOG),
-                MenuAction("玩家资料库", "查看、创建和编辑本机保存的玩家资料。", onOpenPlayerLibrary),
-                MenuAction("应用设置", "机厅与终端、服务端、营业时间、排队规则和机台。", onOpenSettings),
-                MenuAction("应用详情", "版本、机厅与终端信息和运行规格。", onOpenAppDetails)
+                MenuAction("玩家资料库", "查看、创建和编辑本机保存的玩家资料。", onOpenPlayerLibrary)
+            )
+        )
+        Spacer(Modifier.height(QueueSpacing.L))
+        MenuSectionHeader("设置与系统")
+        CompactActionGrid(
+            listOf(
+                MenuAction("设置", "机厅与终端、服务端、营业时间、排队规则、机台和界面大小。", onOpenSettings),
+                MenuAction("机厅与系统", "版本、机厅与终端信息和运行规格。", onOpenAppDetails)
             )
         )
         Spacer(Modifier.height(13.dp))
@@ -24867,7 +25085,8 @@ private fun AppDetailsDialog(
     // version and the other parts on the left, this venue and this device on the right.
     ModalSurface(onDismiss, width = 900.dp) {
         Text(
-            "应用详情",
+            // Named 应用详情 until 1.4.2 (maintainer 2026-12-16: “应用详情改名机厅与系统”).
+            "机厅与系统",
             color = PrimaryText,
             fontSize = QueueTextSize.DialogTitle,
             fontWeight = FontWeight.SemiBold
@@ -24956,11 +25175,7 @@ private fun AppDetailsDialog(
                     AppDetailDivider()
                     AppDetailCardRow("本机数据", "$playerProfileCount 份玩家资料·$auditLogCount 条操作日志")
                 }
-                AppDetailCardTitle("界面大小")
-                AppDetailSizeSelector(
-                    selectedLevel = TerminalSizePreference.level.intValue,
-                    onSelectLevel = { TerminalSizePreference.set(it) }
-                )
+                // 界面大小 moved to 设置 (maintainer 2026-12-16: “缩放放到设置里”).
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -25462,7 +25677,7 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        SecondaryButton("返回应用详情", onDismiss, Modifier.fillMaxWidth())
+        SecondaryButton("返回机厅与系统", onDismiss, Modifier.fillMaxWidth())
     }
 }
 
@@ -25659,7 +25874,7 @@ private fun AppDetailRow(label: String, value: String, verticalPadding: Dp = 12.
     }
 }
 
-/** 界面大小 of 应用详情: one step per level, the one in use white. */
+/** 界面大小 of 设置: one step per level, the one in use white. */
 @Composable
 private fun AppDetailSizeSelector(selectedLevel: Int, onSelectLevel: (Int) -> Unit) {
     Row(
@@ -25675,7 +25890,7 @@ private fun AppDetailSizeSelector(selectedLevel: Int, onSelectLevel: (Int) -> Un
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "${(level * 100).roundToInt()}%",
+                    terminalSizeLevelLabel(index),
                     color = if (selected) PrimaryText else SecondaryText,
                     fontSize = QueueTextSize.Body,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal

@@ -246,7 +246,12 @@ class QueueCommandRunner(
                 if (status == "PENDING") return CommandResult("PENDING", QUEUE_COMMAND_STILL_PENDING)
                 return CommandResult("REJECTED", detail ?: "现场终端没有执行这次操作。")
             } catch (error: Exception) {
-                if (CommandDelivery.isConnectionLost(error)) throw ResultUnknown()
+                // A 404: the command is no longer this session's to read (signed out meanwhile,
+                // say), so reading again cannot tell what the terminal did, as with a lost
+                // connection (review 2026-12-16; it ended as 操作未完成 after 45 seconds).
+                if (CommandDelivery.isConnectionLost(error) || (error as? PlayerApiException)?.status == 404) {
+                    throw ResultUnknown()
+                }
                 if (error !is PlayerApiException) throw error
                 delivery.answered()
                 if (error.code == "ACCOUNT_LOGIN_REQUIRED") throw error

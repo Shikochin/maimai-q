@@ -47,6 +47,7 @@ import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.player.AccountRegistration
+import com.abcccc.maimaiqueue.player.CommandDelivery
 import com.abcccc.maimaiqueue.player.PairedQueueCopy
 import com.abcccc.maimaiqueue.player.PlayPreference
 import com.abcccc.maimaiqueue.player.PlayerApi
@@ -79,9 +80,15 @@ sealed interface OwnSheet {
     data object PostponeChoices : OwnSheet
     data class PostponeConfirm(val mode: QueueActionMode) : OwnSheet
     data object Leave : OwnSheet
+    /**
+     * 解除固定组合？ after 确认更改游玩偏好 of a fixed pair's member that has chosen a preference
+     * (the website's release_pair, as on the terminal); 取消 goes back to 更改游玩偏好.
+     */
+    data object ReleasePair : OwnSheet
     data class Explain(val title: String, val reason: String, val icon: OperationIcon?) : OwnSheet
     data class Waiting(val title: String, val detail: String) : OwnSheet
-    data class Failed(val title: String, val heading: String, val text: String) : OwnSheet
+    /** [danger] false for a result that is not known (the website words it apart from a refusal). */
+    data class Failed(val title: String, val heading: String, val text: String, val danger: Boolean = true) : OwnSheet
     /** A7: this registration's log, in place of the menu. */
     data object Log : OwnSheet
     /** A6 修改登记昵称. */
@@ -93,11 +100,40 @@ sealed interface OwnSheet {
 /** The open sheet of one's own registration, the result banner, and the commands in flight. */
 class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: () -> VenueRepository?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    var sheet by mutableStateOf<OwnSheet?>(null)
+    private var openSheet by mutableStateOf<OwnSheet?>(null)
+    /** The open sheet; another one clears [refusal]. */
+    var sheet: OwnSheet?
+        get() = openSheet
+        set(value) {
+            if (value != openSheet) refusal = ""
+            openSheet = value
+        }
     var banner by mutableStateOf<ResultBanner?>(null)
+    /**
+     * Why the confirmation just tapped was not sent, shown on it above its button (the website's
+     * detailActionError): what the page holds now is checked again before sending.
+     */
+    var refusal by mutableStateOf("")
     /** The sheet the waiting replaced, for 返回 after a refusal. */
     private var runner: QueueCommandRunner? = null
     private var runnerApi: PlayerApi? = null
+    /** A command on the player's own registration is being sent or followed (the website's queueCommandRun). */
+    var runningCommand by mutableStateOf(false)
+        private set
+    /** The server has not answered yet and the same request is being sent again. */
+    var confirming by mutableStateOf(false)
+        private set
+
+    /**
+     * The progress line while a command on the own registration runs, also after 在后台等待 (the
+     * website's ownRunNotice); empty otherwise. Every operation of the registration waits for it.
+     */
+    val runNotice: String
+        get() = when {
+            !running -> ""
+            confirming -> CommandDelivery.CONFIRMING_OPERATION_NOTICE
+            else -> QueueCommandRunner.QUEUE_COMMAND_SUBMITTED_NOTICE
+        }
 
     // 更改游玩偏好
     var preference by mutableStateOf<PlayPreference?>(null)
@@ -145,7 +181,7 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
     var explanation by mutableStateOf<Explanation?>(null)
     val explained = mutableSetOf<String>()
 
-    val running: Boolean get() = runner?.isRunning == true
+    val running: Boolean get() = runningCommand || runner?.isRunning == true
 
     /** Opens what [mode] leads to; the cancels are sent at once, without a confirmation (design 2.3). */
     fun open(mode: QueueActionMode, view: QueueView) {
@@ -180,28 +216,46 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
         return view.data.accountQueue?.queue?.machines.orEmpty().filter { it.id != registration?.machineId }
     }
 
-    /** Sends [commands] and waits for the terminal (A8); the result closes the sheet with a banner or says why not. */
+    /**
+     * Sends [commands] and waits for the terminal (A8); the result closes the sheet with a banner or
+     * says why not. As the website's submitDetailQueueCommands, whether the first command can be
+     * sent is checked again on what the page holds now; if not, the reason is shown instead.
+     */
     fun submit(view: QueueView, commands: List<QueueCommand>, title: String, detail: String) {
         val api = apiOf() ?: return
         val registration = view.ownRegistration ?: return
         if (commands.isEmpty() || running) return
+        val reason = ownActionUnavailableReason(view, QueueActionMode.of(commands.first().operation))
+        if (reason.isNotEmpty()) {
+            refuse(title, reason)
+            return
+        }
         if (runnerApi !== api) {
             runner = QueueCommandRunner(api)
             runnerApi = api
         }
         val commandRunner = runner ?: return
+        runningCommand = true
+        confirming = false
         sheet = OwnSheet.Waiting(title, detail)
         val pairedName = view.data.accountQueue?.queue?.machines?.firstOrNull { it.id == registration.pairedMachineId }?.name
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                commandRunner.run(
-                    source = "own",
-                    registration = registration,
-                    state = view.data.accountQueue,
-                    commands = commands,
-                    pairedMachineName = pairedName,
-                    queueOperations = view.snapshot?.fields?.capabilities?.queueOperations
-                )
+            val outcome = try {
+                withContext(Dispatchers.IO) {
+                    commandRunner.run(
+                        source = "own",
+                        registration = registration,
+                        state = view.data.accountQueue,
+                        commands = commands,
+                        pairedMachineName = pairedName,
+                        queueOperations = view.snapshot?.fields?.capabilities?.queueOperations,
+                        // While a request without an answer is sent again, the waiting says so (the website's run.confirming).
+                        onConfirming = { now -> scope.launch { confirming = now } }
+                    )
+                }
+            } finally {
+                runningCommand = false
+                confirming = false
             }
             repositoryOf()?.refresh()
             show(outcome, title)
@@ -254,11 +308,75 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
                 banner = ResultBanner(BannerKind.RUNNING, outcome.title, outcome.error.ifEmpty { outcome.notice })
             }
             else -> {
-                val failed = OwnSheet.Failed(title, outcome.title, outcome.error)
-                if (sheet is OwnSheet.Waiting) sheet = failed else banner = ResultBanner(BannerKind.FAILURE, outcome.title, outcome.error)
+                // What was applied before what was not, as the website's banner says it.
+                val text = ownOutcomeText(outcome)
+                val unknown = outcome.kind == QueueCommandOutcome.Kind.UNKNOWN
+                val failed = OwnSheet.Failed(title, outcome.title, text, danger = !unknown)
+                if (sheet is OwnSheet.Waiting) sheet = failed else banner = ResultBanner(BannerKind.FAILURE, outcome.title, text)
             }
         }
     }
+
+    /**
+     * A command not sent because [reason] holds now: said on the open confirmation, as the
+     * website's dialog says it; from the card or the menu, where nothing is open to say it on,
+     * in the sheet that explains a grey button.
+     */
+    private fun refuse(title: String, reason: String) {
+        when (sheet) {
+            null, OwnSheet.Menu, is OwnSheet.Explain, is OwnSheet.Waiting, is OwnSheet.Failed, OwnSheet.Log ->
+                sheet = OwnSheet.Explain(title, reason, null)
+            else -> refusal = reason
+        }
+    }
+}
+
+/** What the website adds after a run that was not carried out in full (QueueStatusPanel.vue, the outcome's banner). */
+const val REFRESH_AND_CONFIRM_AGAIN = "请刷新最新状态后重新确认。"
+
+/**
+ * The sentence of a run that did not succeed, as the website's banner words it: what the terminal
+ * applied, then what it did not and why, and for a refusal the line to refresh and confirm again.
+ */
+fun ownOutcomeText(outcome: QueueCommandOutcome): String = when (outcome.kind) {
+    QueueCommandOutcome.Kind.ERROR -> "${outcome.notice}${outcome.error}$REFRESH_AND_CONFIRM_AGAIN"
+    QueueCommandOutcome.Kind.UNKNOWN -> "${outcome.notice}${outcome.error}"
+    else -> outcome.notice
+}
+
+/**
+ * Whether 更改游玩偏好 is offered on the player's own registration: on a machine for two players,
+ * or where the machine has a paired machine (the website's ownOperations).
+ */
+fun preferenceEntryOffered(registration: AccountRegistration, machines: List<RemoteMachine>?): Boolean =
+    registration.machineCapacity > 1 || pairedMachineName(registration, machines) != null
+
+/** The name of the paired machine of [registration]'s machine, or null (the website's accountPairedMachineName). */
+fun pairedMachineName(registration: AccountRegistration, machines: List<RemoteMachine>?): String? {
+    val pairedId = registration.pairedMachineId?.takeIf(String::isNotEmpty) ?: return null
+    return machines?.firstOrNull { it.id == pairedId }?.name?.takeIf(String::isNotEmpty)
+}
+
+/**
+ * What the confirmation of a transfer by hand adds for a registration that lets the system
+ * arrange it between two machines, or an empty string (the website's detailTransferPrompt).
+ */
+fun transferPairedNotice(registration: AccountRegistration, machines: List<RemoteMachine>?, target: RemoteMachine): String {
+    if (!registration.alsoQueuesAtPairedMachine) return ""
+    val pairedName = pairedMachineName(registration, machines) ?: return ""
+    return PairedQueueCopy.transferNotice(
+        displayId = registration.displayId,
+        sourceMachineName = registration.machineName,
+        pairedMachineName = pairedName,
+        destinationIsPairedMachine = target.id == registration.pairedMachineId,
+        destinationMachineName = target.name
+    )
+}
+
+/** The transfer command's fields: the target and, when known, its stable id, which the server checks (the website's submitDetailTransfer). */
+fun transferCommandExtra(target: RemoteMachine): Map<String, Any?> = buildMap {
+    put("target_machine_id", target.id)
+    target.stableId?.let { put("expected_target_machine_stable_id", it) }
 }
 
 /** Every sheet of one's own registration, over 排队状态. */
@@ -279,6 +397,7 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
         when (sheet) {
             OwnSheet.Menu -> MenuContent(actions, view, onLog, close)
             OwnSheet.Preference -> PreferenceContent(actions, view, registration, close)
+            OwnSheet.ReleasePair -> ReleasePairContent(actions, view, registration)
             is OwnSheet.Transfer -> TransferContent(actions, view, registration, sheet.targetId, close)
             OwnSheet.PostponeChoices -> PostponeChoicesContent(actions, view, registration, close)
             is OwnSheet.PostponeConfirm -> PostponeConfirmContent(actions, view, registration, sheet.mode)
@@ -291,7 +410,7 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
             is OwnSheet.Waiting -> {
                 SheetTitle(sheet.title)
                 if (sheet.detail.isNotEmpty()) SheetText(sheet.detail)
-                WaitingContent(onBackground = close)
+                WaitingContent(onBackground = close, confirming = actions.confirming)
             }
             OwnSheet.Log -> RegistrationLogContent(
                 actions.log,
@@ -306,12 +425,18 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
             is OwnSheet.FriendPair -> FriendPairContent(actions, view, registration, sheet.selectedId)
             is OwnSheet.Failed -> {
                 SheetTitle(sheet.title)
-                SheetNotice(sheet.text, danger = true, title = sheet.heading)
+                SheetNotice(sheet.text, danger = sheet.danger, title = sheet.heading)
                 SheetPrimary("返回", onClick = { actions.sheet = OwnSheet.Menu })
             }
         }
     }
     actions.explanation?.let { explanation -> ExplanationSheet(explanation) { actions.explanation = null } }
+}
+
+/** Why the confirmation was not sent, above its button (the website's detailActionError in the dialog). */
+@Composable
+private fun RefusalLine(actions: OwnActions) {
+    if (actions.refusal.isNotEmpty()) FieldHelp(actions.refusal, error = true)
 }
 
 /** Q5: the registration as the terminal's menu shows it, and its round buttons with names. */
@@ -328,7 +453,7 @@ private fun MenuContent(actions: OwnActions, view: QueueView, onLog: () -> Unit,
     val renameOffered = QueueActions.registrationRenameOffered(view.ownRegistration, view.snapshot?.fields?.capabilities?.queueOperations)
     val pencil: @Composable () -> Unit = {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable { actions.openRename(view) },
+            Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !actions.running) { actions.openRename(view) },
             contentAlignment = Alignment.Center
         ) {
             Icon(AppIcons.Pencil, contentDescription = QueueActions.RENAME_ENTRY_LABEL, tint = SystemBlue, modifier = Modifier.size(21.dp))
@@ -383,6 +508,8 @@ private fun MenuContent(actions: OwnActions, view: QueueView, onLog: () -> Unit,
     MenuCircleRow(ownMenuActions(actions, view)) { action ->
         action.icon?.let { actions.explain(action.title, action.description, it) }
     }
+    // While a command on this registration runs, the website's progress line under the operations.
+    actions.runNotice.takeIf(String::isNotEmpty)?.let { PageNote(it, centred = true, top = 10.dp) }
     Spacer(Modifier.height(4.dp))
     SheetTextButton("关闭", close)
 }
@@ -396,7 +523,10 @@ fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
     val terminalOnline = state.terminalOnline && (context?.terminalOnline ?: true)
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
     val others = actions.otherMachines(view)
+    // While a command on the registration runs, every operation waits for it (the website disables them).
+    val runNotice = actions.runNotice
     fun reason(mode: QueueActionMode): String = when {
+        runNotice.isNotEmpty() -> runNotice
         view.resolution.ambiguous -> "当前账户关联到多份登记，网页不会自动选择其中一份。请在现场终端处理。"
         else -> QueueActions.unavailableReason(terminalOnline, context?.remoteActions ?: false, registration, mode, operations)
             .ifEmpty { if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, others) else "" }
@@ -408,8 +538,10 @@ fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
         location.registration.skipsOneTurn,
         location.registration.temporarilyAway
     )
+    // 更改游玩偏好 only where there is something to change: two players, or a paired machine (the website's ownOperations).
+    val preferenceOffered = registration == null || preferenceEntryOffered(registration, context?.machines)
     val entries = buildList {
-        if (!pending) add(Triple(QueueActionMode.PREFERENCE, "更改游玩偏好", OperationIcon.CHANGE_PREFERENCE))
+        if (!pending && preferenceOffered) add(Triple(QueueActionMode.PREFERENCE, "更改游玩偏好", OperationIcon.CHANGE_PREFERENCE))
         if (!pending && !playing) add(Triple(QueueActionMode.TRANSFER, QueueActions.transferEntryLabel(others), OperationIcon.TRANSFER))
         if (!pending && !playing) add(Triple(third.first, third.second, OperationIcon.POSTPONE))
         add(Triple(QueueActionMode.LEAVE, "退出排队", OperationIcon.LEAVE_QUEUE))
@@ -466,11 +598,9 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
     if (text.fixedPairNote.isNotEmpty()) SheetNotice(text.fixedPairNote)
     if (text.singleMachineNote.isNotEmpty()) SheetNotice(text.singleMachineNote)
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
-    val passingSupported = SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_ALLOWS_PASSING")
-    val passingOffered = passingSupported && !registration.fixedPair
-    // A fixed pair's own box, while the pair is kept (no preference chosen), where the terminal
-    // lets a fixed pair allow passing (the website's detailPairPassingOffered).
-    val pairPassingOffered = registration.fixedPair && passingSupported && view.data.accountQueue?.queue?.fixedPairPassingSupported == true
+    val offers = preferenceOffers(view, registration)
+    val passingOffered = offers.passing
+    val pairPassingOffered = offers.pairPassing
     if (pairPassingOffered && actions.preference == null) {
         val pairExplanation = { countdown: Int ->
             Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks(fixedPair = true).map { com.abcccc.maimaiqueue.player.DetailBlock(it) }, countdown)
@@ -517,9 +647,8 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
             }
         }
     }
-    val pairedName = view.data.accountQueue?.queue?.machines?.firstOrNull { it.id == registration.pairedMachineId }?.name
-    val pairedOffered = pairedName != null && SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_PAIRED_MACHINE_QUEUEING")
-    if (pairedOffered) {
+    val pairedName = offers.pairedName
+    if (pairedName != null) {
         RowGroup {
             // The website's PairedQueueTickBox: a fixed pair cannot turn it on (the note says why);
             // turned on while the registration already waits, it counts after a round.
@@ -531,11 +660,11 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
                 else -> PairedQueueCopy.TICK_BOX_NOTE
             }
             val pairedExplanation = { countdown: Int ->
-                Explanation(PairedQueueCopy.DETAILS_TITLE, PairedQueueCopy.detailsBlocks(pairedName!!), countdown)
+                Explanation(PairedQueueCopy.DETAILS_TITLE, PairedQueueCopy.detailsBlocks(pairedName), countdown)
             }
             TickRow(
                 actions.pairedTick,
-                PairedQueueCopy.tickBoxLabel(pairedName!!),
+                PairedQueueCopy.tickBoxLabel(pairedName),
                 note,
                 enabled = !blockedByFixedPair,
                 onHelp = { actions.explanation = pairedExplanation(0) }
@@ -572,17 +701,64 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
             }
         }
     }
-    val commands = QueueActions.preferenceChangeCommands(
-        registration,
-        actions.preference,
-        pairedTick = if (pairedOffered) actions.pairedTick else null,
-        passing = if (passingOffered && actions.preference == PlayPreference.SOLO) actions.passing else null,
-        pairPassing = if (pairPassingOffered && actions.preference == null) actions.pairPassing else null
-    )
-    SheetPrimary("确认更改游玩偏好", enabled = commands.isNotEmpty(), onClick = {
-        actions.submit(view, commands, text.title, "")
+    val commands = preferenceCommands(actions, view, registration)
+    RefusalLine(actions)
+    SheetPrimary("确认更改游玩偏好", enabled = commands.isNotEmpty() && !actions.running, onClick = {
+        // A member of a fixed pair that has chosen a preference releases the pair: as on the
+        // terminal and the website, a second question first (confirmDetailPreferenceChange).
+        if (QueueActions.preferenceChangeReleasesFixedPair(registration, actions.preference)) {
+            actions.sheet = OwnSheet.ReleasePair
+        } else {
+            actions.submit(view, commands, text.title, "")
+        }
     })
     SheetTextButton("取消", close)
+}
+
+/** What 更改游玩偏好 offers besides the two preferences: the passing boxes and the paired machine's box ([pairedName] null where not offered). */
+private class PreferenceOffers(val passing: Boolean, val pairPassing: Boolean, val pairedName: String?)
+
+private fun preferenceOffers(view: QueueView, registration: AccountRegistration): PreferenceOffers {
+    val operations = view.snapshot?.fields?.capabilities?.queueOperations
+    val passingSupported = SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_ALLOWS_PASSING")
+    val pairedName = view.data.accountQueue?.queue?.machines?.firstOrNull { it.id == registration.pairedMachineId }?.name
+    return PreferenceOffers(
+        passing = passingSupported && !registration.fixedPair,
+        // A fixed pair's own box, while the pair is kept (no preference chosen), where the terminal
+        // lets a fixed pair allow passing (the website's detailPairPassingOffered).
+        pairPassing = registration.fixedPair && passingSupported && view.data.accountQueue?.queue?.fixedPairPassingSupported == true,
+        pairedName = pairedName?.takeIf { SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_PAIRED_MACHINE_QUEUEING") }
+    )
+}
+
+/** The commands of the choices made on 更改游玩偏好 (QueueActions.preferenceChangeCommands). */
+private fun preferenceCommands(actions: OwnActions, view: QueueView, registration: AccountRegistration): List<QueueCommand> {
+    val offers = preferenceOffers(view, registration)
+    return QueueActions.preferenceChangeCommands(
+        registration,
+        actions.preference,
+        pairedTick = if (offers.pairedName != null) actions.pairedTick else null,
+        passing = if (offers.passing && actions.preference == PlayPreference.SOLO) actions.passing else null,
+        pairPassing = if (offers.pairPassing && actions.preference == null) actions.pairPassing else null
+    )
+}
+
+/** 解除固定组合？ (the website's release_pair dialog): 确认 sends the preference change, 取消 goes back to it. */
+@Composable
+private fun ReleasePairContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?) {
+    registration ?: return
+    val prompt = QueueActions.releaseFixedPairConfirmation(
+        registration,
+        actions.preference,
+        QueueSnapshot.fixedPartnerName(view.locations, view.resolution.location?.registration)
+    ) ?: return
+    SheetTitle(prompt.title, OperationIcon.DISSOLVE_PAIR)
+    SheetText(prompt.detail)
+    RefusalLine(actions)
+    SheetPrimary(prompt.confirm, icon = OperationIcon.DISSOLVE_PAIR, enabled = !actions.running, onClick = {
+        actions.submit(view, preferenceCommands(actions, view, registration), QueueActions.preferenceChooserText(registration).title, "")
+    })
+    SheetTextButton("取消") { actions.sheet = OwnSheet.Preference }
 }
 
 /** A3 转至: 选择要转至的机台, then 转至 机台 B？ */
@@ -604,7 +780,14 @@ private fun TransferContent(actions: OwnActions, view: QueueView, registration: 
         return
     }
     val target = others.firstOrNull { it.id == targetId } ?: return
-    val confirmation = QueueActions.transferConfirmation(registration, target) ?: return
+    // A registration that lets the system arrange it between two machines is told what a transfer by hand means for that.
+    val confirmation = QueueActions.transferConfirmation(
+        registration,
+        target,
+        transferPairedNotice(registration, view.data.accountQueue?.queue?.machines, target)
+    ) ?: return
+    // Why the machine can no longer take the registration, should that have changed since (the website's detailTransferTargetReason).
+    val targetReason = QueueActions.transferTargetUnavailableReason(registration, target)
     SheetTitle(confirmation.title, OperationIcon.TRANSFER)
     confirmation.details.forEach { SheetText(it) }
     SheetNotice(confirmation.warning, danger = true)
@@ -622,8 +805,10 @@ private fun TransferContent(actions: OwnActions, view: QueueView, registration: 
             onClick = null
         )
     }
-    SheetPrimary(confirmation.confirm, icon = OperationIcon.TRANSFER, onClick = {
-        actions.submit(view, listOf(QueueCommand(QueueOperation.TRANSFER_MACHINE, mapOf("target_machine_id" to target.id))), confirmation.title, "")
+    if (targetReason.isNotEmpty()) FieldHelp(targetReason, error = true)
+    RefusalLine(actions)
+    SheetPrimary(confirmation.confirm, icon = OperationIcon.TRANSFER, enabled = targetReason.isEmpty() && !actions.running, onClick = {
+        actions.submit(view, listOf(QueueCommand(QueueOperation.TRANSFER_MACHINE, transferCommandExtra(target))), confirmation.title, "")
     })
     SheetTextButton("取消", close)
 }
@@ -702,7 +887,8 @@ private fun PostponeConfirmContent(actions: OwnActions, view: QueueView, registr
     SheetText(confirmation.detail)
     if (confirmation.limitNotice.isNotEmpty()) SheetNotice(confirmation.limitNotice, danger = true)
     SheetNotice(confirmation.note)
-    SheetPrimary(confirmation.confirm, onClick = {
+    RefusalLine(actions)
+    SheetPrimary(confirmation.confirm, enabled = !actions.running, onClick = {
         actions.submit(view, listOf(QueueCommand(confirmation.operation)), confirmation.title, confirmation.detail)
     })
     SheetTextButton("返回") { actions.sheet = OwnSheet.PostponeChoices }
@@ -715,7 +901,8 @@ private fun LeaveContent(actions: OwnActions, view: QueueView, registration: Acc
     SheetTitle(confirmation.title, OperationIcon.LEAVE_QUEUE)
     SheetText(confirmation.detail)
     if (confirmation.note.isNotEmpty()) SheetNotice(confirmation.note)
-    SheetPrimary(confirmation.confirm, danger = true, icon = OperationIcon.LEAVE_QUEUE, onClick = {
+    RefusalLine(actions)
+    SheetPrimary(confirmation.confirm, danger = true, icon = OperationIcon.LEAVE_QUEUE, enabled = !actions.running, onClick = {
         actions.submit(view, listOf(QueueCommand(confirmation.operation)), confirmation.title, "")
     })
     SheetTextButton("取消", close)
@@ -744,7 +931,8 @@ private fun RenameContent(actions: OwnActions, view: QueueView, registration: Ac
         actions.renameError.ifEmpty { if (taken) QueueActions.RENAME_TAKEN_HINT else QueueActions.RENAME_HINT },
         error = actions.renameError.isNotEmpty() || taken
     )
-    SheetPrimary(QueueActions.RENAME_SAVE, onClick = {
+    RefusalLine(actions)
+    SheetPrimary(QueueActions.RENAME_SAVE, enabled = !actions.running, onClick = {
         val name = actions.renameText.trim()
         when {
             name.isEmpty() -> actions.renameError = QueueActions.RENAME_MISSING
@@ -807,9 +995,10 @@ private fun FriendPairContent(actions: OwnActions, view: QueueView, registration
         }
     }
     if (actions.friendReason.isNotEmpty()) FieldHelp(actions.friendReason, error = true)
+    RefusalLine(actions)
     // Grey until both have agreed; a tap then says why (mockup A2).
     Box(Modifier.fillMaxWidth()) {
-        SheetPrimary(QueueActions.FRIEND_PAIR_CONFIRM, enabled = actions.friendConsent, icon = OperationIcon.FORM_PAIR, onClick = {
+        SheetPrimary(QueueActions.FRIEND_PAIR_CONFIRM, enabled = actions.friendConsent && !actions.running, icon = OperationIcon.FORM_PAIR, onClick = {
             val extra = buildMap<String, Any?> {
                 put("partner_registration_id", row!!.id)
                 // Sent, ticked or not, wherever the box was offered.

@@ -254,7 +254,7 @@ internal fun ManagementTerminalStatusPage(state: ManagementState, overview: Mana
                 }
             }
         }
-        FieldHelp("现场终端将检查新版本，结果显示在现场终端的“应用详情”中；安装更新需要在现场点按确认。")
+        FieldHelp("现场终端将检查新版本，结果显示在现场终端的“机厅与系统”中；安装更新需要在现场点按确认。")
     }
 }
 

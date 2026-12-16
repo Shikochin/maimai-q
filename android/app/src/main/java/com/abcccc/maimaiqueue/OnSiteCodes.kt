@@ -15,6 +15,13 @@ import javax.crypto.spec.SecretKeySpec
  * from the sync token, which the terminal and the server share (cloud-server/app.py,
  * on_site_code_signature).
  */
+/**
+ * How far the device's clock may be set before the codes are asked for again: the server accepts
+ * a code three minutes old to one minute ahead, and a correction this large already risks a
+ * code taken for stale (review 2026-12-16).
+ */
+internal const val ON_SITE_CODE_CLOCK_JUMP_MILLIS = 15_000L
+
 internal class OnSiteCodes(
     /** The website's page that reads the code (the server's PUBLIC_SITE_URL). */
     val siteUrl: String,

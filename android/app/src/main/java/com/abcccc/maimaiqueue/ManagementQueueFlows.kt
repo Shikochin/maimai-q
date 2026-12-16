@@ -685,6 +685,10 @@ private suspend fun ManagementState.runManagementChain(
         when {
             result.status.equals("REJECTED", true) || result.status.equals("FAILED", true) ->
                 stop("以下更改未完成：${changes(index)}。${managementSentence(result.detail ?: MANAGEMENT_TERMINAL_DID_NOT_EXECUTE)}")
+            // Withdrawn from 等待执行的操作 meanwhile, here or on another device: not done, and
+            // the rest is not sent (review 2026-12-16; it used to count as done).
+            result.status.equals("CANCELLED", true) ->
+                stop("以下更改已撤销：${step.change}。${unsent(index + 1)}")
             managementCommandWaiting(result) -> {
                 // The last one may still be carried out: ManagementState.track follows it on by its
                 // own command, as any single command.

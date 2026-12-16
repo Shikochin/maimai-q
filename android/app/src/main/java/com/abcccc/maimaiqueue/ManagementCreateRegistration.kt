@@ -235,7 +235,7 @@ private fun CreateStepConfirm(
             if (blockedReason.isNotEmpty()) {
                 Text(blockedReason, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
             }
-            BarButton("创建登记", enabled = blockedReason.isEmpty() && !sending, onClick = {
+            BarButton("加入排队", enabled = blockedReason.isEmpty() && !sending, onClick = {
                 if (sending) return@BarButton
                 // Checked again against the newest queue: the machine may have stopped or filled
                 // up, or the player joined, since the page last drew.
@@ -259,15 +259,15 @@ private fun CreateStepConfirm(
                 if (savesDefault) {
                     // 保存为默认游玩偏好 after the terminal has created the registration and the
                     // server holds the profile as the terminal used it (its use is counted). The
-                    // green banner names what the operator chose, 创建登记, as a whole.
+                    // green banner names what the operator chose, 加入排队, as a whole.
                     state.sendManagementChain(
-                        "创建登记",
+                        "加入排队",
                         subject,
                         setOf(target.id, profile!!.id),
                         listOf(
                             managementTerminalStep(
                                 request,
-                                change = "创建登记",
+                                change = "加入排队",
                                 shows = { before, now -> managementProfileRegistered(before, now, profile.id) }
                             ),
                             managementSaveDefaultStep(profile.id, preference!!)
@@ -276,10 +276,10 @@ private fun CreateStepConfirm(
                     )
                 } else {
                     state.sendManagementChain(
-                        "创建登记",
+                        "加入排队",
                         subject,
                         setOf(target.id),
-                        listOf(managementTerminalStep(request, change = "创建登记", shows = null))
+                        listOf(managementTerminalStep(request, change = "加入排队", shows = null))
                     )
                 }
                 state.back()

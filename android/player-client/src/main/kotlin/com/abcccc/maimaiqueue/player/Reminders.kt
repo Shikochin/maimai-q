@@ -440,7 +440,11 @@ object Reminders {
     ): OngoingNotification {
         val content = ongoingContent(registration, terminalOnline, nowMillis, zone)
         if (!terminalOnline || registration.position == RegistrationPlace.PLAYING) return content
-        if (registration.onlineRegistrationPendingCheckIn) return content.copy(scansToCheckIn = true)
+        // Not on a stopped machine, where the card offers no 扫码签到 either and the terminal
+        // refuses it (review 2026-12-16).
+        if (registration.onlineRegistrationPendingCheckIn) {
+            return if (registration.machineOperational) content.copy(scansToCheckIn = true) else content
+        }
         val (action, label) = QueueActions.postponeEntry(registration.deferredOnce, registration.skipsOneTurn, registration.temporarilyAway)
         return content.copy(action = action, actionLabel = label)
     }

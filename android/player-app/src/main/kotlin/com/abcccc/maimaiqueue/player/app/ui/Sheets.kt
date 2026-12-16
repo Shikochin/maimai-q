@@ -106,13 +106,23 @@ fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit) {
     }
 }
 
-/** Waiting for the terminal (A8): the spinner, the website's sentence and 在后台等待. */
+/**
+ * Waiting for the terminal (A8): the spinner, the website's sentence and 在后台等待. [confirming]:
+ * the server has not answered and the request is being sent again, which the website says instead.
+ */
 @Composable
-fun WaitingContent(onBackground: () -> Unit) {
+fun WaitingContent(onBackground: () -> Unit, confirming: Boolean = false) {
     Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = SystemBlue, trackColor = SoftBlue, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
     }
-    PageNote(com.abcccc.maimaiqueue.player.QueueCommandRunner.QUEUE_COMMAND_SUBMITTED_NOTICE, centred = true)
+    PageNote(
+        if (confirming) {
+            com.abcccc.maimaiqueue.player.CommandDelivery.CONFIRMING_OPERATION_NOTICE
+        } else {
+            com.abcccc.maimaiqueue.player.QueueCommandRunner.QUEUE_COMMAND_SUBMITTED_NOTICE
+        },
+        centred = true
+    )
     Spacer(Modifier.height(14.dp))
     BarButton("在后台等待", onClick = onBackground, secondary = true)
 }

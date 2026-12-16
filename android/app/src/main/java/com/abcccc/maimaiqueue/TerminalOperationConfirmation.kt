@@ -10,13 +10,26 @@ import org.json.JSONObject
  * or takes it out of the queue. Others' operations (未到场, 移除登记, 补入至游玩位置, 结束本轮)
  * and the management app's need no confirmation; nor does anything while the server cannot be
  * reached (maintainer, 2026-11-30).
+ *
+ * From 1.4.2 the same code is asked before the terminal edits a profile whose player turned
+ * 允许现场终端编辑资料 off (maintainer 2026-12-16: “以后不允许终端修改玩家资料，一样是扫码认证，
+ * 而不是完全禁止。默认不允许。”). Unlike the queue's operations, editing never goes on without
+ * the player's confirmation: the server takes the terminal's change only after it.
  */
 internal enum class ConfirmedOperation(val code: String) {
     CHANGE_PREFERENCE("CHANGE_PREFERENCE"),
     TRANSFER_MACHINE("TRANSFER_MACHINE"),
     POSTPONE("POSTPONE"),
-    LEAVE_QUEUE("LEAVE_QUEUE")
+    LEAVE_QUEUE("LEAVE_QUEUE"),
+    EDIT_PROFILE("EDIT_PROFILE")
 }
+
+/** The button of the profile editor, and what the phone shows as the operation. */
+internal const val PROFILE_EDIT_OPERATION_LABEL = "编辑玩家资料"
+
+/** Why the profile editor does not open when the code cannot be made or answered. */
+internal const val PROFILE_EDIT_CONFIRMATION_UNAVAILABLE =
+    "暂时无法连接服务端，不能扫码认证。请稍后重试，或由玩家登录账户，允许现场终端编辑资料。"
 
 /** Shown under the round buttons of a registration whose player asks for it (contract 十). */
 internal const val OPERATION_CONFIRMATION_NOTE = "玩家已设置：在终端上操作这份登记前，须由本人扫码认证。"
@@ -34,7 +47,8 @@ internal const val OPERATION_CONFIRMATION_FAILURES_BEFORE_CONTINUING = 3
 internal data class OperationConfirmationRequest(
     val requestId: String,
     val queueId: String,
-    val machineId: String,
+    /** Null for 编辑玩家资料, which concerns no machine. */
+    val machineId: String?,
     val registrationIds: List<String>,
     val profileIds: List<String>,
     val operation: ConfirmedOperation,
@@ -48,7 +62,7 @@ internal data class OperationConfirmationRequest(
     fun toJson(): JSONObject = JSONObject().apply {
         put("request_id", requestId)
         put("queue_id", queueId)
-        put("machine_id", machineId)
+        machineId?.let { put("machine_id", it) }
         put("registration_ids", JSONArray(registrationIds))
         put("profile_ids", JSONArray(profileIds))
         put("operation", operation.code)
@@ -153,10 +167,19 @@ internal fun wholePositionTransferNeedsSplit(
     return profilesAskingForConfirmation(queue, keys, profiles).isNotEmpty()
 }
 
-/** The dialog's countdown: 01:59. */
+/**
+ * The time left in the dialog's 二维码 1 分 59 秒后过期: never 01:59, which reads as a clock time
+ * (maintainer 2026-12-16: “改”).
+ */
 internal fun operationConfirmationCountdown(expiresAtMillis: Long, nowMillis: Long): String {
     val seconds = ((expiresAtMillis - nowMillis + 999) / 1_000).coerceAtLeast(0)
-    return "%02d:%02d".format(seconds / 60, seconds % 60)
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    return when {
+        minutes == 0L -> "$rest 秒"
+        rest == 0L -> "$minutes 分钟"
+        else -> "$minutes 分 $rest 秒"
+    }
 }
 
 /** What the dialog says above the code, as the approved mockup does; [group] for a fixed pair. */
@@ -176,8 +199,28 @@ internal data class PendingOperationConfirmation(
      * A small 移除登记 in the dialog, for another player doing it instead (退出排队, maintainer
      * 2026-12-15: “如果弹出的是使用移动设备扫码认证，也加一个小小的移除登记按钮”); null where none.
      */
-    val remove: (() -> Unit)? = null
+    val remove: (() -> Unit)? = null,
+    /** What the dialog says above the code; null for the queue's [operationConfirmationIntro]. */
+    val intro: String? = null,
+    /** What replaces the countdown once expired; null for [operationConfirmationExpiredLine]. */
+    val expiredLine: String? = null,
+    /**
+     * Whether the operation goes on when the server stops answering, as the queue's do; editing a
+     * profile does not, and says why instead.
+     */
+    val proceedWhenUnreachable: Boolean = true
 )
+
+/** The dialog's line for 编辑玩家资料 of “[nickname]”. */
+internal fun profileEditConfirmationIntro(nickname: String): String =
+    "“${nickname}”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码，确认后继续编辑。"
+
+/** What replaces the countdown of 编辑玩家资料 once expired: the button pressed has more than one name. */
+internal const val PROFILE_EDIT_CONFIRMATION_EXPIRED_LINE = "二维码已过期。请关闭后重试。"
+
+/** The profile's player turned 允许现场终端编辑资料 off: editing it asks for 扫码认证 (1.4.2). */
+internal val PlayerProfile.requiresEditingConfirmation: Boolean
+    get() = webAccountBound && !terminalEditingAllowed
 
 /** What replaces the countdown once the code has expired. */
 internal fun operationConfirmationExpiredLine(operationLabel: String): String =

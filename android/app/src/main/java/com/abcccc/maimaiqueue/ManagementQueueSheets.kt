@@ -600,7 +600,8 @@ private fun RegistrationMenu(
                 }
             registration.profileId != null -> {
                 val profileExists = scope.overview.profiles.any { it.id == registration.profileId }
-                ManagementQueuePill("玩家资料", action = "编辑".takeIf { profileExists }) {
+                // 查看, as on the terminal (maintainer 2026-12-16): the profile's page, where 编辑 is.
+                ManagementQueuePill("玩家资料", action = "查看".takeIf { profileExists }) {
                     scope.close()
                     scope.state.open(ManagementPage.Profile(registration.profileId))
                 }

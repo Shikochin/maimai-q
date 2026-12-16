@@ -282,8 +282,11 @@ internal suspend fun executeManagementTerminalCommand(
         }
 
         is RollbackApplyCommand -> {
-            val input = host.rollbackInput()
+            // The saved point first: reading it waits for the store, and an operation on site may
+            // come in meanwhile. The queue and its log are taken after it, so the check of
+            // expected_latest_event_id and the apply below see the live queue (review 2026-12-16).
             val point = host.rollbackPoint(command.queueId, command.eventId)
+            val input = host.rollbackInput()
             when (val decision = planQueueRollback(
                 input, command.queueId, command.eventId, command.expectedLatestEventId
             ) { eventId -> point.takeIf { eventId == command.eventId } }) {

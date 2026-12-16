@@ -153,6 +153,20 @@ class PlayerQueueActionFixTest {
     }
 
     @Test
+    fun aFixedPairIsReportedAbsentTogetherAndNeverThroughTheOwnPartner() {
+        // Review 2026-12-16: one of a fixed pair used to be reported alone.
+        val partner = registration("p2", fixedPair = true)
+        val reported = registration("p1", fixedPair = true)
+        val machine = machine(listOf(registration("x")), listOf(position(0, reported, partner)))
+        assertEquals(listOf("p1", "p2"), PlayerQueueActions.noShowRegistrationsOf(machine, reported).map { it.registrationId })
+        assertEquals(listOf("x"), PlayerQueueActions.noShowRegistrationsOf(machine, machine.playing[0]).map { it.registrationId })
+        val ownPair = PlayerQueueActions.registrationActions(access(own = "p2"), machine, reported, false, noExtras, now, true, false)!!
+        assertEquals(NoShowPart("这名玩家未到场", PlayerQueueCopy.OWN_NO_SHOW_TEXT, enabled = false), ownPair.noShow)
+        val othersPair = PlayerQueueActions.registrationActions(access(), machine, reported, false, noExtras, now, true, false)!!
+        assertEquals(true, othersPair.noShow!!.enabled)
+    }
+
+    @Test
     fun withdrawingOneRegistrationOfThePlayingPositionSaysWhatHappensToTheOther() {
         val alone = machine(listOf(registration("p1")), emptyList())
         assertEquals(

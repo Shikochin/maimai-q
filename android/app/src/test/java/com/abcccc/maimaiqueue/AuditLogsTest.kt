@@ -228,7 +228,7 @@ class AuditLogsTest {
             after = MachineQueue(playing = listOf(added), playingStartedAtMillis = 500L)
         )!!
 
-        assertEquals("创建登记", log.title)
+        assertEquals("加入排队", log.title)
         assertTrue(log.detail.contains("“小明”的登记已创建"))
         assertEquals(1_000L, log.timestampMillis)
     }
@@ -704,6 +704,16 @@ class AuditLogsTest {
         assertTrue(editedLog.detail.contains("默认游玩偏好改为允许他人加入"))
         assertTrue(editedLog.detail.contains("QQ 号已更新"))
         assertTrue(!editedLog.detail.contains("12345678"))
+        // A save of what the queue does not show still says what changed (review 2026-12-16).
+        val noticesLog = createPlayerProfileAuditLog(
+            original,
+            original.copy(
+                qqVisibility = QqVisibility.PUBLIC_WEBSITE,
+                notificationPreferences = QueueNotificationPreferences(enabled = false)
+            ),
+            timestampMillis = 400L
+        )
+        assertEquals("QQ 显示范围已修改；排队通知设置已修改。", noticesLog.detail)
     }
 
     @Test
@@ -823,7 +833,8 @@ class AuditLogsTest {
             semanticAction = action
         ).single { it.publicEventType == PublicQueueEventType.NO_SHOW_DEFERRED }
 
-        assertEquals("未到场，本次机会已跳过", noShowLog.title)
+        // Shown as the 暂缓一次 it was (review 2026-12-16); the detail says the chance was used up.
+        assertEquals("记录未到场并暂缓一次", noShowLog.title)
         assertTrue(noShowLog.detail.contains("本次机会已跳过"))
         assertTrue(noShowLog.detail.contains("暂缓状态已自动解除"))
     }

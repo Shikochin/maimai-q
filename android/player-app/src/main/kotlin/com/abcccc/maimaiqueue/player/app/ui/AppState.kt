@@ -106,12 +106,71 @@ sealed interface ScanSheet {
     /** The venue the code names does not answer. */
     data object Unreachable : ScanSheet
 
-    /** A code of 绑定玩家账户 or 创建玩家账户 that cannot be used, with the website's title and the server's sentence. */
-    data class Failed(val title: String, val text: String) : ScanSheet
+    /**
+     * A code of 绑定玩家账户 or 创建玩家账户 that cannot be used, with the website's title and the
+     * server's sentence; [note] under [noteTitle], what the website's card adds (a kept profile's check-in).
+     */
+    data class Failed(val title: String, val text: String, val noteTitle: String? = null, val note: String = "") : ScanSheet
+
+    /**
+     * The terminal's code refused a new registration of a signed-in player already in the queue
+     * (the website's ALREADY_QUEUED): the registration's status as that page shows it.
+     */
+    data class AlreadyQueued(val status: AlreadyQueuedStatus) : ScanSheet
 
     /** 确认在现场终端操作 (终端操作前扫码认证, 1.4.0): the terminal's code of one operation, at [step]. */
     data class OperationConfirmation(val link: QrLink, val step: OperationConfirmationStep) : ScanSheet
 }
+
+/**
+ * Whether a binding code names the profile this device keeps (the website's bindingReplacesKept):
+ * by the player number where both have one, otherwise by the QQ.
+ */
+fun keptProfileIsSame(keptPublicPlayerId: String?, keptQqNumber: String?, publicPlayerId: String?, qqNumber: String?): Boolean =
+    if (!keptPublicPlayerId.isNullOrEmpty() && !publicPlayerId.isNullOrEmpty()) {
+        keptPublicPlayerId == publicPlayerId
+    } else {
+        keptQqNumber == qqNumber
+    }
+
+/** The status box of the website's 已在排队 after the terminal's code: a bold line and where the registration is. */
+data class AlreadyQueuedStatus(val title: String, val line: String)
+
+/** The website's alreadyQueuedStatus: the line also names the others of the same position. */
+fun alreadyQueuedStatus(registration: com.abcccc.maimaiqueue.player.AccountRegistration): AlreadyQueuedStatus {
+    val playing = registration.position == com.abcccc.maimaiqueue.player.RegistrationPlace.PLAYING
+    val place = if (playing) {
+        "游玩位置 ${registration.machineId}"
+    } else {
+        "位置 ${registration.machineId}${registration.positionIndex?.takeIf { it != 0 } ?: ""}"
+    }
+    val minutes = registration.estimatedWaitMinutes
+    val title = when {
+        registration.onlineRegistrationPendingCheckIn -> "线上登记仍待现场签到"
+        playing -> "现在轮到本人游玩"
+        minutes == null -> "正在排队"
+        minutes <= 0 -> "很快可以游玩"
+        else -> "${com.abcccc.maimaiqueue.player.WaitEstimateCopy.formatWaitAmount(minutes)}后游玩"
+    }
+    val partners = registration.partnerDisplayIds
+    val together = if (partners.isEmpty()) "" else {
+        "${if (playing) "正在与" else "将与"}${partners.joinToString("、") { "“$it”" }}共同游玩"
+    }
+    val line = listOf(registration.machineName, place, together).filter(String::isNotEmpty).joinToString("·")
+    return AlreadyQueuedStatus(title, com.abcccc.maimaiqueue.player.MachineConfigurations.formatMiddleDots(line))
+}
+
+/** The codes of a refused new registration after which the website tells a queued player where they are (JOIN_REFUSAL_CODES). */
+val JOIN_REFUSAL_CODES = setOf("REGISTRATION_CLOSED", "ONLINE_REGISTRATION_DISABLED", "MACHINE_STOPPED", "MACHINE_FULL", "SYNC_DISABLED")
+
+/** The website's page for a code that can only check in (CHECK_IN_ONLY): its sentence, and the title without the server's reason. */
+const val CHECK_IN_ONLY_TEXT = "已经在排队的登记不受影响。"
+const val CHECK_IN_ONLY_FALLBACK_TITLE = "当前不接收新的排队登记"
+/** The title of the website's card that tells a kept profile how it checks in. */
+const val KEPT_CHECK_IN_CARD_TITLE = "已有线上登记"
+
+/** The title of 不能新登记时扫码, as the website words it (checkInOnlyTitle): the server's reason without its full stop. */
+fun checkInOnlyTitle(reason: String?): String = (reason?.takeIf(String::isNotEmpty) ?: CHECK_IN_ONLY_FALLBACK_TITLE).removeSuffix("。")
 
 /** Where 确认在现场终端操作 stands (the website's OperationConfirmationPage states). */
 sealed interface OperationConfirmationStep {
@@ -713,8 +772,11 @@ class AppState(private val context: Context) {
     /** The sheet [onSiteConfirmResult] belongs to: it is shown there only, as long as that sheet stays open. */
     var onSiteConfirmSheet by mutableStateOf<DetailSheet?>(null)
 
-    /** The end of the scan of 在现场扫码后可以操作: back where it was opened, with [result]. */
-    private fun finishOnSiteConfirm(confirm: OnSiteConfirmScan, result: ResultBanner) {
+    /**
+     * The end of the scan of 在现场扫码后可以操作: back where it was opened, with [result]; with
+     * none, the sheet itself says what may be done (a join refused by a server before 1.4.1).
+     */
+    private fun finishOnSiteConfirm(confirm: OnSiteConfirmScan, result: ResultBanner?) {
         scanSheet = null
         screen = Screen.Main
         tab = AppTab.QUEUE
@@ -722,7 +784,7 @@ class AppState(private val context: Context) {
             onSiteConfirmSheet = confirm.returnTo
             detailToReopen = confirm.returnTo
             onSiteConfirmResult = result
-        } else {
+        } else if (result != null) {
             ownActions.banner = result
         }
     }
@@ -963,10 +1025,16 @@ class AppState(private val context: Context) {
             QrLinkKind.ACCOUNT_BINDING -> openBinding(link)
             QrLinkKind.PROFILE_CREATION -> openCreation(link)
             // The on-site code (S7) needs the player's sign-in as the scan code does: C2-c first.
-            QrLinkKind.ON_SITE -> if (ownProfileAvailable) {
-                openOnSite(link, confirm = (screen as? Screen.Scan)?.confirmOnSite)
-            } else {
-                showScanSheet(ScanSheet.SignInFirst(link))
+            // The scan of 在现场扫码后可以操作 (1.4.1) is sent all the same and goes back to the
+            // sheet it came from with the server's reason, as the website's does: never C2-c, after
+            // which the code would be read as an ordinary scan.
+            QrLinkKind.ON_SITE -> {
+                val confirm = (screen as? Screen.Scan)?.confirmOnSite
+                if (ownProfileAvailable || confirm != null) {
+                    openOnSite(link, confirm = confirm)
+                } else {
+                    showScanSheet(ScanSheet.SignInFirst(link))
+                }
             }
             // A terminal's operation is confirmed by the registration's own account (a kept profile cannot).
             QrLinkKind.OPERATION_CONFIRMATION -> if (signedIn && repository?.state?.value?.sessionExpired != true) {
@@ -1099,19 +1167,50 @@ class AppState(private val context: Context) {
             }.let(com.abcccc.maimaiqueue.player.OnSiteAnswer::fromJson)
         } catch (error: Exception) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if ((error as? com.abcccc.maimaiqueue.player.PlayerApiException)?.status == 401) {
-                scope.launch { repository?.refresh() }
-                showScanSheet(ScanSheet.SignInFirst(link))
-            } else if (confirm != null) {
+            val apiError = error as? com.abcccc.maimaiqueue.player.PlayerApiException
+            if (apiError?.status == 401) scope.launch { repository?.refresh() }
+            if (confirm != null) {
                 // The scan of 在现场扫码后可以操作 goes back to the sheet with the reason, as the
-                // website's leaveConfirmScan does (review 2026-12-16).
+                // website's leaveConfirmScan does (review 2026-12-16), a sign-in that has ended
+                // too (请先登录玩家账户。): it never turns into an ordinary scan. A new registration
+                // refused by a server before 1.4.1 kept the scan all the same: back without a reason,
+                // as on the website.
                 finishOnSiteConfirm(
                     confirm,
-                    onSiteConfirmationBanner(com.abcccc.maimaiqueue.player.PlayerQueueActions.onSiteConfirmationError(messageOf(error)))
+                    if (apiError?.code in JOIN_REFUSAL_CODES) {
+                        null
+                    } else {
+                        onSiteConfirmationBanner(com.abcccc.maimaiqueue.player.PlayerQueueActions.onSiteConfirmationError(messageOf(error)))
+                    }
+                )
+            } else if (apiError?.status == 401) {
+                showScanSheet(ScanSheet.SignInFirst(link))
+            } else if (profileKept) {
+                // As the website's pages for a kept profile (CHECK_IN_ONLY, ON_SITE_ERROR): the
+                // reason, and the card that says how a kept profile checks in.
+                showScanSheet(
+                    if (apiError?.code == "CHECK_IN_ONLY") {
+                        ScanSheet.Failed(checkInOnlyTitle(apiError.message), CHECK_IN_ONLY_TEXT, KEPT_CHECK_IN_CARD_TITLE, com.abcccc.maimaiqueue.player.OnlineCheckInCopy.KEPT_PROFILE_CHECK_IN)
+                    } else {
+                        ScanSheet.Failed(ON_SITE_FAILED_TITLE, messageOf(error), KEPT_CHECK_IN_CARD_TITLE, com.abcccc.maimaiqueue.player.OnlineCheckInCopy.KEPT_PROFILE_CHECK_IN)
+                    }
                 )
             } else {
-                // The website's title over the server's sentence (an outdated code, an old terminal, ...).
-                showScanSheet(ScanSheet.Failed(ON_SITE_FAILED_TITLE, messageOf(error)))
+                // A signed-in player whose registration has already checked in, refused a new
+                // registration, is told where it is, as the website does (ALREADY_QUEUED); any
+                // other refusal keeps the server's reason, which 已在排队 would hide.
+                val own = if (apiError?.code in JOIN_REFUSAL_CODES) {
+                    queue.await()
+                    repository?.state?.value?.accountQueue?.registrations?.firstOrNull()
+                } else {
+                    null
+                }
+                if (own != null && !own.onlineRegistrationPendingCheckIn) {
+                    showScanSheet(ScanSheet.AlreadyQueued(alreadyQueuedStatus(own)))
+                } else {
+                    // The website's title over the server's sentence (an outdated code, an old terminal, ...).
+                    showScanSheet(ScanSheet.Failed(ON_SITE_FAILED_TITLE, messageOf(error)))
+                }
             }
             return
         }
@@ -1208,13 +1307,17 @@ class AppState(private val context: Context) {
 
     /**
      * The profile the phone keeps, when a code of another one is scanned (plan 第八章: 此设备当前记住的是…);
-     * null for the code of the kept profile itself, which the player is binding.
+     * null for the code of the kept profile itself, which the player is binding: told by the
+     * player number, or by the QQ while either has no number yet (the website's bindingReplacesKept).
      */
-    fun keptNicknameOtherThan(publicPlayerId: String?): String? {
+    fun keptNicknameOtherThan(publicPlayerId: String?, qqNumber: String?): String? {
         val kept = repository?.state?.value?.keptProfile?.profile?.takeIf { profileKept } ?: return null
-        if (publicPlayerId != null && kept.publicPlayerId == publicPlayerId) return null
+        if (keptProfileIsSame(kept.publicPlayerId, kept.qqNumber, publicPlayerId, qqNumber)) return null
         return kept.nickname
     }
+
+    /** The profile the phone keeps, for 创建玩家账户, which always makes another one. */
+    fun keptNickname(): String? = repository?.state?.value?.keptProfile?.profile?.takeIf { profileKept }?.nickname
 
     private suspend fun openBinding(link: QrLink) {
         val api = api() ?: return
@@ -1398,29 +1501,33 @@ class AppState(private val context: Context) {
             // U35 (maintainer 2026-11-29): a player already in the queue is told so at once, with
             // the page of the online join, instead of after 完成并加入排队.
             queue.await()
-            val data = repository?.state?.value
-            data?.accountQueue?.registrations?.firstOrNull()?.let { own ->
-                val existing = org.json.JSONObject()
-                    .put("registration_id", own.registrationId)
-                    .put("machine_id", own.machineId)
-                    .put("position", own.position?.name ?: org.json.JSONObject.NULL)
-                    .put("position_index", own.positionIndex ?: org.json.JSONObject.NULL)
-                val place = com.abcccc.maimaiqueue.player.OnlineJoinRules.existingRegistrationText(
-                    existing,
-                    QueueSnapshot.registrationLocations(data.snapshot?.machines.orEmpty())
-                )
-                join.alreadyQueued = "当前在$place。" +
-                    if (own.onlineRegistrationPendingCheckIn) {
-                        OnlineCheckInCopy.existingText(own.onlineCheckIn) +
-                            OnlineCheckInCopy.turnNotice(own.onlineCheckIn, own.temporaryAwaySkippedTurns)
-                    } else {
-                        ""
-                    }
+            repository?.state?.value?.accountQueue?.registrations?.firstOrNull()?.let { own ->
+                join.alreadyQueued = alreadyQueuedText(own)
             }
         }
         scanJoin = join
         screen = Screen.ScanJoin
         scope.launch { followScanJoin(join) }
+    }
+
+    /** U35's sentence of where the player's own registration is, with its check-in when it still waits for one. */
+    private fun alreadyQueuedText(own: com.abcccc.maimaiqueue.player.AccountRegistration): String {
+        val existing = org.json.JSONObject()
+            .put("registration_id", own.registrationId)
+            .put("machine_id", own.machineId)
+            .put("position", own.position?.name ?: org.json.JSONObject.NULL)
+            .put("position_index", own.positionIndex ?: org.json.JSONObject.NULL)
+        val place = com.abcccc.maimaiqueue.player.OnlineJoinRules.existingRegistrationText(
+            existing,
+            QueueSnapshot.registrationLocations(repository?.state?.value?.snapshot?.machines.orEmpty())
+        )
+        return "当前在$place。" +
+            if (own.onlineRegistrationPendingCheckIn) {
+                OnlineCheckInCopy.existingText(own.onlineCheckIn) +
+                    OnlineCheckInCopy.turnNotice(own.onlineCheckIn, own.temporaryAwaySkippedTurns)
+            } else {
+                ""
+            }
     }
 
     private fun startJoin(join: ScanJoinState, opened: com.abcccc.maimaiqueue.player.ScanState) {

@@ -513,7 +513,11 @@ object QueueSnapshot {
     )
 
     /** logOperationIcon of the website: the operation when it has an icon of its own (an OperationIcon name). */
-    fun logOperationIcon(operation: String?): String? = operation?.takeIf { it in LOG_OPERATION_ICONS }
+    fun logOperationIcon(operation: String?): String? = when (operation) {
+        // Every way of joining shows the plus of 加入排队 (batch creation and online joins included).
+        "REGISTRATION_ADDED", "ONLINE_REGISTRATION_ADDED" -> "JOIN_QUEUE"
+        else -> operation?.takeIf { it in LOG_OPERATION_ICONS }
+    }
 
     private val LOG_WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -1301,7 +1305,8 @@ object QueueSnapshot {
         "NO_SHOW_DEFERRED" to "已被标记为未到场，并已暂缓一次",
         "NO_SHOW_MOVED_TO_TAIL" to "已被标记为未到场，并已移至队尾",
         "NO_SHOW_REMOVED" to "已被标记为未到场，登记已被移除",
-        "TEMPORARY_AWAY_EXPIRED" to "暂时离开期间第 4 次轮到，登记已自动移除",
+        // Also the end of 轮空一次 at the limit (review 2026-12-16).
+        "TEMPORARY_AWAY_EXPIRED" to "已轮空 3 次，再次轮到时登记已自动移除",
         "ONLINE_REGISTRATION_ADDED" to "线上登记已经创建，请按时到现场签到",
         "ONLINE_CHECK_IN_COMPLETED" to "已完成现场签到",
         "ONLINE_CHECK_IN_TIMED_OUT" to "超过签到时限仍未签到，登记已自动移除",
@@ -1314,7 +1319,7 @@ object QueueSnapshot {
     fun eventOutcomeTitle(event: LogEvent): String = EVENT_OUTCOME_TITLES[event.type] ?: event.title
 
     private val EVENT_TYPE_LABELS = mapOf(
-        "REGISTRATION_ADDED" to "创建登记",
+        "REGISTRATION_ADDED" to "加入排队",
         "REGISTRATION_REMOVED" to "移除登记",
         "REGISTRATION_UPDATED" to "登记变动",
         "QUEUE_REORDERED" to "顺序调整",

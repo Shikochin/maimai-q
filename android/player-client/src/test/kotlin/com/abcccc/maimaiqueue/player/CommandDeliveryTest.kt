@@ -69,6 +69,12 @@ class CommandDeliveryTest {
         assertEquals(1, attempts)
 
         assertTrue(CommandDelivery.isConnectionLost(PlayerApiException("", status = 502)))
+        // The server's own refusal with a 503 (review 2026-12-16): the terminal is offline.
+        assertFalse(
+            CommandDelivery.isConnectionLost(
+                PlayerApiException("现场终端暂时离线，暂不能执行远程排队操作。", code = "TERMINAL_OFFLINE", status = 503)
+            )
+        )
         assertFalse(CommandDelivery.isConnectionLost(PlayerApiException("", status = 429)))
         assertFalse(CommandDelivery.isConnectionLost(PlayerApiException("")))
         assertFalse(CommandDelivery.isConnectionLost(IllegalStateException()))

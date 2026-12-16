@@ -12,7 +12,7 @@ package com.abcccc.maimaiqueue
  * management side only.
  */
 enum class AuditLogGroup(val label: String, val description: String) {
-    JOIN_LEAVE("加入和离开", "包括创建登记、签到、退出排队和移除登记。"),
+    JOIN_LEAVE("加入和离开", "包括加入排队、签到、退出排队和移除登记。"),
     PLAYING("游玩位置", "包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。"),
     POSTPONE_NO_SHOW("延后游玩和未到场", "包括暂缓一次、轮空一次、暂时离开和记录未到场。"),
     TRANSFER_ADJUST("转至和调整", "包括转至、调整等待顺序、组成固定组合和更改游玩偏好。"),

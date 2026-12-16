@@ -76,6 +76,12 @@ fun roundedRectPath(x: Float, y: Float, width: Float, height: Float, radius: Flo
  * icon is drawn in red wherever it stands alone (a dialog title, the management app).
  */
 enum class OperationIcon(val paths: List<OperationIconPath>, val red: Boolean = false) {
+    /**
+     * 加入排队 (every way of joining, also 线上加入排队 and 批量创建临时登记 in the log): a plus, the one
+     * the management app drew for its create button (maintainer 2026-12-16, “按建议改”).
+     */
+    JOIN_QUEUE(listOf(OperationIconPath("M12 5 v14 M5 12 h14"))),
+
     /** 更改游玩偏好: three sliders, each with its knob. */
     CHANGE_PREFERENCE(
         listOf(

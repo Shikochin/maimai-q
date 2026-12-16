@@ -164,13 +164,47 @@ class PlayerQueueActionNoticesTest {
             parseOperationConfirmationStart(JSONObject("""{"status":"PENDING","confirmation_id":"c1","link":"javascript:x","expires_at":1}"""))
         )
         assertEquals(OperationConfirmationStatus.CONFIRMED, parseOperationConfirmationStatus(JSONObject("""{"status":"CONFIRMED"}""")))
-        assertEquals("01:59", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 1_000L))
-        assertEquals("00:00", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 200_000L))
+        assertEquals("1 分 59 秒", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 1_000L))
+        assertEquals("2 分钟", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 0L))
+        assertEquals("59 秒", operationConfirmationCountdown(expiresAtMillis = 60_000L, nowMillis = 1_000L))
+        assertEquals("0 秒", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 200_000L))
         assertEquals(
             "“Rin”未允许现场终端直接操作这份登记。请本人使用手机扫描二维码，确认后继续“退出排队”。",
             operationConfirmationIntro("“Rin”", "退出排队")
         )
         assertEquals("二维码已过期。请关闭后重新点按“退出排队”。", operationConfirmationExpiredLine("退出排队"))
+    }
+
+    @Test
+    fun editingALockedProfileAsksForAConfirmationOfThatProfileAlone() {
+        // 1.4.2 (maintainer 2026-12-16): 允许现场终端编辑资料 off asks for 扫码认证 instead of a lock.
+        val locked = profile("00000000-0000-0000-0000-000000000911", bound = true, allowed = true)
+            .copy(terminalEditingAllowed = false)
+        assertTrue(locked.requiresEditingConfirmation)
+        assertFalse(locked.copy(terminalEditingAllowed = true).requiresEditingConfirmation)
+        // Unbound: always the terminal's to edit, whatever the copy says.
+        assertFalse(locked.copy(webAccountBound = false).requiresEditingConfirmation)
+
+        val json = OperationConfirmationRequest(
+            requestId = "00000000-0000-0000-0000-000000000801",
+            queueId = "00000000-0000-0000-0000-000000000001",
+            machineId = null,
+            registrationIds = emptyList(),
+            profileIds = listOf(locked.id),
+            operation = ConfirmedOperation.EDIT_PROFILE,
+            displayName = "Rin",
+            positionLabel = "星海游戏厅·现场终端",
+            operationLabel = PROFILE_EDIT_OPERATION_LABEL
+        ).toJson()
+        // No machine and no registration: the server refuses a profile edit that names either.
+        assertFalse(json.has("machine_id"))
+        assertEquals(0, json.getJSONArray("registration_ids").length())
+        assertEquals("EDIT_PROFILE", json.getString("operation"))
+        assertEquals("编辑玩家资料", json.getString("operation_label"))
+        assertEquals(
+            "“Rin”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码，确认后继续编辑。",
+            profileEditConfirmationIntro("Rin")
+        )
     }
 
     @Test

@@ -101,19 +101,19 @@ internal fun decideMobileDeviceRegistration(
         )
     }
     if (command.queueId != state.queueId) {
-        return reject("现场已开始新的队列，请在终端重新打开移动设备登记。")
+        return reject("现场已开始新的队列，请重新扫描终端上正在显示的二维码。")
     }
     if (
         command.machineConfigurationRevision != null &&
         command.machineConfigurationRevision != state.machineConfigurationRevision
     ) {
-        return reject("机台配置已经更新，请在终端重新打开移动设备登记。")
+        return reject("机台配置已经更新，请重新扫描终端上正在显示的二维码。")
     }
     if (
         command.machineStableId != null &&
         state.machineStableIds[command.machineId] != command.machineStableId
     ) {
-        return reject("目标机台已经变化，请在终端重新打开移动设备登记。")
+        return reject("目标机台已经变化，请重新扫描终端上正在显示的二维码。")
     }
     if (!state.websiteRemoteEnabled) {
         return reject("与服务端同步已关闭，暂不能使用移动设备登记。")

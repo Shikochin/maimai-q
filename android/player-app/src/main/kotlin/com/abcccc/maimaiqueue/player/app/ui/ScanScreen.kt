@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.abcccc.maimaiqueue.SecondaryText
+import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.player.app.scan.CameraQrScanner
@@ -163,7 +165,9 @@ class ScanSheetCallbacks(
     val onConfirmOperation: (ScanSheet.OperationConfirmation) -> Unit = {},
     val onOperationSignIn: (ScanSheet.OperationConfirmation) -> Unit = {},
     val onRetryOperation: (ScanSheet.OperationConfirmation) -> Unit = {},
-    val onLeaveOperation: () -> Unit = {}
+    val onLeaveOperation: () -> Unit = {},
+    /** 查看我的排队 of 已在排队: 排队状态. */
+    val onViewOwn: () -> Unit = {}
 )
 
 /** C2, C2-a and C2-c (mockup 五), and the sheet for a venue that does not answer. */
@@ -180,6 +184,10 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
             }
             is ScanSheet.Ended -> {
                 SheetTitle("无法继续移动设备登记")
+                // The server's reason (an expired code, a session no longer valid, …), then the
+                // way on, as the website's page says both; a reason that only repeats the way on's
+                // first sentence (这次移动设备登记已经结束。) is not said twice.
+                if (sheet.detail.isNotEmpty() && !MOBILE_REGISTRATION_ENDED.startsWith(sheet.detail)) SheetText(sheet.detail)
                 SheetText(MOBILE_REGISTRATION_ENDED)
                 SheetPrimary("重新扫码", onClick = { callbacks.onClose(true) })
                 SheetTextButton("关闭") { callbacks.onClose(false) }
@@ -202,7 +210,23 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
             is ScanSheet.Failed -> {
                 SheetTitle(sheet.title)
                 SheetText(sheet.text)
+                // The website's white card (.q-card) under the reason.
+                if (sheet.note.isNotEmpty()) NoticeBox(sheet.noteTitle, sheet.note, NoticeTone.INFO)
                 SheetPrimary("重新扫码", onClick = { callbacks.onClose(true) })
+                SheetTextButton("关闭") { callbacks.onClose(false) }
+            }
+            // The website's 已在排队 (ALREADY_QUEUED): the sentence, then the registration's status in blue.
+            is ScanSheet.AlreadyQueued -> {
+                SheetTitle("已在排队")
+                SheetText("这名玩家已经有一份有效登记，不能重复加入。")
+                Column(
+                    Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftBlue)
+                        .padding(horizontal = 13.dp, vertical = 10.dp)
+                ) {
+                    Text(sheet.status.title, color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+                    Text(sheet.status.line, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 1.dp))
+                }
+                SheetPrimary("查看我的排队", onClick = callbacks.onViewOwn)
                 SheetTextButton("关闭") { callbacks.onClose(false) }
             }
             is ScanSheet.OperationConfirmation -> OperationConfirmationContent(sheet, callbacks)
@@ -233,9 +257,9 @@ private fun OperationConfirmationContent(sheet: ScanSheet.OperationConfirmation,
             val request = step.request
             SheetTitle(copy.TITLE)
             RowGroup(top = 14.dp) {
-                OperationConfirmationRow("登记", request.displayName, danger = false)
+                OperationConfirmationRow(request.subjectRowName, request.displayName, danger = false)
                 RowDivider()
-                OperationConfirmationRow("位置", request.positionLabel, danger = false)
+                OperationConfirmationRow(request.placeRowName, request.positionLabel, danger = false)
                 RowDivider()
                 OperationConfirmationRow("操作", request.operationLabel, danger = request.operation == copy.LEAVE_QUEUE)
             }

@@ -296,7 +296,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                 }
             }
             PositionStep.FriendCreate -> {
-                SheetTitle("为朋友创建登记")
+                SheetTitle("为朋友加入排队")
                 SheetText("可以使用朋友的玩家资料创建登记，也可以创建一份临时登记。两份登记会在当前机台的队尾组成固定组合；其他玩家不会因此延后。")
                 RowGroup(top = 14.dp) {
                     ManagementQueueChoiceRow("使用玩家资料库", "从本机玩家资料库选择朋友，登记会保留其昵称、性别和资料关联。") {
@@ -693,7 +693,7 @@ private fun FriendMethod(
 ) {
     val candidates = friendCandidates(machine, registration)
     SheetTitle("与朋友共同游玩", OperationIcon.FORM_PAIR)
-    SheetText("请选择朋友已有的登记，或为朋友创建登记。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。")
+    SheetText("请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。")
     val createReason = when {
         !scope.overview.registrationOpen -> "当前不接收新的排队登记。"
         machine.registrationCount >= 20 -> "当前机台已有 20 份登记，不能继续创建登记。"
@@ -707,7 +707,7 @@ private fun FriendMethod(
         ) { onStep(PositionStep.FriendExisting) }
         RowDivider()
         ManagementQueueChoiceRow(
-            "为朋友创建登记",
+            "为朋友加入排队",
             createReason.ifEmpty { "使用玩家资料或创建临时登记，并在队尾组成固定组合。" },
             enabled = createReason.isEmpty()
         ) { onStep(PositionStep.FriendCreate) }

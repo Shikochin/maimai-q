@@ -62,7 +62,7 @@ class MobileDeviceRegistrationTest {
 
         assertTrue(result is MobileDeviceRegistrationDecision.Reject)
         assertEquals(
-            "机台配置已经更新，请在终端重新打开移动设备登记。",
+            "机台配置已经更新，请重新扫描终端上正在显示的二维码。",
             (result as MobileDeviceRegistrationDecision.Reject).detail
         )
         assertTrue(current.queues.values.all { it.allRegistrations.isEmpty() })
@@ -88,7 +88,7 @@ class MobileDeviceRegistrationTest {
 
         assertTrue(result is MobileDeviceRegistrationDecision.Reject)
         assertEquals(
-            "目标机台已经变化，请在终端重新打开移动设备登记。",
+            "目标机台已经变化，请重新扫描终端上正在显示的二维码。",
             (result as MobileDeviceRegistrationDecision.Reject).detail
         )
         assertTrue(current.queues.values.all { it.allRegistrations.isEmpty() })

@@ -552,6 +552,9 @@ class AuditLogVisualsTest {
         // An entry of the whole venue says nothing either way (已开始新的队列 names what it did not load).
         assertTrue(!auditLogKeptNoPositions(old.copy(category = AuditLogCategory.SYSTEM)))
         assertEquals(OperationIcon.END_ROUND, auditLogIcon(main))
-        assertNull(auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "登记已创建", "")))
+        // Every way of joining shows the plus of 加入排队 (maintainer 2026-12-16).
+        assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "登记已创建", "")))
+        assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "线上登记已创建", "")))
+        assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "批量登记已创建", "")))
     }
 }

@@ -176,6 +176,29 @@ class PassingSoloRoundsTest {
     }
 
     @Test
+    fun formingAPairLeavesTheChoiceOfOtherPairsAndEndsThatOfAReleasedPartner() {
+        // Review 2026-12-16: a new pair used to clear every pair's choice, and a partner left
+        // behind kept a hidden one that came back with 单人游玩.
+        val queue = MachineQueue(
+            waiting = listOf(
+                registration(1, open = true),
+                registration(2, open = true, partner = 3).copy(allowsPassing = true),
+                registration(3, open = true, partner = 2).copy(allowsPassing = true),
+                registration(4, open = true),
+                registration(5, open = true)
+            )
+        )
+        val another = queueAfter(queue, QueueAction.CreateFixedPair("A", 4, 5))
+        assertEquals(listOf(2, 3), another.waiting.filter { it.allowsPassing }.map(Registration::key))
+
+        val regrouped = queueAfter(queue, QueueAction.CreateFixedPair("A", 3, 4))
+        assertTrue(regrouped.waiting.none(Registration::allowsPassing))
+        assertEquals(null, regrouped.waiting.first { it.key == 2 }.fixedPartnerKey)
+        val alone = queueAfter(regrouped, QueueAction.ChangePreference("A", 2, PlayPreference.SOLO))
+        assertEquals(false, alone.waiting.first { it.key == 2 }.allowsPassing)
+    }
+
+    @Test
     fun onlyASoloRegistrationOrAFixedPairCanLetOthersPass() {
         val queue = MachineQueue(
             waiting = listOf(

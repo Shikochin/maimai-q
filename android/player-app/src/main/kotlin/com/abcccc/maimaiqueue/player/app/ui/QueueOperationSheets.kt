@@ -820,8 +820,8 @@ fun registrationOperations(
         operations.running,
         closingGrace = operationsClosingGrace(view)
     ) ?: return RegistrationOperationsCallbacks(null)
-    fun start(step: OperationStep) =
-        operations.start(step, machine, listOf(registration), isPlaying = isPlaying, fromOwn = false, view = view)
+    fun start(step: OperationStep, registrations: List<QueueRegistration> = listOf(registration)) =
+        operations.start(step, machine, registrations, isPlaying = isPlaying, fromOwn = false, view = view)
     return RegistrationOperationsCallbacks(
         actions = actions,
         onScan = onScan,
@@ -834,7 +834,8 @@ fun registrationOperations(
                 }
             )
         },
-        onNoShow = { start(OperationStep.NoShow) },
+        // A fixed pair is reported together, as the terminal does (review 2026-12-16).
+        onNoShow = { start(OperationStep.NoShow, PlayerQueueActions.noShowRegistrationsOf(machine, registration)) },
         onGate = operations::showScanGate
     )
 }

@@ -150,6 +150,42 @@ class PlayerQueueActionsTest {
     }
 
     @Test
+    fun aFixedPairIsReportedAbsentTogether() {
+        // Review 2026-12-16: naming one of a pair used to defer both, or move one and break the pair.
+        val current = state(
+            MachineQueue(
+                playing = listOf(registration(1, "甲")),
+                waiting = listOf(
+                    profiled(2, "北川", ACTOR_PROFILE_ID).copy(fixedPartnerKey = 3),
+                    registration(3, "乙").copy(fixedPartnerKey = 2),
+                    profiled(4, "丙", OTHER_PROFILE_ID),
+                    registration(5, "丁")
+                ),
+                playingStartedAtMillis = 1_000L
+            )
+        )
+        // Through the partner, the player would report their own pair.
+        val ownPair = decidePlayerQueueAction(
+            command(ManagementQueueAction.MARK_NO_SHOW, current, keys = listOf(3), actorKey = 2),
+            current,
+            appliedAtMillis = 900_000L
+        )
+        assertEquals(PLAYER_OWN_NO_SHOW, (ownPair as ManagementQueueActionDecision.Reject).detail)
+        // Reported by another player, both move to the tail and stay a pair.
+        val others = decidePlayerQueueAction(
+            command(ManagementQueueAction.MARK_NO_SHOW, current, keys = listOf(3), actorKey = 4),
+            current,
+            appliedAtMillis = 900_000L
+        ) as ManagementQueueActionDecision.Apply
+        val waiting = others.state.queues.getValue("A").waiting
+        assertEquals(listOf(4, 5), waiting.take(2).map { it.key })
+        assertEquals(setOf(2, 3), waiting.drop(2).map { it.key }.toSet())
+        assertEquals(3, waiting.first { it.key == 2 }.fixedPartnerKey)
+        assertEquals(1, waiting.first { it.key == 2 }.noShowCount)
+        assertEquals(1, waiting.first { it.key == 3 }.noShowCount)
+    }
+
+    @Test
     fun theTerminalChecksAgainThatThePlayerIsStillQueueingOnSite() {
         val queue = MachineQueue(
             playing = listOf(registration(1, "甲")),

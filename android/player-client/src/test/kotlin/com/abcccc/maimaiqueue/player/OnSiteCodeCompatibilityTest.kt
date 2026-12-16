@@ -70,8 +70,10 @@ class OnSiteCodeCompatibilityTest {
         assertEquals(2, sends)
         assertEquals(again, given.exceptionOrNull())
 
-        // A refusal with a code, or of another status, is the server's answer to the code itself.
+        // A refusal with a code, or of another status, is the server's answer to the code itself;
+        // so is a 400 without a code that is not the refusal of an unknown field (review 2026-12-16).
         for (refusal in listOf(
+            PlayerApiException("code 无效。", status = 400),
             PlayerApiException("这张二维码已经更换，请扫描终端上正在显示的二维码。", code = "CODE_STALE", status = 400),
             PlayerApiException("请先登录玩家账户。", code = "ACCOUNT_LOGIN_REQUIRED", status = 401),
             PlayerApiException("请求过于频繁，请稍后再试。", code = "RATE_LIMITED", status = 429),

@@ -663,7 +663,10 @@ data class MachineQueue(
                     } else {
                         registration.preference
                     },
-                    fixedPartnerKey = null
+                    fixedPartnerKey = null,
+                    // The passing choice of a pair ends with the pair, also for a released former
+                    // partner, where it would come back with 单人游玩 (review 2026-12-16).
+                    allowsPassing = false
                 )
             } else {
                 registration
@@ -793,7 +796,9 @@ data class MachineQueue(
                 temporaryAwaySkippedTurns = planned.temporaryAwaySkippedTurns,
                 skippedTurnsCarriedFromPartner = planned.skippedTurnsCarriedFromPartner,
                 fixedPartnerKey = planned.fixedPartnerKey,
-                allowsPassing = planned.allowsPassing && planned.fixedPartnerKey == null
+                // As planned: the new pair and its former partners lose the choice there; every
+                // other pair keeps its own (review 2026-12-16; this used to clear them all).
+                allowsPassing = planned.allowsPassing
             )
         }
         return copy(waiting = sanitizeFriendPairs(rebasedWaiting))

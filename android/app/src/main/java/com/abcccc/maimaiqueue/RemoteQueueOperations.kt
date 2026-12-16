@@ -148,7 +148,9 @@ internal data class RemoteQueueExecutionState(
     val pairedArrangements: Map<Int, PairedArrangementRecord> = emptyMap(),
     val machinePartners: Map<String, String> = emptyMap(),
     /** The names the venue gave its machines, such as 左侧·机台 A, for the answers to players. */
-    val machineNames: Map<String, String> = emptyMap()
+    val machineNames: Map<String, String> = emptyMap(),
+    /** 闭店收尾: a round is ended only by removing its registrations, as on the terminal. */
+    val closingGracePeriod: Boolean = false
 )
 
 /**

@@ -95,6 +95,11 @@ class QueueView(
     val profileKept: Boolean = false
 ) {
     val snapshot = data.snapshot
+    /**
+     * The venue's name as the terminal's last upload gives it, as the website's heading reads it
+     * from each snapshot; the name saved when the venue was added only until one is uploaded.
+     */
+    val headingVenueName: String = snapshot?.fields?.venue?.name?.takeIf(String::isNotEmpty) ?: venueName
     val state: QueuePageState? = snapshot?.let { QueueSnapshot.pageState(it, nowMillis, loading = false, loadError = data.loadError) }
     val machines: List<QueueMachine> = snapshot?.machines.orEmpty()
     val locations: List<RegistrationLocation> = QueueSnapshot.registrationLocations(machines)
@@ -160,7 +165,12 @@ fun QueueStatusTab(
     /** 结束本轮 on 我的排队 while the player's registration plays (P1); null where not offered. */
     ownEndRound: OwnEndRound? = null,
     /** 结束本轮 in place of a machine's 新登记预计等待 (1.4.1); null shows the estimate. */
-    machineRound: (QueueMachine) -> MachineRound? = { null }
+    machineRound: (QueueMachine) -> MachineRound? = { null },
+    /**
+     * While a command on the player's own registration runs (also after 在后台等待): the website's
+     * progress line, under 我的排队's buttons, which wait for it; empty otherwise (OwnActions.runNotice).
+     */
+    ownRunNotice: String = ""
 ) {
     val state = view.state
     val snapshot = view.snapshot
@@ -168,14 +178,14 @@ fun QueueStatusTab(
         HeaderButton(
             "加入排队",
             enabled = state != null && state.terminalOnline && state.registrationOpen,
-            icon = Icons.Default.Add,
+            icon = OperationIcon.JOIN_QUEUE.imageVector,
             // With an own registration both ways in say 已在排队; only 为他人创建线上登记 is left (U49).
             secondary = view.resolution.location != null,
             onClick = onJoin
         )
     }
     Row(Modifier.padding(top = 2.dp).clickable(onClick = onVenue), verticalAlignment = Alignment.CenterVertically) {
-        Text(view.venueName.ifEmpty { "当前机厅" }, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp)
+        Text(view.headingVenueName.ifEmpty { "当前机厅" }, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
     }
     if (snapshot == null) {
@@ -190,9 +200,14 @@ fun QueueStatusTab(
         modifier = Modifier.padding(top = 1.dp)
     )
     TestNoticeBox()
-    val availability = state?.let(QueueSnapshot::availability)
-    if (availability != null && (availability.tone == "offline" || view.data.loadError)) {
-        NoticeBox(availability.label, "连接中断，当前显示上次同步结果", NoticeTone.WARNING)
+    // As the website: by its cause, the phone's connection (连接已中断) or the terminal's uploads
+    // having stopped (队列数据已过期), with the time of the queue shown.
+    if (state != null && (state.snapshotStale || view.data.loadError)) {
+        NoticeBox(
+            staleNoticeTitle(view.data.loadError),
+            staleNoticeText(capturedTimeText(snapshot.fields.capturedAt, state.snapshotStale, view.nowMillis), view.data.loadError),
+            NoticeTone.WARNING
+        )
     }
     if (state != null && (state.outsideBusinessHours || !state.registrationOpen)) {
         // As the website: the notice sits above the queue, which stays visible (outside business
@@ -209,7 +224,7 @@ fun QueueStatusTab(
             if (state.outsideBusinessHours) NoticeTone.WARNING else NoticeTone.INFO
         )
     }
-    MyQueueCard(view, onSignIn, onOwnAction, onExplain, onOpenOwn, onScanCheckIn, onKeptBinding, onKeptEnded, ownEndRound)
+    MyQueueCard(view, onSignIn, onOwnAction, onExplain, onOpenOwn, onScanCheckIn, onKeptBinding, onKeptEnded, ownEndRound, ownRunNotice)
     val groups = snapshot.layout.groups
     val activeGroup = groups.firstOrNull { it.id == selectedGroupId } ?: groups.firstOrNull { group ->
         view.resolution.location?.machine?.groupId == group.id
@@ -225,6 +240,79 @@ fun QueueStatusTab(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp)
     )
+}
+
+/** The title of the notice over an out-of-date queue (QueueStatusPanel.vue): the phone's connection first. */
+fun staleNoticeTitle(loadError: Boolean): String = if (loadError) "连接已中断" else "队列数据已过期"
+
+/** Its sentence, after the time of the queue ([capturedTimeText]). */
+fun staleNoticeText(capturedTime: String, loadError: Boolean): String =
+    "${capturedTime}。以下内容仅供辨认，时间估算已暂停显示${if (loadError) "；恢复连接后会自动刷新" else ""}。"
+
+/**
+ * When the terminal uploaded the queue, as the website's capturedTimeText says it: for an
+ * out-of-date queue 更新于 and the day as people say it (今天, 昨天, 前天, then the date, with the
+ * year only when it is not this one) and the time to the second; otherwise the time to the minute.
+ */
+fun capturedTimeText(capturedAt: Long?, stale: Boolean, nowMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = QueueSnapshot.parseDate(capturedAt)?.let { java.time.Instant.ofEpochMilli(it).atZone(zone) } ?: return "--:--"
+    if (!stale) return "%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute)
+    val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val day = when (java.time.temporal.ChronoUnit.DAYS.between(at.toLocalDate(), today)) {
+        0L -> "今天"
+        1L -> "昨天"
+        2L -> "前天"
+        else -> {
+            val monthDay = "${at.monthValue} 月 ${at.dayOfMonth} 日"
+            if (at.year == today.year) monthDay else "${at.year} 年 $monthDay"
+        }
+    }
+    return "更新于 $day ${"%02d:%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute, at.second)}"
+}
+
+/** The title of the banner while an operation on other players waits for the terminal (the website's playerQueueRunBanner). */
+const val PLAYER_QUEUE_RUN_TITLE = "等待现场终端处理"
+private const val PLAYER_QUEUE_RUN_BANNER_ID = -1L
+
+/**
+ * While an operation on other players waits for the terminal, also after 在后台等待: a blue banner
+ * in place of the others, without 关闭, as on the website; null otherwise.
+ */
+fun playerQueueRunBanner(running: Boolean, confirming: Boolean): ResultBanner? =
+    if (!running) {
+        null
+    } else {
+        ResultBanner(
+            BannerKind.RUNNING,
+            PLAYER_QUEUE_RUN_TITLE,
+            if (confirming) com.abcccc.maimaiqueue.player.CommandDelivery.CONFIRMING_OPERATION_NOTICE else com.abcccc.maimaiqueue.player.PlayerQueueCopy.SUBMITTED_NOTICE,
+            id = PLAYER_QUEUE_RUN_BANNER_ID
+        )
+    }
+
+/** The notices in a machine's playing position (QueueMachineCard.vue): the last day's 闭店收尾, or 30 minutes before closing. */
+const val CLOSING_GRACE_MACHINE_TITLE = "今日营业时间已结束"
+const val CLOSING_GRACE_MACHINE_TEXT = "不再接收新登记。现有队列处理完毕后将关闭，最迟保留 20 分钟。"
+const val CLOSING_SOON_MACHINE_TITLE = "将在 30 分钟内闭店"
+const val CLOSING_SOON_MACHINE_TEXT = "请留意后续队列安排。"
+
+/**
+ * 新登记预计等待 of a machine, or "" where the website shows none: an out-of-date queue, the
+ * terminal offline, a stopped or unsynced machine, 闭店收尾, or no estimate (machineNewWaitText).
+ */
+fun machineNewWaitText(state: QueuePageState?, machine: QueueMachine, minutes: Int?): String {
+    if (state == null || state.snapshotStale || !state.terminalOnline || !machine.operational || !machine.synced) return ""
+    if (state.closingGrace || minutes == null) return ""
+    return WaitEstimateCopy.newRegistrationWaitText(minutes)
+}
+
+/**
+ * The right side of a playing position's heading, as the website's queuePlayingStatus and the
+ * terminal write it: 刚刚开始 or 已游玩 N 分钟; empty with nobody playing.
+ */
+fun playingStatus(machine: QueueMachine, terminalOnline: Boolean, nowMillis: Long): String {
+    val status = QueueSnapshot.playingLabel(machine, terminalOnline, nowMillis).substringAfter("·", "")
+    return if (status == "刚刚") "刚刚开始" else status
 }
 
 /** The website's notice (.queue-natural-notice): its title… */
@@ -262,7 +350,8 @@ private fun MyQueueCard(
     onScanCheckIn: () -> Unit,
     onKeptBinding: () -> Unit,
     onKeptEnded: () -> Unit,
-    ownEndRound: OwnEndRound?
+    ownEndRound: OwnEndRound?,
+    ownRunNotice: String
 ) {
     val keptEnded = view.data.keptEnded
     if (!view.signedIn && keptEnded != null) {
@@ -313,6 +402,8 @@ private fun MyQueueCard(
     val facts = when {
         location == null || !self.terminalOnline -> QueueSnapshot.selfStatusDetail(self)
         location.kind == RegistrationPlace.PLAYING -> self.partnerText
+        // A stopped machine pauses the check-in's time (the line under says so): only the place, as on the website.
+        registration?.onlineRegistrationPendingCheckIn == true && !location.machine.operational -> location.label
         registration?.onlineRegistrationPendingCheckIn == true -> view.ownRegistration?.let { own ->
             com.abcccc.maimaiqueue.player.Reminders.checkInDeadline(own)?.let { deadline ->
                 "须在 ${com.abcccc.maimaiqueue.player.PairedQueueCopy.clockTime(deadline)} 前完成签到·${location.label}"
@@ -364,15 +455,18 @@ private fun MyQueueCard(
             // Q1-b (1.1.0, maintainer 2026-11-30): scanning the code on the terminal's home page
             // checks this registration in, as 已到场 on the terminal does. It is what the player
             // came for, so it is the card's main button; 退出排队, the only other operation left,
-            // is a text button under it (U45).
+            // is a text button under it (U45). On a stopped machine the terminal refuses the
+            // check-in: as on the website, the line above tells the stop reason instead.
+            if (location.machine.operational) {
+                Box(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().height(44.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(SystemBlue).clickable(onClick = onScanCheckIn),
+                    contentAlignment = Alignment.Center
+                ) { com.abcccc.maimaiqueue.ButtonIconAndText("扫码签到", OperationIcon.CHECK_IN, Color.White, 15.sp) }
+            }
+            val why = ownRunNotice.ifEmpty { ownActionUnavailableReason(view, QueueActionMode.LEAVE) }
             Box(
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().height(44.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(SystemBlue).clickable(onClick = onScanCheckIn),
-                contentAlignment = Alignment.Center
-            ) { com.abcccc.maimaiqueue.ButtonIconAndText("扫码签到", OperationIcon.CHECK_IN, Color.White, 15.sp) }
-            val why = ownActionUnavailableReason(view, QueueActionMode.LEAVE)
-            Box(
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).fillMaxWidth().height(44.dp)
+                Modifier.padding(start = 16.dp, end = 16.dp, top = if (location.machine.operational) 4.dp else 8.dp, bottom = 8.dp).fillMaxWidth().height(44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { if (why.isEmpty()) onOwnAction(QueueActionMode.LEAVE) else onExplain("退出排队", why, OperationIcon.LEAVE_QUEUE) },
                 contentAlignment = Alignment.Center
@@ -391,7 +485,7 @@ private fun MyQueueCard(
                 ) { Text(BIND_ACCOUNT, color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
             }
         } else if (location != null) {
-            OwnActionCircles(view, onOwnAction, onExplain, ownEndRound)
+            OwnActionCircles(view, onOwnAction, onExplain, ownEndRound, ownRunNotice)
         }
     }
 }
@@ -470,13 +564,16 @@ private fun OwnActionCircles(
     view: QueueView,
     onOwnAction: (QueueActionMode) -> Unit,
     onExplain: (String, String, OperationIcon) -> Unit,
-    ownEndRound: OwnEndRound?
+    ownEndRound: OwnEndRound?,
+    runNotice: String
 ) {
     val registration = view.ownRegistration
     val location = view.resolution.location ?: return
     view.state ?: return
     val context = view.data.accountQueue?.queue
     fun reason(mode: QueueActionMode) = ownActionUnavailableReason(view, mode)
+    // 更改游玩偏好 only where there is something to change: two players, or a paired machine (the website's ownOperations).
+    val preferenceOffered = registration == null || preferenceEntryOffered(registration, context?.machines)
     val playing = location.kind == RegistrationPlace.PLAYING
     val pending = location.registration.onlineRegistrationPendingCheckIn
     val otherMachines = context?.machines.orEmpty().filter { it.id != registration?.machineId }
@@ -488,7 +585,7 @@ private fun OwnActionCircles(
     ).let { (mode, label) -> Triple(mode, label, OperationIcon.POSTPONE) }
     // A null mode is 结束本轮 (P1): between 更改游玩偏好 and 退出排队 while the registration plays.
     val actions = buildList<Triple<QueueActionMode?, String, OperationIcon>> {
-        if (!pending) add(Triple(QueueActionMode.PREFERENCE, "更改游玩偏好", OperationIcon.CHANGE_PREFERENCE))
+        if (!pending && preferenceOffered) add(Triple(QueueActionMode.PREFERENCE, "更改游玩偏好", OperationIcon.CHANGE_PREFERENCE))
         if (!pending && !playing) add(Triple(QueueActionMode.TRANSFER, QueueActions.transferEntryLabel(otherMachines), OperationIcon.TRANSFER))
         if (!pending && !playing) add(third)
         if (playing && ownEndRound != null) add(Triple(null, "结束本轮", OperationIcon.END_ROUND))
@@ -501,7 +598,10 @@ private fun OwnActionCircles(
         val buttonWidth = maxWidth / 4
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             actions.forEach { (mode, label, icon) ->
-                val why = if (mode == null) {
+                // While a command on the registration runs, every button waits for it (the website disables them).
+                val why = if (runNotice.isNotEmpty()) {
+                    runNotice
+                } else if (mode == null) {
                     ownEndRound?.reason.orEmpty()
                 } else {
                     reason(mode).ifEmpty {
@@ -517,7 +617,7 @@ private fun OwnActionCircles(
                 ) {
                     val gate = ownEndRound?.onGate
                     when {
-                        why.isNotEmpty() && mode == null && gate != null -> gate()
+                        runNotice.isEmpty() && why.isNotEmpty() && mode == null && gate != null -> gate()
                         why.isNotEmpty() -> onExplain(label, why, icon)
                         mode == null -> ownEndRound?.onClick?.invoke()
                         else -> onOwnAction(mode)
@@ -525,6 +625,17 @@ private fun OwnActionCircles(
                 }
             }
         }
+    }
+    // The website's progress line under the buttons while the command runs.
+    if (runNotice.isNotEmpty()) {
+        Text(
+            runNotice,
+            color = SecondaryText,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        )
     }
 }
 
@@ -612,11 +723,23 @@ private fun MachineCard(
                 Text("${machine.name} 已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("停止原因：${QueueSnapshot.stopReasonLabel(machine.stopReason, machine.stopReasonDetail)}", color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
             }
+        } else if (state != null) {
+            // The website's notices on each machine before closing (QueueMachineCard.vue).
+            val closing = when {
+                state.closingGrace -> CLOSING_GRACE_MACHINE_TITLE to CLOSING_GRACE_MACHINE_TEXT
+                QueueSnapshot.closingSoon(state.businessHours, state.terminalOnline) -> CLOSING_SOON_MACHINE_TITLE to CLOSING_SOON_MACHINE_TEXT
+                else -> null
+            }
+            closing?.let { (title, text) ->
+                Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)) {
+                    Text(title, color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text, color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
+                }
+            }
         }
-        val playingLabel = QueueSnapshot.playingLabel(machine, online, view.nowMillis)
         PositionRow(
             label = "游玩位置 ${machine.id}",
-            sub = playingLabel.substringAfter("·", "").ifEmpty { null },
+            sub = playingStatus(machine, online, view.nowMillis).ifEmpty { null },
             playing = true,
             overtime = QueueSnapshot.playingOvertime(machine, online, view.nowMillis),
             onClick = { onPosition(machine, null) }
@@ -678,15 +801,20 @@ private fun MachineHeading(view: QueueView, machine: QueueMachine, online: Boole
             MachineRoundButtonView(round.enabled, round.onClick)
             return@Row
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp)
-            Text(
-                if (online && machine.operational) WaitEstimateCopy.newRegistrationWaitText(view.newRegistrationWaits[machine.id]) else "—",
-                color = PrimaryText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 20.sp
-            )
+        // As the website: nothing where no wait can be told, also during 闭店收尾, when no new
+        // registration is taken.
+        val wait = machineNewWaitText(view.state, machine, view.newRegistrationWaits[machine.id])
+        if (wait.isNotEmpty()) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(
+                    wait,
+                    color = PrimaryText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp
+                )
+            }
         }
     }
 }

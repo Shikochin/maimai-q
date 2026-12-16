@@ -539,6 +539,17 @@ object PlayerQueueActions {
     }
 
     /**
+     * Whom 这名玩家未到场 of [registration] reports: the registration with its fixed partner, as the
+     * terminal reports a fixed pair together (review 2026-12-16; it used to name one of the two).
+     */
+    fun noShowRegistrationsOf(machine: QueueMachine, registration: QueueRegistration): List<QueueRegistration> {
+        val pairId = registration.fixedPairId ?: return listOf(registration)
+        val held = machine.playing + ownWaitingPositions(machine).flatMap { it.registrations }
+        val partner = held.firstOrNull { it.registrationId != registration.registrationId && it.fixedPairId == pairId }
+        return if (partner != null) listOf(registration, partner) else listOf(registration)
+    }
+
+    /**
      * What another player's [registration] offers (1.4.1, the terminal's registration menu), or
      * null: no access, the player's own registration (its operations are the player's own), or a
      * registration that is not [machine]'s own (a preview of the other machine of a pair). Under a
@@ -588,7 +599,9 @@ object PlayerQueueActions {
         if (correction != null && open && stopped) correction = correction.copy(description = PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON)
 
         val noShow = if (!registration.onlineRegistrationPendingCheckIn) {
-            val reason = noShowReason(machine, listOf(registration), extras)
+            val reported = noShowRegistrationsOf(machine, registration)
+            val own = reported.any { it.registrationId == access.registrationId }
+            val reason = if (own && !stopped) PlayerQueueCopy.OWN_NO_SHOW_TEXT else noShowReason(machine, reported, extras)
             NoShowPart(
                 title = "这名玩家未到场",
                 description = if (open && reason.isNotEmpty()) reason else "由在场的其他玩家报告这名玩家未到场。",
