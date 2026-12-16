@@ -137,6 +137,28 @@ except Exception:
     problems=1
   fi
 fi
+# These public reads need no account or real event. A missing location can look healthy
+# (HTTP 200 with the site HTML), while the expected 401/404 responses are JSON.
+if [ "$action" = "apply" ] && [[ "$parts" == *server* ]] &&
+    python3 -c 'import sys; sys.exit(tuple(map(int, sys.argv[1].split("."))) < (1, 4, 0))' "$version"; then
+  for route in /api/queue-logs/00000000-0000-0000-0000-000000000000 /api/player-profile-memory /api/player-profile-memory/status; do
+    if curl -sS --max-time 15 -H 'Accept: application/json' -H 'Cache-Control: no-cache' \
+        -o "$local_dir/probe.json" -w '%{http_code}' "$SITE_URL$route?deploy=$(date +%s)" |
+        python3 -c 'import json, sys
+try:
+    status = sys.stdin.read().strip()
+    body = json.load(open(sys.argv[1], encoding="utf-8"))
+    ok = isinstance(body, dict) and (status == "404" if sys.argv[2].startswith("/api/queue-logs/") else status == "401")
+except (OSError, ValueError):
+    ok = False
+sys.exit(not ok)' "$local_dir/probe.json" "$route"; then
+      echo "接口转发正常：$route"
+    else
+      echo "接口核对失败：$route。请核对发布包 nginx/server-locations.conf.example 中的相应规则和站点缓存。"
+      problems=1
+    fi
+  done
+fi
 if [ "$action" = "apply" ] && [[ "$parts" == *site* ]]; then
   seen="$(fetch "$SITE_URL/queue-client-version.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version"))' || echo '?')"
   echo "网页端版本文件：$seen"

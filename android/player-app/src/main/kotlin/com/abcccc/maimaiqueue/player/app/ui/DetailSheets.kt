@@ -70,6 +70,10 @@ sealed interface DetailSheet {
 /** The website's sentence under a registration log's title. */
 const val REGISTRATION_LOG_INTRO = "这份登记从创建到现在的日志，最新的在前。仅显示与公开排队状态有关的变动。"
 
+// A queue restored at start names everyone. A rollback names just the registrations it changed.
+internal fun LogEvent.concernsRegistration(id: String): Boolean =
+    id in registrationIds && (type != "QUEUE_RESTORED" || !machineId.isNullOrEmpty() || title == "排队状态已回溯")
+
 /** One registration's log (A7), read 50 at a time, newest first. */
 class RegistrationLogState {
     var registrationId by mutableStateOf<String?>(null)
@@ -86,6 +90,7 @@ class RegistrationLogState {
     var opened by mutableStateOf<OpenedLogEntry?>(null)
     private var api: PlayerApi? = null
     private var queueId: String? = null
+    private var generation = 0
 
     fun open(event: LogEvent) {
         opened = OpenedLogEntry(event, api, queueId)
@@ -93,11 +98,13 @@ class RegistrationLogState {
 
     /** The website's loadRegistrationLogs: a server without the filter lists everything, so this registration's entries are kept. */
     suspend fun load(api: PlayerApi, queueId: String?, id: String, reset: Boolean) {
-        if (loading) return
+        val changed = registrationId != id || this.queueId != queueId
+        if (loading && !reset && !changed) return
+        val mine = ++generation
         this.api = api
         this.queueId = queueId
-        if (reset) opened = null
-        if (registrationId != id) {
+        if (reset || changed) opened = null
+        if (changed) {
             registrationId = id
             logs = emptyList()
             cursor = null
@@ -105,19 +112,18 @@ class RegistrationLogState {
         loading = true
         error = false
         try {
-            val payload = withContext(Dispatchers.IO) { api.readQueueLogs(queueId, 50, if (reset) null else cursor, registrationId = id) }
+            val before = if (reset || changed) null else cursor
+            val payload = withContext(Dispatchers.IO) { api.readQueueLogs(queueId, 50, before, registrationId = id) }
+            if (generation != mine) return
             val page = payload.optJSONArray("logs")?.let { array ->
                 (0 until array.length()).mapNotNull { array.optJSONObject(it) }.map(QueueSnapshot::normalizeLogEvent)
-            }.orEmpty().filter { event ->
-                id in event.registrationIds && !(event.type == "QUEUE_RESTORED" && event.machineId.isNullOrEmpty())
-            }
-            if (registrationId != id) return
+            }.orEmpty().filter { it.concernsRegistration(id) }
             logs = if (reset) page else logs + page.filter { event -> logs.none { it.eventId == event.eventId } }
             cursor = QueueSnapshot.toNonNegativeInteger(payload.opt("next_cursor"))
         } catch (_: Exception) {
-            error = true
+            if (generation == mine) error = true
         } finally {
-            loading = false
+            if (generation == mine) loading = false
         }
     }
 }
@@ -166,8 +172,10 @@ fun RegistrationLogContent(
                     }
                 }
             }
-            if (state.cursor != null) TextLink(if (state.loading) "正在读取" else "查看更早的日志", onClick = onMore)
         }
+    }
+    if (state.cursor != null && !(state.error && state.logs.isEmpty())) {
+        TextLink(if (state.loading) "正在读取" else "查看更早的日志", onClick = onMore)
     }
     SheetTextButton("返回", onBack)
 }

@@ -21,6 +21,19 @@ import java.time.ZonedDateTime
  * QueueMachineCard.vue, MobileRegistrationFlow.vue, PlayerAccountDialog.vue), word for word.
  */
 class WebsiteParityRulesTest {
+    @Test
+    fun registrationLogKeepsAnAffectedRollbackButNotTheStartupRestore() {
+        val restore = QueueSnapshot.normalizeLogEvent(
+            JSONObject().put("type", "QUEUE_RESTORED").put("title", "上次队列已恢复")
+                .put("registration_ids", JSONArray().put("r1"))
+        )
+        assertFalse(restore.concernsRegistration("r1"))
+        assertTrue(restore.copy(machineId = "A").concernsRegistration("r1"))
+        val rollback = restore.copy(title = "排队状态已回溯")
+        assertTrue(rollback.concernsRegistration("r1"))
+        assertFalse(rollback.concernsRegistration("r2"))
+    }
+
     private val zone = ZoneId.of("Asia/Shanghai")
     private val now = ZonedDateTime.of(2026, 12, 15, 20, 30, 15, 0, zone).toInstant().toEpochMilli()
 

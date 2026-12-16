@@ -257,6 +257,8 @@ import {
   toNonNegativeInteger,
   uncertainEstimateNote
 } from './queueSnapshot.js'
+import { concernsRegistration, refreshLogPages } from './queueLogPages.js'
+import { fetchApiResponse } from './fetchApiResponse.js'
 import {
   TEST_BEGUN_JOIN_TEXT,
   TEST_BEGUN_TITLE,
@@ -382,6 +384,8 @@ const currentLogsNextCursor = ref(null)
 const logsLoading = ref(false)
 const logsLoadingMore = ref(false)
 const logsError = ref(false)
+let logRead = 0
+let registrationLogRead = 0
 // 查看日志 in a registration's details: that registration's public log (2026-11-28, as the
 // terminal's registration menu; registration-log-mockup.html).
 const REGISTRATION_LOG_ACTION = '查看日志'
@@ -1069,8 +1073,12 @@ function applyServerData(data) {
   const fields = normalizeSnapshotFields(data)
   const nextQueueId = fields.queueId
   const nextMachineConfigurationRevision = fields.machineConfigurationRevision
-  if (previousQueueId && nextQueueId && previousQueueId !== nextQueueId) {
+  if (previousQueueId && (previousQueueId !== nextQueueId || testData.value !== fields.testData)) {
     selectedDetail.value = null
+    openedLogEntry.value = null
+    logRead += 1
+    registrationLogRead += 1
+    logsLoading.value = logsLoadingMore.value = registrationLogsLoading.value = false
     currentLogs.value = []
     currentLogsQueueId.value = null
     currentLogsNextCursor.value = null
@@ -1153,7 +1161,7 @@ async function loadQueue(silent = false) {
     applyServerData(await response.json())
     if (selfProfile.value) await refreshLoggedInPlayerQueue()
     await refreshMarkedSelfLogs()
-    if (pageRoute.name === 'log') await loadCurrentLogs(true)
+    if (pageRoute.name === 'log') await loadCurrentLogs(true, currentLogsQueueId.value === queueId.value)
   } catch {
     loadError.value = true
   } finally {
@@ -1430,7 +1438,7 @@ async function fetchLogs(targetQueueId, before = null, limit = 50, registrationI
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
   try {
-    const response = await fetch(url, {
+    const response = await fetchApiResponse(url, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: controller.signal
@@ -1447,30 +1455,34 @@ async function fetchLogs(targetQueueId, before = null, limit = 50, registrationI
   }
 }
 
-async function loadCurrentLogs(reset = true) {
+async function loadCurrentLogs(reset = true, background = false) {
   if (!queueId.value || logsLoading.value || logsLoadingMore.value) return
   const requestedQueueId = queueId.value
-  if (reset) logsLoading.value = true
-  else logsLoadingMore.value = true
+  const mine = ++logRead
+  if (!reset) logsLoadingMore.value = true
+  else if (!background) logsLoading.value = true
   logsError.value = false
   try {
     const result = await fetchLogs(
       requestedQueueId,
       reset ? null : currentLogsNextCursor.value
     )
-    if (requestedQueueId !== queueId.value) return
+    if (mine !== logRead || requestedQueueId !== queueId.value) return
+    const page = background ? refreshLogPages(currentLogs.value, currentLogsNextCursor.value, result) : result
     currentLogs.value = reset
-      ? result.logs
-      : [...currentLogs.value, ...result.logs.filter((event) => (
+      ? page.logs
+      : [...currentLogs.value, ...page.logs.filter((event) => (
         !currentLogs.value.some((existing) => existing.eventId === event.eventId)
       ))]
     currentLogsQueueId.value = requestedQueueId
-    currentLogsNextCursor.value = result.nextCursor
+    currentLogsNextCursor.value = page.nextCursor
   } catch {
-    logsError.value = true
+    if (mine === logRead && (!background || !currentLogs.value.length)) logsError.value = true
   } finally {
-    logsLoading.value = false
-    logsLoadingMore.value = false
+    if (mine === logRead) {
+      logsLoading.value = false
+      logsLoadingMore.value = false
+    }
   }
 }
 
@@ -1484,7 +1496,7 @@ async function fetchLogEntryLayout(event, targetQueueId) {
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
   try {
-    const response = await fetch(url, {
+    const response = await fetchApiResponse(url, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: controller.signal
@@ -1528,7 +1540,8 @@ function openRegistrationLog() {
 
 async function loadRegistrationLogs(reset = true) {
   const detail = selectedDetail.value
-  if (detail?.kind !== 'registrationLog' || registrationLogsLoading.value) return
+  if (detail?.kind !== 'registrationLog' || (!reset && registrationLogsLoading.value)) return
+  const mine = ++registrationLogRead
   const registrationId = detail.registration.registrationId
   registrationLogsLoading.value = true
   registrationLogsError.value = false
@@ -1539,15 +1552,9 @@ async function loadRegistrationLogs(reset = true) {
       50,
       registrationId
     )
-    const current = selectedDetail.value
-    if (current?.kind !== 'registrationLog' || current.registration.registrationId !== registrationId) return
-    // A server without the filter lists everything: keep this registration's entries only. The
-    // restore of the whole queue at each start of the terminal names every registration but says
-    // nothing about this one, and is left out as on the terminal.
-    const own = result.logs.filter((event) => (
-      event.registrationIds.includes(registrationId) &&
-      !(event.type === 'QUEUE_RESTORED' && !event.machineId)
-    ))
+    if (mine !== registrationLogRead || selectedDetail.value !== detail) return
+    // Servers before registration_id return the whole page.
+    const own = result.logs.filter((event) => concernsRegistration(event, registrationId))
     registrationLogs.value = reset
       ? own
       : [...registrationLogs.value, ...own.filter((event) => (
@@ -1555,9 +1562,9 @@ async function loadRegistrationLogs(reset = true) {
       ))]
     registrationLogsCursor.value = result.nextCursor
   } catch {
-    registrationLogsError.value = true
+    if (mine === registrationLogRead && selectedDetail.value === detail) registrationLogsError.value = true
   } finally {
-    registrationLogsLoading.value = false
+    if (mine === registrationLogRead) registrationLogsLoading.value = false
   }
 }
 
@@ -1599,10 +1606,6 @@ async function refreshMarkedSelfLogs() {
     const trackedQueueId = accountSelfIdentity.value?.queueId || markedSelf.value?.queueId
     if (trackedQueueId === identity.queueId) {
       markedSelfLogs.value = result.logs
-      if (identity.queueId === currentLogsQueueId.value) {
-        currentLogs.value = result.logs
-        currentLogsNextCursor.value = result.nextCursor
-      }
     }
   } catch {
     markedSelfLogs.value = []
@@ -4787,8 +4790,6 @@ onMounted(async () => {
   } else if (pageRoute.name === 'join') {
     if (onlineRegistrationAvailable.value) openOnlineJoin()
     else replacePage('')
-  } else if (pageRoute.name === 'log') {
-    loadCurrentLogs(true)
   } else if (pageRoute.name === 'venue') {
     loadClientVersions()
     loadMobileDownload()
@@ -5084,7 +5085,7 @@ onBeforeUnmount(() => {
             <QueueLogList :logs="registrationLogs" :now-millis="currentTime" :meta="logRowMeta" :is-self="isSelfLogSubject" :day-heading-when-single="false"
               @open="(event) => openLogEntry(event, queueId)" />
           </div>
-          <button v-if="registrationLogsCursor && registrationLogs.length" class="q-secondary" style="margin-top: 14px" type="button"
+          <button v-if="registrationLogsCursor && (!registrationLogsError || registrationLogs.length)" class="q-secondary" style="margin-top: 14px" type="button"
             :disabled="registrationLogsLoading" @click="loadRegistrationLogs(false)">
             {{ registrationLogsLoading ? '正在读取' : '查看更早的日志' }}
           </button>
@@ -5465,7 +5466,7 @@ onBeforeUnmount(() => {
             <QueueLogList :logs="registrationLogs" :now-millis="currentTime" :meta="logRowMeta" :is-self="isSelfLogSubject" :day-heading-when-single="false"
               @open="(event) => openLogEntry(event, queueId)" />
           </div>
-          <button v-if="registrationLogsCursor && registrationLogs.length" class="q-secondary is-gap" type="button"
+          <button v-if="registrationLogsCursor && (!registrationLogsError || registrationLogs.length)" class="q-secondary is-gap" type="button"
             :disabled="registrationLogsLoading" @click="loadRegistrationLogs(false)">{{ registrationLogsLoading ? '正在读取' : '查看更早的日志' }}</button>
           <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="closeRegistrationLog">返回</button></div>
         </template>

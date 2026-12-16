@@ -72,6 +72,8 @@ build)
       :player-client:test :player-app:testDebugUnitTest)
     server_python="python3"; [ -x cloud-server/.venv/bin/python ] && server_python="$root/cloud-server/.venv/bin/python"
     (cd cloud-server && "$server_python" -m unittest -q 2>&1 | tail -3)
+    python3 -m unittest discover -s deploy -q
+    node --test public-site/scripts/*.test.mjs
     echo "测试通过。"
   else
     echo "（按要求跳过测试）"

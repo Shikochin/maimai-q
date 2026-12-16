@@ -1,5 +1,6 @@
 import copy
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -136,6 +137,29 @@ class QueueStatusApiTest(unittest.TestCase):
 
     def tearDown(self):
         self.temporary_directory.cleanup()
+
+    def test_nginx_example_proxies_all_api_routes_before_the_site_fallback(self):
+        # Keep both the bare resource and its subpaths. A missing location returns the
+        # site's index.html with HTTP 200, which Flask's own endpoint tests cannot detect.
+        config = Path(__file__).with_name("nginx-location.conf.example").read_text()
+        locations = re.findall(
+            r"^location\s+(=|\^~)\s+(/api/\S+)\s*\{([^{}]*)\}", config, re.MULTILINE
+        )
+        proxies = [
+            (kind, path)
+            for kind, path, body in locations
+            if re.search(r"^\s*proxy_pass\s+http://127\.0\.0\.1:8081;", body, re.MULTILINE)
+        ]
+        missing = sorted(
+            rule.rule
+            for rule in self.app.url_map.iter_rules()
+            if rule.rule.startswith("/api/")
+            and not any(
+                rule.rule == path if kind == "=" else rule.rule.startswith(path)
+                for kind, path in proxies
+            )
+        )
+        self.assertEqual([], missing)
 
     def test_requires_terminal_authentication(self):
         response = self.client.post("/api/queue-status", json=self.snapshot())

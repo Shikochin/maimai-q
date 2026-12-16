@@ -490,6 +490,16 @@ def deploy_site(config, root, release, backup_dir, undo):
     owner = owner_of(site_dir) if os.path.isdir(site_dir) else None
     carried = 0
     if os.path.isdir(site_dir):
+        # A venue may host its own self-contained phone guide, outside the public package.
+        # Carry only this file, never a symlink or the rest of the old directory.
+        guide_dir = os.path.join(site_dir, "phone")
+        guide = os.path.join(guide_dir, "index.html")
+        new_guide_dir = os.path.join(staged, "phone")
+        if (not os.path.lexists(new_guide_dir) and not os.path.islink(guide_dir)
+                and not os.path.islink(guide) and os.path.isfile(guide)):
+            os.mkdir(new_guide_dir)
+            shutil.copyfile(guide, os.path.join(new_guide_dir, "index.html"))
+            say("  已保留机厅的 /phone/ 引导页。")
         old_assets = os.path.join(site_dir, "assets")
         new_assets = os.path.join(staged, "assets")
         os.makedirs(new_assets, exist_ok=True)

@@ -6,6 +6,8 @@
 // or is signed in, never both. The sentences are the app's (Sheets.kt, ProfileTab.kt,
 // QueueScreen.kt), in the website's own places (W1–W3).
 
+import { fetchApiResponse } from './fetchApiResponse.js'
+
 const QUEUE_API_URL = import.meta.env.VITE_QUEUE_STATUS_API_URL ||
   (typeof window !== 'undefined' ? `${window.location.origin}/api/queue-status` : '/api/queue-status')
 export const PROFILE_MEMORY_API_URL = import.meta.env.VITE_PROFILE_MEMORY_API_URL ||
@@ -85,7 +87,7 @@ export function keptCsrfHeaders(token = '') {
 
 async function request(path = '', options = {}) {
   const { headers = {}, ...rest } = options
-  const response = await fetch(`${PROFILE_MEMORY_API_URL}${path}`, {
+  const response = await fetchApiResponse(`${PROFILE_MEMORY_API_URL}${path}`, {
     credentials: 'include',
     cache: 'no-store',
     ...rest,
@@ -129,6 +131,7 @@ export async function readKeptQueue() {
   try {
     const { response, payload } = await request('/queue')
     if (response.ok) return { queue: payload }
+    if (response.status !== 401) return { failed: true }
     return refusal(response, payload) || { gone: true }
   } catch {
     return { failed: true }
