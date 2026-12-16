@@ -15339,10 +15339,18 @@ def create_on_site_check_in_command(
         "registration_id": registration_id,
         "machine_id": machine_id,
         "machine_stable_id": machine.get("stable_id") or default_machine_stable_id(machine_id),
-        # No expected position or state: the player stands in front of the terminal, and a
-        # check-in depends on nothing of them. The round end that skips an unsigned registration
-        # changes its state before the next upload, and the terminal then refused the scan
-        # (review 2026-12-16). A registration already checked in is answered as done.
+        # Every terminal up to 1.4.2 reads an on-site CHECK_IN only with expected_position WAITING
+        # and the whole expected state beside it (isValidQueueOperationCommand), and skips it
+        # otherwise. 1.4.2 left these out to stop the refusal after a round-end skip, and no
+        # terminal carried out a scan check-in any more (review 2026-12-16): they stay until the
+        # terminals read a check-in without them.
+        "expected_position": "WAITING",
+        "expected_fixed_pair_id": registration.get("fixed_pair_id"),
+        "expected_absence_status": registration_absence_status(registration),
+        "expected_temporary_away_skipped_turns": registration.get(
+            "temporary_away_skipped_turns", 0
+        ),
+        "expected_pending_check_in": True,
         # Only this player reads the result (read_website_command).
         "_request": {"actor_profile_id": profile["profile_id"], "operation": "CHECK_IN", "on_site": True},
     }

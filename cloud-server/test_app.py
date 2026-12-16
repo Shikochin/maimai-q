@@ -16350,12 +16350,21 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertLess(waited, 4)
         payload = self.pending_command_payloads()[-1]
         self.assertEqual(
-            ("CHECK_IN", True, True),
-            (payload["operation"], payload["on_site"], payload["profile_identity_verified"]),
+            ("CHECK_IN", True, True, "WAITING", True),
+            (
+                payload["operation"],
+                payload["on_site"],
+                payload["profile_identity_verified"],
+                payload["expected_position"],
+                payload["expected_pending_check_in"],
+            ),
         )
-        # A check-in locks no state: a skip at the round end before the next upload changes it,
-        # and the terminal used to refuse the scan then (review 2026-12-16).
-        self.assertFalse({"expected_position", "expected_absence_status", "expected_temporary_away_skipped_turns"} & set(payload))
+        # Terminals read the command only with the whole expected state (review 2026-12-16:
+        # 1.4.2 sent none of it, and every scan check-in was skipped).
+        self.assertTrue(
+            {"expected_fixed_pair_id", "expected_absence_status", "expected_temporary_away_skipped_turns"}
+            <= set(payload)
+        )
 
         # The website's session is answered the same way (machine code, CSRF token).
         self.client.post(
