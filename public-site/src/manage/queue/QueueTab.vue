@@ -30,7 +30,7 @@ const createEnabled = computed(() => Boolean(overview.value) && !createReason.va
 function onCreate() {
   if (!overview.value || !canOperate()) return
   if (!createReason.value) open({ kind: 'createRegistration' })
-  else fail(createReason.value, '暂不能创建登记')
+  else fail(createReason.value, '暂不能加入排队')
 }
 
 const groups = computed(() => {
@@ -61,7 +61,7 @@ const emptyText = computed(() => {
 <template>
   <div class="q-tab">
     <TabHeader title="排队登记">
-      <HeaderButton text="创建登记" icon="plus" secondary :enabled="createEnabled" @click="onCreate" />
+      <HeaderButton text="加入排队" icon="join-queue" secondary :enabled="createEnabled" @click="onCreate" />
     </TabHeader>
     <p v-if="!overview" class="q-tab-empty">{{ emptyText }}</p>
     <template v-else>

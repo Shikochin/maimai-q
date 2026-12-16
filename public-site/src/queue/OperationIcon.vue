@@ -11,6 +11,9 @@ import { computed } from 'vue'
 // and 移至队尾 stay text only), and an operation that has one shows it on every button and title
 // for it, on the terminal and here alike.
 const ICONS = {
+  // 加入排队 (every way of joining, also 线上加入排队 and 批量创建临时登记 in the log): a plus, the one
+  // the management app drew for its create button (maintainer 2026-12-16).
+  'join-queue': { paths: ['M12 5 v14 M5 12 h14'] },
   // 更改游玩偏好: three sliders, each with its knob.
   'change-preference': {
     paths: ['M3.5 6h9.5M17 6h3.5M3.5 12h2.5M10 12h10.5M3.5 18h11.5M19 18h1.5'],

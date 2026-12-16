@@ -30,7 +30,8 @@ export const VALIDITY_OPTIONS = [
   { value: 'HOURS_2', title: '2 小时' },
   { value: 'HOURS_3', title: '3 小时' },
   { value: 'HOURS_5', title: '5 小时' },
-  { value: 'TODAY', title: '当天', description: '到当天营业结束为止。' },
+  // As the server counts it and the manual words it (1.4.2; it said 到当天营业结束为止).
+  { value: 'TODAY', title: '当天', description: '营业时间内到本次营业结束；营业时间外到下一次营业开始。' },
   { value: 'UNLIMITED', title: '不限', description: '正在排队的玩家都可以操作，不需要在现场确认。' }
 ]
 

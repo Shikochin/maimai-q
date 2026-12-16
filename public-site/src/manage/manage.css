@@ -17,6 +17,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--page); }
+/* Neither a double tap nor a pinch zooms, as in the app (maintainer 2026-12-16; noPageZoom.js for
+   Safari). touch-action holds for every element below the root. */
+html { touch-action: pan-x pan-y; }
 body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Segoe UI", sans-serif;

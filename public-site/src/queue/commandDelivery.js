@@ -39,11 +39,12 @@ export class ConnectionLostError extends Error {
 
 // Whether a request failed without an answer from the server: no response, no response in
 // time, or an answer from a server that could not handle it (5xx). Either way the request may
-// have arrived, and sending it again is safe.
+// have arrived, and sending it again is safe. A 5xx with a code is the server's own answer
+// (TERMINAL_OFFLINE is a 503), a refusal (review 2026-12-16).
 export function isConnectionLost(error) {
   if (!error) return false
   if (error.connectionLost === true) return true
-  return Number.isInteger(error.status) && error.status >= 500
+  return Number.isInteger(error.status) && error.status >= 500 && !error.code
 }
 
 // fetch, with a time limit; a request that gets no response throws ConnectionLostError.

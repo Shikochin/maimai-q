@@ -556,6 +556,17 @@ export function withdrawRegistrationText(machine, registration) {
 }
 
 /**
+ * Whom 这名玩家未到场 of [registration] reports: the registration with its fixed partner, as the
+ * terminal reports a fixed pair together (review 2026-12-16; it used to name one of the two).
+ */
+export function noShowRegistrationsOf(machine, registration) {
+  if (!registration?.fixedPairId) return [registration]
+  const held = [...machine.playing, ...ownWaitingPositions(machine).flatMap((position) => position.registrations)]
+  const partner = held.find((other) => other.registrationId !== registration.registrationId && other.fixedPairId === registration.fixedPairId)
+  return partner ? [registration, partner] : [registration]
+}
+
+/**
  * What another player's [registration] offers (1.4.1, spec 二.2 and 四; the terminal's
  * registration menu), or null: no access, the player's own registration (its operations are the
  * player's own), or a registration that is not [machine]'s own (a preview of the other machine of
@@ -601,7 +612,9 @@ export function registrationActions({ access, machine, registration, isPlaying, 
 
   let noShow = null
   if (!registration.onlineRegistrationPendingCheckIn) {
-    const reason = noShowReason(machine, [registration], extras)
+    const reported = noShowRegistrationsOf(machine, registration)
+    const own = reported.some((item) => item.registrationId === access.registrationId)
+    const reason = own && !stopped ? OWN_NO_SHOW_TEXT : noShowReason(machine, reported, extras)
     noShow = {
       title: '这名玩家未到场',
       description: open && reason ? reason : '由在场的其他玩家报告这名玩家未到场。',

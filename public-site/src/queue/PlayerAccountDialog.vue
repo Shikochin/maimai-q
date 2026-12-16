@@ -514,8 +514,12 @@ async function saveSection() {
       ? '资料已保存，现场终端会在下一次与服务端同步后更新。'
       : '没有需要保存的修改。'
   } catch (saveError) {
-    profileError.value = saveError.message
+    // Changed elsewhere meanwhile (a terminal's edit, the player app): the page reads the
+    // account again, which resets the drafts and their messages, and then says why it did not
+    // save, as the player app does (review 2026-12-16: the reason vanished and the switch just
+    // sprang back).
     if (saveError.code === 'PLAYER_PROFILE_CHANGED') await load()
+    profileError.value = saveError.message
   } finally {
     profileSubmitting.value = false
   }
@@ -932,7 +936,7 @@ onMounted(() => {
           <button class="q-li account-switch-row" type="button" role="switch"
             :aria-checked="profileDraft.terminal_editing_allowed ? 'true' : 'false'"
             @click="profileDraft.terminal_editing_allowed = !profileDraft.terminal_editing_allowed">
-            <span class="q-li-main"><b>允许现场终端编辑资料</b><span>关闭后，终端只能查看资料；QQ 始终只能在网页修改。</span></span>
+            <span class="q-li-main"><b>允许现场终端编辑资料</b><span>关闭后，在终端上编辑资料前，须由本人扫码认证；QQ 始终只能在网页修改。</span></span>
             <span class="q-switch" :class="{ 'is-on': profileDraft.terminal_editing_allowed }" aria-hidden="true"></span>
           </button>
           <button v-if="profileDraft.terminal_operation_allowed !== undefined" class="q-li account-switch-row" type="button" role="switch"

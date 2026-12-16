@@ -14,9 +14,10 @@
 }
 
 * { box-sizing: border-box; }
-/* A double tap is two taps, never a zoom (iPhone, also from the home screen); pinching still
-   zooms. touch-action holds for every element below the root. */
-html { touch-action: manipulation; }
+/* A double tap is two taps, never a zoom (iPhone, also from the home screen), and pinching does
+   not zoom either (maintainer 2026-12-16; noPageZoom.js for Safari). touch-action holds for every
+   element below the root. */
+html { touch-action: pan-x pan-y; }
 html, body, #app { min-height: 100%; }
 html { min-width: 320px; background: #f5f5f7; }
 html.dark { background: #000; }

@@ -3,6 +3,7 @@
 // the web management console draws exactly the management app's icons: 24 grid, lines 2 wide,
 // round ends and corners. Each icon is a list of [path, opacity].
 export const ICONS = {
+  "join-queue": [["M12 5 v14 M5 12 h14", 1.0]],
   "change-preference": [["M3.5 6 h9.5 M17 6 h3.5 M3.5 12 h2.5 M10 12 h10.5 M3.5 18 h11.5 M19 18 h1.5", 1.0], ["M13 6 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0", 1.0], ["M6 12 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0", 1.0], ["M15 18 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0", 1.0]],
   "transfer": [["M3.1 11 h2.8 a1.6 1.6 0 0 1 1.6 1.6 v6.8 a1.6 1.6 0 0 1 -1.6 1.6 h-2.8 a1.6 1.6 0 0 1 -1.6 -1.6 v-6.8 a1.6 1.6 0 0 1 1.6 -1.6 z", 0.45], ["M18.1 11 h2.8 a1.6 1.6 0 0 1 1.6 1.6 v6.8 a1.6 1.6 0 0 1 -1.6 1.6 h-2.8 a1.6 1.6 0 0 1 -1.6 -1.6 v-6.8 a1.6 1.6 0 0 1 1.6 -1.6 z", 1.0], ["M4.5 8.2 C6.2 4.8 8.8 3.2 12 3.2 s5.6 1.4 7 4.4 M16.4 6.6 l2.8 1.6 l1 -3", 1.0]],
   "postpone": [["M20.5 12 a8.5 8.5 0 1 1 -2.5 -6 M20.5 3.5 v4.4 h-4.4 M12 8 v4.2 l2.8 1.7", 1.0]],

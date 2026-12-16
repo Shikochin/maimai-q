@@ -167,7 +167,12 @@ async function requestJson(url, options, fallbackMessage) {
   const response = await fetchWithTimeout(url, { credentials: 'include', cache: 'no-store', ...options })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new QueueCommandError(payload.error || fallbackMessage, payload.code || null, response.status)
+    // A 5xx with a code is the server's own refusal (TERMINAL_OFFLINE is a 503): nothing was
+    // stored, and isConnectionLost does not send it again (review 2026-12-16). One without a
+    // code may not have reached it, as in the player app (CommandDelivery.isConnectionLost).
+    const error = new QueueCommandError(payload.error || fallbackMessage, payload.code || null, response.status)
+    error.httpStatus = response.status
+    throw error
   }
   return payload
 }
@@ -193,7 +198,10 @@ async function pollCommand(commandApiBase, commandId, delivery) {
       if (payload.status === 'PENDING') return { status: 'PENDING', detail: QUEUE_COMMAND_STILL_PENDING }
       return { status: 'REJECTED', detail: payload.result_detail || '现场终端没有执行这次操作。' }
     } catch (error) {
-      if (isConnectionLost(error)) throw new QueueCommandResultUnknown()
+      // A 404: the command is no longer this session's to read (signed out meanwhile, say), so
+      // reading again cannot tell what the terminal did, as with a lost connection (review
+      // 2026-12-16; it ended as 操作未完成 after 45 seconds).
+      if (isConnectionLost(error) || error.httpStatus === 404) throw new QueueCommandResultUnknown()
       delivery.onAnswer()
       if (error.code === 'ACCOUNT_LOGIN_REQUIRED') throw error
       lastError = error

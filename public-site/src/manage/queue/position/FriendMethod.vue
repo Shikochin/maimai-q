@@ -26,12 +26,12 @@ const createReason = computed(() => {
 
 <template>
   <SheetTitle title="与朋友共同游玩" icon="form-pair" />
-  <SheetText text="请选择朋友已有的登记，或为朋友创建登记。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。" />
+  <SheetText text="请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。" />
   <RowGroup :top="14">
     <QueueChoiceRow title="选择现有登记"
       :description="candidates.length ? '从当前机台的等待登记中选择朋友。' : '当前没有可用于组成固定组合的其他等待登记。'"
       :enabled="candidates.length > 0" @click="emit('step', 'friendExisting')" />
-    <QueueChoiceRow title="为朋友创建登记" :description="createReason || '使用玩家资料或创建临时登记，并在队尾组成固定组合。'"
+    <QueueChoiceRow title="为朋友加入排队" :description="createReason || '使用玩家资料或创建临时登记，并在队尾组成固定组合。'"
       :enabled="!createReason" @click="emit('step', 'friendCreate')" />
   </RowGroup>
   <SheetTextButton text="返回" @click="emit('back')" />

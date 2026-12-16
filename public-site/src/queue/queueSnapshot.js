@@ -621,6 +621,8 @@ const LOG_OPERATION_ICONS = new Set([
 ])
 
 export function logOperationIcon(operation) {
+  // Every way of joining shows the plus of 加入排队 (batch creation and online joins included).
+  if (operation === 'REGISTRATION_ADDED' || operation === 'ONLINE_REGISTRATION_ADDED') return 'JOIN_QUEUE'
   return LOG_OPERATION_ICONS.has(operation) ? operation : null
 }
 
@@ -1412,7 +1414,8 @@ export function eventOutcomeTitle(event) {
     NO_SHOW_DEFERRED: '已被标记为未到场，并已暂缓一次',
     NO_SHOW_MOVED_TO_TAIL: '已被标记为未到场，并已移至队尾',
     NO_SHOW_REMOVED: '已被标记为未到场，登记已被移除',
-    TEMPORARY_AWAY_EXPIRED: '暂时离开期间第 4 次轮到，登记已自动移除',
+    // Also the end of 轮空一次 at the limit (review 2026-12-16).
+    TEMPORARY_AWAY_EXPIRED: '已轮空 3 次，再次轮到时登记已自动移除',
     ONLINE_REGISTRATION_ADDED: '线上登记已经创建，请按时到现场签到',
     ONLINE_CHECK_IN_COMPLETED: '已完成现场签到',
     ONLINE_CHECK_IN_TIMED_OUT: '超过签到时限仍未签到，登记已自动移除',
@@ -1426,7 +1429,7 @@ export function eventOutcomeTitle(event) {
 
 export function eventTypeLabel(type) {
   const labels = {
-    REGISTRATION_ADDED: '创建登记',
+    REGISTRATION_ADDED: '加入排队',
     REGISTRATION_REMOVED: '移除登记',
     REGISTRATION_UPDATED: '登记变动',
     QUEUE_REORDERED: '顺序调整',
@@ -1485,7 +1488,7 @@ export function operationSourceRowLabel(source) {
  * the lines under them are those of the apps (LogFilters.kt).
  */
 export const LOG_GROUP_DEFINITIONS = [
-  { value: 'JOIN_LEAVE', label: '加入和离开', description: '包括创建登记、签到、退出排队和移除登记。' },
+  { value: 'JOIN_LEAVE', label: '加入和离开', description: '包括加入排队、签到、退出排队和移除登记。' },
   { value: 'PLAYING', label: '游玩位置', description: '包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。' },
   { value: 'POSTPONE_NO_SHOW', label: '延后游玩和未到场', description: '包括暂缓一次、轮空一次、暂时离开和记录未到场。' },
   { value: 'TRANSFER_ADJUST', label: '转至和调整', description: '包括转至、调整等待顺序、组成固定组合和更改游玩偏好。' },

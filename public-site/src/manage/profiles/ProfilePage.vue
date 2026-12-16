@@ -175,7 +175,7 @@ function unbind() {
       <SectionLabel text="隐私与终端权限" />
       <RowGroup>
         <SwitchRow title="公开到访的机厅" description="允许网页端展示这名玩家的机厅记录。" :checked="visitedShown" :enabled="editable" @change="setVisited" />
-        <SwitchRow title="允许现场终端编辑资料" description="关闭后，现场终端不能修改这份资料，只能由玩家本人或管理端修改。"
+        <SwitchRow title="允许现场终端编辑资料" description="关闭后，在现场终端编辑这份资料前，须由玩家本人扫码认证；玩家本人和管理端可以直接修改。"
           :checked="editingShown" :enabled="editable" @change="setEditing" />
       </RowGroup>
 

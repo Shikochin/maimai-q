@@ -92,7 +92,8 @@ const kindPill = computed(() => {
   }
   if (registration.profileId !== null) {
     const exists = overview.value.profiles.some((profile) => profile.id === registration.profileId)
-    return { text: '玩家资料', action: exists ? '编辑' : null, actionEnabled: true, onAction: openProfile }
+    // 查看, as on the terminal (maintainer 2026-12-16): the profile's page, where 编辑 is.
+    return { text: '玩家资料', action: exists ? '查看' : null, actionEnabled: true, onAction: openProfile }
   }
   return { text: '已认领登记', action: null, actionEnabled: true, onAction: () => {} }
 })

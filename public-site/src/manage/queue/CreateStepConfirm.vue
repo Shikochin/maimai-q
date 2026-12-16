@@ -99,12 +99,12 @@ function submit() {
     // 保存为默认游玩偏好 after the terminal has created the registration and the server holds the
     // profile as the terminal used it (its use is counted). The green banner names what the
     // operator chose, 创建登记, as a whole.
-    sendChain('创建登记', subject, [target.id, chosen.id], [
-      terminalStep(request, '创建登记', (before, now) => profileRegistered(before, now, chosen.id)),
+    sendChain('加入排队', subject, [target.id, chosen.id], [
+      terminalStep(request, '加入排队', (before, now) => profileRegistered(before, now, chosen.id)),
       saveDefaultStep(chosen.id, choicePreference)
     ], { success: queueActionSuccess(request) })
   } else {
-    sendChain('创建登记', subject, [target.id], [terminalStep(request, '创建登记', null)])
+    sendChain('加入排队', subject, [target.id], [terminalStep(request, '加入排队', null)])
   }
   closeCreate()
 }
@@ -176,7 +176,7 @@ function submit() {
     <template #bottom>
       <div>
         <p v-if="blockedReason" class="q-cf-reason">{{ blockedReason }}</p>
-        <BarButton text="创建登记" :enabled="!blockedReason && !sending && canOperate()" @click="submit" />
+        <BarButton text="加入排队" :enabled="!blockedReason && !sending && canOperate()" @click="submit" />
       </div>
     </template>
   </FullPage>

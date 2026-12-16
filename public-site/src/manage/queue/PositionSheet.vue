@@ -265,7 +265,7 @@ function transferBack() {
     </template>
 
     <template v-else-if="chosen.kind === 'friendCreate'">
-      <SheetTitle title="为朋友创建登记" />
+      <SheetTitle title="为朋友加入排队" />
       <SheetText text="可以使用朋友的玩家资料创建登记，也可以创建一份临时登记。两份登记会在当前机台的队尾组成固定组合；其他玩家不会因此延后。" />
       <RowGroup :top="14">
         <QueueChoiceRow title="使用玩家资料库" description="从本机玩家资料库选择朋友，登记会保留其昵称、性别和资料关联。" @click="go('friendProfile')" />

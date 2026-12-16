@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import './styles.css'
 import { registerServiceWorker } from './queue/pwa.js'
+import { preventPageZoom } from './noPageZoom.js'
 
 const darkModeQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
@@ -16,5 +17,6 @@ function applyColorScheme() {
 applyColorScheme()
 darkModeQuery.addEventListener?.('change', applyColorScheme)
 
+preventPageZoom()
 createApp(App).mount('#app')
 registerServiceWorker()

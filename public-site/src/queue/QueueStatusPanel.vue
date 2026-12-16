@@ -6,7 +6,6 @@ import {
   Info,
   MapPin,
   Pencil,
-  Plus,
   RefreshCw,
   TriangleAlert,
   UserPlus,
@@ -60,6 +59,7 @@ import {
   positionActions,
   readPlayerQueueAccess,
   registrationActions,
+  noShowRegistrationsOf,
   sendPlayerQueueAction,
   successTitle,
   takeOnSiteConfirmed
@@ -4102,7 +4102,9 @@ const selectedRegistrationActions = computed(() => {
 function startRegistrationAction(kind) {
   const detail = selectedDetail.value
   if (detail?.kind !== 'registration') return
-  startPlayerQueueAction(kind, { machine: detail.machine, registrations: [detail.registration], isPlaying: detail.isPlaying })
+  // 这名玩家未到场 reports a fixed pair together, as the terminal does (review 2026-12-16).
+  const registrations = kind === 'noShow' ? noShowRegistrationsOf(detail.machine, detail.registration) : [detail.registration]
+  startPlayerQueueAction(kind, { machine: detail.machine, registrations, isPlaying: detail.isPlaying })
 }
 
 function startRegistrationCorrection() {
@@ -4865,7 +4867,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="q-sub-acts">
             <button class="q-join-btn" :class="{ 'is-off': !onlineRegistrationAvailable }" type="button" @click="startJoin()">
-              <Plus :size="17" aria-hidden="true" />加入排队
+              <OperationIcon name="join-queue" :size="17" />加入排队
             </button>
             <button class="q-log-btn" type="button" @click="openPage('log')">
               <OperationIcon name="log" :size="17" />操作日志
@@ -5490,7 +5492,7 @@ onBeforeUnmount(() => {
           </div>
           <button v-if="selectedDetail.machine.operational" class="q-primary" style="margin-top: 14px" :class="{ 'is-off': !onlineRegistrationAvailable }"
             type="button" @click="startJoin(selectedDetail.machine)">
-            <Plus :size="18" aria-hidden="true" />加入排队
+            <OperationIcon name="join-queue" :size="18" />加入排队
           </button>
         </template>
 

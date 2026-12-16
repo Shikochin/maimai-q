@@ -524,6 +524,7 @@ async function continueWithProfiles() {
       // (2026-12-06). Once only: anything else is told 已在排队 as before.
       if (queued && props.onSiteCode && queued.online_registration_pending_check_in && !onSiteCheckInRetried) {
         onSiteCheckInRetried = true
+        onSiteRequestId = createRequestId()
         await openOnSiteCode()
         return
       }
@@ -1018,6 +1019,13 @@ let onSiteConfirmedAccepted = true
 const onSiteConfirmScan = props.onSiteCode ? takeOnSiteConfirmScan() : null
 // Whether the request carries confirm_on_site; cleared for a server before 1.4.1.
 let onSiteConfirmOnly = Boolean(onSiteConfirmScan)
+// How every server up to 1.4.1 refuses a field of this request it does not know.
+const UNKNOWN_FIELD_REFUSAL = '请求包含不支持的字段。'
+// The request id of the scan: the same in every sending of one request (a lost answer, the
+// server's REGISTRATION_SYNCING, an older server's field refusal), which the server answers with
+// what the first sending did, as in the player app; a new one for a new request, after signing
+// in or for the check-in retry (review 2026-12-16: a new id each time, and no resending).
+let onSiteRequestId = createRequestId()
 
 function leaveConfirmScan(result) {
   rememberOnSiteConfirmed({ result, target: onSiteConfirmScan.target })
@@ -1034,12 +1042,12 @@ async function openOnSiteCode(syncAttempt = 0) {
   if (syncAttempt === 0) profileKept.value = Boolean((await readKeptProfile())?.kept?.profile?.profile_id)
   let payload
   try {
-    payload = await requestJson(ON_SITE_API_URL, {
+    payload = await retryWhileConnectionLost(() => requestJson(ON_SITE_API_URL, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
       body: JSON.stringify({
-        request_id: createRequestId(),
+        request_id: onSiteRequestId,
         code: props.onSiteCode,
         ...(props.onSiteMachine ? { machine_id: props.onSiteMachine } : {}),
         // 玩家操作现场队列 (1.4.0, contract 五.2): a player already queueing is answered
@@ -1048,11 +1056,16 @@ async function openOnSiteCode(syncAttempt = 0) {
         // Only with accepts_on_site_confirmed (1.4.1).
         ...(onSiteConfirmedAccepted && onSiteConfirmOnly ? { confirm_on_site: true } : {})
       })
-    })
+    }))
   } catch (error) {
     // A server refuses a field it does not know: one before 1.4.1 confirm_on_site, one before
-    // 1.4.0 accepts_on_site_confirmed too. Asked again without the newer field each time.
-    if ((onSiteConfirmOnly || onSiteConfirmedAccepted) && error?.status === 400 && !error?.code) {
+    // 1.4.0 accepts_on_site_confirmed too. Asked again without the newer field each time; only
+    // after that answer, as a confirming scan sent again without its field after any other 400
+    // could open a new scan session (review 2026-12-16).
+    if (
+      (onSiteConfirmOnly || onSiteConfirmedAccepted) && error?.status === 400 && !error?.code &&
+      error?.message === UNKNOWN_FIELD_REFUSAL
+    ) {
       if (onSiteConfirmOnly) onSiteConfirmOnly = false
       else onSiteConfirmedAccepted = false
       await openOnSiteCode(syncAttempt)
@@ -1211,6 +1224,7 @@ async function signInAndCheckIn() {
     signInForm.submitting = false
   }
   signInForm.password = ''
+  onSiteRequestId = createRequestId()
   await openOnSiteCode()
 }
 
@@ -1311,7 +1325,9 @@ const alreadyQueuedStatus = computed(() => {
   const place = playing
     ? `游玩位置 ${registration.machine_id}`
     : `位置 ${registration.machine_id}${registration.position_index || ''}`
-  const partners = Array.isArray(registration.co_player_display_ids) ? registration.co_player_display_ids : []
+  // The others of the same position, as /api/player-account/queue names them (review 2026-12-16:
+  // co_player_display_ids is another answer's field, so nobody was ever named here).
+  const partners = Array.isArray(registration.partner_display_ids) ? registration.partner_display_ids : []
   const together = partners.length
     ? `${playing ? '正在与' : '将与'}${partners.map((name) => `“${name}”`).join('、')}共同游玩`
     : ''

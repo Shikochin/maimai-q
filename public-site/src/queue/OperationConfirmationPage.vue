@@ -5,6 +5,9 @@
 // 操作登记 confirms here, signed in to their own account, one operation the terminal is about to
 // do to their registration; the terminal then goes on by itself. Signed out, the page asks to
 // sign in first and reads the confirmation again once signed in (QueueStatusPanel.vue).
+// From 1.4.2 the code may also ask for 编辑玩家资料 (EDIT_PROFILE), when the player switched off
+// 允许现场终端编辑资料: the rows then name the profile and the terminal instead of a registration
+// and its position (maintainer 2026-12-16).
 import { onMounted, ref, watch } from 'vue'
 import { fetchWithTimeout } from './commandDelivery.js'
 
@@ -23,7 +26,7 @@ const DONE_TEXT = '请在现场终端继续操作。'
 const EXPIRED_TEXT = '二维码已过期，请在现场终端上重新操作。'
 const NOT_FOUND_TEXT = '二维码无效或已过期，请在现场终端上重新操作。'
 const REFUSAL_TEXT = '这项操作须由这份登记的玩家本人确认。'
-const SIGN_IN_TEXT = '请先登录这份登记本人的玩家账户。'
+const SIGN_IN_TEXT = '请先登录本人的玩家账户。'
 const CONNECTION_TEXT = '暂时无法连接服务器，请稍后重试。'
 
 // LOADING, SIGN_IN, READY, DONE or FAILED (with [failure]).
@@ -147,8 +150,8 @@ onMounted(load)
 
     <template v-else-if="state === 'READY' && confirmation">
       <div class="oc-card q-rows">
-        <div class="q-r"><span>登记</span><b>{{ confirmation.displayName }}</b></div>
-        <div class="q-r"><span>位置</span><b>{{ confirmation.positionLabel }}</b></div>
+        <div class="q-r"><span>{{ confirmation.operation === 'EDIT_PROFILE' ? '玩家资料' : '登记' }}</span><b>{{ confirmation.displayName }}</b></div>
+        <div class="q-r"><span>{{ confirmation.operation === 'EDIT_PROFILE' ? '终端' : '位置' }}</span><b>{{ confirmation.positionLabel }}</b></div>
         <div class="q-r"><span>操作</span><b :class="{ 'oc-danger': confirmation.operation === 'LEAVE_QUEUE' }">{{ confirmation.operationLabel }}</b></div>
       </div>
       <p class="oc-note">{{ confirmation.canConfirm ? NOTE : confirmation.refusal }}</p>

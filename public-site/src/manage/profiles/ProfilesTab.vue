@@ -57,7 +57,7 @@ function detailLine(profile) {
 function pills(profile) {
   const list = []
   if (profile.webAccountBound) list.push({ text: '已绑定玩家账户', warning: false })
-  if (profile.webAccountBound && !profile.terminalEditingAllowed) list.push({ text: '终端编辑已锁定', warning: true })
+  if (profile.webAccountBound && !profile.terminalEditingAllowed) list.push({ text: '终端编辑须扫码认证', warning: true })
   if (needsCompletion(profile, readsContact.value)) list.push({ text: '需要补全玩家资料', warning: true })
   return list
 }

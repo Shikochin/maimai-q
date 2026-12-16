@@ -876,6 +876,10 @@ async function runChain(steps, decidedOn) {
     }
     if (isRefused(result)) {
       stop(`以下更改未完成：${changes(index)}。${sentence(result.detail || TERMINAL_DID_NOT_EXECUTE)}`)
+    } else if (String(result.status).toUpperCase() === 'CANCELLED') {
+      // Withdrawn from 等待执行的操作 meanwhile, here or on another device: not done, and the
+      // rest is not sent (review 2026-12-16; it used to count as done).
+      stop(`以下更改已撤销：${step.change}。${unsent(index + 1)}`)
     } else if (isWaiting(result)) {
       if (index === steps.length - 1) return { ...result, commandId: initial.commandId }
       stop(`以下更改仍在等待现场终端处理：${step.change}。请稍后刷新查看。${unsent(index + 1)}`, '操作未全部完成')
