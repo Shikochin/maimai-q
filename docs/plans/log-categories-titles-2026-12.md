@@ -24,7 +24,7 @@
 
 | 代码（`operation_group`） | 名字 | 选择里的说明 | 包括的操作（`operation`） |
 | --- | --- | --- | --- |
-| `JOIN_LEAVE` | 加入和离开 | 包括创建登记、签到、退出排队和移除登记。 | REGISTRATION_ADDED、ONLINE_REGISTRATION_ADDED、CHECK_IN、LEAVE_QUEUE、REMOVE_REGISTRATION |
+| `JOIN_LEAVE` | 加入和离开 | 包括加入排队、签到、退出排队和移除登记。（2026-12-16 起；原写“创建登记”） | REGISTRATION_ADDED、ONLINE_REGISTRATION_ADDED、CHECK_IN、LEAVE_QUEUE、REMOVE_REGISTRATION |
 | `PLAYING` | 游玩位置 | 包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。 | END_ROUND、ENTER_PLAYING、RETURN_TO_WAITING、MOVE_INTO_PLAYING、ADVANCE_TO_POSITION；以及标题为“重新开始……计时”的记录 |
 | `POSTPONE_NO_SHOW` | 延后游玩和未到场 | 包括暂缓一次、轮空一次、暂时离开和记录未到场。 | POSTPONE、NO_SHOW；以及“自动清除未到场记录” |
 | `TRANSFER_ADJUST` | 转至和调整 | 包括转至、调整等待顺序、组成固定组合和更改游玩偏好。 | TRANSFER、QUEUE_REORDERED、FORM_PAIR、DISSOLVE_PAIR、CHANGE_PREFERENCE；以及修改登记昵称、修改登记资料、认领登记、更改签到状态、更改固定组合、更改队列 |
@@ -60,9 +60,9 @@
 
 | 现在 | 改后 |
 | --- | --- |
-| 登记已创建 | 创建登记 |
+| 登记已创建 | 加入排队（2026-12-16 起；1.4.0、1.4.1 写“创建登记”，也显示为“加入排队”） |
 | 批量登记已创建 | 批量创建临时登记 |
-| 线上登记已创建 | 创建线上登记 |
+| 线上登记已创建 | 线上加入排队（2026-12-16 起；1.4.0、1.4.1 写“创建线上登记”，也显示为“线上加入排队”） |
 | 线上登记已完成签到 | 签到 |
 | 登记已退出排队 | 退出排队 |
 | 登记已移除 | 移除登记 |

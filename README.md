@@ -58,7 +58,7 @@ maimai Q 处理的是机厅现场排队，不是线上预约系统。它把现�
 - **线上登记与签到**：网页端、移动端和 QQ Bot 可以用已绑定 QQ 的玩家资料线上登记，登记后需要到现场签到。
 - **管理端**：管理员在手机上查看全部机台，处理登记、调整顺序，管理营业时间、机台和终端设置。
 - **本机保存与同步**：现场变化先保存到终端本机再上传；服务端的修改先成为待执行命令，由终端校验后生效；网络故障不影响现场排队。
-- **在线更新**：现场终端从 1.0.1 起可以在“应用详情”中检查、下载并安装机厅服务器提供的新版本。
+- **在线更新**：现场终端从 1.0.1 起可以在“机厅与系统”（1.4.2 以前称“应用详情”）中检查、下载并安装机厅服务器提供的新版本。
 
 ## 系统架构
 
@@ -98,7 +98,7 @@ cd android
 `package…DebugApk` 生成的调试包复制到仓库根目录的 `output/apk/`，文件名带版本号。第一次构建需要联网下载依赖。
 
 - **本地版**（应用 ID `com.abcccc.maimaiqueue.local`）不申请联网权限，构建时强制写入空的服务器地址和令牌。
-- **现场终端**（应用 ID `com.abcccc.maimaiqueue`）由 `ENABLE_TERMINAL_BUILD=true` 开启。公开构建必须显式传入 `-PEMBED_TERMINAL_SYNC_CONFIG=false -PQUEUE_SYNC_URL= -PQUEUE_SYNC_TOKEN=`，不含任何机厅的地址和令牌，安装后在“应用设置”中填写。只在受控设备间传递的私有包才可以预置连接（`-PEMBED_TERMINAL_SYNC_CONFIG=true`），绝不能公开发布。
+- **现场终端**（应用 ID `com.abcccc.maimaiqueue`）由 `ENABLE_TERMINAL_BUILD=true` 开启。公开构建必须显式传入 `-PEMBED_TERMINAL_SYNC_CONFIG=false -PQUEUE_SYNC_URL= -PQUEUE_SYNC_TOKEN=`，不含任何机厅的地址和令牌，安装后在“设置”中填写。只在受控设备间传递的私有包才可以预置连接（`-PEMBED_TERMINAL_SYNC_CONFIG=true`），绝不能公开发布。
 - **管理端**的管理令牌是高权限凭据，不写入仓库或公开安装包；未预置时首次启动由管理员输入。
 
 正式版本由维护者用 `deploy/release.sh` 构建、签名、核对并打包，步骤见[发布与部署](docs/deploy.md)。签名密钥和密码不在仓库中；各版本的公开安装包使用同一长期证书签名，证书 SHA-256 指纹为 `daa2e919d2f8d956c0a93417aae601e6ec658edc5ae7c9673830c53f649ec925`。公开渠道只能发布经过正式签名和核对的安装包，不能发布调试包、未签名包或预置了机厅连接信息的终端包。
