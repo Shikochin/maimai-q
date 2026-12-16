@@ -1,0 +1,33 @@
+{
+  "commands": [
+    {
+      "command_id": "00000000-0000-0000-0000-000000000f31",
+      "type": "QUEUE_OPERATION",
+      "created_at": 2000,
+      "payload": {
+        "_request": {
+          "actor_profile_id": "00000000-0000-0000-0000-000000000901",
+          "on_site": true,
+          "operation": "CHECK_IN"
+        },
+        "actor_qq": "12345678",
+        "expected_absence_status": "NONE",
+        "expected_fixed_pair_id": null,
+        "expected_pending_check_in": true,
+        "expected_position": "WAITING",
+        "expected_temporary_away_skipped_turns": 0,
+        "machine_configuration_revision": 1,
+        "machine_id": "A",
+        "machine_stable_id": "00000000000000000000000000000001",
+        "on_site": true,
+        "operation": "CHECK_IN",
+        "operation_client": "MOBILE",
+        "operation_source": "WEBSITE_REMOTE",
+        "profile_id": "00000000-0000-0000-0000-000000000901",
+        "profile_identity_verified": true,
+        "queue_id": "00000000-0000-0000-0000-000000000001",
+        "registration_id": "d6cea66e82d148f592a69695"
+      }
+    }
+  ]
+}

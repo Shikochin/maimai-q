@@ -104,7 +104,23 @@ class OnSiteCodeTest {
             ),
             noWait
         ).follow("cmd-1")
-        assertEquals(OnSiteCheckInResult(QueueCommandOutcome.Kind.ERROR, "操作未完成", "登录状态已失效，请重新登录。"), signedOut)
+        assertEquals(OnSiteCheckInResult(QueueCommandOutcome.Kind.UNKNOWN, "暂时无法确认操作结果", "登录状态已失效，请重新登录。"), signedOut)
+    }
+
+    @Test
+    fun anUnreadableCheckInIsNotReportedAsStillWaiting() {
+        val hidden = Commands({ throw PlayerApiException("没有找到这条命令。", status = 404) })
+        assertEquals(QueueCommandOutcome.Kind.UNKNOWN, OnSiteCheckInFollower(hidden, noWait).follow("cmd-1").kind)
+        assertEquals(1, hidden.reads)
+
+        val disconnected = Commands(*Array<() -> JSONObject>(OnSiteCheckInFollower.POLL_ATTEMPTS) {
+            { throw ConnectionLostException() }
+        })
+        assertEquals(QueueCommandOutcome.Kind.UNKNOWN, OnSiteCheckInFollower(disconnected, noWait).follow("cmd-1").kind)
+        assertEquals(OnSiteCheckInFollower.POLL_ATTEMPTS, disconnected.reads)
+
+        val recovered = Commands({ throw ConnectionLostException() }, { JSONObject().put("status", "APPLIED") })
+        assertEquals(QueueCommandOutcome.Kind.SUCCESS, OnSiteCheckInFollower(recovered, noWait).follow("cmd-1").kind)
     }
 
     @Test

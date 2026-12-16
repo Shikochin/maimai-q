@@ -77,6 +77,9 @@ class QueueStatusApiTest(unittest.TestCase):
     management_token = "m" * 32
 
     def setUp(self):
+        # Independent test clients share the loopback IP and the process-wide scan limits.
+        app_module.ON_SITE_CODE_LIMITER.requests.clear()
+        ON_SITE_CODE_SESSION_LIMITER.requests.clear()
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.database_path = str(Path(self.temporary_directory.name) / "queue.db")
         self.app = create_app(
@@ -16265,11 +16268,8 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(("CHECK_IN", "a" * 24, True), (payload["operation"], payload["registration_id"], payload["on_site"]))
 
         # The website's session works the same way (with its CSRF token).
-        stopped = self.stopped_machine_snapshot(revision=5)
-        stopped["machines"]["A"]["waiting_positions"][0]["registrations"][0][
-            "online_registration_pending_check_in"
-        ] = True
-        stopped["on_site_code_supported"] = True
+        stopped = self.scan_ready_snapshot(5, pending_check_in=True)
+        stopped["machines"]["B"].update(operational=False, stop_reason="MAINTENANCE", stopped_at=2_300_000)
         self.client.post(
             f"/api/queue-terminal/commands/{answer.get_json()['command']['command_id']}/result",
             json={"status": "REJECTED", "detail": "测试"},
@@ -16277,14 +16277,15 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.publish(stopped)
         web = self.signed_in_web_client()
-        machine_code = self.on_site_code(machine_id="A")
+        machine_code = self.on_site_code(machine_id="B")
         checked_in = web.post(
             "/api/queue-mobile/on-site",
-            json={"request_id": "00000000-0000-0000-0000-000000000f12", "code": machine_code, "machine_id": "A"},
+            json={"request_id": "00000000-0000-0000-0000-000000000f12", "code": machine_code, "machine_id": "B"},
             headers=self.csrf_headers(web),
         )
         self.assertEqual(202, checked_in.status_code, checked_in.get_json())
         self.assertEqual("CHECK_IN", checked_in.get_json()["kind"])
+        self.assertEqual("A", checked_in.get_json()["machine_id"])
 
     # --- 扫码签到 right after joining online (2026-12-06) ------------------------------------
     # The website's own 扫码 a few seconds after 加入排队 was answered with a new registration
@@ -16332,6 +16333,77 @@ class QueueStatusApiTest(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         return thread
+
+    def test_scan_check_in_matches_the_command_the_terminal_parses(self):
+        # QueueCloudCommandTest parses this exact response and RemoteQueueOperationsTest
+        # executes it against registration 2. Only timestamps and claim metadata vary.
+        fixture = json.loads(
+            (Path(__file__).resolve().parent.parent / "android/app/src/test/resources/scan-check-in.json")
+            .read_text(encoding="utf-8")
+        )["commands"][0]
+        snapshot = self.scan_ready_snapshot(4, pending_check_in=True)
+        registration_id = fixture["payload"]["registration_id"]
+        registration = snapshot["machines"]["A"]["waiting_positions"][0]["registrations"][0]
+        registration["registration_id"] = registration_id
+        snapshot["private_player_contacts"][0]["registration_id"] = registration_id
+        self.publish(snapshot)
+        bearer = self.mobile_bearer_for_bound_profile()
+        answer = self.open_on_site(31, self.on_site_code(), headers=bearer)
+        self.assertEqual(202, answer.status_code, answer.get_json())
+        response = self.client.get("/api/queue-terminal/commands", headers=self.headers)
+        (command,) = response.get_json()["commands"]
+        self.assertGreater(command["created_at"], 0)
+        command["created_at"] = fixture["created_at"]
+        self.assertEqual(fixture, {key: command[key] for key in fixture})
+
+    def test_scan_waits_for_join_result_even_when_the_snapshot_arrives_first(self):
+        self.app.config["ON_SITE_SYNC_WAIT_SECONDS"] = 0
+        self.publish(self.scan_ready_snapshot(4))
+        bearer = self.mobile_bearer_for_bound_profile()
+        command_id = self.join_online(1, applied=False)
+        self.client.get("/api/queue-terminal/commands", headers=self.headers)
+        self.publish(self.scan_ready_snapshot(5, pending_check_in=True))
+        code = self.on_site_code()
+        waiting = self.open_on_site(32, code, headers=bearer)
+        self.assertEqual((409, "REGISTRATION_SYNCING"), (waiting.status_code, waiting.get_json()["code"]))
+        self.assertFalse(self.sql("SELECT * FROM player_on_site_confirmation"))
+        self.assertFalse(self.sql("SELECT * FROM mobile_registration_session"))
+        done = self.client.post(
+            f"/api/queue-terminal/commands/{command_id}/result",
+            json={"status": "APPLIED", "detail": "已加入", "result_registration_id": "a" * 24},
+            headers=self.headers,
+        )
+        self.assertEqual(200, done.status_code, done.get_json())
+        checked_in = self.open_on_site(32, code, headers=bearer)
+        self.assertEqual(202, checked_in.status_code, checked_in.get_json())
+        self.assertEqual(["CHECK_IN"], [p["operation"] for p in self.pending_command_payloads()])
+
+    def test_a_scan_is_not_blocked_by_an_expired_check_in(self):
+        self.publish(self.scan_ready_snapshot(4, pending_check_in=True))
+        bearer = self.mobile_bearer_for_bound_profile()
+        code = self.on_site_code()
+        self.assertEqual(202, self.open_on_site(33, code, headers=bearer).status_code)
+        busy = self.open_on_site(34, code, headers=bearer)
+        self.assertEqual((409, "PLAYER_OPERATION_PENDING"), (busy.status_code, busy.get_json()["code"]))
+        self.sql("UPDATE terminal_command SET created_at = 1")
+        again = self.open_on_site(34, code, headers=bearer)
+        self.assertEqual(202, again.status_code, again.get_json())
+        self.assertEqual("REJECTED", self.open_on_site(33, code, headers=bearer).get_json()["command"]["status"])
+
+    def test_scan_checks_the_actual_machine_and_sync_before_sending_a_check_in(self):
+        snapshot = self.scan_ready_snapshot(4, pending_check_in=True)
+        snapshot["website_remote_enabled"] = False
+        self.publish(snapshot)
+        bearer = self.mobile_bearer_for_bound_profile()
+        disabled = self.open_on_site(35, self.on_site_code(), headers=bearer)
+        self.assertEqual((409, "SYNC_DISABLED"), (disabled.status_code, disabled.get_json().get("code")))
+        snapshot.update(revision=5, website_remote_enabled=True)
+        snapshot["machines"]["A"].update(operational=False, stop_reason="MAINTENANCE", stopped_at=2_300_000)
+        self.publish(snapshot)
+        stopped = self.open_on_site(36, self.on_site_code(machine_id="B"), machine_id="B", headers=bearer)
+        self.assertEqual((409, "MACHINE_STOPPED"), (stopped.status_code, stopped.get_json().get("code")))
+        self.assertFalse(self.sql("SELECT * FROM player_on_site_confirmation"))
+        self.assertFalse(self.pending_command_payloads())
 
     def test_a_scan_right_after_joining_online_waits_for_the_queue_that_holds_the_registration(self):
         self.app.config["ON_SITE_SYNC_WAIT_SECONDS"] = 5

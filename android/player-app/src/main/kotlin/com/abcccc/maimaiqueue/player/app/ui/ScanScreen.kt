@@ -109,8 +109,13 @@ fun ScanScreen(
 @Composable
 private fun ScanCamera(onBack: () -> Unit, onText: (String) -> Boolean, rescanKey: Int, aboveTabBar: Boolean) {
     val context = LocalContext.current
-    var granted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    fun cameraGranted() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    var granted by remember { mutableStateOf(cameraGranted()) }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // Android's settings page does not return the permission as an activity result.
+        granted = cameraGranted()
     }
     var asked by remember { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { result ->
@@ -136,7 +141,7 @@ private fun ScanCamera(onBack: () -> Unit, onText: (String) -> Boolean, rescanKe
                 )
                 Box(Modifier.padding(top = 36.dp, start = 66.dp, end = 66.dp)) {
                     BarButton("前往系统设置", onClick = {
-                        context.startActivity(
+                        settings.launch(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
                         )
                     })

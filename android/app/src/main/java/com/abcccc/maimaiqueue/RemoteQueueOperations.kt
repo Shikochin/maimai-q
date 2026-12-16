@@ -831,11 +831,17 @@ internal fun decideRemoteQueueOperation(
             RemoteQueueOperation.CANCEL_TEMPORARY_LEAVE,
             RemoteQueueOperation.CANCEL_SKIP_ONE_TURN
         )
+        // The round may have moved this very registration to the tail since the upload.
+        // Only the player's verified scan survives that increase in the skip count.
+        val skippedSinceScanSnapshot = command.operation == RemoteQueueOperation.CHECK_IN &&
+            command.onSite && websiteAccountIdentityVerified &&
+            registration.requiresOnSiteCheckIn && registration.absenceStatus == QueueAbsenceStatus.NONE &&
+            command.expectedTemporaryAwaySkippedTurns?.let { it < registration.publishedTemporaryAwaySkippedTurns } == true
         if (
             locksAbsenceState && (
                 command.expectedAbsenceStatus != registration.absenceStatus ||
-                    command.expectedTemporaryAwaySkippedTurns !=
-                    registration.publishedTemporaryAwaySkippedTurns ||
+                    (!skippedSinceScanSnapshot &&
+                        command.expectedTemporaryAwaySkippedTurns != registration.publishedTemporaryAwaySkippedTurns) ||
                     command.expectedPendingCheckIn != registration.requiresOnSiteCheckIn
                 )
         ) {

@@ -3849,11 +3849,12 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 }
 ```
 
-请求体只能包含这三个键和 1.4.0 的 `accepts_on_site_confirmed`（见“玩家操作现场队列与终端操作前扫码认证”），`machine_id` 只在链接带有 `machine` 时提交。`request_id` 是幂等键：相同的 `request_id` 已经开出会话时返回 `200` 和这个会话。同一地址每分钟最多 `60` 次，超过返回 `429` `RATE_LIMITED`。服务端依次检查：
+除上述字段外，还接受 `accepts_on_site_confirmed`（1.4.0）和 `confirm_on_site`（1.4.1），见“玩家操作现场队列与终端操作前扫码认证”。`machine_id` 只在链接带有 `machine` 时提交。同一地址每分钟最多 `60` 次，超过返回 `429` `RATE_LIMITED`。
 
-- 签名不是当前终端在接受范围内的分钟生成的：`410` `CODE_STALE`，`这张二维码已经更换，请扫描终端上正在显示的二维码。`
-- 还没有快照（`404`）、终端离线（`503` `TERMINAL_OFFLINE`）。
-- 请求带有本机厅的玩家账户会话（网页的 Cookie 或移动端的 `Authorization: Bearer`），并且这名玩家有一份处于等待位置、待签到的线上登记：网页需通过 CSRF 检查（移动端不需要）；终端的快照没有 `on_site_code_supported` 时返回 `409` `TERMINAL_OUTDATED`，`现场终端版本过旧，请在终端上点按“已到场”。`；这份登记已有待处理的命令时返回 `409` `PLAYER_OPERATION_PENDING`。否则服务端创建一条 `QUEUE_OPERATION` 命令并返回 `202`：
+- `request_id` 是幂等键。重发时，已开出会话的请求返回 `200` 和原会话，已发出签到命令的请求向同一名玩家返回 `200` 和原命令。
+- 新请求还没有快照时返回 `404`。服务端按收到扫码请求时的时间核对当前终端、分钟和机台的签名。签名无效时返回 `410` `CODE_STALE`，终端离线时返回 `503` `TERMINAL_OFFLINE`。测试同步的副本对玩家可见时，只核对测试终端的二维码。此时 `CODE_STALE` 的说明会提示现场正在测试。
+- 刚线上加入排队，服务端只收到新队列或只收到加入结果时，扫码会等待另一项同步。超过等待时间返回 `409` `REGISTRATION_SYNCING`，客户端沿用同一请求编号重试。
+- 已登录本机厅玩家账户（网页端 Cookie 或移动端 `Authorization: Bearer`）、在等待顺序中有待签到的线上登记时，网页端还需通过 CSRF 检查。签到以登记所在机台为准，可以扫描其他机台的二维码。与服务端同步已关闭（`SYNC_DISABLED`）、登记所在机台已停止使用（`MACHINE_STOPPED`）、终端未声明 `on_site_code_supported`（`TERMINAL_OUTDATED`）、这份登记仍有操作待处理（`PLAYER_OPERATION_PENDING`）时返回 `409`。否则服务端创建一条 `QUEUE_OPERATION` 命令并返回 `202`。
 
 ```json
 {
@@ -3864,7 +3865,9 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 }
 ```
 
-  命令的 `payload` 为 `operation: CHECK_IN`、`operation_source: WEBSITE_REMOTE`、`on_site: true`，以及与网页端远程操作相同的预期状态字段；来自移动端时另带 `operation_client: MOBILE`。结果只有扫码的玩家本人能读取：`GET /api/queue-online/commands/<command_id>`，不带这名玩家的会话时返回 `404`。1.1.0 的终端只在 `on_site` 为 `true` 时接受来自网页端的 `CHECK_IN`，执行结果写“现场签到已完成。”，首页横幅标题为“现场签到已完成”，日志来源按 `operation_client` 记为“网页端”或“移动端”。
+  签到命令包含 `operation: CHECK_IN`、`operation_source: WEBSITE_REMOTE`、`on_site: true` 和 `profile_identity_verified: true`。移动端另带 `operation_client: MOBILE`。终端读取命令时要求 `expected_position: WAITING` 和完整的预期状态，服务端一并发送 `expected_fixed_pair_id`、`expected_absence_status`、`expected_temporary_away_skipped_turns` 和 `expected_pending_check_in: true`。绑定后自动签到也使用同一条命令。新终端允许本人扫码时同一份待签到登记因轮空而增加轮空次数，仍核对登记归属、位置、固定组合和其他状态。管理端的“立即签到”继续核对轮空次数。
+
+  结果只有扫码的玩家本人能读取：`GET /api/queue-online/commands/<command_id>`，不带这名玩家的会话时返回 `404`。1.1.0 的终端只在 `on_site` 为 `true` 时接受来自网页端的 `CHECK_IN`，执行结果写“现场签到已完成。”，首页横幅标题为“现场签到已完成”，日志来源按 `operation_client` 记为“网页端”或“移动端”。
 
 - 其他情况开出移动设备登记会话：先做与“使用移动设备登记”相同的现场检查（与服务端同步已关闭、闭店收尾、规则不允许线上登记、登记排队未开放，均为 `409`）；带 `machine_id` 时再检查机台（`MACHINE_NOT_FOUND`、`MACHINE_STOPPED`、`MACHINE_FULL`）。返回 `201` 和 `{"kind": "JOIN", ...}`，其余字段与创建会话的响应相同，`machine_id` 在二维码没有机台时为 `null`。
 - 只能签到（1.2.0 起）：请求没有玩家账户会话，而上一条的检查不允许新的登记时，终端仍在显示这张二维码供签到用，扫码的玩家可能有一份待签到的线上登记。原因是闭店收尾或登记排队未开放（`REGISTRATION_CLOSED`）、规则不允许线上登记（`ONLINE_REGISTRATION_DISABLED`）、二维码所属的机台已停止使用（`MACHINE_STOPPED`）或登记已满（`MACHINE_FULL`）时，返回 `409`：
@@ -3889,7 +3892,7 @@ Authorization: Bearer <QUEUE_MANAGEMENT_TOKEN>
 
 **不登录时只能搜索资料。** 首页的二维码任何人都能看到，所以请求没有已登录的玩家时，读取会话的 `search_only` 为 `true`：不带 `q` 时 `profiles` 只包含 `remembered=<资料 UUID>` 指名的一份（浏览器记住的上次使用的资料），其余资料只能按 `q` 搜到。已登录时与原来相同。网页读取会话时带上账户的 Cookie。
 
-**客户端。** 网页端（`MobileRegistrationFlow.vue`）在没有机台时先选择玩家资料，再在“确认加入排队”中选择机台，与终端的加入排队相同（下一个小版本起；此前先显示“选择机台”一步）：预先选中这份资料上次加入的机台（会话资料的 `last_joined_machine_id`），没有记录、那台不能加入或可能晚于闭店时，选新登记预计等待最短的一台；都不行时不预选，选好之前不能提交。移动端在“确认加入排队”的“排队机台”中列出机台（设计 J1-p2），预选的规则与网页端相同（下一个小版本起；此前默认选中第一台可以加入的机台），并在“排队机台”下写明原因。签到时两端都约每 `1.5` 秒读取一次命令结果，最多约一分钟，成功时显示“现场签到已完成 / 这份线上登记已完成现场签到。”。
+**客户端。** 网页端（`MobileRegistrationFlow.vue`）在没有机台时先选择玩家资料，再在“确认加入排队”中选择机台，与终端的加入排队相同（下一个小版本起；此前先显示“选择机台”一步）：预先选中这份资料上次加入的机台（会话资料的 `last_joined_machine_id`），没有记录、那台不能加入或可能晚于闭店时，选新登记预计等待最短的一台；都不行时不预选，选好之前不能提交。移动端在“确认加入排队”的“排队机台”中列出机台（设计 J1-p2），预选的规则与网页端相同（下一个小版本起；此前默认选中第一台可以加入的机台），并在“排队机台”下写明原因。签到时两端都约每 `1.5` 秒读取一次命令结果，最多约一分钟，成功时显示“现场签到已完成 / 这份线上登记已完成现场签到。”。只有最后一次读取仍为 `PENDING` 时才提示等待。命令已不可读（例如退出登录后返回 `404`）或到时仍无法读取结果时，显示“暂时无法确认操作结果”。
 
 ### 命令回执
 

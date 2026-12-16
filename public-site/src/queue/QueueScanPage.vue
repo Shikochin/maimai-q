@@ -102,16 +102,26 @@ async function startCamera() {
   }
   stream = opened
   try {
-    detect = detect || await createDetector()
+    const detector = detect || await createDetector()
+    if (attempt !== starting) return
+    detect = detector
   } catch {
+    if (attempt !== starting) return
     stopCamera()
     state.value = 'OFFLINE'
     return
   }
+  video.value.srcObject = opened
+  try {
+    await video.value.play()
+  } catch {
+    if (attempt !== starting) return
+    stopCamera()
+    state.value = 'UNAVAILABLE'
+    return
+  }
   if (attempt !== starting) return
-  video.value.srcObject = stream
-  await video.value.play().catch(() => {})
-  const track = stream.getVideoTracks()[0]
+  const track = opened.getVideoTracks()[0]
   torchAvailable.value = Boolean(track?.getCapabilities?.()?.torch)
   state.value = 'SCANNING'
   scheduleFrame()
@@ -157,12 +167,15 @@ async function readFrame() {
     scheduleFrame()
     return
   }
+  const attempt = starting
   let texts = []
   try {
     texts = await detect(source)
   } catch {
     texts = []
   }
+  // A detector can finish after the page was closed or the camera restarted.
+  if (attempt !== starting) return
   for (const text of texts) {
     if (handleText(text)) return
   }

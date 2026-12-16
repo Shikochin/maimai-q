@@ -140,31 +140,42 @@ class OnSiteCheckInFollower(
     private val waiter: DeliveryWaiter = ThreadSleepWaiter
 ) {
     fun follow(commandId: String): OnSiteCheckInResult {
+        val started = System.nanoTime()
+        var pending = false
         for (attempt in 0 until POLL_ATTEMPTS) {
+            if ((System.nanoTime() - started) / 1_000_000L >= POLL_INTERVAL_MS * POLL_ATTEMPTS) break
             waiter.sleep(POLL_INTERVAL_MS)
+            // Polling already retries. Nesting the submission retries here could take
+            // several minutes for each failed read.
             val command = try {
-                CommandDelivery.retryWhileConnectionLost(waiter) { transport.readCommand(commandId, RESULT_UNREADABLE) }
+                transport.readCommand(commandId, RESULT_UNREADABLE)
             } catch (error: PlayerApiException) {
-                if (error.code == "ACCOUNT_LOGIN_REQUIRED") {
-                    return OnSiteCheckInResult(QueueCommandOutcome.Kind.ERROR, NOT_DONE_TITLE, LOGIN_EXPIRED)
+                if (error.code == "ACCOUNT_LOGIN_REQUIRED" || error.status == 401) {
+                    return unknown(LOGIN_EXPIRED)
                 }
-                // Read again a little later, as the website does.
-                continue
+                // This private command is no longer readable by this session.
+                if (error.status == 404) return unknown()
+                null
             } catch (_: Exception) {
-                continue
+                null
             }
-            when (command.string("status")) {
-                "PENDING" -> continue
+            when (command?.string("status")) {
+                "PENDING" -> pending = true
                 "APPLIED" -> return OnSiteCheckInResult(QueueCommandOutcome.Kind.SUCCESS, DONE_TITLE, DONE_DETAIL)
-                else -> return OnSiteCheckInResult(
+                "REJECTED", "CANCELLED" -> return OnSiteCheckInResult(
                     QueueCommandOutcome.Kind.ERROR,
                     NOT_DONE_TITLE,
                     command.string("result_detail")?.takeIf(String::isNotEmpty) ?: "现场终端没有执行这次操作。"
                 )
+                else -> pending = false
             }
         }
+        if (!pending) return unknown()
         return OnSiteCheckInResult(QueueCommandOutcome.Kind.PENDING, STILL_PENDING_TITLE, STILL_PENDING_DETAIL)
     }
+
+    private fun unknown(detail: String = "请刷新查看登记的最新状态。") =
+        OnSiteCheckInResult(QueueCommandOutcome.Kind.UNKNOWN, CommandDelivery.UNKNOWN_OPERATION_TITLE, detail)
 
     companion object {
         const val POLL_INTERVAL_MS = 1_500L

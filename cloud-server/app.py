@@ -4510,6 +4510,7 @@ def check_in_after_binding(
         return None
     if not snapshot_is_online(snapshot_row):
         return {"error": "现场终端暂时离线，请稍后重试。"}
+    expire_pending_commands(connection, now)
     payload, _ = create_on_site_check_in_command(
         connection,
         str(uuid4()),
@@ -13525,7 +13526,6 @@ def create_management_queue_command():
         if pending is not None:
             return jsonify({"ok": False, "error": "这份登记已有一项操作正在等待终端处理。"}), 409
 
-        absence_status = registration_absence_status(registration)
         payload = {
             "_queue_storage_id": queue_storage_id,
             "queue_id": snapshot_row["queue_id"],
@@ -13538,13 +13538,7 @@ def create_management_queue_command():
             "machine_id": expected_machine_id,
             "machine_stable_id": machine.get("stable_id")
             or default_machine_stable_id(expected_machine_id),
-            "expected_position": expected_position,
-            "expected_fixed_pair_id": registration.get("fixed_pair_id"),
-            "expected_absence_status": absence_status,
-            "expected_temporary_away_skipped_turns": registration.get(
-                "temporary_away_skipped_turns", 0
-            ),
-            "expected_pending_check_in": True,
+            **expected_registration_state(context),
             "management_reason": reason,
             "management_actor_id": "management-app",
             "_request": request_identity,
@@ -14447,13 +14441,7 @@ def build_queue_operation_payload(
         {
             "registration_id": registration["registration_id"],
             "machine_id": context["machine_id"],
-            "expected_position": context["position"],
-            "expected_fixed_pair_id": registration.get("fixed_pair_id"),
-            "expected_absence_status": registration_absence_status(registration),
-            "expected_temporary_away_skipped_turns": registration.get(
-                "temporary_away_skipped_turns", 0
-            ),
-            "expected_pending_check_in": pending_check_in,
+            **expected_registration_state(context),
         }
     )
     return payload, None
@@ -14487,6 +14475,18 @@ def fixed_pair_passing_supported(snapshot: Any) -> bool:
     leave the field out.
     """
     return isinstance(snapshot, dict) and snapshot.get("fixed_pair_passing_supported") is True
+
+
+def expected_registration_state(context: dict[str, Any]) -> dict[str, Any]:
+    """The fields the terminal reads together for an operation on a registration."""
+    registration = context["registration"]
+    return {
+        "expected_position": context["position"],
+        "expected_fixed_pair_id": registration.get("fixed_pair_id"),
+        "expected_absence_status": registration_absence_status(registration),
+        "expected_temporary_away_skipped_turns": registration.get("temporary_away_skipped_turns", 0),
+        "expected_pending_check_in": registration.get("online_registration_pending_check_in", False),
+    }
 
 
 def registration_absence_status(registration: dict[str, Any]) -> str:
@@ -14965,6 +14965,8 @@ def own_online_registration_on_its_way(
     snapshot: dict[str, Any],
     profile_id: str,
     now: float,
+    *,
+    registration_visible: bool,
 ) -> bool:
     """Whether an online registration of [profile_id] is on its way into the queue the server
     holds: its join still waits for the terminal, or the terminal has made it (the command's
@@ -14988,6 +14990,10 @@ def own_online_registration_on_its_way(
     ).fetchall()
     if not rows:
         return False
+    if registration_visible:
+        # The upload can beat the JOIN_QUEUE result. Until that result arrives the pending
+        # join still occupies this profile's one slot for a queue operation.
+        return any(row["status"] == "PENDING" for row in rows)
     in_queue = index_snapshot_registrations(snapshot)
     return any(
         row["status"] == "PENDING"
@@ -15061,6 +15067,8 @@ def open_on_site_code_once(
             connection.commit()
             return jsonify({"kind": "JOIN", **serialize_mobile_session(existing)}), 200
         current = current_player_account_session(connection)
+        if current is not None:
+            expire_pending_commands(connection, int(now))
         sent_before = on_site_check_in_sent_before(connection, request_id, current)
         if sent_before is not None:
             connection.commit()
@@ -15077,7 +15085,13 @@ def open_on_site_code_once(
                 {
                     "ok": False,
                     "code": "CODE_STALE",
-                    "error": "这张二维码已经更换，请扫描终端上正在显示的二维码。",
+                    # During a test even a fresh code from the venue's other terminal
+                    # cannot be used. Keep all reads and writes in the test copy.
+                    "error": (
+                        "现场正在测试，当前只能使用测试终端上正在显示的二维码。请在测试结束后重新扫码。"
+                        if request_test_session() is not None
+                        else "这张二维码已经更换，请扫描终端上正在显示的二维码。"
+                    ),
                 }
             ), 410
         snapshot = json.loads(snapshot_row["payload"])
@@ -15101,6 +15115,17 @@ def open_on_site_code_once(
                     if csrf_error is not None:
                         connection.commit()
                         return csrf_error
+                if own_online_registration_on_its_way(
+                    connection,
+                    snapshot_row["device_id"],
+                    snapshot,
+                    account["profile_id"],
+                    now,
+                    registration_visible=pending is not None,
+                ):
+                    connection.commit()
+                    return ON_SITE_REGISTRATION_SYNCING
+                if pending is not None:
                     payload, status_code = create_on_site_check_in_command(
                         connection,
                         request_id,
@@ -15113,15 +15138,6 @@ def open_on_site_code_once(
                     )
                     connection.commit()
                     return jsonify(payload), status_code
-                if own_online_registration_on_its_way(
-                    connection,
-                    snapshot_row["device_id"],
-                    snapshot,
-                    account["profile_id"],
-                    now,
-                ):
-                    connection.commit()
-                    return ON_SITE_REGISTRATION_SYNCING
                 present = next(
                     (
                         context
@@ -15289,6 +15305,14 @@ def create_on_site_check_in_command(
 ) -> tuple[dict[str, Any], int]:
     """The check-in of the player's own online registration (T2): carried out by the terminal as
     已到场, because the code proves that the player stands in front of it."""
+    if not snapshot.get("website_remote_enabled", False):
+        return {"ok": False, "code": "SYNC_DISABLED", "error": SYNC_DISABLED_DETAIL}, 409
+    if not context["machine_operational"]:
+        return {
+            "ok": False,
+            "code": "MACHINE_STOPPED",
+            "error": f"{context['machine_name']} 已停止使用，恢复正常使用前只能退出排队。",
+        }, 409
     if not snapshot.get("on_site_code_supported", False):
         return {
             "ok": False,
@@ -15339,18 +15363,8 @@ def create_on_site_check_in_command(
         "registration_id": registration_id,
         "machine_id": machine_id,
         "machine_stable_id": machine.get("stable_id") or default_machine_stable_id(machine_id),
-        # Every terminal up to 1.4.2 reads an on-site CHECK_IN only with expected_position WAITING
-        # and the whole expected state beside it (isValidQueueOperationCommand), and skips it
-        # otherwise. 1.4.2 left these out to stop the refusal after a round-end skip, and no
-        # terminal carried out a scan check-in any more (review 2026-12-16): they stay until the
-        # terminals read a check-in without them.
-        "expected_position": "WAITING",
-        "expected_fixed_pair_id": registration.get("fixed_pair_id"),
-        "expected_absence_status": registration_absence_status(registration),
-        "expected_temporary_away_skipped_turns": registration.get(
-            "temporary_away_skipped_turns", 0
-        ),
-        "expected_pending_check_in": True,
+        # Terminals require WAITING and the complete state even for a signed scan.
+        **expected_registration_state(context),
         # Only this player reads the result (read_website_command).
         "_request": {"actor_profile_id": profile["profile_id"], "operation": "CHECK_IN", "on_site": True},
     }

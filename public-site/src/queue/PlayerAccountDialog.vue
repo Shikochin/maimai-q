@@ -11,6 +11,7 @@ import { TEST_NOTICE_LINE } from './testNotice.js'
 import { NOTIFICATION_KINDS, notificationSettings } from './notificationKinds.js'
 import MobileProfileSettings from './MobileProfileSettings.vue'
 import MoreIconText from './MoreIconText.vue'
+import { fetchWithTimeout } from './commandDelivery.js'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
 import { leavePage, openPage } from './pageRoute.js'
 import KeptBindingGuide from './KeptBindingGuide.vue'
@@ -394,12 +395,12 @@ async function followBindingCheckIn(checkIn) {
   }
   bindingCheckIn.value = { kind: 'WAITING' }
   bindingCheckIn.value = await followOnSiteCheckIn(async () => {
-    const response = await fetch(`${QUEUE_COMMAND_STATUS_API_URL}/${encodeURIComponent(commandId)}`, {
+    const response = await fetchWithTimeout(`${QUEUE_COMMAND_STATUS_API_URL}/${encodeURIComponent(commandId)}`, {
       cache: 'no-store',
       credentials: 'include',
       headers: { Accept: 'application/json' }
     })
-    if (!response.ok) throw new Error('unreadable')
+    if (!response.ok) throw Object.assign(new Error('unreadable'), { status: response.status })
     return response.json()
   })
   await loadQueueState()

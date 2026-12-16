@@ -6,6 +6,7 @@ import time
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import test_app
 
@@ -32,6 +33,7 @@ class TestSyncTest(unittest.TestCase):
         "registration",
         "player_profile",
         "remote_ready_snapshot",
+        "on_site_code",
         "push_endpoint",
         "enable_push",
         "browser_keys",
@@ -168,6 +170,27 @@ class TestSyncTest(unittest.TestCase):
         self.assertEqual(self.official["queue_id"], self.shown()["queue_id"])
         self.assertEqual([], self.copies())
 
+    def test_another_terminals_code_during_a_test_explains_why_it_cannot_be_used(self):
+        def scan(number, device):
+            return self.phone.post(
+                "/api/queue-mobile/on-site",
+                headers=self.csrf_headers(self.phone),
+                json={
+                    "request_id": f"00000000-0000-0000-0000-000000000f{number:02d}",
+                    "code": self.on_site_code(device_id=device),
+                },
+            )
+
+        before = self.rows()
+        headers = self.started()
+        venue_code = scan(11, "terminal-1")
+        self.assertEqual((410, "CODE_STALE"), (venue_code.status_code, venue_code.get_json()["code"]))
+        self.assertIn("现场正在测试", venue_code.get_json()["error"])
+        self.assertEqual(201, scan(12, self.test_device).status_code)
+        self.end(headers)
+        self.assert_venue_data(before)
+        self.assertEqual(201, scan(13, "terminal-1").status_code)
+
     def test_a_test_starts_while_the_venues_terminal_is_online_and_it_goes_on_unnoticed(self):
         headers = self.started()
         later = self.remote_ready_snapshot(revision=9, with_registration=True)
@@ -218,12 +241,10 @@ class TestSyncTest(unittest.TestCase):
 
     def managed_test(self):
         """A test whose terminal uploads a queue the management app can work on: its headers, its queue."""
-        headers = {
-            **self.start(),
-            "X-Queue-Schema-Version": "8",
-            "X-Queue-Venue-ID": self.schema_eight_terminal_headers()["X-Queue-Venue-ID"],
-        }
-        snapshot, _ = self.additions_snapshot()
+        # The snapshot helper reads /installation, which records the terminal's last
+        # contact. Use the testing terminal throughout, including those reads.
+        with patch.object(self, "headers", self.start()):
+            snapshot, headers = self.additions_snapshot()
         snapshot["queue_id"] = "00000000-0000-0000-0000-0000000000aa"
         response = self.client.post("/api/queue-status", json=snapshot, headers=headers)
         self.assertEqual(204, response.status_code, response.get_json())

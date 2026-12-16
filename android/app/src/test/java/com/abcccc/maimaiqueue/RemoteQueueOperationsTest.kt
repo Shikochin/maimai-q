@@ -1286,6 +1286,33 @@ class RemoteQueueOperationsTest {
     }
 
     @Test
+    fun aVerifiedScanSurvivesTheAutomaticSkipBeforeTheNextUpload() {
+        val response = checkNotNull(javaClass.getResource("/scan-check-in.json")).readText()
+        val command = parseRemoteTerminalCommands(response).single() as RemoteQueueOperationCommand
+        val pending = pendingRegistration().copy(temporaryAwaySkippedTurns = 1)
+        val current = state(machineA = MachineQueue(waiting = listOf(pending))).copy(
+            machineStableIds = mapOf("A" to "00000000000000000000000000000001")
+        )
+        val applied = decideRemoteQueueOperation(command, current, appliedAtMillis = 4_000L).applied()
+        val signed = applied.state.queues.getValue("A").waiting.single()
+        assertFalse(signed.requiresOnSiteCheckIn)
+        assertEquals(4_000L, signed.onSiteConfirmedAtMillis)
+        assertTrue(decideRemoteQueueOperation(command, applied.state) is RemoteQueueOperationDecision.AlreadyApplied)
+
+        for (other in listOf(
+            command.copy(onSite = false),
+            command.copy(profileIdentityVerified = false),
+            command.copy(source = RemoteQueueOperationSource.MANAGEMENT_APP, onSite = false, profileIdentityVerified = false),
+            command.copy(expectedPendingCheckIn = false),
+            command.copy(expectedAbsenceStatus = QueueAbsenceStatus.TEMPORARILY_AWAY),
+            command.copy(expectedFixedPairId = "a".repeat(24)),
+            command.copy(registrationId = publicRegistrationId(QUEUE_ID, 3))
+        )) {
+            assertTrue(decideRemoteQueueOperation(other, current) is RemoteQueueOperationDecision.Reject)
+        }
+    }
+
+    @Test
     fun managementCheckInIsAlreadyAppliedWhenTheRegistrationIsNoLongerPending() {
         val checkedIn = pendingRegistration().copy(requiresOnSiteCheckIn = false)
         val command = operationCommand(RemoteQueueOperation.CHECK_IN, checkedIn).copy(
