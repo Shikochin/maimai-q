@@ -151,7 +151,10 @@ VERSION_COMPONENT_NAMES = {
     "bot": "QQ Bot",
 }
 BOT_UNAVAILABLE_NOTICE = "QQ Bot 正在重构，将随新版本恢复。"
-TERMINAL_UPDATE_OFFERED_NOTICE = "可在现场终端的“应用详情”中点按“检查更新”安装。"
+TERMINAL_UPDATE_OFFERED_NOTICE = "可在现场终端的“机厅与系统”中点按“检查更新”安装。"
+# The page was named 应用详情 before terminal 1.4.2 (maintainer 2026-12-16): the notice names the
+# page the terminal being updated has.
+TERMINAL_UPDATE_OFFERED_NOTICE_BEFORE_1_4_2 = "可在现场终端的“应用详情”中点按“检查更新”安装。"
 TERMINAL_UPDATE_NOT_OFFERED_NOTICE = "机厅部署新版本后，现场终端才能检查到这次更新。"
 MOBILE_NOT_OFFERED_NOTICE = "这个机厅尚未提供移动端安装包。"
 PREFERENCES = {"SOLO", "OPEN_TO_JOIN"}
@@ -385,11 +388,19 @@ OPERATION_CONFIRMATION_OPERATIONS = {
     "TRANSFER_MACHINE",
     "POSTPONE",
     "LEAVE_QUEUE",
+    # 1.4.2: editing a profile on the terminal when 允许现场终端编辑资料 is off (maintainer
+    # 2026-12-16: “以后不允许终端修改玩家资料，一样是扫码认证，而不是完全禁止”). It names one
+    # profile and no registration or machine.
+    "EDIT_PROFILE",
 }
+# After the player confirmed 编辑玩家资料, the terminal's next change of the profile's own fields
+# is taken within this time, once; later or further changes are put back as before.
+PROFILE_EDIT_CONFIRMATION_WINDOW_SECONDS = 30 * 60
 OPERATION_CONFIRMATION_LIFETIME_SECONDS = 120
 OPERATION_CONFIRMATION_UNKNOWN_DETAIL = "二维码无效或已过期，请在现场终端上重新操作。"
 OPERATION_CONFIRMATION_EXPIRED_DETAIL = "二维码已过期，请在现场终端上重新操作。"
 OPERATION_CONFIRMATION_NOT_OWNER_DETAIL = "这项操作须由这份登记的玩家本人确认。"
+PROFILE_EDIT_CONFIRMATION_NOT_OWNER_DETAIL = "编辑这份玩家资料须由玩家本人确认。"
 # 离线通知 (contract 八): the management side is told after two minutes, the players after five.
 TERMINAL_OFFLINE_MANAGEMENT_NOTICE_SECONDS = 120
 TERMINAL_OFFLINE_PLAYER_NOTICE_SECONDS = 300
@@ -432,7 +443,7 @@ ONLINE_REGISTRATION_NOT_PLAYED_REFUSAL = (
 ABSENCE_STATUSES = {"NONE", "DEFER_ONE_ROUND", "SKIP_ONE_TURN", "TEMPORARILY_AWAY"}
 BOT_DISABLED_DETAIL = "QQ Bot 联动已关闭，这次操作没有执行。"
 SYNC_DISABLED_DETAIL = "与服务端同步已关闭，这次操作没有执行。"
-MOBILE_SESSION_INVALIDATED_DETAIL = "这次移动设备登记已经失效，请在终端重新打开移动设备登记。"
+MOBILE_SESSION_INVALIDATED_DETAIL = "这次移动设备登记已经失效，请重新扫描终端上正在显示的二维码。"
 TAKEOVER_QUEUE_CONTEXT_CHANGED_DETAIL = (
     "现场终端已经接管，原队列或机台配置发生变化，这次操作没有执行，"
     "请重新查询后再提交。"
@@ -697,7 +708,7 @@ REQUIRED_DATABASE_COLUMNS = {
     "player_queue_action_settings": {"enabled", "validity", "revision", "updated_at"},
     "player_queue_action_block": {"profile_scope_id", "profile_id", "added_at"},
     "player_on_site_confirmation": {"queue_id", "registration_id", "confirmed_at"},
-    "operation_confirmation": {"confirmation_id", "token_hash", "status", "expires_at"},
+    "operation_confirmation": {"confirmation_id", "token_hash", "status", "expires_at", "consumed_at"},
     "queue_event_recipient": {"stored_at", "for_bot", "for_app"},
     "queue_event_notice": {"stored_at", "pushed_at"},
     "player_profile_memory": {
@@ -2710,10 +2721,17 @@ def initialize_database(
                 expires_at INTEGER NOT NULL,
                 confirmed_at INTEGER,
                 confirmed_by_name TEXT,
+                consumed_at INTEGER,
                 UNIQUE(device_id, request_id)
             )
             """
         )
+        operation_confirmation_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(operation_confirmation)")
+        }
+        if "consumed_at" not in operation_confirmation_columns:
+            # 1.4.2: when a confirmed 编辑玩家资料 let the terminal's change through.
+            connection.execute("ALTER TABLE operation_confirmation ADD COLUMN consumed_at INTEGER")
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS operation_confirmation_expiry
@@ -4394,6 +4412,8 @@ def complete_player_binding_session(binding_token: str):
         )
         delete_push_subscriptions_of_ended_sessions(connection, account_id)
         if binding["account_id"] is None:
+            # The QQ stays as visible as the player chose on the terminal (maintainer 2026-12-16:
+            # “不变”; manual: 玩家已经选择的公开范围保持不变). It used to become PUBLIC_WEBSITE here.
             connection.execute(
                 """
                 UPDATE player_profile
@@ -4401,7 +4421,6 @@ def complete_player_binding_session(binding_token: str):
                     terminal_editing_allowed = 0,
                     terminal_operation_allowed = 1,
                     visited_venues_public = 1,
-                    qq_visibility = 'PUBLIC_WEBSITE',
                     web_profile_revision = web_profile_revision + 1,
                     profile_revision = profile_revision + 1,
                     profile_updated_at = ?
@@ -4996,10 +5015,27 @@ def complete_player_profile_creation_session(session_token: str):
         session_token_value, csrf_token, ttl_seconds = create_player_web_session(
             connection, account_id=account_id, now=now, client=client
         )
+        # As signing in: a device keeps a profile or is signed in, never both. The profile this
+        # browser kept is forgotten here, with its notifications (review 2026-12-16; it used to
+        # stay, and came back after 退出登录).
+        own_memory_ended = None
+        if client == PLAYER_SESSION_CLIENT_WEB:
+            own_memory, _, _ = current_profile_memory(connection)
+            if own_memory is not None:
+                end_profile_memories(
+                    connection,
+                    "memory_id = ?",
+                    (own_memory["memory_id"],),
+                    reason=PROFILE_MEMORY_END_SIGNED_IN,
+                    now=now,
+                )
+                own_memory_ended = own_memory["memory_id"]
         full_account = current_player_account_session_for_id(connection, account_id)
         connection.commit()
+    if own_memory_ended is not None:
+        end_profile_memory_in_venue_data(own_memory_ended, PROFILE_MEMORY_END_SIGNED_IN, now)
 
-    return player_session_response(
+    response = player_session_response(
         {
             "ok": True,
             "session_id": session["session_id"],
@@ -5011,7 +5047,10 @@ def complete_player_profile_creation_session(session_token: str):
         csrf_token=csrf_token,
         ttl_seconds=ttl_seconds,
         now=now,
-    ), 201
+    )
+    if client == PLAYER_SESSION_CLIENT_WEB:
+        clear_profile_memory_cookies(response)
+    return response, 201
 
 
 def current_player_account_session_for_id(
@@ -8211,20 +8250,25 @@ def publish_snapshot():
             # is not carried forward either.
             if row["player_id"] not in deleted_profile_ids
         }
+        # The two times are on the terminal's clock, and this server compares them with its own
+        # confirmations and its own time: they are moved onto this server's clock by how far
+        # the terminal's clock stood from it at this upload (review 2026-12-16; a terminal a
+        # few minutes fast kept a fresh scan voided, and lengthened or shortened validity).
+        terminal_clock_offset_ms = now * 1000 - normalized["captured_at"]
+
+        def on_server_clock(terminal_millis: int | None) -> int | None:
+            if terminal_millis is None:
+                return None
+            return max(1, (terminal_millis + terminal_clock_offset_ms) // 1000)
+
         incoming_contacts = {
             contact["registration_id"]: {
                 "registration_id": contact["registration_id"],
                 "player_id": contact["profile_id"],
                 "qq_number": contact["qq_number"],
-                "on_site_confirmed_at": (
-                    None
-                    if contact["on_site_confirmed_at"] is None
-                    else contact["on_site_confirmed_at"] // 1000
-                ),
-                "on_site_confirmation_voided_at": (
-                    None
-                    if contact["on_site_confirmation_voided_at"] is None
-                    else contact["on_site_confirmation_voided_at"] // 1000
+                "on_site_confirmed_at": on_server_clock(contact["on_site_confirmed_at"]),
+                "on_site_confirmation_voided_at": on_server_clock(
+                    contact["on_site_confirmation_voided_at"]
                 ),
             }
             for contact in private_contacts
@@ -8652,6 +8696,49 @@ def applied_bot_profile_update_matches(
     return False
 
 
+# What a terminal may change of a profile bound to a player account while 允许现场终端编辑资料 is
+# on, or once its player confirmed 编辑玩家资料; otherwise the server's values are kept. The QQ
+# number, the avatar and the account's switches are never the terminal's to change.
+TERMINAL_EDITABLE_PROFILE_FIELDS = (
+    "nickname",
+    "gender",
+    "default_preference",
+    "qq_visibility",
+    "notification_enabled",
+    "notify_queue_changes",
+    "notify_playing_position",
+    "notify_online_check_in",
+    "notify_absence",
+    "notify_machine_status",
+    "setup_version",
+)
+
+
+def confirmed_terminal_profile_edit(
+    connection: sqlite3.Connection,
+    *,
+    terminal_device_id: str,
+    profile_scope_id: str,
+    profile_id: str,
+    now: int,
+) -> str | None:
+    """The confirmation_id of a 编辑玩家资料 that the profile's player confirmed for this terminal
+    in the last PROFILE_EDIT_CONFIRMATION_WINDOW_SECONDS and that no change has used yet."""
+    rows = connection.execute(
+        """
+        SELECT confirmation_id, profile_ids FROM operation_confirmation
+        WHERE device_id = ? AND profile_scope_id = ? AND operation = 'EDIT_PROFILE'
+          AND status = 'CONFIRMED' AND consumed_at IS NULL AND confirmed_at >= ?
+        ORDER BY confirmed_at DESC
+        """,
+        (terminal_device_id, profile_scope_id, now - PROFILE_EDIT_CONFIRMATION_WINDOW_SECONDS),
+    ).fetchall()
+    for row in rows:
+        if profile_id in json.loads(row["profile_ids"]):
+            return row["confirmation_id"]
+    return None
+
+
 def upsert_player_profiles(
     connection: sqlite3.Connection,
     *,
@@ -8761,13 +8848,44 @@ def upsert_player_profiles(
                     current=current,
                     incoming=profile,
                 )
+                # 允许现场终端编辑资料 off: the terminal's change goes through only once the player
+                # has confirmed 编辑玩家资料 on a phone (1.4.2), and only a change made on the
+                # profile as the player last saved it.
+                confirmed_edit_id = (
+                    confirmed_terminal_profile_edit(
+                        connection,
+                        terminal_device_id=terminal_device_id,
+                        profile_scope_id=profile_scope_id,
+                        profile_id=profile["profile_id"],
+                        now=int(time.time()),
+                    )
+                    if not bool(current["terminal_editing_allowed"])
+                    and not authorized_bot_update
+                    and incoming_web_revision >= current["web_profile_revision"]
+                    and not profile["legacy_revision"]
+                    and profile["profile_revision"] > current["profile_revision"]
+                    else None
+                )
                 protect_profile_fields = (
                     incoming_web_revision < current["web_profile_revision"]
                     or (
                         not bool(current["terminal_editing_allowed"])
                         and not authorized_bot_update
+                        and confirmed_edit_id is None
                     )
                 )
+                if confirmed_edit_id is not None and any(
+                    profile.get(field) != current[field]
+                    for field in (
+                        *TERMINAL_EDITABLE_PROFILE_FIELDS,
+                        *NOTICE_SETTING_FIELDS.values(),
+                    )
+                ):
+                    # Used: a further change needs a new confirmation.
+                    connection.execute(
+                        "UPDATE operation_confirmation SET consumed_at = ? WHERE confirmation_id = ?",
+                        (int(time.time()), confirmed_edit_id),
+                    )
                 protected_values_changed = any(
                     profile.get(field) != current[field]
                     for field in (
@@ -8807,19 +8925,7 @@ def upsert_player_profiles(
                     ),
                 }
                 if protect_profile_fields:
-                    protected_fields = (
-                        "nickname",
-                        "gender",
-                        "default_preference",
-                        "qq_visibility",
-                        "notification_enabled",
-                        "notify_queue_changes",
-                        "notify_playing_position",
-                        "notify_online_check_in",
-                        "notify_absence",
-                        "notify_machine_status",
-                        "setup_version",
-                    )
+                    protected_fields = TERMINAL_EDITABLE_PROFILE_FIELDS
                     profile = {
                         **profile,
                         **{field: current[field] for field in NOTICE_SETTING_FIELDS.values()},
@@ -10156,7 +10262,12 @@ def read_versions():
     ):
         terminal_status = "UPDATE_AVAILABLE"
     terminal_notice = {
-        "UPDATE_AVAILABLE": TERMINAL_UPDATE_OFFERED_NOTICE,
+        "UPDATE_AVAILABLE": (
+            TERMINAL_UPDATE_OFFERED_NOTICE_BEFORE_1_4_2
+            if terminal_current is not None
+            and (compare_component_versions(terminal_current, {"version": "1.4.2"}) or 0) < 0
+            else TERMINAL_UPDATE_OFFERED_NOTICE
+        ),
         "PROJECT_UPDATE": TERMINAL_UPDATE_NOT_OFFERED_NOTICE,
     }.get(terminal_status)
 
@@ -10484,11 +10595,13 @@ def read_queue_logs(management: bool = False):
         if registration_id:
             # As the terminal's own registration log (registrationLogLines): 上次队列已恢复 names
             # every registration but says nothing about any one of them, so a whole-queue restore
-            # (no machine) is left out; undoing a removal on a machine stays.
+            # (no machine) is left out; undoing a removal on a machine stays, and so does a
+            # rollback, which names only the registrations it changed (review 2026-12-16).
             query += (
                 " AND EXISTS (SELECT 1 FROM json_each(queue_event.registration_ids)"
                 " WHERE json_each.value = ?)"
-                " AND NOT (event_type = 'QUEUE_RESTORED' AND machine_id IS NULL)"
+                " AND NOT (event_type = 'QUEUE_RESTORED' AND machine_id IS NULL"
+                " AND title <> '排队状态已回溯')"
             )
             parameters.append(registration_id)
         query += " ORDER BY occurred_at DESC, id DESC LIMIT ?"
@@ -11269,6 +11382,10 @@ def create_website_join_command():
             operation_client = current[0]["client"]
         elif kept is not None:
             operation_client = kept_memory["client"]
+    if operation_client is None and request_from_player_app():
+        # Signed out, the player app still names itself (1.4.0): its join is 移动端's, not 网页端's
+        # (review 2026-12-16). Only the log's source depends on it.
+        operation_client = PLAYER_SESSION_CLIENT_MOBILE
     return create_queue_operation_command(normalized, "WEBSITE_REMOTE", operation_client=operation_client)
 
 
@@ -13817,8 +13934,8 @@ def create_queue_operation_command(
             snapshot_row, snapshot, operation_source, operation
         )
         if availability_error is not None:
-            detail, status_code = availability_error
-            return jsonify({"ok": False, "error": detail}), status_code
+            detail, status_code, code = availability_error
+            return jsonify({"ok": False, "code": code, "error": detail}), status_code
         if not terminal_declares_queue_operation(snapshot, operation, allows_passing):
             return jsonify({"ok": False, "error": TERMINAL_NOT_UPDATED_DETAIL}), 409
 
@@ -14717,7 +14834,7 @@ def mobile_machine_refusal(
         machine_id
     )
     if machine_stable_id is not None and machine_stable_id != current_machine_stable_id:
-        return "目标机台已经变化，请在终端重新打开移动设备登记。", 409, "MACHINE_CHANGED"
+        return "目标机台已经变化，请重新扫描终端上正在显示的二维码。", 409, "MACHINE_CHANGED"
     if not machine.get("operational", False):
         return f"{machine['name']}已停止使用。", 409, "MACHINE_STOPPED"
     if machine.get("registration_count", 0) >= MAX_REGISTRATIONS_PER_MACHINE:
@@ -15222,13 +15339,10 @@ def create_on_site_check_in_command(
         "registration_id": registration_id,
         "machine_id": machine_id,
         "machine_stable_id": machine.get("stable_id") or default_machine_stable_id(machine_id),
-        "expected_position": "WAITING",
-        "expected_fixed_pair_id": registration.get("fixed_pair_id"),
-        "expected_absence_status": registration_absence_status(registration),
-        "expected_temporary_away_skipped_turns": registration.get(
-            "temporary_away_skipped_turns", 0
-        ),
-        "expected_pending_check_in": True,
+        # No expected position or state: the player stands in front of the terminal, and a
+        # check-in depends on nothing of them. The round end that skips an unsigned registration
+        # changes its state before the next upload, and the terminal then refused the scan
+        # (review 2026-12-16). A registration already checked in is answered as done.
         # Only this player reads the result (read_website_command).
         "_request": {"actor_profile_id": profile["profile_id"], "operation": "CHECK_IN", "on_site": True},
     }
@@ -15303,7 +15417,7 @@ def validate_open_mobile_session(
     if session["status"] != "OPEN":
         return "这次移动设备登记已经提交。", 409, "SESSION_SUBMITTED"
     if session["expires_at"] <= now:
-        return "移动设备登记二维码已过期，请在终端重新打开移动设备登记。", 410, "SESSION_EXPIRED"
+        return "移动设备登记二维码已过期，请重新扫描终端上正在显示的二维码。", 410, "SESSION_EXPIRED"
     snapshot_row = connection.execute(
         "SELECT queue_id, device_id, payload, received_at FROM queue_snapshot WHERE id = 1"
     ).fetchone()
@@ -16548,18 +16662,21 @@ def remote_operation_availability_error(
     operation_source: str,
     operation: str,
 ):
+    """Why a remote queue operation cannot be sent now: (detail, status, code), or None. Each
+    answer has a code, so that the website and the player app take a 503 of this server for the
+    refusal it is, not for a lost connection to send again (review 2026-12-16)."""
     if not snapshot_is_online(snapshot_row):
-        return "现场终端暂时离线，暂不能执行远程排队操作。", 503
+        return "现场终端暂时离线，暂不能执行远程排队操作。", 503, "TERMINAL_OFFLINE"
     if operation_source == "WEBSITE_REMOTE" and not snapshot.get(
         "website_remote_enabled", False
     ):
-        return "现场终端已关闭与服务端同步，暂不能执行远程排队操作。", 503
+        return "现场终端已关闭与服务端同步，暂不能执行远程排队操作。", 503, "SYNC_DISABLED"
     if operation_source == "QQ_BOT" and not snapshot.get("onebot_sync_enabled", True):
-        return "现场终端已关闭 QQ Bot 联动。", 503
+        return "现场终端已关闭 QQ Bot 联动。", 503, "QQ_BOT_OFF"
     if operation == "JOIN_QUEUE" and snapshot_in_closing_grace(snapshot):
-        return "闭店收尾期间不再接收新的排队登记。", 409
+        return "闭店收尾期间不再接收新的排队登记。", 409, "CLOSING_GRACE_PERIOD"
     if operation == "JOIN_QUEUE" and not online_registration_allowed(snapshot):
-        return "系统规则不允许线上登记。", 503
+        return "系统规则不允许线上登记。", 503, "ONLINE_REGISTRATION_DISABLED"
     return None
 
 
@@ -17936,9 +18053,12 @@ def bot_event_title(row: sqlite3.Row) -> str:
 # mixes the two. AuditLogVisuals.kt has the same tables; both are tested against
 # android/app/src/test/resources/log-title-fixtures.json.
 LOG_TITLE_RENAMES = {
-    "登记已创建": "创建登记",
+    "登记已创建": "加入排队",
+    # 1.4.0 and 1.4.1 wrote these two (maintainer 2026-12-16: the button players tap is 加入排队).
+    "创建登记": "加入排队",
+    "创建线上登记": "线上加入排队",
     "批量登记已创建": "批量创建临时登记",
-    "线上登记已创建": "创建线上登记",
+    "线上登记已创建": "线上加入排队",
     "线上登记已完成签到": "签到",
     "登记已退出排队": "退出排队",
     "登记已移除": "移除登记",
@@ -17967,6 +18087,8 @@ LOG_TITLE_RENAMES = {
     "暂缓一次已完成": "自动解除暂缓一次",
     "暂缓一次、轮空一次或暂时离开状态已更新": "更改延后游玩",
     "未到场，已暂缓一次": "记录未到场并暂缓一次",
+    # 暂缓一次 chosen, and used up at once because nobody could take the turn (review 2026-12-16).
+    "未到场，本次机会已跳过": "记录未到场并暂缓一次",
     "未到场，已移至队尾": "记录未到场并移至队尾",
     "未到场，已移除登记": "记录未到场并移除登记",
     "未到场，登记已移除": "记录未到场并移除登记",
@@ -18000,7 +18122,7 @@ LOG_TITLE_RENAMES = {
     "本次操作未执行": "操作未执行",
     "本次调整未执行": "调整未执行",
     "营业时间已更新": "更改营业时间",
-    "应用设置已更新": "更改应用设置",
+    "应用设置已更新": "更改设置",
     "机厅身份已重新绑定": "重新绑定机厅身份",
     "管理端操作已执行": "执行管理端操作",
     "玩家资料已创建": "创建玩家资料",
@@ -18065,9 +18187,9 @@ LOG_TITLE_OPERATIONS = {
     "撤回至等待顺序": "RETURN_TO_WAITING",
     "补入至游玩位置": "MOVE_INTO_PLAYING",
     "推进至指定等待位置": "ADVANCE_TO_POSITION",
-    "创建登记": "REGISTRATION_ADDED",
+    "加入排队": "REGISTRATION_ADDED",
     "批量创建临时登记": "REGISTRATION_ADDED",
-    "创建线上登记": "ONLINE_REGISTRATION_ADDED",
+    "线上加入排队": "ONLINE_REGISTRATION_ADDED",
     "调整等待顺序": "QUEUE_REORDERED",
 }
 
@@ -24521,9 +24643,30 @@ def create_player_queue_action():
         ):
             connection.rollback()
             return player_queue_action_refusal(409, "OWN_REGISTRATION", PLAYER_OWN_REMOVAL_DETAIL)
-        if action == "MARK_NO_SHOW" and own_registration_id in chosen:
-            connection.rollback()
-            return player_queue_action_refusal(409, "OWN_NO_SHOW", PLAYER_OWN_NO_SHOW_DETAIL)
+        if action == "MARK_NO_SHOW":
+            # A fixed pair is absent together, as the terminal reports it: the player's own pair
+            # cannot be reported through the partner (review 2026-12-16).
+            machine_registrations = [
+                registration
+                for position in [machine.get("playing", [])] + [
+                    waiting.get("registrations", []) for waiting in machine.get("waiting_positions", [])
+                ]
+                for registration in (position if isinstance(position, list) else [])
+                if isinstance(registration, dict)
+            ]
+            chosen_pairs = {
+                registration.get("fixed_pair_id")
+                for registration in machine_registrations
+                if registration.get("registration_id") in chosen and registration.get("fixed_pair_id")
+            }
+            reported = chosen | {
+                registration.get("registration_id")
+                for registration in machine_registrations
+                if registration.get("fixed_pair_id") in chosen_pairs
+            }
+            if own_registration_id in reported:
+                connection.rollback()
+                return player_queue_action_refusal(409, "OWN_NO_SHOW", PLAYER_OWN_NO_SHOW_DETAIL)
         if action == "ADVANCE_TO_WAITING_POSITION" and own_registration_id in chosen:
             connection.rollback()
             return player_queue_action_refusal(409, "OWN_POSITION", PLAYER_OWN_POSITION_DETAIL)
@@ -24646,8 +24789,10 @@ def create_operation_confirmation():
     try:
         request_id = read_uuid(source, "request_id")
         queue_id = read_uuid(source, "queue_id")
+        operation = read_choice(source, "operation", OPERATION_CONFIRMATION_OPERATIONS)
+        editing_profile = operation == "EDIT_PROFILE"
         machine_id = read_optional_machine_id(source, "machine_id")
-        if machine_id is None:
+        if machine_id is None and not editing_profile:
             raise ValidationError("machine_id 不能为空。")
         registration_ids = read_registration_id_list(source, "registration_ids")
         profile_values = source.get("profile_ids")
@@ -24660,9 +24805,12 @@ def create_operation_confirmation():
                 raise ValidationError("profile_ids 中包含无效玩家资料编号。")
             if profile_id not in profile_ids:
                 profile_ids.append(profile_id)
-        if not 1 <= len(registration_ids) <= 2:
+        if editing_profile:
+            # One profile, which only its own player may confirm; no registration or machine.
+            if len(profile_ids) != 1 or registration_ids or machine_id is not None:
+                raise ValidationError("编辑玩家资料的扫码认证只能包含一份玩家资料。")
+        elif not 1 <= len(registration_ids) <= 2:
             raise ValidationError("registration_ids 必须包含一至两份登记。")
-        operation = read_choice(source, "operation", OPERATION_CONFIRMATION_OPERATIONS)
         display_name = read_string(source, "display_name", maximum_length=60)
         position_label = read_string(source, "position_label", maximum_length=120)
         operation_label = read_string(source, "operation_label", maximum_length=60)
@@ -24673,6 +24821,10 @@ def create_operation_confirmation():
     with open_database() as connection:
         connection.execute("BEGIN IMMEDIATE")
         profile_scope_id = active_profile_scope_id(connection)
+        # 允许现场终端编辑资料 for 编辑玩家资料, 允许现场终端操作登记 for the queue's operations.
+        allowed_column = (
+            "terminal_editing_allowed" if editing_profile else "terminal_operation_allowed"
+        )
         required = connection.execute(
             f"""
             SELECT 1 FROM player_profile AS profile
@@ -24680,7 +24832,7 @@ def create_operation_confirmation():
               ON account.profile_scope_id = profile.device_id
              AND account.profile_id = profile.profile_id
             WHERE profile.device_id = ? AND profile.web_account_bound = 1
-              AND profile.terminal_operation_allowed = 0
+              AND profile.{allowed_column} = 0
               AND profile.profile_id IN ({",".join("?" * len(profile_ids))})
             LIMIT 1
             """,
@@ -24700,7 +24852,8 @@ def create_operation_confirmation():
             ), 503
         described = {
             "queue_id": queue_id,
-            "machine_id": machine_id,
+            # The column takes no NULL: 编辑玩家资料 names no machine.
+            "machine_id": machine_id or "",
             "registration_ids": json.dumps(registration_ids),
             "profile_ids": json.dumps(profile_ids),
             "operation": operation,
@@ -24874,6 +25027,11 @@ def player_operation_confirmation(token: str, *, confirm: bool):
             account["profile_scope_id"] == row["profile_scope_id"]
             and account["profile_id"] in json.loads(row["profile_ids"])
         )
+        not_owner_detail = (
+            PROFILE_EDIT_CONFIRMATION_NOT_OWNER_DETAIL
+            if row["operation"] == "EDIT_PROFILE"
+            else OPERATION_CONFIRMATION_NOT_OWNER_DETAIL
+        )
         if not confirm:
             connection.commit()
             return jsonify(
@@ -24885,7 +25043,7 @@ def player_operation_confirmation(token: str, *, confirm: bool):
                     "position_label": row["position_label"],
                     "expires_at": row["expires_at"] * 1000,
                     "can_confirm": own,
-                    "refusal": None if own else OPERATION_CONFIRMATION_NOT_OWNER_DETAIL,
+                    "refusal": None if own else not_owner_detail,
                 }
             )
         if not own:
@@ -24894,7 +25052,7 @@ def player_operation_confirmation(token: str, *, confirm: bool):
                 {
                     "ok": False,
                     "code": "NOT_REGISTRATION_OWNER",
-                    "error": OPERATION_CONFIRMATION_NOT_OWNER_DETAIL,
+                    "error": not_owner_detail,
                 }
             ), 403
         if status == "CONFIRMED":

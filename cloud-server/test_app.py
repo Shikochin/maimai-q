@@ -27,6 +27,7 @@ from app import (
     SERVER_VERSION,
     TERMINAL_UPDATE_NOT_OFFERED_NOTICE,
     TERMINAL_UPDATE_OFFERED_NOTICE,
+    TERMINAL_UPDATE_OFFERED_NOTICE_BEFORE_1_4_2,
     ValidationError,
     bot_event_title,
     compact_middle_dots,
@@ -446,7 +447,8 @@ class QueueStatusApiTest(unittest.TestCase):
         bound_profile = completed.get_json()["account"]["profile"]
         self.assertTrue(bound_profile["web_account_bound"])
         self.assertFalse(bound_profile["terminal_editing_allowed"])
-        self.assertEqual("PUBLIC_WEBSITE", bound_profile["qq_visibility"])
+        # Binding keeps the QQ as visible as the player chose (仅终端显示 here).
+        self.assertEqual("TERMINAL_ONLY", bound_profile["qq_visibility"])
 
         csrf_cookie = self.client.get_cookie("maimai_q_session_csrf")
         self.assertIsNotNone(csrf_cookie)
@@ -4980,6 +4982,25 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(1, len(payloads))
         self.assertIs(True, payloads[0]["also_queues_at_paired_machine"])
 
+    def test_a_signed_out_player_app_join_is_marked_as_the_apps(self):
+        # Review 2026-12-16: without a session the app still names itself; the website does not.
+        self.publish(self.paired_remote_snapshot())
+        body = {"qq": "12345678", "machine_id": "A", "also_queues_at_paired_machine": False}
+        from_app = self.client.post(
+            "/api/queue-online/join",
+            json={**body, "request_id": "00000000-0000-0000-0000-000000000471"},
+            headers={"X-Maimai-Client": "mobile"},
+        )
+        self.assertEqual(202, from_app.status_code, from_app.get_json())
+        payload = self.pending_command_payloads()[-1]
+        self.assertEqual(("WEBSITE_REMOTE", "MOBILE"), (payload["operation_source"], payload["operation_client"]))
+        self.complete_command(from_app.get_json()["command_id"], "REJECTED")
+        from_website = self.client.post(
+            "/api/queue-online/join", json={**body, "request_id": "00000000-0000-0000-0000-000000000472"}
+        )
+        self.assertEqual(202, from_website.status_code, from_website.get_json())
+        self.assertNotIn("operation_client", self.pending_command_payloads()[-1])
+
     def online_join(self, request_number, ticked):
         return self.client.post(
             "/api/queue-online/join",
@@ -6596,6 +6617,21 @@ class QueueStatusApiTest(unittest.TestCase):
             400, self.client.get("/api/queue-logs?registration_id=not-an-id").status_code
         )
 
+    def test_a_rollback_stays_in_the_log_of_each_registration_it_changed(self):
+        # Review 2026-12-16: 排队状态已回溯 names only what it changed, unlike 上次队列已恢复.
+        snapshot = self.snapshot(revision=6)
+        snapshot["schema_version"] = 2
+        mine = self.event("00000000-0000-0000-0000-000000000121", "REGISTRATION_ADDED", 1_000_100)
+        rollback = self.event("00000000-0000-0000-0000-000000000122", "QUEUE_RESTORED", 1_000_200)
+        rollback.update(machine_id=None, title="排队状态已回溯", detail="已回溯到 21:30 的排队状态。")
+        snapshot["recent_events"] = [rollback, mine]
+        self.assertEqual(
+            204,
+            self.client.post("/api/queue-status", json=snapshot, headers=self.headers).status_code,
+        )
+        logs = self.client.get(f"/api/queue-logs?registration_id={'a' * 24}").get_json()["logs"]
+        self.assertEqual(["QUEUE_RESTORED", "REGISTRATION_ADDED"], [log["type"] for log in logs])
+
     def test_visual_log_is_kept_once_and_one_entry_reads_with_its_layout(self):
         # docs/plans/log-visualisation-2026-12.md: operation, parent, name tiles in the list;
         # the queue right after it (layout) only when one entry is read.
@@ -6801,7 +6837,7 @@ class QueueStatusApiTest(unittest.TestCase):
 
         self.assertEqual(8, len(listed()))
         self.assertEqual(
-            ["结束本轮/ON_SITE_TERMINAL", "创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP", "暂缓一次/MANAGEMENT_APP"],
+            ["结束本轮/ON_SITE_TERMINAL", "加入排队/MOBILE_DEVICE", "加入排队/MOBILE_APP", "暂缓一次/MANAGEMENT_APP"],
             listed(machine="A"),
         )
         self.assertEqual(["结束本轮/ON_SITE_TERMINAL", "结束本轮/SYSTEM_AUTOMATIC"], listed(group="PLAYING"))
@@ -6811,14 +6847,14 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(
             ["暂缓一次/MANAGEMENT_APP", "暂缓一次/MANAGEMENT_WEB"], listed(source="MANAGEMENT_APP")
         )
-        self.assertEqual(["创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP"], listed(source="MOBILE_APP"))
+        self.assertEqual(["加入排队/MOBILE_DEVICE", "加入排队/MOBILE_APP"], listed(source="MOBILE_APP"))
         self.assertEqual(
-            ["创建登记/MOBILE_DEVICE", "创建登记/WEBSITE_REMOTE"], listed(source="WEBSITE_REMOTE")
+            ["加入排队/MOBILE_DEVICE", "加入排队/WEBSITE_REMOTE"], listed(source="WEBSITE_REMOTE")
         )
         self.assertEqual(["暂缓一次/MANAGEMENT_WEB"], listed(source="MANAGEMENT_WEB"))
         # From 1.4.1 the clients offer one 移动设备 for the website and the player app.
         self.assertEqual(
-            ["创建登记/MOBILE_DEVICE", "创建登记/MOBILE_APP", "创建登记/WEBSITE_REMOTE"],
+            ["加入排队/MOBILE_DEVICE", "加入排队/MOBILE_APP", "加入排队/WEBSITE_REMOTE"],
             listed(source="MOBILE_DEVICE"),
         )
         for bad in ({"machine": "Z"}, {"group": "OTHER"}, {"source": "SOMEWHERE"}):
@@ -13802,7 +13838,20 @@ class QueueStatusApiTest(unittest.TestCase):
         _, components = self.versions()
 
         self.assertEqual("UPDATE_AVAILABLE", components["terminal"]["status"])
+        # 1.0.1 still calls the page 应用详情.
+        self.assertEqual(TERMINAL_UPDATE_OFFERED_NOTICE_BEFORE_1_4_2, components["terminal"]["notice"])
+
+    def test_versions_terminal_update_notice_names_the_page_of_1_4_2(self):
+        # From 1.4.2 the page is 机厅与系统 (maintainer 2026-12-16).
+        self.publish_terminal("1.4.2", 93)
+        self.write_terminal_manifest("1.4.3", 94)
+        self.enable_release_check({"terminal": {"version": "1.4.3", "build": 94}})
+
+        _, components = self.versions()
+
+        self.assertEqual("UPDATE_AVAILABLE", components["terminal"]["status"])
         self.assertEqual(TERMINAL_UPDATE_OFFERED_NOTICE, components["terminal"]["notice"])
+        self.assertIn("机厅与系统", TERMINAL_UPDATE_OFFERED_NOTICE)
 
     def test_versions_terminal_builds_tell_apart_one_version(self):
         # The update check compares build numbers; so does this list.
@@ -16301,15 +16350,12 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertLess(waited, 4)
         payload = self.pending_command_payloads()[-1]
         self.assertEqual(
-            ("CHECK_IN", True, True, "WAITING", True),
-            (
-                payload["operation"],
-                payload["on_site"],
-                payload["profile_identity_verified"],
-                payload["expected_position"],
-                payload["expected_pending_check_in"],
-            ),
+            ("CHECK_IN", True, True),
+            (payload["operation"], payload["on_site"], payload["profile_identity_verified"]),
         )
+        # A check-in locks no state: a skip at the round end before the next upload changes it,
+        # and the terminal used to refuse the scan then (review 2026-12-16).
+        self.assertFalse({"expected_position", "expected_absence_status", "expected_temporary_away_skipped_turns"} & set(payload))
 
         # The website's session is answered the same way (machine code, CSRF token).
         self.client.post(
@@ -16672,6 +16718,38 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.assertEqual(200, login.status_code, login.get_json())
         self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertEqual("SIGNED_IN", self.memory_rows()[0]["end_reason"])
+
+    def test_creating_an_account_by_scan_ends_what_the_browser_kept(self):
+        # Review 2026-12-16: as signing in, which already did; the kept profile used to stay.
+        self.publish(self.remote_ready_snapshot(revision=4))
+        browser, _, _ = self.keep_profile(client=None)
+        session = self.client.post(
+            "/api/queue-terminal/player-profile-sessions",
+            json={"request_id": "00000000-0000-0000-0000-000000000957"},
+            headers=self.headers,
+        ).get_json()
+        token = session["profile_creation_url"].split("player_profile_creation=", 1)[1]
+        completed = browser.post(
+            f"/api/player-profile-creation/sessions/{token}/complete",
+            json={
+                "nickname": "新账户玩家",
+                "gender": "UNDISCLOSED",
+                "default_preference": "ASK_EVERY_TIME",
+                "qq_number": "34567890",
+                "password": "new-password",
+                "password_confirmation": "new-password",
+                "notification_enabled": True,
+                "notify_queue_changes": True,
+                "notify_playing_position": False,
+                "notify_online_check_in": True,
+                "notify_absence": True,
+                "notify_machine_status": False,
+            },
+        )
+        self.assertEqual(201, completed.status_code, completed.get_json())
+        self.assertIsNone(browser.get_cookie("maimai_q_profile"))
+        self.assertIsNotNone(browser.get_cookie("maimai_q_session"))
         self.assertEqual("SIGNED_IN", self.memory_rows()[0]["end_reason"])
 
     def test_a_sixth_device_ends_the_one_unused_longest(self):
@@ -19078,6 +19156,9 @@ class QueueStatusApiTest(unittest.TestCase):
         (position 1), then "第三玩家" (position 2)."""
         snapshot, terminal_headers = self.management_control_snapshot()
         snapshot["revision"] = revision
+        # Taken now, on a terminal whose clock is right: the confirmation times below are
+        # moved onto the server's clock by the difference (review 2026-12-16).
+        snapshot["captured_at"] = int(time.time()) * 1000
         snapshot["terminal_status"] = dict(self.terminal_status_report)
         machine = snapshot["machines"]["A"]
         machine["playing"] = [self.registration("c" * 24, "其他玩家")]
@@ -19398,6 +19479,34 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         answer = self.client.post("/api/queue-status", json=unreadable, headers=terminal_headers)
         self.assertEqual(400, answer.status_code, answer.get_json())
+
+    def test_the_terminals_confirmation_times_are_read_on_the_servers_clock(self):
+        # Review 2026-12-16: a terminal five minutes fast noted 未到场, and the player's scan a
+        # minute later stayed voided until the terminal's time had passed.
+        now = int(time.time())
+        fast = 300
+        snapshot, terminal_headers = self.remote_operations_ready(
+            validity="HOURS_2",
+            own_contact={"on_site_confirmed_at": (now - 3600 + fast) * 1000},
+        )
+        snapshot["captured_at"] = (now + fast) * 1000
+        self.publish_additions(snapshot, terminal_headers)
+        stored = self.sql("SELECT on_site_confirmed_at FROM queue_private_contact")[0][0]
+        self.assertLessEqual(abs(stored - (now - 3600)), 1)
+
+        queue_storage_id = self.sql("SELECT queue_id FROM queue_private_contact")[0][0]
+        voided, _ = self.remote_operations_snapshot(
+            revision=12,
+            own_contact={"on_site_confirmation_voided_at": (now - 60 + fast) * 1000},
+        )
+        voided["captured_at"] = (now + fast) * 1000
+        self.publish_additions(voided, terminal_headers)
+        self.sql(
+            "INSERT INTO player_on_site_confirmation (queue_id, registration_id, confirmed_at) VALUES (?, ?, ?)",
+            (queue_storage_id, "a" * 24, now),
+        )
+        state = self.player_queue()["player_queue_actions"]
+        self.assertEqual((True, (now + 7200) * 1000), (state["allowed"], state["confirmed_until"]))
 
     def test_today_lasts_until_the_business_day_ends(self):
         from datetime import datetime
@@ -20044,6 +20153,27 @@ class QueueStatusApiTest(unittest.TestCase):
                 self.assertEqual(202, sent.status_code, sent.get_json())
                 self.sql("UPDATE terminal_command SET status = 'APPLIED'")
 
+    def test_a_player_may_not_mark_their_own_fixed_pair_absent_through_the_partner(self):
+        # Review 2026-12-16: a fixed pair is absent together, as the terminal reports it.
+        snapshot, terminal_headers = self.remote_operations_ready()
+        paired, _ = self.remote_operations_snapshot(revision=12)
+        machine = paired["machines"]["A"]
+        own = self.registration("a" * 24, "公开昵称")
+        partner = self.registration("e" * 24, "搭档")
+        for registration in (own, partner):
+            registration.update(preference="OPEN_TO_JOIN", fixed_pair=True, fixed_pair_id="f" * 24)
+        machine["playing"] = [self.registration("c" * 24, "其他玩家")]
+        machine["waiting_positions"][0].update(registrations=[own, partner], fixed_pair=True)
+        self.publish_additions(paired, terminal_headers)
+        self.assert_refused(
+            self.player_action(
+                paired, "01", action="MARK_NO_SHOW", registration_ids=["e" * 24], no_show_resolution="MOVE_TO_TAIL"
+            ),
+            409,
+            "OWN_NO_SHOW",
+            "这个位置中有本人的登记，不能记录为未到场。",
+        )
+
     def test_a_round_may_be_ended_by_a_player_only_once_it_is_under_way(self):
         snapshot, terminal_headers = self.remote_operations_ready(round_seconds=170)
         just_started = self.player_action(snapshot, "01", action="REMOVE_CURRENT_ROUND_AND_START_NEXT")
@@ -20680,6 +20810,199 @@ class QueueStatusApiTest(unittest.TestCase):
             "服务端尚未配置网页端地址，暂不能使用扫码认证。",
         )
 
+
+    def edit_profile_confirmation_body(self, number, **fields):
+        return {
+            "request_id": f"00000000-0000-0000-0000-0000000008{number}",
+            "queue_id": "00000000-0000-0000-0000-000000000001",
+            "registration_ids": [],
+            "profile_ids": [self.profile_id],
+            "operation": "EDIT_PROFILE",
+            "display_name": "公开昵称",
+            "position_label": "测试机厅·现场终端",
+            "operation_label": "编辑玩家资料",
+            **fields,
+        }
+
+    def upload_profile_edit(self, snapshot, terminal_headers, **changes):
+        """The terminal saves the profile with [changes] and uploads it, as its editor does."""
+        current = self.client.get(
+            "/api/queue-terminal/profiles", headers=terminal_headers
+        ).get_json()["profiles"][0]
+        snapshot["revision"] += 1
+        uploaded = copy.deepcopy(snapshot)
+        uploaded["private_player_profiles"][0].update(
+            public_player_id=current["public_player_id"],
+            web_account_bound=True,
+            terminal_editing_allowed=current["terminal_editing_allowed"],
+            terminal_operation_allowed=current["terminal_operation_allowed"],
+            visited_venues_public=current["visited_venues_public"],
+            web_profile_revision=current["web_profile_revision"],
+            profile_revision=current["profile_revision"] + 1,
+            **changes,
+        )
+        self.publish_additions(uploaded, terminal_headers)
+
+    def stored_profile(self):
+        return self.sql(
+            "SELECT nickname, gender, qq_number FROM player_profile WHERE profile_id = ?",
+            (self.profile_id,),
+        )[0]
+
+    def confirm_profile_edit(self, number, terminal_headers, client=None):
+        client = client or self.client
+        created = self.client.post(
+            "/api/queue-terminal/operation-confirmations",
+            json=self.edit_profile_confirmation_body(number),
+            headers=terminal_headers,
+        )
+        self.assertEqual(201, created.status_code, created.get_json())
+        token = created.get_json()["link"].split("operation_confirmation=")[1]
+        confirmed = client.post(
+            f"/api/player-account/operation-confirmations/{token}/confirm",
+            headers=self.csrf_headers(client),
+        )
+        self.assertEqual(200, confirmed.status_code, confirmed.get_json())
+        return created.get_json()["confirmation_id"]
+
+    def test_a_terminal_edits_a_locked_profile_only_after_the_players_confirmation(self):
+        # 1.4.2 (maintainer 2026-12-16): 允许现场终端编辑资料 off asks for 扫码认证 instead of
+        # forbidding the terminal to edit; binding turns it off.
+        snapshot, terminal_headers = self.additions_snapshot()
+        self.publish_additions(snapshot, terminal_headers)
+        self.signed_in_account()
+        path = "/api/queue-terminal/operation-confirmations"
+        original_nickname, original_gender, original_qq = self.stored_profile()
+        self.assertFalse(
+            self.client.get("/api/player-account").get_json()["account"]["profile"]["terminal_editing_allowed"]
+        )
+
+        # Not a profile edit: a machine, a registration or two profiles are refused.
+        for fields in (
+            {"machine_id": "A"},
+            {"registration_ids": ["a" * 24]},
+            {"profile_ids": [self.profile_id, "00000000-0000-0000-0000-000000000777"]},
+        ):
+            with self.subTest(fields=fields):
+                refused = self.client.post(
+                    path, json=self.edit_profile_confirmation_body("01", **fields), headers=terminal_headers
+                )
+                self.assertEqual(400, refused.status_code, refused.get_json())
+
+        # Without a confirmation the terminal's change is put back, as before.
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="未确认的昵称")
+        self.assertEqual(original_nickname, self.stored_profile()[0])
+
+        # A code shown but not confirmed lets nothing through.
+        created = self.client.post(path, json=self.edit_profile_confirmation_body("02"), headers=terminal_headers)
+        self.assertEqual(201, created.status_code, created.get_json())
+        self.assertEqual("PENDING", created.get_json()["status"])
+        token = created.get_json()["link"].split("operation_confirmation=")[1]
+        page = f"/api/player-account/operation-confirmations/{token}"
+        shown = self.client.get(page).get_json()
+        self.assertEqual(
+            ("EDIT_PROFILE", "编辑玩家资料", "公开昵称", "测试机厅·现场终端", True),
+            (
+                shown["operation"],
+                shown["operation_label"],
+                shown["display_name"],
+                shown["position_label"],
+                shown["can_confirm"],
+            ),
+        )
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="确认前的昵称")
+        self.assertEqual(original_nickname, self.stored_profile()[0])
+
+        # Confirmed: the next change goes through (the QQ number is the account's: an upload that
+        # changes it is refused as before).
+        confirmed = self.client.post(f"{page}/confirm", headers=self.csrf_headers(self.client))
+        self.assertEqual(200, confirmed.status_code, confirmed.get_json())
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="确认后的昵称", gender="FEMALE")
+        self.assertEqual(("确认后的昵称", "FEMALE", original_qq), tuple(self.stored_profile()))
+        self.assertIsNotNone(
+            self.sql(
+                "SELECT consumed_at FROM operation_confirmation WHERE confirmation_id = ?",
+                (created.get_json()["confirmation_id"],),
+            )[0][0]
+        )
+        account = self.client.get("/api/player-account").get_json()["account"]["profile"]
+        self.assertEqual("确认后的昵称", account["nickname"])
+
+        # Used once: a further change needs a new confirmation.
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="第二次修改")
+        self.assertEqual("确认后的昵称", self.stored_profile()[0])
+
+        # A change that comes long after the confirmation is not taken.
+        late = self.confirm_profile_edit("03", terminal_headers)
+        self.sql(
+            "UPDATE operation_confirmation SET confirmed_at = confirmed_at - 1801 WHERE confirmation_id = ?",
+            (late,),
+        )
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="太晚的修改")
+        self.assertEqual("确认后的昵称", self.stored_profile()[0])
+
+        # A confirmation for another terminal lets nothing through on this one.
+        self.confirm_profile_edit("04", terminal_headers)
+        self.sql("UPDATE operation_confirmation SET device_id = 'another-terminal' WHERE request_id LIKE '%000804'")
+        self.upload_profile_edit(snapshot, terminal_headers, nickname="另一终端的确认")
+        self.assertEqual("确认后的昵称", self.stored_profile()[0])
+
+        # The player edits on a phone after confirming: the phone's newer copy wins.
+        self.confirm_profile_edit("05", terminal_headers)
+        self.set_venue_notices(nickname="手机上的昵称")
+        stale = copy.deepcopy(snapshot)
+        stale["revision"] += 1
+        snapshot["revision"] += 1
+        current = self.client.get("/api/queue-terminal/profiles", headers=terminal_headers).get_json()["profiles"][0]
+        stale["private_player_profiles"][0].update(
+            public_player_id=current["public_player_id"],
+            web_account_bound=True,
+            terminal_editing_allowed=False,
+            terminal_operation_allowed=current["terminal_operation_allowed"],
+            visited_venues_public=current["visited_venues_public"],
+            web_profile_revision=current["web_profile_revision"] - 1,
+            profile_revision=current["profile_revision"] + 1,
+            nickname="旧副本的修改",
+        )
+        self.publish_additions(stale, terminal_headers)
+        self.assertEqual("手机上的昵称", self.stored_profile()[0])
+
+        # Allowed again: no code is needed.
+        self.set_venue_notices(terminal_editing_allowed=True)
+        not_required = self.client.post(path, json=self.edit_profile_confirmation_body("06"), headers=terminal_headers)
+        self.assertEqual((200, {"status": "NOT_REQUIRED"}), (not_required.status_code, not_required.get_json()))
+
+    def test_only_the_profiles_player_confirms_editing_it_on_the_terminal(self):
+        snapshot = self.two_profile_snapshot()
+        self.upgrade_snapshot_to_schema_v7(snapshot)
+        snapshot["schema_version"] = 8
+        snapshot["venue"] = {
+            "id": self.client.get("/api/queue-terminal/installation", headers=self.headers).get_json()["venue"]["id"]
+        }
+        terminal_headers = self.schema_eight_terminal_headers()
+        self.publish_additions(snapshot, terminal_headers)
+        first = self.bound_client(self.profile_id)
+        second = self.bound_client(self.second_profile_id)
+        created = self.client.post(
+            "/api/queue-terminal/operation-confirmations",
+            json=self.edit_profile_confirmation_body("21"),
+            headers=terminal_headers,
+        )
+        self.assertEqual(201, created.status_code, created.get_json())
+        token = created.get_json()["link"].split("operation_confirmation=")[1]
+        page = f"/api/player-account/operation-confirmations/{token}"
+        shown = second.get(page).get_json()
+        self.assertEqual((False, "编辑这份玩家资料须由玩家本人确认。"), (shown["can_confirm"], shown["refusal"]))
+        refused = second.post(f"{page}/confirm", headers=self.csrf_headers(second))
+        self.assert_refused(refused, 403, "NOT_REGISTRATION_OWNER", "编辑这份玩家资料须由玩家本人确认。")
+        self.assertEqual(
+            "PENDING",
+            self.client.get(
+                f"/api/queue-terminal/operation-confirmations/{created.get_json()['confirmation_id']}",
+                headers=terminal_headers,
+            ).get_json()["status"],
+        )
+        self.assertEqual(200, first.post(f"{page}/confirm", headers=self.csrf_headers(first)).status_code)
 
     def test_a_test_sync_copy_keeps_the_settings_but_not_the_confirmations_of_the_venue(self):
         self.remote_operations_ready(validity="HOURS_3")
