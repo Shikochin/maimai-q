@@ -1,6 +1,7 @@
 <script setup>
 // A registration's log (ManagementRegistrationLog): the server filters the venue's log by
 // registration_id; 查看更早的日志 reads the next page from nextCursor.
+import DotText from '../../../queue/DotText.vue'
 import { onMounted, ref } from 'vue'
 import PageNote from '../../components/PageNote.vue'
 import RowGroup from '../../components/RowGroup.vue'
@@ -51,6 +52,7 @@ function more() {
 
 <template>
   <SheetTitle :title="registrationLogTitle(registration.displayId)" />
+  <div class="m-sheet-line"></div>
   <PageNote v-if="loading && !logs.length" text="正在读取日志" centred class="q-note-18" />
   <template v-else-if="failed && !logs.length">
     <PageNote text="暂时无法读取日志" centred class="q-note-18" />
@@ -60,10 +62,10 @@ function more() {
   <RowGroup v-else :top="12">
     <div v-for="(entry, index) in logs" :key="`${entry.cursor}-${entry.eventId}-${index}`" class="q-log-entry">
       <div class="q-log-head">
-        <span class="q-log-title">{{ entry.title }}</span>
+        <span class="q-log-title"><DotText :text="entry.title" /></span>
         <span class="q-log-clock">{{ logClock(entry.occurredAtMillis, scope.nowMillis) }}</span>
       </div>
-      <div v-if="entry.detail.trim()" class="q-log-detail">{{ entry.detail }}</div>
+      <div v-if="entry.detail.trim()" class="q-log-detail"><DotText :text="entry.detail" /></div>
     </div>
   </RowGroup>
   <TextLink v-if="!exhausted && !(failed && !logs.length) && !(loading && !logs.length)"
@@ -77,5 +79,5 @@ function more() {
 .q-log-head { display: flex; align-items: center; gap: 8px; }
 .q-log-title { flex: 1; min-width: 0; font-size: 12.9px; font-weight: 500; line-height: 20px; }
 .q-log-clock { flex: none; font-size: 10.32px; color: var(--text3); }
-.q-log-detail { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; }
+.q-log-detail { font-size: 10.32px; color: var(--text2); line-height: 18px; margin-top: 2px; }
 </style>

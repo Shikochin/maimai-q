@@ -1,6 +1,7 @@
 <script setup>
 // 营业时间 (BusinessHoursPage of ManagementSettingsTab.kt): saved on its own; the times are picked
 // with the browser's own time picker, as the app uses the system's.
+import DotText from '../../queue/DotText.vue'
 import { computed, ref } from 'vue'
 import BarButton from '../components/BarButton.vue'
 import FieldHelp from '../components/FieldHelp.vue'
@@ -68,7 +69,7 @@ function save() {
       <RowGroup>
         <div v-for="[label, key] in [['开店', 'openingMinutes'], ['闭店', 'closingMinutes']]" :key="key" class="m-detail-row s-time-row">
           <span class="m-detail-row-label">{{ label }}</span>
-          <span class="m-detail-row-value">{{ formatBusinessTime(hours.defaultHours[key]) }}</span>
+          <span class="m-detail-row-value"><DotText :text="formatBusinessTime(hours.defaultHours[key])" /></span>
           <Icon class="m-chevron" name="chevron" :size="14" />
           <BusinessTimeInput :minutes="hours.defaultHours[key]" :enabled="editable" :label="label"
             @picked="setDefault({ [key]: $event })" />

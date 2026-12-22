@@ -19,7 +19,7 @@ const second = computed(() => props.page?.step === 2)
 </script>
 
 <template>
-  <FullPage v-if="!state.overview" title="选择玩家资料" step-label="第 1 步，共 2 步">
+  <FullPage v-if="!state.overview" title="加入排队" icon="join-queue">
     <PageNote text="正在读取" centred style="margin-top: 40px" />
   </FullPage>
   <CreateStepConfirm v-else-if="second" :profile-id="page.temporary ? null : page.profileId || null" />

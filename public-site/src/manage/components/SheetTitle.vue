@@ -3,6 +3,7 @@
 // title's colour (OperationDialogTitle).
 import { inject } from 'vue'
 import Icon from './Icon.vue'
+import DotText from '../../queue/DotText.vue'
 
 const titleId = inject('managementSheetTitleId', null)
 
@@ -16,6 +17,6 @@ defineProps({
 
 <template>
   <h2 :id="titleId" class="m-sheet-title" :class="{ 'is-centred': centred }" :style="danger ? { color: 'var(--red)' } : null">
-    <Icon v-if="icon" :name="icon" :size="22" />{{ title }}
+    <Icon v-if="icon" :name="icon" :size="22" /><DotText :text="title" />
   </h2>
 </template>

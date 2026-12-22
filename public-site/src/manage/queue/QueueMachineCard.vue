@@ -4,6 +4,7 @@
 // playing position and the waiting order as the terminal's home screen shows it, with the grey
 // previews of the other machine of a pair, numbered with them, and the 共同游玩预览 of a position.
 import { computed } from 'vue'
+import DotText from '../../queue/DotText.vue'
 import PositionRow from '../components/PositionRow.vue'
 import { openSheet } from '../store.js'
 import QueuePreviewTile from './QueuePreviewTile.vue'
@@ -11,12 +12,10 @@ import QueueRoundButton from './QueueRoundButton.vue'
 import QueueTile from './QueueTile.vue'
 import {
   arrangementNotice,
-  labelColumnWait,
   machineSummary,
   pairedPreviewLine,
   playingTime,
   positionNameOf,
-  positionShortWait,
   shownPositions,
   stopReasonLabel
 } from './queueTab.js'
@@ -32,7 +31,8 @@ const props = defineProps({
 const playingSub = computed(() => {
   if (!props.machine.playing.length) return null
   if (!props.overview.terminalOnline) return '待更新'
-  if (!props.machine.operational) return '已暂停'
+  // A stopped machine says so once, in its notice.
+  if (!props.machine.operational) return null
   return playingTime(props.machine, props.nowMillis)
 })
 
@@ -43,11 +43,12 @@ const overtime = computed(() => {
     started !== null && started !== undefined && props.nowMillis - started > 20 * 60000
 })
 
+// As on the terminal's home, the wait is said in the position menu, not under its name
+// (maintainer 2026-12-22: “这个估时太挤了吧”).
 const positions = computed(() => shownPositions(props.overview, props.machine).map((position) => {
-  const wait = positionShortWait(props.machine, position.registrations, position.estimatedWaitMinutes, position.estimatedWaitUncertain)
   return {
     ...position,
-    sub: wait === null ? null : labelColumnWait(wait),
+    sub: null,
     alone: position.registrations.length + position.pairedPreviews.length + (position.commonPlayPreview ? 1 : 0) === 1,
     // A position that shows a preview of the other machine is not yet a position of this machine
     // (the terminal does not open it either).
@@ -59,6 +60,11 @@ function openMachine() {
   openSheet({ kind: 'machine', machineId: props.machine.id })
 }
 
+const plainName = computed(() => props.machine.name.slice(props.machine.name.lastIndexOf('·') + 1).trim())
+const remark = computed(() => {
+  const dot = props.machine.name.lastIndexOf('·')
+  return dot > 0 ? props.machine.name.slice(0, dot).trim() : ''
+})
 function openRegistration(machineId, registrationId) {
   openSheet({ kind: 'registration', machineId, registrationId })
 }
@@ -68,14 +74,16 @@ function openRegistration(machineId, registrationId) {
   <section class="q-card">
     <div class="q-card-head">
       <div class="q-card-title" role="button" tabindex="0" @click="openMachine" @keydown.enter="openMachine">
-        <div class="q-card-name"><span>{{ machine.name }}</span><span class="q-card-chevron" aria-hidden="true">›</span></div>
-        <div class="q-card-summary">{{ machineSummary(machine) }}</div>
+        <div class="q-card-name"><span><template v-if="remark"><span class="q-card-remark">{{ remark }}<span class="q-dot">·</span></span></template>{{ plainName }}</span><span class="q-card-chevron" aria-hidden="true">›</span></div>
+        <div class="q-card-summary"><DotText :text="machineSummary(machine)" /></div>
       </div>
       <QueueRoundButton :overview="overview" :machine="machine" />
     </div>
+    <!-- Said once, in the terminal's light orange container (the summary and the playing position
+      say nothing more), with the reason the operator needs. -->
     <div v-if="!machine.operational" class="q-card-stopped">
-      <b>{{ machine.name }} 已停止使用</b>
-      <span>停止原因：{{ stopReasonLabel(machine.stopReason, machine.stopReasonDetail) }}</span>
+      <b>机台已停止使用</b>
+      <span>停止原因：{{ stopReasonLabel(machine.stopReason, machine.stopReasonDetail) }}。玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。</span>
     </div>
     <PositionRow :label="positionNameOf(machine, null)" :sub="playingSub" playing :overtime="overtime"
       @click="openSheet({ kind: 'position', machineId: machine.id, index: null })">
@@ -107,12 +115,12 @@ function openRegistration(machineId, registrationId) {
 .q-card-head { display: flex; align-items: flex-start; padding: 0 4px; }
 .q-card-title { flex: 1; min-width: 0; border-radius: 8px; cursor: pointer; }
 .q-card-name { display: flex; align-items: center; font-size: 17.2px; font-weight: 600; line-height: 26px; color: var(--text); }
+/* The remark in grey before the name, as the terminal's home (machineHeadingText). */
+.q-card-remark { color: var(--text2); font-weight: 500; }
 .q-card-chevron { color: var(--text3); font-weight: 400; padding-left: 3px; }
-.q-card-summary { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 1px; }
-.q-card-stopped { margin-top: 8px; border-radius: 12px; background: var(--warnBg); padding: 9px 11px; color: var(--warn); }
-.q-card-stopped b { display: block; font-size: 11.18px; font-weight: 600; line-height: 18px; }
-.q-card-stopped span { display: block; font-size: 10.32px; line-height: 17px; }
-.q-card-empty { font-size: 11.18px; color: var(--text3); padding: 8px; }
-/* labelColumnWait breaks a long wait onto two lines. */
-.q-card :deep(.m-position-label span) { white-space: pre-line; }
+.q-card-summary { font-size: 10.32px; color: var(--text2); line-height: 18px; margin-top: 1px; }
+.q-card-stopped { margin-top: 8px; border-radius: 11px; background: var(--warnBg); padding: 11px; color: var(--warn); }
+.q-card-stopped b { display: block; font-size: 10.32px; font-weight: 600; line-height: 17px; }
+.q-card-stopped span { display: block; margin-top: 4px; font-size: 10.32px; line-height: 17px; }
+.q-card-empty { font-size: 10.32px; color: var(--text3); padding: 8px; }
 </style>

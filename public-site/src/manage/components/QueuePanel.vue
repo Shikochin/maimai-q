@@ -1,6 +1,7 @@
 <script setup>
 // A grey panel (ManagementQueuePanel): its heading, then what it is for with its one button on
 // the right (the button slot). The last word and full stop of the description stay together.
+import DotText from '../../queue/DotText.vue'
 import { computed } from 'vue'
 
 const props = defineProps({
@@ -21,7 +22,7 @@ const text = computed(() => {
   <div class="m-panel" :style="top !== 12 ? { marginTop: `${top}px` } : null">
     <h4 v-if="title" class="m-panel-title">{{ title }}</h4>
     <div class="m-panel-row" :style="title ? null : { marginTop: 0 }">
-      <p class="m-panel-text">{{ text }}</p>
+      <p class="m-panel-text"><DotText :text="text" /></p>
       <slot />
     </div>
   </div>

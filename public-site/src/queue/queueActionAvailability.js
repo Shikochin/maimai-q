@@ -656,7 +656,7 @@ export function leaveConfirmation(registration) {
 }
 
 // 与朋友共同游玩 with a registration that already waits at the same machine (2026-11-28), in the
-// terminal's words (FriendPairFlowDialog and the row under 也可以 in 更改游玩偏好). The terminal
+// terminal's words (FriendPairFlowDialog and the row under 其他方式 in 更改游玩偏好). The terminal
 // also creates a registration for the friend; online that registration would still have to
 // check in and could not be paired, so only the existing registration is offered. The terminal
 // works out how the order changes before it asks to confirm; the website cannot, so it says the
@@ -667,7 +667,7 @@ export function leaveConfirmation(registration) {
 // pendingCheckIn, deferredOnce, skipsOneTurn, temporarilyAway }. The account's own queue API
 // lists only the player's registrations.
 
-export const FRIEND_PAIR_SECTION_LABEL = '也可以'
+export const FRIEND_PAIR_SECTION_LABEL = '其他方式'
 export const FRIEND_PAIR_ENTRY_TITLE = '与朋友共同游玩'
 const FRIEND_PAIR_ENTRY_DESCRIPTION = '与朋友组成固定组合，其他玩家不会因此延后。'
 const FRIEND_PAIR_PLAYING_POSITION_REASON =
@@ -736,7 +736,7 @@ export function friendPairOffered(registration, queueOperations) {
     Array.isArray(queueOperations) && queueOperations.includes('CREATE_FIXED_PAIR')
 }
 
-// The row under 也可以: its description, or, greyed, why it cannot be used right now. The
+// The row under 其他方式: its description, or, greyed, why it cannot be used right now. The
 // terminal greys the row while the own registration is postponed. Its next page says why a
 // registration in the playing position has to wait, and greys 选择现有登记 when nobody can be
 // chosen; the website opens the list at once, so both stand on the row instead.
@@ -762,7 +762,7 @@ export const REGISTRATION_RENAME_ENTRY_LABEL = '编辑登记昵称'
 export const REGISTRATION_RENAME_MAX_LENGTH = 18
 export const REGISTRATION_RENAME_TEXT = {
   title: '修改登记昵称',
-  intro: '只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。',
+  intro: '只修改这份登记显示的昵称，不会修改玩家资料。',
   label: '昵称',
   placeholder: '例如：Rin',
   hint: '请使用现场玩家能够认出的昵称。',

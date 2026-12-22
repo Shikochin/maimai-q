@@ -5,11 +5,15 @@
 // as a page (docs/mockups/web-join-2026-12.html). 我的排队 and its operations are not part of the
 // account any more: they are the page 我的排队 of the queue (QueueStatusPanel.vue).
 // The host shows this component on the page account, with `section` the page under it.
+import ProfileChoices from './ProfileChoices.vue'
 import { ArrowLeft, ChevronRight } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { TEST_NOTICE_LINE } from './testNotice.js'
 import { NOTIFICATION_KINDS, notificationSettings } from './notificationKinds.js'
 import MobileProfileSettings from './MobileProfileSettings.vue'
+import GenderMark from './GenderMark.vue'
+import DotText from './DotText.vue'
+import OutcomePage from './OutcomePage.vue'
 import MoreIconText from './MoreIconText.vue'
 import { fetchWithTimeout } from './commandDelivery.js'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
@@ -50,10 +54,6 @@ const SECTION_FIELDS = {
   notifications: ['notification_enabled', ...NOTIFICATION_KINDS.map((kind) => kind.field)],
   privacy: ['visited_venues_public', 'terminal_editing_allowed', 'terminal_operation_allowed']
 }
-const GENDER_OPTIONS = [['MALE', '男'], ['FEMALE', '女'], ['UNDISCLOSED', '不愿透露']]
-const PREFERENCE_OPTIONS = [['SOLO', '单人游玩'], ['OPEN_TO_JOIN', '允许他人加入'], ['ASK_EVERY_TIME', '每次询问']]
-// In the terminal's order (QueueTerminalUi: 仅现场终端显示 first), as the profile forms.
-const QQ_VISIBILITY_OPTIONS = [['TERMINAL_ONLY', '仅现场终端显示'], ['PUBLIC_WEBSITE', '在所有设备上显示']]
 const UNSAVED_LEAVE_CONFIRMATION = '离开后，未保存的修改将丢失。是否离开？'
 
 const QUEUE_API_URL = import.meta.env.VITE_QUEUE_STATUS_API_URL ||
@@ -495,7 +495,7 @@ async function saveSection() {
   }
   if (Object.prototype.hasOwnProperty.call(changedFields, 'qq_number')) {
     if (!currentPassword.value) {
-      profileError.value = '修改 QQ 前需要输入当前账户密码。'
+      profileError.value = '修改 QQ 号前需要输入当前账户密码。'
       return
     }
     changedFields.current_password = currentPassword.value
@@ -587,7 +587,8 @@ const notificationsSummary = computed(() => (
 
 function profileSubtitle(profile) {
   if (!profile) return ''
-  return `玩家编号 ${profile.public_player_id || '等待分配'}·QQ ${profile.qq_number}`
+  // The number only, as on the phone: the QQ number is in 资料设置.
+  return `玩家编号 ${profile.public_player_id || '等待分配'}`
 }
 
 const accountSubtitle = computed(() => profileSubtitle(account.value?.profile))
@@ -616,18 +617,18 @@ const unboundNote = computed(() => {
   if (lookupState.value === 'PROFILE') {
     return {
       title: '这个 QQ 仅绑定了本地玩家资料',
-      text: '请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。'
+      text: '请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 号和密码登录。'
     }
   }
   if (lookupState.value === 'NONE') {
     return {
       title: '这个 QQ 尚未绑定玩家资料',
-      text: '请在现场终端创建玩家资料时，用手机扫描二维码创建玩家账户。完成后，再使用 QQ 和密码登录。'
+      text: '请在现场终端创建玩家资料时，用手机扫描二维码创建玩家账户。完成后，再使用 QQ 号和密码登录。'
     }
   }
   return {
     title: '这个 QQ 尚未绑定玩家账户',
-    text: '请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。'
+    text: '请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 号和密码登录。'
   }
 })
 
@@ -654,10 +655,7 @@ onMounted(() => {
     <div class="q-page">
       <p v-if="testing" class="q-hint account-test-line">{{ TEST_NOTICE_LINE }}</p>
 
-      <div v-if="loading" class="account-loading" aria-live="polite">
-        <div class="q-spinner"></div>
-        <p>正在读取账户信息</p>
-      </div>
+      <OutcomePage v-if="loading" mark="WAITING" title="正在读取账户信息" />
 
       <!-- 绑定玩家账户 -->
       <template v-else-if="page === 'binding'">
@@ -671,10 +669,10 @@ onMounted(() => {
                 <small>玩家编号 {{ binding.profile.public_player_id || '等待分配' }}</small>
               </span>
             </div>
-            <div class="account-player-row"><span>绑定 QQ</span><b>{{ binding.profile.qq_number }}</b></div>
+            <div class="account-player-row"><span>QQ 号</span><b>{{ binding.profile.qq_number }}</b></div>
           </div>
           <p class="q-intro account-intro-after-card">
-            请核对这是本人的现场玩家资料。设置密码后，这份资料将绑定玩家账户；之后使用 QQ 和密码登录。{{ binding.check_in ? '绑定后自动完成现场签到。' : '' }}
+            请核对这是本人的现场玩家资料。设置密码后，这份资料将绑定玩家账户；之后使用 QQ 号和密码登录。{{ binding.check_in ? '绑定后自动完成现场签到。' : '' }}
           </p>
           <p v-if="bindingReplacesKept" class="q-hint">{{ bindingReplacesKept }}</p>
           <label class="q-label" for="account-binding-password">设置密码</label>
@@ -693,24 +691,14 @@ onMounted(() => {
 
       <!-- The check-in that follows a binding opened by 扫码签到 on the terminal. -->
       <template v-else-if="page === 'checkIn'">
-        <div class="account-result" aria-live="polite">
-          <template v-if="bindingCheckIn.kind === 'WAITING'">
-            <h2>正在等待现场终端确认</h2>
-            <p>玩家账户已绑定，正在完成现场签到。请保持页面打开。</p>
-            <div class="q-spinner"></div>
-          </template>
-          <template v-else-if="bindingCheckIn.kind === 'DONE'">
-            <h2>现场签到已完成</h2>
-            <p>玩家账户已绑定，这份线上登记已完成现场签到。</p>
-          </template>
-          <template v-else>
-            <h2>{{ bindingCheckIn.title }}</h2>
-            <p>玩家账户已绑定。{{ bindingCheckIn.detail }}<template v-if="bindingCheckIn.kind === 'FAILED'">请扫描现场终端首页的二维码完成签到。</template></p>
-          </template>
-        </div>
-        <div v-if="bindingCheckIn.kind !== 'WAITING'" class="q-fixed"><div>
-          <button class="q-primary" type="button" @click="emit('close')">查看排队状态</button>
-        </div></div>
+        <OutcomePage v-if="bindingCheckIn.kind === 'WAITING'" mark="WAITING" title="正在等待现场终端确认" text="玩家账户已绑定，正在完成现场签到。请保持页面打开。" />
+        <OutcomePage v-else-if="bindingCheckIn.kind === 'DONE'" mark="DONE" title="现场签到已完成" text="玩家账户已绑定，这份线上登记已完成现场签到。">
+          <template #actions><button class="q-primary" type="button" @click="emit('close')">查看排队状态</button></template>
+        </OutcomePage>
+        <OutcomePage v-else mark="WARNING" :title="bindingCheckIn.title"
+          :text="`玩家账户已绑定。${bindingCheckIn.detail}${bindingCheckIn.kind === 'FAILED' ? '请扫描现场终端首页的二维码完成签到。' : ''}`">
+          <template #actions><button class="q-primary" type="button" @click="emit('close')">查看排队状态</button></template>
+        </OutcomePage>
       </template>
 
       <!-- 登录玩家账户: the QQ first, then the password. -->
@@ -718,7 +706,7 @@ onMounted(() => {
         <h1 class="q-page-title">登录玩家账户</h1>
         <form v-if="loginStep === 'QQ'" @submit.prevent="lookupLoginAccount">
           <p class="q-intro">先输入 QQ 号，确认是否已经绑定玩家账户。</p>
-          <label class="q-label" for="account-login-qq">QQ</label>
+          <label class="q-label" for="account-login-qq">QQ 号</label>
           <input id="account-login-qq" class="q-input" :value="qq" type="text" inputmode="numeric" autocomplete="username"
             maxlength="12" placeholder="输入 QQ 号" required @input="handleLoginQqInput" />
           <p v-if="error" class="q-hint account-error" role="alert">{{ error }}</p>
@@ -727,10 +715,10 @@ onMounted(() => {
           </div></div>
         </form>
         <form v-else-if="loginStep === 'PASSWORD'" @submit.prevent="login">
-          <p class="q-label">登录 QQ</p>
+          <p class="q-label">QQ 号</p>
           <div class="q-qq-row">
             <b>{{ qq }}</b>
-            <button type="button" class="q-text-btn account-change-qq" :disabled="submitting" @click="resetLoginStep">更换 QQ</button>
+            <button type="button" class="q-text-btn account-change-qq" :disabled="submitting" @click="resetLoginStep">更换 QQ 号</button>
           </div>
           <label class="q-label" for="account-login-password">账户密码</label>
           <input id="account-login-password" v-model="password" class="q-input" type="password" autocomplete="current-password"
@@ -744,10 +732,10 @@ onMounted(() => {
           </div></div>
         </form>
         <template v-else>
-          <p class="q-label">登录 QQ</p>
+          <p class="q-label">QQ 号</p>
           <div class="q-qq-row">
             <b>{{ qq }}</b>
-            <button type="button" class="q-text-btn account-change-qq" :disabled="submitting" @click="resetLoginStep">更换 QQ</button>
+            <button type="button" class="q-text-btn account-change-qq" :disabled="submitting" @click="resetLoginStep">更换 QQ 号</button>
           </div>
           <!-- W1: a profile without an account can be kept in this browser (1.4.0). -->
           <template v-if="keepOffered">
@@ -790,8 +778,8 @@ onMounted(() => {
               @error="avatarLoadFailed = true" />
             <template v-else>{{ avatarInitial(account.profile) }}</template>
           </span>
-          <h2>{{ account.profile.nickname }}</h2>
-          <p>{{ accountSubtitle }}</p>
+          <h2>{{ account.profile.nickname }}<GenderMark :gender="account.profile.gender" /></h2>
+          <p><DotText :text="accountSubtitle" /></p>
           <button class="q-link" type="button" :disabled="avatarSubmitting" @click="openAvatarPicker">
             {{ avatarSubmitting ? '正在上传头像' : '修改头像' }}
           </button>
@@ -802,7 +790,7 @@ onMounted(() => {
         <p v-if="bindingCompleted" class="account-bound" role="status">玩家账户已绑定</p>
         <div class="q-list">
           <button class="q-li" type="button" @click="openSection('profile')">
-            <span class="q-li-main"><b>资料设置</b><span>昵称、性别、默认游玩偏好和 QQ。</span></span>
+            <span class="q-li-main"><b>资料设置</b><span>昵称、性别、默认游玩偏好和 QQ 号。</span></span>
             <ChevronRight class="account-chev" :size="16" aria-hidden="true" />
           </button>
           <button class="q-li" type="button" @click="openSection('notifications')">
@@ -834,9 +822,9 @@ onMounted(() => {
               @error="avatarLoadFailed = true" />
             <template v-else>{{ avatarInitial(kept.profile) }}</template>
           </span>
-          <h2>{{ kept.profile.nickname }}</h2>
-          <p>{{ profileSubtitle(kept.profile) }}</p>
-          <p>{{ KEPT_ACCOUNT_LINE }}</p>
+          <h2>{{ kept.profile.nickname }}<GenderMark :gender="kept.profile.gender" /></h2>
+          <p><DotText :text="profileSubtitle(kept.profile)" /></p>
+          <p><DotText :text="KEPT_ACCOUNT_LINE" /></p>
         </div>
         <p class="q-hint account-kept-note">{{ KEPT_PROFILE_NOTE }}</p>
         <div class="q-list">
@@ -870,35 +858,18 @@ onMounted(() => {
         <label class="q-label" for="account-nickname">昵称</label>
         <input id="account-nickname" v-model.trim="profileDraft.nickname" class="q-input" type="text" maxlength="18"
           autocomplete="nickname" required />
-        <p class="q-label">性别</p>
-        <div class="q-seg" role="radiogroup" aria-label="性别">
-          <button v-for="[value, label] in GENDER_OPTIONS" :key="value" type="button" role="radio"
-            :class="{ 'is-on': profileDraft.gender === value }" :aria-checked="profileDraft.gender === value ? 'true' : 'false'"
-            @click="profileDraft.gender = value">{{ label }}</button>
-        </div>
-        <p class="q-label">默认游玩偏好</p>
-        <div class="q-seg" role="radiogroup" aria-label="默认游玩偏好">
-          <button v-for="[value, label] in PREFERENCE_OPTIONS" :key="value" type="button" role="radio"
-            :class="{ 'is-on': profileDraft.default_preference === value }"
-            :aria-checked="profileDraft.default_preference === value ? 'true' : 'false'"
-            @click="profileDraft.default_preference = value">{{ label }}</button>
-        </div>
-        <label class="q-label" for="account-qq">QQ</label>
+        <ProfileChoices v-model="profileDraft.gender" kind="gender" />
+        <ProfileChoices v-model="profileDraft.default_preference" kind="preference" />
+        <label class="q-label" for="account-qq">QQ 号</label>
         <input id="account-qq" v-model.trim="profileDraft.qq_number" class="q-input" type="text" inputmode="numeric"
           maxlength="12" autocomplete="off" required />
-        <p class="q-hint">QQ 是账户身份的一部分，修改后会同步更新这份玩家资料的联系方式。</p>
+        <p class="q-hint">QQ 号是账户身份的一部分，修改后会同步更新这份玩家资料的联系方式。</p>
         <template v-if="qqChanged">
           <label class="q-label" for="account-current-password">当前账户密码</label>
           <input id="account-current-password" v-model="currentPassword" class="q-input" type="password"
-            autocomplete="current-password" maxlength="128" placeholder="修改 QQ 时必须填写" />
+            autocomplete="current-password" maxlength="128" placeholder="修改 QQ 号时必须填写" />
         </template>
-        <p class="q-label">QQ 显示范围</p>
-        <div class="q-seg" role="radiogroup" aria-label="QQ 显示范围">
-          <button v-for="[value, label] in QQ_VISIBILITY_OPTIONS" :key="value" type="button" role="radio"
-            :class="{ 'is-on': profileDraft.qq_visibility === value }"
-            :aria-checked="profileDraft.qq_visibility === value ? 'true' : 'false'"
-            @click="profileDraft.qq_visibility = value">{{ label }}</button>
-        </div>
+        <ProfileChoices v-model="profileDraft.qq_visibility" kind="visibility" />
         <p v-if="profileError" class="q-hint account-error" role="alert">{{ profileError }}</p>
         <p v-if="profileNotice" class="q-hint account-notice" role="status">{{ profileNotice }}</p>
         <div class="q-fixed"><div>
@@ -986,8 +957,10 @@ onMounted(() => {
       <section class="q-dialog" role="alertdialog" aria-modal="true" :aria-label="FORGET_KEPT_TITLE">
         <h2 class="q-dialog-title">{{ FORGET_KEPT_TITLE }}</h2>
         <p>{{ forgetKeptText(kept.profile.nickname) }}</p>
-        <button class="q-danger" type="button" :disabled="submitting" @click="forget">{{ FORGET_KEPT }}</button>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="forgetVisible = false">返回</button></div>
+        <div class="q-confirm-row">
+          <button class="q-secondary" type="button" @click="forgetVisible = false">返回</button>
+          <button class="q-danger" type="button" :disabled="submitting" @click="forget">确认</button>
+        </div>
       </section>
     </div>
   </div>
@@ -995,13 +968,10 @@ onMounted(() => {
 
 <style scoped>
 .account-test-line { margin: 0 0 8px; }
-.account-loading { padding: 40px 0; text-align: center; }
-.account-loading .q-spinner { margin-top: 0; }
-.account-loading p { margin: 12px 0 0; font-size: 14px; color: var(--q-muted); }
 .account-error { color: var(--q-red); }
 .account-notice { color: var(--q-success); }
-.account-note { margin: 12px 2px 16px; }
-.account-bound { margin: 0 0 10px; text-align: center; font-size: 13px; font-weight: 600; color: var(--q-success); }
+.account-note { margin: 10px 0 16px; }
+.account-bound { margin: 0 0 10px; text-align: center; font-size: var(--fs-caption); font-weight: 600; color: var(--q-success); }
 .q-acc-head .q-link { min-height: 32px; }
 .q-acc-head .q-hint { margin-top: 4px; }
 .account-avatar-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
@@ -1010,30 +980,26 @@ onMounted(() => {
 /* A row with a switch: the switch on the right, centred on the row. */
 .account-switch-row { gap: 16px; }
 /* The page's title already says 排队通知: the shared settings' own heading is left out. */
-.q-label + .q-seg { margin-top: 0; }
 p.q-label { margin-bottom: 6px; }
-.account-change-qq { min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 500; }
+.account-change-qq { min-height: 44px; padding: 0 14px; font-size: var(--fs-control); font-weight: 500; }
 .account-forgot { display: block; margin-top: 10px; min-height: 32px; font-weight: 500; }
 .account-unbound { margin-top: 12px; }
 /* W1: the kept profile's card has only its top row. */
-.account-keep-card { margin-top: 12px; padding-bottom: 12px; }
+.account-player-card.account-keep-card { margin-top: 12px; padding-bottom: 12px; }
 .account-keep-card .account-player-top { padding-bottom: 0; border-bottom: 0; }
 .account-keep-mark { margin-top: 10px; }
 .account-keep-actions { margin-top: 0; }
 /* W3. */
-.account-kept-note { margin: 0 2px 12px; }
+.account-kept-note { margin: 0 0 12px; }
 .account-forget { margin-top: 16px; }
 /* 绑定玩家账户: the profile as the player card of 加入排队. */
 .account-player-card { margin-top: 4px; padding: 12px 14px 4px; border-radius: 16px; background: var(--q-card); box-shadow: inset 0 0 0 1px var(--q-sep); }
 .account-player-top { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--q-line); }
-.account-player-top b { display: block; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-.account-player-top small { display: block; margin-top: 1px; font-size: 13px; color: var(--q-muted); }
-.account-player-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; font-size: 13px; }
+.account-player-top b { display: block; font-size: var(--fs-section); font-weight: 600; overflow-wrap: anywhere; }
+.account-player-top small { display: block; margin-top: 1px; font-size: var(--fs-caption); color: var(--q-muted); }
+.account-player-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; font-size: var(--fs-caption); }
 .account-player-row span { color: var(--q-muted); }
-.account-player-row b { font-size: 15px; font-weight: 500; }
+.account-player-row b { font-size: var(--fs-control); font-weight: 500; }
 .account-intro-after-card { margin-top: 10px; }
 /* 现场签到 after a binding: the result, as the result pages of 加入排队. */
-.account-result { padding: 24px 4px 8px; text-align: center; }
-.account-result h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
-.account-result p { margin: 0; font-size: 14px; color: var(--q-muted); }
 </style>

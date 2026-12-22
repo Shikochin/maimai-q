@@ -2,6 +2,7 @@
 // 不允许操作的玩家 (mockup M3; plan 五.4, 七): the players who may not operate the queue from a phone
 // or a computer, each with a red 移除, and 从玩家资料库添加 at the bottom, which opens the profiles
 // not on the list, searchable as 创建登记's chooser. Every change is done by the server at once.
+import DotText from '../../queue/DotText.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import Avatar from '../components/Avatar.vue'
@@ -90,7 +91,7 @@ function add(profile) {
         <Avatar :profile="row" :size="36" />
         <div class="s-pqa-text">
           <div class="s-pqa-name">{{ row.nickname }}</div>
-          <div class="s-pqa-detail">{{ detail(row) }}</div>
+          <div class="s-pqa-detail"><DotText :text="detail(row)" /></div>
         </div>
         <button type="button" class="s-pqa-remove" :disabled="!canOperate() || busy.has(row.id)" @click="change(row, false)">移除</button>
       </div>
@@ -116,7 +117,7 @@ function add(profile) {
         <Avatar :profile="profile" :size="36" />
         <div class="s-pqa-text">
           <div class="s-pqa-name">{{ profile.nickname }}</div>
-          <div v-if="profile.publicPlayerId" class="s-pqa-detail">玩家编号 {{ profile.publicPlayerId }}</div>
+          <div v-if="profile.publicPlayerId" class="s-pqa-detail">玩家编号 <DotText :text="profile.publicPlayerId" /></div>
         </div>
       </button>
     </RowGroup>
@@ -132,7 +133,7 @@ function add(profile) {
 .s-pqa-list { max-height: 50vh; overflow-y: auto; }
 .s-pqa-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 8px 8px 14px; text-align: left; }
 .s-pqa-text { flex: 1; min-width: 0; }
-.s-pqa-name { font-size: 13.76px; font-weight: 500; line-height: 21px; }
+.s-pqa-name { font-size: 12.9px; font-weight: 500; line-height: 21px; }
 .s-pqa-detail { font-size: 10.32px; color: var(--text2); line-height: 17px; }
 .s-pqa-remove { flex: none; min-height: 40px; padding: 0 8px; color: var(--red); font-size: 12.9px; font-weight: 500; }
 .s-pqa-remove:disabled { color: var(--text3); }

@@ -1,33 +1,44 @@
 <script setup>
-// The confirmations of 玩家操作现场队列 (mockup W3, and P5–P9 drawn as the website's dialogs;
-// plan 5.2): the sentences, choices and buttons of the terminal and the management console, with
-// the one line more that names who acts. [step].kind is endRound (结束本轮游玩, W3), endOnly (仅结束
-// 本轮？), removeCurrent (移除本轮玩家的登记并开始下一轮？), remove (P6), noShow (P7), noShowConfirm
-// ([step].resolution), advance (P8), withdraw (P9) or moveIntoPlaying (补入至游玩位置？, 1.4.1, the
-// management app's). One registration of another player (1.4.1) is a list of one: the singular
-// sentences follow from it. Emits `go` with the next step, `back` (取消, 返回) and `send` with
-// { action, resolution }.
-import { ChevronRight } from '@lucide/vue'
-import { computed } from 'vue'
+// The confirmations of 玩家操作现场队列, each on one page as the terminal's since 1.5.0 (the
+// management console's sheets; 2026-12-22): the title with the operation's icon and what to make
+// sure of, a line, the choices where there are any, what will happen as a list, then 取消 beside
+// 确认. One line more than the terminal names who acts, as the player's phone does it, not the
+// terminal. [step].kind is endRound (结束本轮, with its three ways), remove, noShow (记录……未到场),
+// advance (推进至此位置), withdraw (撤回至等待顺序) or moveIntoPlaying (补入至游玩位置). One
+// registration of another player is a list of one: the singular sentences follow from it.
+// Emits `go` with the next step, `back` (取消) and `send` with { action, resolution }.
+import { computed, ref, watch } from 'vue'
+import DotText from './DotText.vue'
+import OperationBand from './OperationBand.vue'
 import OperationIcon from './OperationIcon.vue'
+import OperationResultList from './OperationResultList.vue'
 import {
-  advanceConfirmationText,
+  CHANGES_TITLE,
+  END_ROUND_CHOICES,
+  NO_SHOW_CLEARS_NOTE,
+  advanceDialog,
+  departureRows,
+  endRoundDialog,
+  fixedPartnerAt,
+  moveIntoPlayingDialog,
+  withdrawDialog
+} from './operationDialogs.js'
+import {
+  NO_SHOW_SECTION_TITLE,
   playingPositionName,
   quotedNames,
-  CLOSING_GRACE_END_ROUND_NOTICE,
-  moveIntoPlayingText,
   OWN_REMOVAL_TEXT,
   affectedOperatorNote,
-  endRoundTexts,
   noShowChoices,
-  noShowConfirmation,
   noShowReason,
+  NO_SHOW_DEFER,
+  NO_SHOW_DEFER_GROUP,
+  NO_SHOW_MOVE_TO_TAIL,
+  NO_SHOW_REMOVE,
   operatorNote,
   removalNoShowExplanation,
-  removalFixedPairNotice,
   removalOperatorNote,
   removalReminder,
-  withdrawConfirmationText,
   withdrawPairedNotice
 } from './playerQueueActions.js'
 
@@ -51,34 +62,168 @@ const props = defineProps({
   allowDefer: { type: Boolean, default: true },
   pairedMachineName: { type: String, default: '' },
   busy: { type: Boolean, default: false },
-  registrationLine: { type: Function, required: true }
+  nowMillis: { type: Number, required: true }
 })
 const emit = defineEmits(['go', 'back', 'send'])
 
 const group = computed(() => props.registrations.length > 1)
 const name = computed(() => props.operatorName)
-const round = computed(() => endRoundTexts({ machine: props.machine, next: props.next, nextName: props.nextName, closingGrace: props.closingGrace }))
 const choices = computed(() => (props.step.kind === 'noShow'
   ? noShowChoices({ machine: props.machine, registrations: props.registrations, playing: props.playing, extras: props.extras, allowDefer: props.allowDefer })
   : null))
-const confirmation = computed(() => (props.step.kind === 'noShowConfirm'
-  ? noShowConfirmation({ machine: props.machine, registrations: props.registrations, playing: props.playing, resolution: props.step.resolution })
+
+// 结束本轮: 结束本轮并开始下一轮 is chosen at first. During the closing grace period only removing is
+// left, also when that period begins while the page is open; over the own registration removing is
+// not offered (退出排队 is for that).
+const roundChoice = ref('next')
+const roundSelected = computed(() => (props.closingGrace ? 'remove' : roundChoice.value))
+const roundChoices = computed(() => END_ROUND_CHOICES.filter((choice) => choice.key !== 'remove' || props.removeCurrent))
+const roundBlocked = computed(() => props.closingGrace && !props.removeCurrent)
+const round = computed(() => (props.step.kind === 'endRound'
+  ? endRoundDialog({
+      machine: props.machine,
+      next: props.next,
+      nextName: props.nextName,
+      choice: roundSelected.value,
+      closingGrace: props.closingGrace,
+      nowMillis: props.nowMillis
+    })
   : null))
+function confirmRound() {
+  if (roundBlocked.value) return
+  send({ next: 'FINISH_ROUND', remove: 'REMOVE_CURRENT_ROUND_AND_START_NEXT', only: 'END_ROUND_ONLY' }[roundSelected.value])
+}
+
+// 推进至此位置, 撤回至等待顺序 and 补入至游玩位置 are drawn alike: the lead, the changes, the notes.
+const plain = computed(() => {
+  const { machine, registrations } = props
+  switch (props.step.kind) {
+    case 'advance': return {
+      ...advanceDialog({ machine, registrations }), icon: 'advance-to-position', action: 'ADVANCE_TO_WAITING_POSITION'
+    }
+    case 'withdraw': return {
+      ...withdrawDialog({ machine, registrations }),
+      note: withdrawPairedNotice(registrations, props.pairedMachineName),
+      icon: 'return-to-waiting',
+      action: 'RETURN_PLAYING_TO_WAITING_FRONT'
+    }
+    case 'moveIntoPlaying': return {
+      ...moveIntoPlayingDialog({ machine, registration: registrations[0] }),
+      icon: 'move-into-playing',
+      action: 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND'
+    }
+    default: return null
+  }
+})
+
+// 记录这名／这组玩家未到场 on one page, as the terminal's (2026-12-22; the management console's
+// NoShowChoices): the red top with the lead, the three ways as the radio list, what will happen once
+// one is chosen, then 取消 beside 确认 (blue without an icon, or red with the icon for removal; grey
+// until a way is chosen).
+const ONLINE_REMOVAL_ONLY = '线上登记第一次轮到时未到场，只能移除登记。'
+const noShowRemovalOnly = computed(() => props.registrations.some((registration) => (
+  props.extras?.get?.(registration.registrationId)?.onlineRegistrationNotPlayed === true)))
+const noShowSelected = ref(null)
+watch(() => props.step.kind, (kind) => {
+  noShowSelected.value = kind === 'noShow' && noShowRemovalOnly.value ? NO_SHOW_REMOVE : null
+}, { immediate: true })
+const noShowLead = computed(() => {
+  const registrations = props.registrations
+  if (group.value) {
+    const fixedPair = registrations.length === 2 && registrations.every((registration) => registration.fixedPair)
+    const subject = quotedNames(registrations)
+    let text = fixedPair ? `${subject}是固定组合，轮到时都不在现场。` : `${subject}轮到时都不在现场。`
+    text += '两份登记会一起处理。'
+    if (noShowRemovalOnly.value) {
+      text += `组内有已完成签到、尚未游玩的线上登记。${ONLINE_REMOVAL_ONLY}`
+      text += fixedPair ? '需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。' : '需要保留另一份登记时，请分别对两份登记记录未到场。'
+    } else {
+      text += '请根据这组玩家是否仍会回来，选择处理方式。'
+    }
+    return text
+  }
+  const registration = registrations[0]
+  if (!registration) return ''
+  return `“${registration.displayId}”轮到时不在现场，这是第 ${registration.noShowCount + 1} 次未到场。` +
+    (noShowRemovalOnly.value ? ONLINE_REMOVAL_ONLY : '请根据玩家是否仍会回来，选择处理方式。')
+})
+const noShowRows = computed(() => (choices.value?.cards || []).map((card) => ({
+  key: card.resolution,
+  title: card.title,
+  description: card.reason || card.facts[0]?.[1] || '',
+  enabled: !card.reason
+})))
+const noShowResult = computed(() => {
+  const choice = noShowSelected.value
+  if (props.step.kind !== 'noShow' || !choice) return null
+  const registrations = props.registrations
+  const label = playingPositionName(props.machine)
+  const defer = choice === NO_SHOW_DEFER || choice === NO_SHOW_DEFER_GROUP
+  let rows
+  if (choice === NO_SHOW_REMOVE) {
+    rows = [{
+      icon: 'remove-registration',
+      tone: 'red',
+      name: registrations.map((item) => item.displayId).join('、'),
+      outcomes: [{ text: '从队列中移除', tone: 'red' }]
+    }]
+  } else {
+    let moved
+    if (defer && props.playing) moved = `暂缓一次，离开${label}，回到等待顺序最前`
+    else if (defer) moved = '暂缓一次，等待顺序不变'
+    else if (props.playing) moved = `离开${label}，移至队尾`
+    else moved = '移至队尾'
+    const byCount = new Map()
+    for (const registration of registrations) {
+      byCount.set(registration.noShowCount, [...(byCount.get(registration.noShowCount) || []), registration])
+    }
+    rows = [...byCount.entries()].map(([count, same]) => ({
+      name: same.map((item) => item.displayId).join('、'),
+      outcomes: [{ text: moved, tone: 'absence' }, { text: `未到场次数变为 ${count + 1} 次`, tone: 'red' }]
+    }))
+  }
+  let note
+  if (defer) note = `跳过一次后自动解除，游玩一轮之前不能再次暂缓。${NO_SHOW_CLEARS_NOTE}`
+  else if (choice === NO_SHOW_MOVE_TO_TAIL) note = `之后按正常轮换再次轮到，不需要再操作。${NO_SHOW_CLEARS_NOTE}`
+  else note = '玩家如需继续游玩，须重新加入排队。'
+  return { rows, note }
+})
+function chooseNoShow(row) {
+  if (row.enabled && !props.busy) noShowSelected.value = row.key
+}
+function confirmNoShow() {
+  if (noShowSelected.value) send('MARK_NO_SHOW', noShowSelected.value)
+}
 // The 未到场 button on a removal (plan 七): grey with the position menu's reason where it does not apply.
 const removalNoShow = computed(() => (props.step.kind === 'remove' ? noShowReason(props.machine, props.registrations, props.extras) : ''))
-const removalNoShowShown = computed(() => props.step.kind === 'remove' &&
-  !props.registrations.some((registration) => registration.onlineRegistrationPendingCheckIn))
-const withdrawNotice = computed(() => (props.step.kind === 'withdraw' ? withdrawPairedNotice(props.registrations, props.pairedMachineName) : ''))
-const removalPairNotice = computed(() => (props.step.kind === 'remove' ? removalFixedPairNotice(props.registrations) : ''))
+const removalSituations = computed(() => {
+  if (props.step.kind !== 'remove' || props.registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)) return []
+  return [{
+    title: NO_SHOW_SECTION_TITLE,
+    icon: 'no-show',
+    description: removalNoShow.value || removalNoShowExplanation(group.value),
+    button: { text: group.value ? '这组玩家未到场' : '这名玩家未到场', icon: 'no-show', enabled: !removalNoShow.value && !props.busy, event: 'no-show' }
+  }]
+})
+// Removing one of a fixed pair releases it: who leaves, and the one who stays.
+const removalRows = computed(() => {
+  if (props.step.kind !== 'remove' || props.registrations.length !== 1) return []
+  const registration = props.registrations[0]
+  if (!registration.fixedPair) return []
+  return departureRows({
+    name: registration.displayId,
+    partnerName: fixedPartnerAt(props.machine, registration)?.displayId,
+    state: registration,
+    icon: 'remove-registration',
+    outcome: '从队列中移除'
+  })
+})
 const removalNote = computed(() => removalOperatorNote(name.value, group.value))
 const title = computed(() => {
   switch (props.step.kind) {
-    case 'endRound': return '结束本轮游玩'
-    case 'endOnly': return '仅结束本轮？'
-    case 'removeCurrent': return '移除本轮玩家的登记并开始下一轮？'
+    case 'endRound': return '结束本轮'
     case 'remove': return group.value ? '移除这组登记？' : '移除这份登记？'
     case 'noShow': return choices.value.title
-    case 'noShowConfirm': return confirmation.value.title
     case 'advance': return '推进至此位置？'
     case 'withdraw': return '撤回至等待顺序？'
     case 'moveIntoPlaying': return '补入至游玩位置？'
@@ -93,162 +238,111 @@ function send(action, resolution = null) {
 
 <template>
   <section class="q-dialog pq-dialog" role="alertdialog" aria-modal="true" :aria-label="title">
-    <!-- 结束本轮游玩 (W3): neither way of ending the round carries the icon (maintainer, 2026-11-28). -->
+    <!-- 结束本轮 -->
     <template v-if="step.kind === 'endRound'">
-      <h2 class="q-dialog-title"><OperationIcon name="end-round" :size="22" />{{ title }}</h2>
-      <p>{{ round.main }}</p>
-      <div v-if="next.length && !closingGrace" class="pq-next">
-        <span class="pq-next-label">{{ nextName || '下一轮' }}</span>
-        <div class="pq-tiles">
-          <div v-for="registration in next" :key="registration.registrationId" class="pq-tile">
-            <b>{{ registration.displayId }}</b><span>{{ registrationLine(registration) }}</span>
-          </div>
-        </div>
+      <div class="q-dialog-top">
+        <h2 class="q-dialog-title"><OperationIcon name="end-round" :size="22" />{{ title }}</h2>
+        <p>{{ round.lead }}</p>
       </div>
-      <div v-if="closingGrace" class="pq-amber">{{ CLOSING_GRACE_END_ROUND_NOTICE }}</div>
-      <p class="pq-note">{{ operatorNote(name) }}</p>
-      <template v-if="closingGrace">
-        <button v-if="removeCurrent" class="q-danger" type="button" :disabled="busy" @click="emit('go', 'removeCurrent')">
-          <OperationIcon name="remove-registration" :size="18" />移除本轮玩家的登记并开始下一轮
+      <div v-if="round.reminder" class="q-reminder">{{ round.reminder }}</div>
+      <div v-else class="q-list" role="radiogroup" aria-label="结束方式">
+        <button v-for="choice in roundChoices" :key="choice.key" class="q-li q-choice" type="button" role="radio"
+          :class="{ 'is-on': roundSelected === choice.key }" :aria-checked="roundSelected === choice.key ? 'true' : 'false'"
+          :disabled="busy" @click="roundChoice = choice.key">
+          <span class="q-radio" :class="{ 'is-on': roundSelected === choice.key }"></span>
+          <span class="q-li-main"><b>{{ choice.title }}</b></span>
         </button>
-        <!-- The only way to end the round here; 结束本轮 is grey for it, unless closing grace began meanwhile. -->
-        <p v-else class="pq-note">{{ OWN_REMOVAL_TEXT }}</p>
-      </template>
+      </div>
+      <!-- 结束本轮 is grey over the own registration then, unless the closing began meanwhile. -->
+      <p v-if="roundBlocked" class="q-note-line is-warn">{{ OWN_REMOVAL_TEXT }}</p>
       <template v-else>
-        <button class="q-primary" type="button" :disabled="busy" @click="send('FINISH_ROUND')">确认结束本轮并开始下一轮</button>
-        <button v-if="removeCurrent" class="q-secondary pq-outline is-danger" type="button" :disabled="busy" @click="emit('go', 'removeCurrent')">
-          <OperationIcon name="remove-registration" :size="18" />移除本轮玩家的登记并开始下一轮
-        </button>
-        <button class="q-secondary pq-outline" type="button" :disabled="busy" @click="emit('go', 'endOnly')">仅结束本轮</button>
+        <span class="q-label">{{ CHANGES_TITLE }}</span>
+        <OperationResultList :rows="round.rows" />
+        <p class="q-note-line">{{ roundSelected === 'remove' ? removalOperatorNote(name, machine.playing.length > 1) : operatorNote(name) }}</p>
       </template>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
-    </template>
-
-    <!-- 仅结束本轮 has no icon: the arrow would not tell it from 结束本轮并开始下一轮. -->
-    <template v-else-if="step.kind === 'endOnly'">
-      <h2 class="q-dialog-title">{{ title }}</h2>
-      <p>{{ round.endOnly }}</p>
-      <p class="pq-note">{{ operatorNote(name) }}</p>
-      <button class="q-primary" type="button" :disabled="busy" @click="send('END_ROUND_ONLY')">确认仅结束本轮</button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">返回</button></div>
-    </template>
-
-    <template v-else-if="step.kind === 'removeCurrent'">
-      <h2 class="q-dialog-title"><OperationIcon name="remove-registration" :size="22" />{{ title }}</h2>
-      <p>{{ round.remove }}</p>
-      <p class="pq-note">{{ removalOperatorNote(name, machine.playing.length > 1) }}</p>
-      <button class="q-danger" type="button" :disabled="busy" @click="send('REMOVE_CURRENT_ROUND_AND_START_NEXT')">
-        <OperationIcon name="remove-registration" :size="18" />确认移除并开始下一轮
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">返回</button></div>
-    </template>
-
-    <!-- 移除登记 (P6): the reminder, then the 未到场 button in its panel without a heading. -->
-    <template v-else-if="step.kind === 'remove'">
-      <h2 class="q-dialog-title"><OperationIcon name="remove-registration" :size="22" />{{ title }}</h2>
-      <p>{{ group
-        ? `确认后将同时移除这个位置中的 ${registrations.length} 份登记。玩家如需继续游玩，须重新加入排队。`
-        : `确认后将移除“${registrations[0]?.displayId ?? ''}”的登记。玩家如需继续游玩，须重新加入排队。` }}</p>
-      <div v-if="removalPairNotice" class="pq-amber">{{ removalPairNotice }}</div>
-      <div class="pq-amber">{{ removalReminder(group) }}</div>
-      <div v-if="removalNoShowShown" class="pq-panel">
-        <div class="pq-panel-row">
-          <p>{{ removalNoShow || removalNoShowExplanation(group) }}</p>
-          <button class="pq-panel-act" :class="{ 'is-off': removalNoShow }" type="button" :disabled="Boolean(removalNoShow) || busy"
-            @click="emit('go', 'noShow')">
-            <OperationIcon name="no-show" :size="16" />{{ group ? '这组玩家未到场' : '这名玩家未到场' }}
-          </button>
-        </div>
+      <div class="q-confirm-row">
+        <button class="q-secondary" type="button" @click="emit('back')">取消</button>
+        <button v-if="roundSelected === 'remove' && !roundBlocked" class="q-danger" type="button" :disabled="busy" @click="confirmRound">
+          <OperationIcon name="remove-registration" :size="18" />确认
+        </button>
+        <button v-else class="q-primary" :class="{ 'is-off': roundBlocked }" type="button" :disabled="busy || roundBlocked" @click="confirmRound">
+          <OperationIcon name="end-round" :size="18" />确认
+        </button>
       </div>
-      <p class="pq-note">{{ removalNote }}</p>
-      <button class="q-danger" type="button" :disabled="busy" @click="send('REMOVE_REGISTRATIONS')">
-        <OperationIcon name="remove-registration" :size="18" />确认移除
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
     </template>
 
-    <!-- 未到场 (P7): the three cards of the terminal; a card then asks once more. -->
+    <!-- 移除登记: the reminder, then 未到场 as the 情形 玩家不在现场时, the control of the menus (maintainer 2026-12-22). -->
+    <template v-else-if="step.kind === 'remove'">
+      <div class="q-dialog-top">
+        <h2 class="q-dialog-title"><OperationIcon name="remove-registration" :size="22" />{{ title }}</h2>
+        <p>{{ group
+          ? `确认后将同时移除这个位置中的 ${registrations.length} 份登记。玩家如需继续游玩，须重新加入排队。`
+          : `确认后将移除“${registrations[0]?.displayId ?? ''}”的登记。玩家如需继续游玩，须重新加入排队。` }}</p>
+      </div>
+      <div class="q-reminder">{{ removalReminder(group) }}</div>
+      <OperationBand :items="removalSituations" @action="emit('go', 'noShow')" />
+      <template v-if="removalRows.length">
+        <span class="q-label">{{ CHANGES_TITLE }}</span>
+        <OperationResultList :rows="removalRows" />
+      </template>
+      <p class="q-note-line">{{ removalNote }}</p>
+      <div class="q-confirm-row">
+        <button class="q-secondary" type="button" @click="emit('back')">取消</button>
+        <button class="q-danger" type="button" :disabled="busy" @click="send('REMOVE_REGISTRATIONS')">
+          <OperationIcon name="remove-registration" :size="18" />确认
+        </button>
+      </div>
+    </template>
+
+    <!-- 记录……未到场 -->
     <template v-else-if="step.kind === 'noShow'">
-      <h2 class="q-dialog-title"><OperationIcon name="no-show" :size="22" />{{ title }}</h2>
-      <div v-if="choices.playingNotice" class="pq-info">{{ choices.playingNotice }}</div>
-      <p>{{ choices.intro }}</p>
-      <div v-if="choices.pairedNotice" class="pq-amber">{{ choices.pairedNotice }}</div>
-      <button v-for="card in choices.cards" :key="card.resolution" class="q-postpone-card"
-        :class="{ 'is-off': card.reason, 'pq-card-danger': card.destructive }" type="button" :disabled="busy"
-        @click="card.reason || emit('go', 'noShowConfirm', { resolution: card.resolution })">
-        <span class="q-pc-head"><b><OperationIcon v-if="card.destructive" name="remove-registration" :size="18" />{{ card.title }}</b><ChevronRight v-if="!card.reason" class="q-chev" :size="16" aria-hidden="true" /></span>
-        <p class="q-pc-sum">{{ card.reason || card.summary }}</p>
-        <dl><template v-for="[label, text] in card.facts" :key="label"><dt>{{ label }}</dt><dd>{{ text }}</dd></template></dl>
-      </button>
-      <p class="pq-note">{{ removalNote }}</p>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
+      <div class="q-dialog-top is-noshow">
+        <h2 class="q-dialog-title"><OperationIcon name="no-show" :size="22" />{{ title }}</h2>
+        <p>{{ noShowLead }}</p>
+        <p v-if="choices.playingNotice">{{ choices.playingNotice }}</p>
+        <p v-if="choices.pairedNotice">{{ choices.pairedNotice }}</p>
+      </div>
+      <div class="q-list" role="radiogroup" :aria-label="title">
+        <button v-for="row in noShowRows" :key="row.key" class="q-li q-choice" type="button" role="radio"
+          :class="{ 'is-on': noShowSelected === row.key, 'is-off': !row.enabled }"
+          :aria-checked="noShowSelected === row.key ? 'true' : 'false'" :aria-disabled="row.enabled ? 'false' : 'true'"
+          @click="chooseNoShow(row)">
+          <span class="q-radio" :class="{ 'is-on': noShowSelected === row.key }"></span>
+          <span class="q-li-main"><b>{{ row.title }}</b><span>{{ row.description }}</span></span>
+        </button>
+      </div>
+      <template v-if="noShowResult">
+        <span class="q-label">{{ CHANGES_TITLE }}</span>
+        <OperationResultList :rows="noShowResult.rows" />
+        <p class="q-note-line">{{ noShowResult.note }}</p>
+      </template>
+      <p class="q-note-line">{{ removalNote }}</p>
+      <div class="q-confirm-row">
+        <button class="q-secondary" type="button" @click="emit('back')">取消</button>
+        <button v-if="noShowSelected === NO_SHOW_REMOVE" class="q-danger" type="button" :disabled="busy" @click="confirmNoShow">
+          <OperationIcon name="remove-registration" :size="18" />确认
+        </button>
+        <button v-else class="q-primary" :class="{ 'is-off': !noShowSelected }" type="button" :aria-disabled="noShowSelected ? 'false' : 'true'"
+          :disabled="busy" @click="confirmNoShow">确认</button>
+      </div>
     </template>
 
-    <template v-else-if="step.kind === 'noShowConfirm'">
-      <h2 class="q-dialog-title"><OperationIcon v-if="confirmation.remove" name="remove-registration" :size="22" />{{ title }}</h2>
-      <p>{{ confirmation.text }}</p>
-      <p class="pq-note">{{ removalNote }}</p>
-      <button :class="confirmation.remove ? 'q-danger' : 'q-primary'" type="button" :disabled="busy" @click="send('MARK_NO_SHOW', step.resolution)">
-        <OperationIcon v-if="confirmation.remove" name="remove-registration" :size="18" />{{ confirmation.confirm }}
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">返回</button></div>
-    </template>
-
-    <template v-else-if="step.kind === 'advance'">
-      <h2 class="q-dialog-title"><OperationIcon name="advance-to-position" :size="22" />{{ title }}</h2>
-      <p>{{ advanceConfirmationText('所选位置', quotedNames(registrations), playingPositionName(machine)) }}</p>
-      <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-primary" type="button" :disabled="busy" @click="send('ADVANCE_TO_WAITING_POSITION')">
-        <OperationIcon name="advance-to-position" :size="18" />确认并补记轮次
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
-    </template>
-
-    <template v-else-if="step.kind === 'withdraw'">
-      <h2 class="q-dialog-title"><OperationIcon name="return-to-waiting" :size="22" />{{ title }}</h2>
-      <p>{{ withdrawConfirmationText(machine, registrations) }}</p>
-      <div v-if="withdrawNotice" class="pq-amber">{{ withdrawNotice }}</div>
-      <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-primary" type="button" :disabled="busy" @click="send('RETURN_PLAYING_TO_WAITING_FRONT')">
-        <OperationIcon name="return-to-waiting" :size="18" />确认撤回
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
-    </template>
-
-    <template v-else-if="step.kind === 'moveIntoPlaying'">
-      <h2 class="q-dialog-title"><OperationIcon name="move-into-playing" :size="22" />{{ title }}</h2>
-      <p>{{ registrations.length === 1 ? moveIntoPlayingText(machine, registrations[0]) : '' }}</p>
-      <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-primary" type="button" :disabled="busy" @click="send('MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND')">
-        <OperationIcon name="move-into-playing" :size="18" />确认补入
-      </button>
-      <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
+    <!-- 推进至此位置？, 撤回至等待顺序？ and 补入至游玩位置？ -->
+    <template v-else-if="plain">
+      <div class="q-dialog-top">
+        <h2 class="q-dialog-title"><OperationIcon :name="plain.icon" :size="22" />{{ title }}</h2>
+        <p>{{ plain.lead }}</p>
+      </div>
+      <span class="q-label">{{ CHANGES_TITLE }}</span>
+      <OperationResultList :rows="plain.rows" />
+      <p v-if="plain.note" class="q-note-line"><DotText :text="plain.note" /></p>
+      <p class="q-note-line">{{ affectedOperatorNote(name) }}</p>
+      <div class="q-confirm-row">
+        <button class="q-secondary" type="button" @click="emit('back')">取消</button>
+        <button class="q-primary" type="button" :disabled="busy" @click="send(plain.action)">
+          <OperationIcon :name="plain.icon" :size="18" />确认
+        </button>
+      </div>
     </template>
   </section>
 </template>
-
-<style scoped>
-/* The sizes of the mockup (web.html: .nextrow, .tile, .opnote, .secondary.red2) and of P6, P7. */
-.pq-note { font-size: 12px; color: var(--q-muted); margin: 0 0 12px; }
-.pq-next { display: flex; align-items: center; gap: 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--q-sep); padding: 6px 6px 6px 12px; margin: 0 0 10px; }
-.pq-next-label { flex: none; font-size: 13px; font-weight: 600; }
-.pq-tiles { flex: 1; min-width: 0; display: flex; gap: 8px; }
-.pq-tile { flex: 1 1 0; min-width: 0; background: var(--q-card); border-radius: 10px; padding: 8px 6px 8px 10px; }
-.pq-tile b { display: block; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pq-tile span { display: block; font-size: 12px; color: var(--q-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pq-outline { margin-top: 8px; }
-.pq-outline.is-danger { color: var(--q-red); box-shadow: inset 0 0 0 1px var(--q-red-line); }
-.pq-amber { background: var(--q-warn-bg); box-shadow: inset 0 0 0 1px var(--q-warn-line); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; color: var(--q-warn); font-size: 13px; line-height: 1.5; }
-.pq-info { background: var(--q-soft); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; color: var(--q-text); font-size: 13px; line-height: 1.5; }
-.pq-panel { background: var(--q-page); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
-.pq-panel-row { display: flex; align-items: center; gap: 10px; }
-.pq-panel-row p { flex: 1; min-width: 0; margin: 0; font-size: 13px; color: var(--q-muted); line-height: 1.45; }
-.pq-panel-act { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--q-card); color: var(--q-red); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.pq-panel-act.is-off { color: var(--q-tert); cursor: default; }
-.pq-dialog .q-postpone-card { cursor: pointer; }
-.pq-dialog .q-postpone-card .q-chev { color: var(--q-tert); }
-.pq-dialog .q-postpone-card.is-off { cursor: default; }
-.q-pc-head b { display: inline-flex; align-items: center; gap: 6px; }
-.pq-card-danger .q-pc-head b, .pq-card-danger .q-pc-sum { color: var(--q-red); }
-.pq-card-danger.is-off .q-pc-head b, .pq-card-danger.is-off .q-pc-sum { color: var(--q-tert); }
-</style>

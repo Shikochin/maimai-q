@@ -6,6 +6,7 @@
 // opens here: the operation's icon before the title, the day and time, 这项操作刚完成时 under the
 // sentence (read from the server for this entry), and for an entry that cannot be rolled back to
 // the panel grey with the reason and 查看回溯后的变化 unavailable.
+import DotText from '../../queue/DotText.vue'
 import { computed } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import QueuePanel from '../components/QueuePanel.vue'
@@ -14,7 +15,8 @@ import SheetTitle from '../components/SheetTitle.vue'
 import Spinner from '../components/Spinner.vue'
 import QueueLogFacts from '../../queue/QueueLogFacts.vue'
 import QueueLogEntryLayout from '../../queue/QueueLogEntryLayout.vue'
-import { logEntryTimeText, logOperationIcon } from '../../queue/queueSnapshot.js'
+import { logEntryTimeText } from '../../queue/queueSnapshot.js'
+import { logEntryIconName } from '../../queue/menuLogRows.js'
 import * as api from '../api.js'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
 import { canOperate, isPending, open, state } from '../store.js'
@@ -64,10 +66,7 @@ const facts = computed(() => ({
   machine: logMachineWord(entry.value),
   source: logSourceWord(entry.value.operationSource)
 }))
-const icon = computed(() => {
-  const operation = logOperationIcon(entry.value.operation)
-  return operation ? operation.toLowerCase().replace(/_/g, '-') : null
-})
+const icon = computed(() => logEntryIconName(entry.value))
 
 // 玩家操作现场队列 (1.4.0, M4): the nickname in “由“北川”操作。” opens that player's profile, where
 // the server names who did it; [before, name, after] of the detail, or null.
@@ -108,9 +107,9 @@ function read() {
     <AppSheet v-else :label="entry.title" @close="flow.close()">
       <SheetTitle :title="entry.title" :icon="icon" />
       <QueueLogFacts class="m-rb-facts" v-bind="facts" />
-      <p v-if="actorParts" class="m-rb-detail">{{ actorParts[0] }}<button type="button" class="m-rb-actor"
+      <p v-if="actorParts" class="m-rb-detail"><DotText :text="actorParts[0]" /><button type="button" class="m-rb-actor"
         @click="openActor">{{ actorParts[1] }}</button>{{ actorParts[2] }}</p>
-      <p v-else-if="entry.detail.trim()" class="m-rb-detail">{{ entry.detail }}</p>
+      <p v-else-if="entry.detail.trim()" class="m-rb-detail"><DotText :text="entry.detail" /></p>
       <QueueLogEntryLayout :event="entry" :load="loadLayout" />
       <QueuePanel v-if="showsPanel" title="回溯排队状态" :description="sentence" :top="14">
         <!-- .rbp span: white, blue; the spinner and 正在读取回溯后的变化 while it reads. -->

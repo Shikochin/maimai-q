@@ -1,5 +1,6 @@
 <script setup>
 // A label and its value on one row, nothing to tap (SettingsKeyValueRow).
+import DotText from '../../queue/DotText.vue'
 defineProps({
   label: { type: String, required: true },
   value: { type: String, default: '' },
@@ -10,7 +11,7 @@ defineProps({
 <template>
   <div class="s-key-value">
     <span class="s-key-value-label">{{ label }}</span>
-    <span class="s-key-value-value" :style="valueColor ? { color: valueColor } : null">{{ value }}</span>
+    <span class="s-key-value-value" :style="valueColor ? { color: valueColor } : null"><DotText :text="value" /></span>
   </div>
 </template>
 

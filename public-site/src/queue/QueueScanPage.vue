@@ -308,13 +308,13 @@ onBeforeUnmount(() => {
 .scan-frame { display: block; flex: none; }
 .scan-line { position: absolute; top: calc(250px * .46); width: 214px; left: calc(50% - 107px); height: 2px; border-radius: 1px; background: linear-gradient(90deg, rgba(0, 122, 255, 0), #4da3ff, rgba(0, 122, 255, 0)); }
 .scan-box { margin: 20px 20px 0; max-width: 360px; padding: 10px 16px; border-radius: 14px; background: rgba(0, 0, 0, .45); text-align: center; text-wrap: balance; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
-.scan-box b { display: block; font-size: 17px; font-weight: 600; line-height: 22px; }
-.scan-box span { display: block; margin-top: 6px; font-size: 13px; line-height: 19px; color: rgba(255, 255, 255, .85); }
+.scan-box b { display: block; font-size: var(--fs-section); font-weight: 600; line-height: 22px; }
+.scan-box span { display: block; margin-top: 6px; font-size: var(--fs-caption); line-height: 19px; color: rgba(255, 255, 255, .85); }
 .scan-box span.is-error { color: #ff8a80; font-weight: 600; }
-.scan-back { position: absolute; left: 16px; top: calc(3px + env(safe-area-inset-top)); height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 0; color: #fff; font-size: 15px; font-weight: 500; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
-.scan-torch { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(32px + env(safe-area-inset-bottom)); padding: 14px 16px; border-radius: 10px; color: #fff; font-size: 14px; font-weight: 500; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+.scan-back { position: absolute; left: 16px; top: calc(3px + env(safe-area-inset-top)); height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 0; color: #fff; font-size: var(--fs-control); font-weight: 500; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+.scan-torch { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(32px + env(safe-area-inset-bottom)); padding: 14px 16px; border-radius: 10px; color: #fff; font-size: var(--fs-body); font-weight: 500; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
 .scan-state { position: absolute; left: 24px; right: 24px; top: clamp(120px, 39%, 330px); max-width: 420px; margin: 0 auto; text-align: center; text-wrap: balance; }
-.scan-state h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
-.scan-state p { margin: 12px 0 0; font-size: 13px; line-height: 19px; color: rgba(255, 255, 255, .75); }
+.scan-state h1 { margin: 0; font-size: var(--fs-section); font-weight: 600; line-height: 1.3; }
+.scan-state p { margin: 12px 0 0; font-size: var(--fs-caption); line-height: 19px; color: rgba(255, 255, 255, .75); }
 .scan-state .q-primary { width: 258px; max-width: 100%; margin: 36px auto 0; }
 </style>

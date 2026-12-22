@@ -85,13 +85,6 @@ export function needsCompletion(profile, readsContact) {
   return (readsContact && !isValidQqNumber(profile.qqNumber)) || profile.setupVersion < CURRENT_PLAYER_PROFILE_SETUP_VERSION
 }
 
-/** The colours of the player app and the terminal (♂ #1479D1, ♀ #E04B87); none when undisclosed. */
-export function genderMark(gender) {
-  if (gender === 'MALE') return { mark: '♂', color: '#1479D1' }
-  if (gender === 'FEMALE') return { mark: '♀', color: '#E04B87' }
-  return null
-}
-
 export function genderWord(gender) {
   if (gender === 'MALE') return '男'
   if (gender === 'FEMALE') return '女'

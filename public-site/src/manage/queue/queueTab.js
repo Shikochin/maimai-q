@@ -7,7 +7,6 @@
 import { clock } from '../format.js'
 import { QUEUE_MACHINE_STOPPED_REASON, QUEUE_NO_EDIT_REASON } from './sheetScope.js'
 import { fixedPartner } from './queueSheets.js'
-import { formatWaitAmount } from './queueTexts.js'
 import { settingsAccess } from '../settings/settingsTab.js'
 
 /** MANAGEMENT_QUEUE_NO_EDIT_REASON: why every queue operation is grey without the right to change the queue. */
@@ -341,32 +340,14 @@ export function playedMinutes(machine, nowMillis) {
   return Math.max(0, Math.trunc((nowMillis - started) / 60000))
 }
 
-/** N 个等待位置·M 份登记, 当前空闲, with （已停止使用） on a stopped machine. */
+/**
+ * N 个等待位置·M 份登记 or 当前空闲; a stopped machine says so in its notice, not here. As on the
+ * terminal's home, a position's wait is said in its menu, not under its name (maintainer
+ * 2026-12-22: “这个估时太挤了吧”).
+ */
 export function machineSummary(machine) {
   const summary = `${machine.waitingPositions.filter((position) => position.registrations.length).length} 个等待位置·${machine.registrationCount} 份登记`
-  if (!machine.operational) return `${summary}（已停止使用）`
   return machine.registrationCount > 0 ? summary : '当前空闲'
-}
-
-/** The short wait under a position's name: 约 9 分钟, 最快约 9 分钟, 很快可以游玩. */
-export function positionShortWait(machine, registrations, estimatedWaitMinutes, estimatedWaitUncertain) {
-  if (!machine.operational) return null
-  if (registrations.some((registration) => registration.temporarilyAway)) return null
-  if (estimatedWaitMinutes === null || estimatedWaitMinutes === undefined) return null
-  if (estimatedWaitMinutes <= 0 && estimatedWaitUncertain) return '可能很快可以游玩'
-  if (estimatedWaitMinutes <= 0) return '很快可以游玩'
-  return formatWaitAmount(estimatedWaitMinutes, estimatedWaitUncertain)
-}
-
-/**
- * [wait] as the narrow label column of a position (PositionRow) shows it: broken between words,
- * never inside one. A wait in hours and minutes takes two lines (约 1 小时 / 20 分钟), as does
- * 可能很快可以游玩 (可能很快 / 可以游玩); a number keeps to its unit (a no-break space).
- */
-export function labelColumnWait(wait) {
-  return wait.replace(/(\d+ 小时) (\d+ 分钟)/g, '$1\n$2')
-    .replace('可能很快可以游玩', '可能很快\n可以游玩')
-    .replace(/(\d+) (小时|分钟)/g, '$1 $2')
 }
 
 export function stopReasonLabel(reason, detail) {

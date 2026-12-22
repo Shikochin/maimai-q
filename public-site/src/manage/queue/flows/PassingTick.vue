@@ -16,7 +16,9 @@ const props = defineProps({
   scope: { type: Object, required: true },
   checked: { type: Boolean, default: false },
   fixedPair: { type: Boolean, default: false },
-  reason: { type: String, default: '' }
+  reason: { type: String, default: '' },
+  /** Inside the chosen row above it (the terminal's SoloPassingChoice nested). */
+  nested: { type: Boolean, default: false }
 })
 const emit = defineEmits(['toggle'])
 
@@ -27,6 +29,6 @@ function help() {
 
 <template>
   <TickRow :checked="checked" :title="fixedPair ? FIXED_PAIR_PASSING_CHOICE : SOLO_PASSING_CHOICE"
-    :description="reason || (fixedPair ? FIXED_PAIR_PASSING_HINT : SOLO_PASSING_HINT)" :enabled="!reason" help
+    :description="reason || (fixedPair ? FIXED_PAIR_PASSING_HINT : SOLO_PASSING_HINT)" :enabled="!reason" :nested="nested" help
     @help="help" @toggle="emit('toggle')" />
 </template>

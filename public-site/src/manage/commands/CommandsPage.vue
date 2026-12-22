@@ -3,14 +3,14 @@
 // has not carried out yet, then the results of the last 10 minutes; 撤销 for what the terminal
 // has not taken yet. The list is read again with every reading of the queue (the 30-second
 // refresh, pulling down and the refresh after an operation).
+import DotText from '../../queue/DotText.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import FullPage from '../components/FullPage.vue'
 import PageNote from '../components/PageNote.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
-import SheetPrimary from '../components/SheetPrimary.vue'
-import SheetTextButton from '../components/SheetTextButton.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import PullRefresh from '../PullRefresh.vue'
 import * as api from '../api.js'
@@ -86,8 +86,8 @@ function cancel() {
             <RowGroup>
               <div v-for="command in section.items" :key="command.commandId" class="m-op">
                 <div class="m-op-main">
-                  <div class="m-op-title">{{ command.title }}</div>
-                  <div class="m-op-sub">{{ subLine(command) }}</div>
+                  <div class="m-op-title"><DotText :text="command.title" /></div>
+                  <div class="m-op-sub"><DotText :text="subLine(command)" /></div>
                   <div v-if="commandStatus(command)[0]" class="m-op-state" :class="`is-${commandStatus(command)[1]}`">{{ commandStatus(command)[0] }}</div>
                 </div>
                 <button v-if="section.undo && commandCancellable(command)" type="button" class="m-op-undo" :disabled="!canOperate() || withdrawing.has(command.commandId)"
@@ -102,10 +102,9 @@ function cancel() {
 
   <AppSheet v-if="cancelling" :label="`撤销“${cancelling.title}”？`" @close="cancelling = null">
     <SheetTitle :title="`撤销“${cancelling.title}”？`" />
-    <div class="m-undo-sub">{{ joinDetail(cancelling.subject, `${timeAgo(cancelling.createdAtMillis || now, now)}由${cancelling.sourceLabel}发出`) }}</div>
+    <div class="m-undo-sub"><DotText :text="joinDetail(cancelling.subject, `${timeAgo(cancelling.createdAtMillis || now, now)}由${cancelling.sourceLabel}发出`)" /></div>
     <p class="m-undo-text">现场终端尚未取走这项操作。撤销后，这项操作将不会执行，当前的排队状态和设置保持不变。</p>
-    <SheetPrimary text="撤销操作" :enabled="canOperate()" @click="cancel" />
-    <SheetTextButton text="取消" @click="cancelling = null" />
+    <SheetActions confirm-text="撤销操作" :enabled="canOperate()" @confirm="cancel" @cancel="cancelling = null" />
   </AppSheet>
 </template>
 
@@ -114,8 +113,8 @@ function cancel() {
 .m-op { display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; min-height: 64px; }
 .m-op-main { flex: 1; min-width: 0; }
 .m-op-title { font-size: 14.62px; font-weight: 600; line-height: 20px; }
-.m-op-sub { font-size: 11px; color: var(--text2); line-height: 15px; margin-top: 1px; }
-.m-op-state { font-size: 11px; font-weight: 600; margin-top: 3px; line-height: 15px; }
+.m-op-sub { font-size: 10.32px; color: var(--text2); line-height: 15px; margin-top: 1px; }
+.m-op-state { font-size: 10.32px; font-weight: 600; margin-top: 3px; line-height: 15px; }
 .m-op-state.is-waiting { color: var(--blue); }
 .m-op-state.is-done { color: var(--success); }
 .m-op-state.is-notDone { color: var(--noshow); }

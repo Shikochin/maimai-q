@@ -95,13 +95,13 @@ onBeforeUnmount(() => {
   width: min(100%, 440px); padding: 20px 18px 16px; border-radius: 20px; text-align: left;
   color: var(--q-text, #1d1d1f); background: var(--q-card, #fff); box-shadow: var(--q-shadow, 0 18px 48px rgba(0, 0, 0, .22));
 }
-.paired-details h2 { margin: 0 0 8px; font-size: 22px; font-weight: 600; line-height: 1.3; }
-.paired-details p { margin: 8px 0 0; color: var(--q-muted, #6e6e73); font-size: 14px; line-height: 1.6; }
-.paired-details ul { margin: 4px 0 0; padding-left: 20px; color: var(--q-muted, #6e6e73); font-size: 14px; line-height: 1.6; }
+.paired-details h2 { margin: 0 0 8px; font-size: var(--fs-dialog); font-weight: 600; line-height: 1.3; }
+.paired-details p { margin: 8px 0 0; color: var(--q-muted, #6e6e73); font-size: var(--fs-body); line-height: 1.6; }
+.paired-details ul { margin: 4px 0 0; padding-left: 20px; color: var(--q-muted, #6e6e73); font-size: var(--fs-body); line-height: 1.6; }
 .paired-details button {
   width: 100%; min-height: 52px; margin-top: 18px; border: 0; border-radius: 12px; cursor: pointer;
-  color: #fff; background: var(--q-blue, #007aff); font: inherit; font-size: 15px; font-weight: 600;
+  color: #fff; background: var(--q-blue, #007aff); font: inherit; font-size: var(--fs-control); font-weight: 600;
 }
 .paired-details button:disabled { cursor: default; color: var(--q-tert, #aeaeb2); background: var(--q-dis, #e5e5ea); }
-.paired-details small { display: block; margin-top: 8px; color: var(--q-muted, #8e8e93); font-size: 12px; line-height: 1.5; text-align: center; }
+.paired-details small { display: block; margin-top: 8px; color: var(--q-muted, #8e8e93); font-size: var(--fs-caption); line-height: 1.5; text-align: center; }
 </style>

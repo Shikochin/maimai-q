@@ -24,7 +24,7 @@ import NotificationsPage from './settings/NotificationsPage.vue'
 /** The four tabs (ManagementShell: 排队状态, 玩家资料库, 操作日志, 设置). */
 export const TABS = [
   { label: '排队状态', icon: 'queue-tab', component: QueueTab },
-  { label: '玩家资料库', icon: 'profile-library-tab', component: ProfilesTab },
+  { label: '玩家资料库', icon: 'profile-library', component: ProfilesTab },
   { label: '操作日志', icon: 'log', component: LogsTab },
   { label: '设置', icon: 'settings-tab', component: SettingsTab }
 ]

@@ -1,13 +1,14 @@
 <script setup>
 // The profiles without a registration, searchable (ManagementQueueProfileChooser); emits `pick`
 // with the profile tapped. Used by 认领临时登记, 为朋友创建登记 and 创建登记.
+import DotText from '../../../queue/DotText.vue'
 import { computed, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import InputField from '../../components/InputField.vue'
 import PageNote from '../../components/PageNote.vue'
 import RowGroup from '../../components/RowGroup.vue'
 import { joinDetail } from '../../store.js'
-import { genderMark } from '../queueFlows.js'
+import GenderMark from '../../../queue/GenderMark.vue'
 import { preferenceLabel } from '../queueTab.js'
 
 const props = defineProps({ scope: { type: Object, required: true } })
@@ -46,9 +47,9 @@ function detail(profile) {
       <div class="q-profile-text">
         <div class="q-profile-name">
           <span>{{ profile.nickname }}</span>
-          <span v-if="genderMark(profile.gender)" class="q-profile-gender" :style="{ color: genderMark(profile.gender)[1] }">{{ genderMark(profile.gender)[0] }}</span>
+          <GenderMark :gender="profile.gender" />
         </div>
-        <div class="q-profile-detail">{{ detail(profile) }}</div>
+        <div class="q-profile-detail"><DotText :text="detail(profile)" /></div>
       </div>
       <Icon name="chevron" :size="14" class="q-chevron" />
     </button>
@@ -61,8 +62,7 @@ function detail(profile) {
 .q-note-4 { margin-top: 4px; }
 .q-profile-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 8px 8px 8px 14px; text-align: left; }
 .q-profile-text { flex: 1; min-width: 0; }
-.q-profile-name { display: flex; align-items: center; font-size: 13.76px; font-weight: 500; line-height: 21px; }
-.q-profile-gender { font-size: 12.04px; margin-left: 4px; }
+.q-profile-name { display: flex; align-items: baseline; font-size: 12.9px; font-weight: 500; line-height: 21px; }
 .q-profile-detail { font-size: 10.32px; color: var(--text2); line-height: 17px; }
 .q-chevron { color: var(--faint); }
 </style>

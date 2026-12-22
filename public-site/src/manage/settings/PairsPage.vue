@@ -1,6 +1,7 @@
 <script setup>
 // 一对机台 (ManagementPairsPage): the switch and the pairs, saved on their own. Hidden in 设置 where
 // the terminal does not report the setting; the page then says so.
+import DotText from '../../queue/DotText.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BarButton from '../components/BarButton.vue'
 import FieldHelp from '../components/FieldHelp.vue'
@@ -94,7 +95,7 @@ function save() {
     <RowGroup>
       <SettingsKeyValueRow v-if="!draft.pairs.length" label="尚未添加一对机台。" />
       <div v-for="(pair, index) in draft.pairs" :key="pair.join(':')" class="s-pair">
-        <span class="s-pair-name">{{ pairName(pair) }}</span>
+        <span class="s-pair-name"><DotText :text="pairName(pair)" /></span>
         <button v-if="editable" type="button" class="s-pair-remove" @click="removePair(index)">移除</button>
       </div>
       <SettingsActionRow text="添加一对机台" :enabled="editable && available.length >= 2" @click="openSettingsSheet('addPair')" />

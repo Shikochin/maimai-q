@@ -2,6 +2,7 @@
 // A position as one compact row (PositionRow): name and time on the left, its registrations on
 // the right. The sub line keeps its words whole (positionSubKeptTogether).
 import { computed } from 'vue'
+import DotText from '../../queue/DotText.vue'
 
 const props = defineProps({
   label: { type: String, required: true },
@@ -26,8 +27,8 @@ const keptSub = computed(() => {
     :role="clickable ? 'button' : null" :tabindex="clickable ? 0 : null"
     @click.self="clickable && emit('click')" @keydown.enter.self="clickable && emit('click')">
     <div class="m-position-label" @click="clickable && emit('click')">
-      <b>{{ label }}</b>
-      <span v-if="keptSub">{{ keptSub }}</span>
+      <b><DotText :text="label" /></b>
+      <span v-if="keptSub"><DotText :text="keptSub" /></span>
     </div>
     <div class="m-tiles"><slot /></div>
   </div>

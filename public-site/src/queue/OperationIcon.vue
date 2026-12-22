@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { inkStyle } from './operationIconInk.js'
 // The icons of the key queue operations, chosen by the maintainer on 2026-11-28 (mockups
 // docs/mockups/operation-icons-mockup.html and operation-icons-final.html). The path
 // data is the same as the terminal's (android/ui-common/src/main/java/com/abcccc/maimaiqueue/
@@ -93,7 +94,7 @@ const icon = computed(() => ICONS[props.name])
 </script>
 
 <template>
-  <svg class="operation-icon" :width="size" :height="size" viewBox="0 0 24 24" fill="none"
+  <svg class="operation-icon" :style="inkStyle(name)" :width="size" :height="size" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <rect v-for="(rect, index) in icon.faintRects || []" :key="`f${index}`" :x="rect[0]" :y="rect[1]"
       :width="rect[2]" :height="rect[3]" :rx="rect[4]" opacity=".45" />

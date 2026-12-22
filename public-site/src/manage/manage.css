@@ -5,7 +5,7 @@
    to the left, machine cards stand side by side and sheets become centred dialogs (B2, B3). */
 
 :root {
-  --page: #f5f5f7; --card: #fff; --text: #1d1d1f; --text2: #6e6e73; --text3: #8e8e93; --sep: #d2d2d7;
+  --page: #f5f5f7; --card: #fff; --text: #1d1d1f; --text2: #6e6e73; --text3: #8e8e93; --gender: var(--text2); --sep: #d2d2d7;
   --hair: #e5e5ea; --input: #a7a7ac; --ph: #aeaeb2; --faint: #c7c7cc; --blue: #007aff; --soft: #eaf3ff;
   --playBorder: #cfe3ff; --pos: #fafafc; --red: #ff3b30; --redBg: rgba(255, 59, 48, .075);
   --absence: #b85c00; --absenceBg: #fff1dc; --noshow: #c9342c; --noshowBg: #ffefee; --warn: #9a5b00;
@@ -54,24 +54,24 @@ svg.m-icon { display: block; flex: none; }
     display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; width: 220px; flex: none;
     padding: 20px 12px 16px; background: #fff; box-shadow: inset -1px 0 0 var(--sep);
   }
-  .m-side-brand { font-size: 17px; font-weight: 600; padding: 0 10px 4px; line-height: 24px; }
-  .m-side-venue { font-size: 12px; color: var(--text2); padding: 0 10px 14px; line-height: 17px; }
-  .m-side-item { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--text); width: 100%; }
+  .m-side-brand { font-size: 17.2px; font-weight: 600; padding: 0 10px 4px; line-height: 24px; }
+  .m-side-venue { font-size: 12.04px; color: var(--text2); padding: 0 10px 14px; line-height: 17px; }
+  .m-side-item { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 10px; font-size: 14.62px; font-weight: 500; color: var(--text); width: 100%; }
   .m-side-item .m-icon { color: var(--text3); }
   .m-side-item.is-on { background: var(--soft); color: var(--blue); }
   .m-side-item.is-on .m-icon { color: var(--blue); }
-  .m-side-out { margin-top: auto; padding: 8px 10px; color: var(--blue); font-size: 13px; font-weight: 500; text-align: left; }
+  .m-side-out { margin-top: auto; padding: 8px 10px; color: var(--blue); font-size: 12.9px; font-weight: 500; text-align: left; }
   .m-main { flex: 1; min-width: 0; }
   .m-tab-main { padding: 16px 28px 40px; }
   .m-tabbar { display: none; }
-  .m-tab-header-title { font-size: 28px !important; }
+  .m-tab-header-title { font-size: 24px !important; }
   /* A page stands in the middle of the main column, as the tabs other than 排队状态. */
   .m-page-wrap { max-width: 760px; margin-left: auto; margin-right: auto; }
 }
 
 /* ---- tab page header (TabPageHeader, HeaderButton) ---- */
 .m-tab-header { display: flex; align-items: center; margin-top: 8px; gap: 10px; }
-.m-tab-header-title { font-size: 25.8px; font-weight: 600; line-height: 38px; margin: 0; }
+.m-tab-header-title { font-size: 24px; font-weight: 600; line-height: 36px; margin: 0; }
 .m-tab-header-action { margin-left: auto; }
 .m-header-button {
   height: 44px; padding: 0 18px; border-radius: 12px; background: var(--blue); color: #fff; font-size: 12.9px; font-weight: 600;
@@ -88,14 +88,15 @@ svg.m-icon { display: block; flex: none; }
   position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 8px; min-height: 40px;
   padding: env(safe-area-inset-top) 4px 0 16px; background: var(--warnBg); color: var(--warn);
 }
-.m-test-line span { flex: 1; min-width: 0; padding: 8px 0; font-size: 11.18px; font-weight: 500; line-height: 18px; }
-.m-test-line button { flex: none; padding: 10px 12px; border-radius: 8px; font-size: 11.18px; font-weight: 600; color: var(--blue); }
+.m-test-line span { flex: 1; min-width: 0; padding: 8px 0; font-size: 10.32px; font-weight: 500; line-height: 18px; }
+.m-test-line button { flex: none; padding: 10px 12px; border-radius: 8px; font-size: 10.32px; font-weight: 600; color: var(--blue); }
 @media (max-width: 899px) { .m-app.is-testing :is(.m-tab-main, .m-page) { padding-top: 0; } }
 .m-page.has-bottom { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
-.m-back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin-left: -6px; padding-right: 8px; color: var(--blue); font-size: 12.9px; font-weight: 500; border-radius: 10px; }
+.m-back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin-left: -2px; padding-right: 8px; color: var(--blue); font-size: 12.9px; font-weight: 500; border-radius: 10px; }
 .m-page-step { font-size: 10.32px; color: var(--text3); line-height: 16px; margin-top: 2px; }
-.m-page-title { font-size: 22.36px; font-weight: 600; line-height: 34px; margin: 2px 0 0; }
+.m-page-title { font-size: 24px; font-weight: 600; line-height: 36px; margin: 2px 0 0; }
 .m-page-subtitle { font-size: 12.04px; color: var(--text2); line-height: 20px; margin: 6px 0 0; }
+.m-page-title.has-icon, .m-tab-header-title.has-icon { display: flex; align-items: center; }
 .m-page.is-centred .m-page-title, .m-page.is-centred .m-page-subtitle { text-align: center; }
 .m-bottom-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
@@ -138,22 +139,29 @@ svg.m-icon { display: block; flex: none; }
 .m-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 14.62px; }
 .m-field input::placeholder { color: var(--ph); }
 .m-field-toggle { flex: none; height: 48px; padding-left: 12px; color: var(--blue); font-size: 12.04px; font-weight: 500; }
-.m-field-help { font-size: 9.89px; color: var(--text2); margin: 6px 0 0 4px; line-height: 16.5px; }
+.m-field-help { font-size: 9.46px; color: var(--text2); margin: 6px 0 0 4px; line-height: 16.5px; }
 .m-field-help.is-error { color: var(--noshow); }
 .m-page-note { font-size: 10.32px; color: var(--text2); line-height: 17px; margin-top: 12px; }
 .m-page-note.is-centred { text-align: center; }
-.m-notice { margin-top: 12px; border-radius: 12px; padding: 11px 13px; font-size: 10.32px; line-height: 17px; }
+/* A notice as coloured words, no tinted card (maintainer 2026-12-21: status cards read “AI 味”);
+   the amber container only for a reminder (is-boxed: the closing period), as the terminal's
+   DialogWarning. */
+.m-notice { margin-top: 10px; font-size: 10.32px; line-height: 17px; }
 .m-notice-title { display: block; font-size: 12.04px; font-weight: 600; line-height: 19px; margin-bottom: 2px; }
-.m-notice.is-warning { background: var(--warnBg); color: var(--warn); }
-.m-notice.is-danger { background: var(--noshowBg); color: var(--noshow); }
-.m-notice.is-info { background: #fff; color: var(--text2); box-shadow: inset 0 0 0 1px var(--sep); }
+.m-notice.is-warning { color: var(--warn); }
+.m-notice.is-danger { color: var(--noshow); }
+.m-notice.is-info { color: var(--text2); }
 .m-notice.is-info .m-notice-title { color: var(--text); }
-.m-notice.is-online { background: var(--onlineBg); color: var(--online); }
-.m-notice.is-absence { background: var(--absenceBg); color: var(--absence); }
+.m-notice.is-online { color: var(--online); }
+.m-notice.is-absence { color: var(--absence); }
+.m-notice.is-boxed { margin-top: 12px; border-radius: 12px; padding: 10.32px 12.04px; background: var(--warnBg); color: var(--warn); }
 
 /* ---- groups and rows (RowGroup, DetailRow, SwitchRow, RadioRow, TickRow) ---- */
 .m-group { margin-top: 10px; background: #fff; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--sep); overflow: hidden; }
 .m-group > * { position: relative; }
+/* The edge is drawn again over the rows: a tinted (selected) row would cover the box's own. */
+.m-group, .m-choice-box, .m-menu-log { position: relative; }
+.m-group::after, .m-choice-box::after, .m-menu-log::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--sep); pointer-events: none; }
 .m-group > * + *:not(.m-no-divider)::before { content: ""; position: absolute; left: var(--m-divider-inset, 14px); right: 0; top: 0; height: 1px; background: var(--hair); pointer-events: none; }
 .m-detail-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 8px 0 14px; font-size: 12.9px; text-align: left; }
 .m-detail-row-label { flex: none; max-width: 60%; color: var(--text); }
@@ -161,7 +169,6 @@ svg.m-icon { display: block; flex: none; }
 .m-detail-row-label.is-danger { color: var(--red); }
 .m-detail-row-value { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--text2); text-align: right; padding: 6px 0; }
 .m-detail-row-value.is-dark { color: var(--text); }
-.m-detail-row-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); flex: none; }
 .m-detail-row .m-chevron { color: var(--faint); }
 .m-detail-row.is-off .m-detail-row-label, .m-detail-row.is-off .m-detail-row-value { color: var(--text3); }
 .m-switch { position: relative; width: 46px; height: 28px; border-radius: 14px; background: #e9e9eb; flex: none; transition: background .15s; }
@@ -173,13 +180,20 @@ svg.m-icon { display: block; flex: none; }
 .m-switch-row-top { display: flex; align-items: center; gap: 10px; font-size: 12.9px; }
 .m-switch-row-top > span:first-child { flex: 1; }
 .m-switch-row.is-disabled .m-switch-row-top > span:first-child { color: var(--text3); }
-.m-switch-row-text { font-size: 9.89px; color: var(--text2); line-height: 16.5px; margin-top: 3px; padding-right: 56px; }
+.m-switch-row-text { font-size: 9.46px; color: var(--text2); line-height: 16.5px; margin-top: 3px; padding-right: 56px; }
 .m-switch-row-text.is-error { color: var(--noshow); }
-.m-radio-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 14px; text-align: left; }
+/* A radio row as the terminal's list row (DialogChoiceList), at 86 %: one radio everywhere (延后游玩). */
+.m-radio-row { display: flex; align-items: center; gap: 10.32px; width: 100%; min-height: 44px; padding: 10.32px 13.76px 10.32px 12.04px; text-align: left; }
+/* The ring stands at the name, not at the middle of the two lines (DialogChoice). */
+.m-radio-row.is-top { align-items: flex-start; }
+.m-radio-row.is-top .m-radio { margin-top: 1.4px; }
 .m-radio-row.is-selected { background: var(--selRow); }
-.m-radio { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--input); background: #fff; flex: none; display: flex; align-items: center; justify-content: center; }
-.m-radio.is-on { border: 2px solid var(--blue); }
-.m-radio.is-on::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
+.m-radio-row .m-row-title { font-size: 12.9px; font-weight: 500; line-height: 20px; }
+.m-radio-row .m-row-text { margin-top: 1px; font-size: 10.32px; line-height: 16px; }
+/* The terminal's radio (DialogRadio, the 延后游玩 style; 2026-12-22), at 86 %: a grey ring, a
+   thick blue ring when chosen. */
+.m-radio { box-sizing: border-box; width: 17.2px; height: 17.2px; border-radius: 50%; border: 1.72px solid var(--faint); background: #fff; flex: none; }
+.m-radio.is-on { border: 5.16px solid var(--blue); }
 .m-row-title { font-size: 14.62px; font-weight: 600; line-height: 22px; display: flex; align-items: center; gap: 6px; }
 .m-row-title.is-medium { font-size: 12.9px; line-height: 20px; }
 .m-row-title.is-plain { font-weight: 400; }
@@ -189,10 +203,15 @@ svg.m-icon { display: block; flex: none; }
 /* A grey tick row keeps its description in the secondary colour (TickRow). */
 .m-tick-row.is-disabled > div > .m-row-text { color: var(--text2); }
 .m-badge-recommended { font-size: 9.46px; color: var(--blue); background: var(--soft); border-radius: 100px; padding: 1px 7px; font-weight: 600; line-height: 15px; }
-.m-tick-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 14px; text-align: left; }
+/* The tick stands under the radio of the lists around it: same edge, same gap (TickRow). */
+.m-tick-row { display: flex; align-items: flex-start; gap: 10.32px; width: 100%; padding: 10.32px 13.76px 10.32px 12.04px; text-align: left; }
+.m-tick-row.is-nested { gap: 8.6px; padding: 1.72px 13.76px 10.32px 39.56px; }
 .m-tick-row > div { flex: 1; min-width: 0; }
-.m-tick-row .m-row-title { font-size: 12.9px; line-height: 20px; }
-.m-tick { width: 20px; height: 20px; border-radius: 6px; background: var(--blue); color: #fff; flex: none; display: flex; align-items: center; justify-content: center; margin-top: 0; }
+.m-tick-row .m-row-title { font-size: 12.04px; font-weight: 400; line-height: 18px; }
+.m-tick-row.is-named .m-row-title { font-size: 12.9px; font-weight: 500; line-height: 19px; }
+.m-tick-row .m-row-text { margin-top: 3px; line-height: 15.5px; }
+.m-tick-row .m-help-mark { width: 20.64px; height: 20.64px; }
+.m-tick { width: 17.2px; height: 17.2px; border-radius: 5px; background: var(--blue); color: #fff; flex: none; display: flex; align-items: center; justify-content: center; margin-top: 0; }
 .m-tick.is-no { background: #fff; box-shadow: inset 0 0 0 1.5px var(--input); }
 .m-tick.is-off { background: var(--disabled); box-shadow: none; color: var(--text3); }
 .m-help-mark { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--blue); color: var(--blue); font-size: 12.04px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
@@ -208,17 +227,24 @@ svg.m-icon { display: block; flex: none; }
   .m-scrim { align-items: center; }
   .m-sheet { width: 420px; max-height: 86vh; border-radius: 20px; padding: 20px 20px 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .2); }
   .m-sheet-handle { display: none; }
-  .m-sheet .m-sheet-title { font-size: 20px; }
+  .m-sheet .m-sheet-title { font-size: 18.92px; }
 }
-.m-sheet-title { display: flex; align-items: center; gap: 10px; font-size: 18.92px; font-weight: 600; line-height: 28px; margin: 0; }
+.m-sheet-title { display: flex; align-items: center; font-size: 18.92px; font-weight: 600; line-height: 28px; margin: 0; }
 .m-sheet-title.is-centred { justify-content: center; text-align: center; }
 .m-sheet-title .m-icon { color: inherit; }
+/* The icon of a title: as high as its characters, its drawing just inside the left line and always
+   equally far from the title (operationIconInk.js; OperationDialogTitle has the same). */
+.m-page-title .m-icon, .m-tab-header-title .m-icon, .m-sheet-title .m-icon {
+  width: 1em; height: 1em; margin-left: calc((.08 - var(--ink-start, 0)) * 1em); margin-right: calc((.42 - var(--ink-end, 0)) * 1em);
+}
 .m-sheet-text { font-size: 12.04px; color: var(--text2); line-height: 21px; margin: 6px 0 0; }
 .m-sheet-text.is-centred { text-align: center; }
+/* The line under a dialog's title and text, at the margins (SheetTopLine). */
+.m-sheet-line { height: 1px; margin: 15.48px 0 5.16px; background: var(--hair); }
 /* Paragraphs joined with "\n\n" (the passing explanation) show as the app's Text shows them. */
 .m-sheet-text { white-space: pre-line; }
-.m-sheet-notice { margin-top: 12px; border-radius: 12px; padding: 11px 13px; background: var(--absenceBg); color: var(--absence); font-size: 10.32px; line-height: 17px; }
-.m-sheet-notice.is-danger { background: var(--noshowBg); color: var(--noshow); }
+.m-sheet-notice { margin-top: 8.6px; color: var(--absence); font-size: 10.32px; line-height: 17px; }
+.m-sheet-notice.is-danger { color: var(--noshow); }
 .m-sheet-notice-title { display: block; font-size: 12.04px; font-weight: 600; line-height: 19px; }
 .m-sheet-primary { margin-top: 16px; }
 .m-sheet-text-button { display: flex; width: 100%; min-height: 48px; margin-top: 2px; align-items: center; justify-content: center; color: var(--blue); font-size: 12.04px; font-weight: 500; }
@@ -230,18 +256,19 @@ svg.m-icon { display: block; flex: none; }
   pointer-events: auto; width: 100%; display: flex; gap: 10px; align-items: flex-start; border-radius: 14px; background: #fff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .12), inset 0 0 0 1px var(--hair); padding: 10px 10px 10px 12px;
 }
-.m-banner-icon { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
-.m-banner.is-success .m-banner-icon { background: var(--successBg); color: var(--success); }
-.m-banner.is-failure .m-banner-icon { background: var(--noshowBg); color: var(--noshow); }
-.m-banner.is-running .m-banner-icon { background: var(--soft); color: var(--blue); }
+/* The mark alone, in the title's colour: no tinted circle behind it (maintainer 2026-12-22). */
+.m-banner-icon { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; flex: none; }
+.m-banner.is-success .m-banner-icon { color: var(--success); }
+.m-banner.is-failure .m-banner-icon { color: var(--noshow); }
+.m-banner.is-running .m-banner-icon { color: var(--blue); }
 .m-banner.is-kept { pointer-events: none; }
 .m-banner-body { flex: 1; min-width: 0; }
 .m-banner-title { font-size: 12.04px; font-weight: 600; line-height: 20px; }
 .m-banner.is-success .m-banner-title { color: var(--success); }
 .m-banner.is-failure .m-banner-title { color: var(--noshow); }
 .m-banner.is-running .m-banner-title { color: var(--blue); }
-.m-banner-detail { font-size: 9.89px; color: var(--text2); line-height: 16.5px; margin-top: 1px; overflow-wrap: anywhere; }
-.m-banner-close { width: 28px; height: 28px; flex: none; color: var(--text3); font-size: 15.48px; line-height: 28px; text-align: center; }
+.m-banner-detail { font-size: 9.46px; color: var(--text2); line-height: 16.5px; margin-top: 1px; overflow-wrap: anywhere; }
+.m-banner-close { width: 28px; height: 28px; flex: none; color: var(--text3); font-size: 14.62px; line-height: 28px; text-align: center; }
 .m-banner-enter-active, .m-banner-leave-active { transition: opacity .2s, transform .2s; }
 .m-banner-enter-from, .m-banner-leave-to { opacity: 0; transform: translateY(-50%); }
 
@@ -250,9 +277,7 @@ svg.m-icon { display: block; flex: none; }
 
 /* ---- queue (PositionRow, RegistrationTile, MenuCircleRow) ---- */
 .m-venue-line { font-size: 12.9px; color: var(--text2); margin-top: 2px; line-height: 20px; display: flex; align-items: center; gap: 1px; }
-.m-count-line { font-size: 11.18px; color: var(--text2); margin-top: 1px; line-height: 18px; display: flex; align-items: center; flex-wrap: wrap; }
-.m-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--online); margin-right: 5px; display: inline-block; flex: none; }
-.m-dot.is-off { background: var(--red); }
+.m-count-line { font-size: 10.32px; color: var(--text2); margin-top: 1px; line-height: 18px; display: flex; align-items: center; flex-wrap: wrap; }
 .m-position-row {
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 64px; margin-top: 8px; padding: 4px; border-radius: 14px;
   background: var(--pos); box-shadow: inset 0 0 0 1px var(--sep); text-align: left;
@@ -286,54 +311,40 @@ svg.m-icon { display: block; flex: none; }
 .m-circle.is-off { color: var(--text3); }
 .m-circle.is-off .m-circle-disc { background: var(--disabled); }
 
-/* ---- the queue's sheets: pencil, pills, panels, choice rows and cards ---- */
+/* ---- the queue's sheets: pencil, panels, choice rows ---- */
 .m-pencil { float: right; width: 44px; height: 44px; margin: -8px -11.5px -8px 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--blue); }
-.m-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.m-pills.is-centred { justify-content: center; }
-.m-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 10.32px; font-weight: 500; line-height: 16px; padding: 4px 9px; border-radius: 6px; background: var(--badge); color: var(--text2); }
-.m-pill-action { color: var(--blue); font-weight: 600; }
-.m-pill-action.is-off { color: var(--text3); }
 .m-panel { margin-top: 12px; border-radius: 14px; background: var(--page); padding: 12px 14px; }
-.m-panel-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--text2); line-height: 16px; }
+.m-panel-title { margin: 0; font-size: 12.04px; font-weight: 600; color: var(--text2); line-height: 16px; }
 .m-panel-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .m-panel-row:first-child { margin-top: 0; }
-.m-panel-text { flex: 1; margin: 0; font-size: 12px; color: var(--text2); line-height: 17px; }
+.m-panel-text { flex: 1; margin: 0; font-size: 12.04px; color: var(--text2); line-height: 17px; }
 .m-panel-button { flex: none; height: 44px; padding: 0 12px; border-radius: 12px; background: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.9px; font-weight: 600; color: var(--blue); white-space: nowrap; }
 .m-panel-button.is-danger { color: var(--red); }
 .m-panel-button.is-off { color: var(--text3); }
 .m-choice-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 64px; padding: 11px 8px 11px 14px; text-align: left; }
 .m-choice-row > div { flex: 1; min-width: 0; }
 .m-choice-row-title { font-size: 12.9px; font-weight: 600; line-height: 20px; }
-.m-choice-row-text { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; }
+.m-choice-row-text { font-size: 10.32px; color: var(--text2); line-height: 18px; margin-top: 2px; }
 .m-choice-row.is-off .m-choice-row-title, .m-choice-row.is-off .m-choice-row-text { color: var(--text3); }
-.m-choice-card { display: block; width: 100%; margin-top: 10px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--sep); background: #fff; padding: 11px 14px; text-align: left; }
-.m-choice-card.is-off { background: var(--page); }
-.m-choice-card-head { display: flex; align-items: center; gap: 6px; }
-.m-choice-card-title { flex: 1; font-size: 14.62px; font-weight: 600; line-height: 22px; }
-.m-choice-card.is-danger .m-choice-card-head { color: var(--red); }
-.m-choice-card.is-off .m-choice-card-head { color: var(--text3); }
-.m-choice-card-summary { font-size: 11.18px; font-weight: 600; color: var(--absence); line-height: 18px; margin-top: 2px; }
-.m-choice-card.is-danger .m-choice-card-summary { color: var(--red); }
-.m-choice-card.is-off .m-choice-card-summary { color: var(--text3); }
-.m-choice-card-facts { margin: 3px 0 0; display: grid; grid-template-columns: 48px 1fr; gap: 3px 6px; font-size: 9.89px; line-height: 16.5px; }
-.m-choice-card-facts dt { color: var(--text3); }
-.m-choice-card-facts dd { margin: 0; color: var(--text2); }
+/* An operation's icon in front of a row (the terminal's FlowRowIcon, 20 at 86 %): plain, in the
+   title's colour, in the column of the radio dots; never on a tinted tile. */
+.m-choice-row.has-icon { align-items: flex-start; gap: 10.32px; padding: 10.32px 13.76px 10.32px 12.04px; }
+.m-choice-row.has-icon > svg:last-child { align-self: center; }
+.m-row-icon { flex: none; width: 17.2px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.m-choice-row.is-off .m-row-icon { color: var(--text3); }
 
 /* ---- misc ---- */
 .m-avatar { border-radius: 50%; color: #fff; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; overflow: hidden; background: #2f6b9a; }
 .m-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.m-gender { font-weight: 500; margin-left: 3px; }
-.m-gender.is-female { color: #d6457a; }
-.m-gender.is-male { color: #1479d1; }
 .m-footer-note { font-size: 10.32px; color: var(--text3); text-align: center; margin-top: 10px; line-height: 16px; }
 .m-pull { display: flex; justify-content: center; align-items: center; overflow: hidden; color: var(--text3); transition: height .2s; }
 .m-empty { margin-top: 40px; font-size: 12.04px; color: var(--text2); text-align: center; line-height: 20px; }
 
 /* ---- without a network (plan 二): the queue last read is shown, every operation is grey ---- */
-.m-app.is-offline :is(.m-header-button, .m-bar-button, .m-switch-row, .m-tile, .m-position-row, .m-panel-button, .m-circle, .m-radio-row, .m-tick-row, .m-choice-card, .m-choice-row, .m-pill) {
+.m-app.is-offline :is(.m-header-button, .m-bar-button:not(.m-sheet-cancel), .m-switch-row, .m-tile, .m-position-row, .m-panel-button, .m-circle, .m-radio-row, .m-tick-row, .m-choice-row, .m-choice-item, .m-band-text-action, .m-menu-nickname) {
   pointer-events: none;
 }
-.m-app.is-offline :is(.m-header-button, .m-bar-button) { background: var(--disabled); color: var(--text3); box-shadow: none; }
+.m-app.is-offline :is(.m-header-button, .m-bar-button:not(.m-sheet-cancel)) { background: var(--disabled); color: var(--text3); box-shadow: none; }
 .m-app.is-offline .m-switch { opacity: .45; }
 
 /* ---- 操作日志 drawn as the visual log (docs/plans/log-visualisation-2026-12.md; mockup frames M1–M3
@@ -352,7 +363,7 @@ svg.m-icon { display: block; flex: none; }
 .lv-meta { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 9.46px; color: var(--text3); line-height: 14px; }
 .lv-go { flex: none; align-self: center; color: var(--faint); }
 .lv-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
-.lv-tile { display: inline-flex; padding: 3px 7px; border-radius: 6px; background: var(--page); color: var(--text); font-size: 11.18px; font-weight: 500; line-height: 15px; white-space: nowrap; }
+.lv-tile { display: inline-flex; padding: 3px 7px; border-radius: 6px; background: var(--page); color: var(--text); font-size: 10.32px; font-weight: 500; line-height: 15px; white-space: nowrap; }
 .lv-tile.is-play { background: var(--soft); color: var(--blue); }
 .lv-tile.is-online { background: var(--onlineBg); color: var(--online); }
 .lv-tile.is-postponed { background: var(--absenceBg); color: var(--absence); }
@@ -362,7 +373,7 @@ svg.m-icon { display: block; flex: none; }
 .lv-tile.is-ended { background: var(--disabled); color: var(--text3); }
 .lv-divider { width: 1px; margin: 0 6px; background: currentColor; opacity: .25; }
 .lv-sub { display: block; margin-top: 8px; padding-left: 9px; box-shadow: inset 2px 0 0 var(--hair); }
-.lv-sub-title { display: block; font-size: 11.18px; font-weight: 600; color: var(--text2); line-height: 16px; }
+.lv-sub-title { display: block; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 16px; }
 .lv-sub .lv-tiles { margin-top: 4px; }
 /* An entry opened (M2, M3): 这项操作刚完成时 as a section label, the queue a size smaller. */
 .lv-label { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 16px; }
@@ -378,7 +389,7 @@ svg.m-icon { display: block; flex: none; }
 .lv-pos.is-playing .lv-pos-label b { color: var(--blue); }
 .lv-pos-label span { display: block; margin-top: 1px; font-size: 9.46px; font-weight: 500; color: var(--blue); line-height: 13px; }
 .lv-pos-tiles { flex: 1; display: flex; gap: 5px; min-width: 0; }
-.lv-pos-empty { padding-left: 8px; font-size: 11.18px; color: var(--text3); line-height: 17px; }
+.lv-pos-empty { padding-left: 8px; font-size: 10.32px; color: var(--text3); line-height: 17px; }
 .lv-ptile { flex: 1; min-width: 0; max-width: 150px; padding: 5px 8px; border-radius: 10px; background: rgba(255, 255, 255, .9); }
 .lv-ptile b { display: block; font-size: 12.9px; font-weight: 500; line-height: 17px; white-space: nowrap; }
 .lv-ptile span { display: block; margin-top: 1px; font-size: 10.32px; color: var(--text2); line-height: 14px; white-space: nowrap; }
@@ -396,3 +407,116 @@ svg.m-icon { display: block; flex: none; }
 .lv-ptile.is-removed { background: var(--redBg); }
 .lv-ptile.is-removed b { color: var(--red); text-decoration: line-through; text-decoration-thickness: 1px; }
 .lv-ptile.is-removed span { color: var(--red); font-weight: 500; }
+
+/* ---- the terminal's menus and dialogs (2026-12-22), at 86 % ---- */
+/* 取消 beside the confirming button (SheetActions). */
+.m-sheet-actions { display: flex; gap: 10.32px; }
+.m-sheet-actions > .m-bar-button { flex: 1; min-width: 0; }
+/* The top area of a menu (DialogTopArea): tinted across the sheet, a line under it. */
+/* Over a tinted top, which would cover it. */
+.m-sheet-handle { position: relative; z-index: 1; }
+.m-menu-top { position: relative; margin: -27px -20px 0; padding: 27px 20px 15.48px; }
+.m-menu-top::after { content: ""; position: absolute; left: 20px; right: 20px; bottom: 0; height: 1px; background: var(--hair); }
+.m-menu-top.is-online { background: var(--onlineBg); }
+.m-menu-top.is-noshow { background: var(--noshowBg); }
+.m-menu-top.is-online::after, .m-menu-top.is-noshow::after { left: 0; right: 0; }
+@media (min-width: 900px) { .m-menu-top { margin-top: -20px; padding-top: 20px; } }
+.m-menu-head { display: flex; align-items: center; gap: 12px; }
+.m-menu-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; flex: none; }
+.m-menu-name-block { flex: 1; min-width: 0; }
+.m-menu-name { display: flex; align-items: baseline; min-width: 0; font-size: 18.92px; }
+.m-menu-nickname { font-size: 18.92px; font-weight: 600; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.m-menu-nickname { text-decoration: underline dashed var(--faint); text-decoration-thickness: 1.5px; text-underline-offset: 5px; text-align: left; }
+.m-menu-qq { font-size: 10.32px; color: var(--text2); line-height: 16px; }
+.m-menu-profile { flex: none; display: flex; align-items: center; color: var(--faint); min-height: 44px; padding-left: 8px; }
+/* What the registration is waiting for, then its second lines (MenuHeadline, MenuSecondLine). */
+.m-menu-headline { margin: 15.48px 0 0; font-size: 14.62px; font-weight: 600; line-height: 22px; }
+.m-menu-headline .m-menu-count { font-weight: 600; }
+.m-menu-headline .m-menu-count { margin-left: 13.76px; }
+.m-menu-second { margin: 2px 0 0; font-size: 12.04px; color: var(--text2); line-height: 19px; }
+.m-menu-note { margin: 6px 0 0; font-size: 10.32px; color: var(--text2); line-height: 17px; }
+.m-menu-note b { font-weight: 600; }
+.m-menu-note.is-online { color: var(--online); }
+/* The log rows of a menu (MenuLogBox). */
+.m-menu-log { margin-top: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); background: #fff; overflow: hidden; }
+.m-menu-log-row { position: relative; display: flex; align-items: center; gap: 10.32px; width: 100%; min-height: 34.4px; padding: 8.6px 8.6px 8.6px 12.04px; text-align: left; }
+.m-menu-log-row.is-alone { gap: 6.88px; }
+.m-menu-log-row.has-line::before { content: ""; position: absolute; left: 77.4px; right: 0; top: 0; height: 1px; background: var(--hair); }
+.m-menu-log-row.has-gap::before { height: 0; background: none; border-top: 1.5px dashed var(--faint); }
+.m-menu-log-clock { width: 27.52px; flex: none; font-size: 9.46px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.m-menu-log-icon { width: 17.2px; flex: none; display: flex; justify-content: center; color: var(--text); }
+.m-menu-log-title { flex: 1; min-width: 0; font-size: 12.9px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-menu-log-ago { flex: none; font-size: 10.32px; color: var(--text3); }
+.m-menu-log-go { color: var(--faint); }
+/* The temporary registration's card (TEMPORARY_REGISTRATION_LIMITS). */
+.m-menu-card { margin-top: 12px; border-radius: 13.76px; background: #fff; box-shadow: inset 0 0 0 1px var(--sectionLine); padding: 12.04px 13.76px; }
+.m-menu-card-title { margin: 0; font-size: 12.9px; font-weight: 600; line-height: 20px; }
+.m-menu-card-text { margin: 2px 0 10.32px; font-size: 10.32px; color: var(--text2); line-height: 17px; }
+.m-menu-card .m-bar-button { height: 44px; }
+.m-menu-buttons { display: flex; gap: 10.32px; margin-top: 15.48px; }
+.m-menu-buttons > .m-bar-button.is-wide { flex: 2; }
+.m-menu-buttons > .m-bar-button { flex: 1; min-width: 0; }
+.m-bar-button.is-online { background: var(--online); }
+.m-menu-circles { margin-top: 12px; }
+/* The grey band folded per cell (MenuBand(foldable = true)): folded, a rounded grey list inside
+   the margins; opening a cell grows it into the band across the sheet, lines above and below. */
+.m-band { margin: 12px 0 0; border-radius: 13.76px; background: var(--page); transition: margin .28s ease, border-radius .28s ease, box-shadow .28s ease; }
+.m-band.is-open { margin: 12px -20px 0; border-radius: 0; box-shadow: inset 0 1px 0 var(--sectionLine), inset 0 -1px 0 var(--sectionLine); }
+.m-band-cell + .m-band-cell { box-shadow: inset 0 1px 0 var(--hair); }
+.m-band-title { display: flex; align-items: center; gap: 6.88px; width: 100%; padding: 13.76px 13.76px; text-align: left; font-size: 12.04px; font-weight: 600; line-height: 19px; transition: padding .28s ease; }
+.m-band.is-open .m-band-title { padding-left: 20px; padding-right: 20px; }
+.m-band-cell.is-open .m-band-title { padding-bottom: 3.44px; }
+.m-band-title > span { flex: 1; min-width: 0; }
+.m-band-arrow { color: var(--text3); transition: transform .28s ease; }
+.m-band-cell.is-open .m-band-arrow { transform: rotate(180deg); }
+.m-band-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s ease; }
+.m-band-body > div { overflow: hidden; min-height: 0; }
+.m-band-cell.is-open .m-band-body { grid-template-rows: 1fr; }
+.m-band-inner { padding: 0 20px 15.48px; }
+.m-band-text { margin: 0 0 10.32px; font-size: 10.32px; color: var(--text2); line-height: 17px; }
+.m-band-text-action { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 40px; margin-top: 4px; color: var(--red); font-size: 10.32px; font-weight: 500; }
+.m-band-text-action.is-off { color: var(--text3); }
+@media (prefers-reduced-motion: reduce) { .m-band, .m-band-title, .m-band-arrow, .m-band-body { transition: none; } }
+/* A reminder (DialogWarning): the amber container, kept only for reminders. */
+.m-warning { margin-top: 12px; border-radius: 12px; padding: 10.32px 12.04px; background: var(--warnBg); color: var(--warn); font-size: 10.32px; line-height: 17px; }
+/* A grey note under a list or a button (DialogNote), and a heading over a list (DialogHeading). */
+.m-dialog-note { margin: 5.16px 0 0; font-size: 10.32px; color: var(--text2); line-height: 17px; }
+.m-dialog-note.is-warn { color: var(--absence); }
+.m-dialog-note.is-danger { color: var(--noshow); }
+.m-dialog-heading { margin: 15.48px 0 6.88px; font-size: 10.32px; font-weight: 600; color: var(--text2); line-height: 14px; }
+.m-dialog-heading.is-first { margin-top: 12px; }
+/* A rounded box of rows: the radio list (DialogChoiceList) and the result list (DialogResultList). */
+.m-choice-box { margin-top: 10.32px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); background: #fff; overflow: hidden; }
+.m-dialog-heading + .m-choice-box { margin-top: 0; }
+.m-choice-item { position: relative; display: flex; align-items: center; gap: 10.32px; width: 100%; min-height: 44px; padding: 10.32px 13.76px 10.32px 12.04px; text-align: left; }
+.m-choice-item.is-top { align-items: flex-start; }
+.m-choice-item.is-top .m-radio { margin-top: 1.4px; }
+.m-choice-item + .m-choice-item::before, .m-result-row + .m-result-row::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--hair); }
+.m-choice-item.is-selected { background: var(--selRow); }
+/* A line touching a tinted (selected) row runs the list's full width, as on the terminal
+   (maintainer 2026-12-22: “这里选中时缺少边界线”). */
+.m-choice-item.is-selected::before, .m-choice-item.is-selected + .m-choice-item::before,
+.m-group > .is-selected:not(:first-child)::before, .m-group > .is-selected + *:not(.m-no-divider)::before { left: 0; }
+/* The passing tick under a selected 单人游玩 belongs to it: tinted, with a line inside the tint
+   (the terminal's SoloPassingChoice nested). */
+.m-choice-row.is-selected { background: var(--selRow); }
+.m-group > .is-selected + .m-no-divider { background: var(--selRow); }
+.m-group > .m-radio-row.is-selected + .m-no-divider::before { content: ""; position: absolute; left: var(--m-divider-inset, 14px); right: 0; top: 0; height: 1px; background: var(--hair); pointer-events: none; }
+.m-group > .m-radio-row.is-selected + .m-no-divider + *::before { left: 0; }
+.m-choice-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.m-choice-item-title { font-size: 12.9px; font-weight: 500; line-height: 20px; }
+.m-choice-item-text { margin-top: 1px; font-size: 10.32px; color: var(--text2); line-height: 16px; }
+.m-choice-item.is-disabled .m-choice-item-title, .m-choice-item.is-disabled .m-choice-item-text { color: var(--text3); }
+.m-radio.is-off { background: var(--disabled); }
+.m-choice-item-title.is-way { font-weight: 600; }
+/* The consent under a list, its tick on the line of the list's rings (DialogConsent). */
+.m-consent { margin-top: 5.16px; }
+.m-choice-item-go { align-self: center; color: var(--faint); }
+.m-result-row { position: relative; display: flex; gap: 10.32px; padding: 10.32px 13.76px 10.32px 12.04px; min-height: 38.7px; }
+.m-result-row.is-text { padding-left: 13.76px; }
+.m-result-icon { width: 17.2px; flex: none; display: flex; justify-content: center; padding-top: 1px; }
+.m-result-main { flex: 1; min-width: 0; }
+.m-result-main p { margin: 0; }
+.m-result-place { font-size: 12.04px; line-height: 20px; }
+.m-result-name { font-size: 12.9px; font-weight: 600; line-height: 20px; }
+.m-result-outcome { margin-top: 1px !important; font-size: 10.32px; line-height: 17px; }

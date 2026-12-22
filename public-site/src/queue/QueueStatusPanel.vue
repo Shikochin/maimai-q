@@ -2,17 +2,6 @@
 import {
   ArrowLeft,
   ChevronRight,
-  CircleCheck,
-  Info,
-  MapPin,
-  Pencil,
-  RefreshCw,
-  TriangleAlert,
-  UserPlus,
-  UserRound,
-  UserRoundCheck,
-  Users,
-  WifiOff,
   X
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -21,13 +10,17 @@ import MoreIconText from './MoreIconText.vue'
 import MobileProfileCreationFlow from './MobileProfileCreationFlow.vue'
 import PlayerAccountDialog from './PlayerAccountDialog.vue'
 import FriendPairFlow from './FriendPairFlow.vue'
-import OperationCircleButton from './OperationCircleButton.vue'
 import OperationCircleRow from './OperationCircleRow.vue'
 import OperationIcon from './OperationIcon.vue'
-import OperationTitle from './OperationTitle.vue'
+import GenderMark from './GenderMark.vue'
+import OutcomePage from './OutcomePage.vue'
+import DotText from './DotText.vue'
+import MenuLogBox from './MenuLogBox.vue'
+import { logEntryIconName, menuLogRows } from './menuLogRows.js'
+import OperationResultList from './OperationResultList.vue'
 import PairedQueueTickBox from './PairedQueueTickBox.vue'
-import PostponeChoiceCards from './PostponeChoiceCards.vue'
 import PreferenceOptions from './PreferenceOptions.vue'
+import RegistrationMenuTop from './RegistrationMenuTop.vue'
 import RegistrationRenameForm from './RegistrationRenameForm.vue'
 import SoloPassTickBox from './SoloPassTickBox.vue'
 import QueueMachineCard from './QueueMachineCard.vue'
@@ -42,6 +35,14 @@ import PlayerQueuePositionActions from './PlayerQueuePositionActions.vue'
 import PlayerQueueActionDialog from './PlayerQueueActionDialog.vue'
 import OperationConfirmationPage from './OperationConfirmationPage.vue'
 import {
+  CHANGES_TITLE,
+  NO_SHOW_CLEARS_NOTE,
+  leaveDialog,
+  postponeDialog,
+  releasePairDialog,
+  transferRows
+} from './operationDialogs.js'
+import {
   CONFIRMING_OPERATION_NOTICE,
   MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
   ON_SITE_CONFIRMATION_TEXT,
@@ -53,6 +54,8 @@ import {
   machineRoundButton,
   nextWaitingGroup,
   onSiteConfirmationOutcome,
+  ownActions,
+  ownWaitingPositions,
   playerQueueActionBody,
   playerQueueActionOutcome,
   playerQueueActionRun,
@@ -75,7 +78,6 @@ import {
 import './ui.css'
 import {
   PAIRED_QUEUE_LEAD_MINUTES,
-  PAIRED_QUEUE_PILL,
   PAIRED_QUEUE_PREVIEW_DESTINATION_LABEL,
   PAIRED_QUEUE_PREVIEW_HOME_LABEL,
   PAIRED_QUEUE_PREVIEW_MOVE_SECTION,
@@ -119,18 +121,15 @@ import {
 import { compactMiddleDots, formatMiddleDots, normalizeMachineConfiguration } from './machineConfiguration.js'
 import {
   FRIEND_PAIR_SECTION_LABEL,
-  ONLINE_REGISTRATION_CHECKED_IN_FACT,
   POSTPONEMENT_CANCEL_OPERATIONS,
   PREFERENCE_OPTIONS,
   PREFERENCE_RECOMMENDED_BADGE,
   QUEUE_ACTION_MODE_BY_OPERATION,
-  REGISTRATION_RENAME_ENTRY_LABEL,
   SKIP_ONE_TURN_EXPLANATION,
   skipOneTurnLimitNotice,
   STOPPED_MACHINE_ACTION_NOTICE,
   TRANSFER_CHOOSER_TITLE,
   TRANSFER_FIXED_PAIR_NOTE,
-  TRANSFER_WAIT_LABEL,
   fixedPairPassingChanged,
   friendPairCandidateRows,
   friendPairEntry,
@@ -142,7 +141,6 @@ import {
   onlineCheckInExpiryText,
   onlineCheckInLimitParts,
   onlineCheckInNoticeTitle,
-  onlineCheckInStateText,
   onlineCheckInTurnNotice,
   ONLINE_CHECK_IN_BEFORE_1_1_0,
   onlineCheckInForOtherText,
@@ -189,12 +187,10 @@ import {
   eventOutcomeTitle,
   hasRestartedOnlineCheckInWindow,
   machineGameTypeLabel,
-  machineRoundTimeLabel,
   machineServerLabel,
   machineSummary,
   logEntryTimeText,
   registrationLogTitle,
-  noShowResultLabel,
   normalizeInternalId,
   normalizeLogEvent,
   LOG_SOURCE_FILTER_DEFINITIONS,
@@ -235,10 +231,8 @@ import {
   queueRegistrationLocations,
   queueRegistrationNamesById,
   queueRegistrationPassingText,
-  queueRegistrationTimeText,
   queueSelfPartnerText,
   queueSelfStatusDetail,
-  queueSelfStatusHighlight,
   queueSelfStatusTitle,
   queueSelfTone,
   queueSnapshotAgeMillis,
@@ -252,11 +246,12 @@ import {
   registrationIsAnnounced,
   registrationPartnerText,
   registrationTone,
-  registrationTypeLabel,
   registrationWaitEstimate,
   stopReasonLabel,
   toNonNegativeInteger,
-  uncertainEstimateNote
+  uncertainEstimateNote,
+  nestLogEvents,
+  logClockText
 } from './queueSnapshot.js'
 import { concernsRegistration, refreshLogPages } from './queueLogPages.js'
 import { fetchApiResponse } from './fetchApiResponse.js'
@@ -389,7 +384,6 @@ let logRead = 0
 let registrationLogRead = 0
 // 查看日志 in a registration's details: that registration's public log (2026-11-28, as the
 // terminal's registration menu; registration-log-mockup.html).
-const REGISTRATION_LOG_ACTION = '查看日志'
 const registrationLogs = ref([])
 const registrationLogsCursor = ref(null)
 const registrationLogsLoading = ref(false)
@@ -830,10 +824,10 @@ const capturedTimeText = computed(() => {
   const date = parseDate(capturedAt.value)
   if (!date) return ''
   if (snapshotStale.value) {
+    // Times never show seconds (2026-12-22), as on the terminal.
     const clock = date.toLocaleTimeString('zh-CN', {
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
       hour12: false
     })
     return `${staleDayText(date, currentTime.value)} ${clock}`
@@ -978,8 +972,15 @@ const onlineJoinMachineGroups = computed(() => {
 // lists. The account dialog takes them from here.
 const waitingPositionCounts = computed(() => queueWaitingPositionCounts(machines.value))
 
+// The planned times as the terminal's 机台详情 says them (machineRoundTimeLabel of queueSnapshot.js
+// says them longer, and they broke within 分钟 on a phone).
+function machineRoundTimeText(configuration) {
+  const solo = `单人 ${configuration.soloRoundMinutes} 分钟`
+  return configuration.capacity === 1 ? solo : `${solo}，共同游玩 ${configuration.sharedRoundMinutes} 分钟`
+}
+
 // One row of the machine list while joining, as the terminal's 选择机台: what waits at the
-// machine and the wait of a new registration, or the reason and a grey badge for a machine that
+// machine and the wait of a new registration, or the reason and a grey word for a machine that
 // is stopped or full.
 function onlineJoinMachineRow(machine) {
   if (snapshotStale.value) return { description: '队列数据已过期', badge: '', wait: '' }
@@ -1525,6 +1526,38 @@ function loadOpenedLogEntry(event) {
   return fetchLogEntryLayout(event, openedLogEntry.value?.queueId)
 }
 
+// The last entries of one registration's log, for the log rows of its menu (我的排队 and another
+// player's details), read when the menu opens.
+const menuLogState = ref({ id: '', events: [] })
+let menuLogRead = 0
+
+async function loadMenuLogs(registrationId) {
+  if (!registrationId || !queueId.value) return
+  const mine = ++menuLogRead
+  try {
+    const result = await fetchLogs(queueId.value, null, 50, registrationId)
+    if (mine !== menuLogRead) return
+    menuLogState.value = { id: registrationId, events: result.logs.filter((event) => concernsRegistration(event, registrationId)) }
+  } catch {
+    if (mine === menuLogRead && menuLogState.value.id !== registrationId) menuLogState.value = { id: registrationId, events: [] }
+  }
+}
+
+function menuLogRowsFor(registrationId) {
+  if (!registrationId || menuLogState.value.id !== registrationId) return []
+  return menuLogRows(nestLogEvents(menuLogState.value.events).map(({ event }) => ({
+    title: event.title,
+    clock: logClockText(event.occurredAt),
+    icon: logEntryIconName(event),
+    time: parseDate(event.occurredAt)?.getTime() ?? null
+  })))
+}
+
+const ownMenuLogRows = computed(() => menuLogRowsFor(ownDetail.value?.registration?.registrationId))
+const detailMenuLogRows = computed(() => (
+  selectedDetail.value?.kind === 'registration' ? menuLogRowsFor(selectedDetail.value.registration.registrationId) : []
+))
+
 // Opens the log of the registration whose details are open, in the same details.
 function openRegistrationLog() {
   const detail = selectedDetail.value
@@ -2037,13 +2070,6 @@ function registrationOnlineMissingNote(detail) {
   return onlineMissingWaitNote('这份登记', detail.registration?.waitMinutesIfOnlineMissing)
 }
 
-// When a registration was created or last played, as the terminal's registration menu writes
-// it (formatRegistrationTime): 刚刚, “5 分钟前” up to half an hour, then the clock time, with the
-// date from a day on.
-function registrationTimeText(value, fallback) {
-  return queueRegistrationTimeText(value, fallback, currentTime.value)
-}
-
 function fullTimeText(value, fallback = '尚无记录') {
   const date = parseDate(value)
   if (!date) return fallback
@@ -2291,6 +2317,17 @@ function detailTransferRows(registration) {
   return transferChooserRows(registration, detailOtherMachines(registration), waitingPositionCounts.value)
 }
 
+// A machine row of 转至其他机台 as the terminal's (and the app's) radio row: what is there, then the
+// wait after moving, without a second 后; a grey row says why without repeating the machine.
+function transferRowSentence(row) {
+  if (row.reason) return row.reason.replace(`${row.name} `, '').replace(/^的/, '')
+  const wait = row.wait || ''
+  const after = wait.endsWith('可以游玩')
+    ? `，转入后${wait}`
+    : (wait.startsWith('约') || /^\d/.test(wait) ? `，转入后预计等待${wait}` : '')
+  return `${row.description.replace(/。$/, '')}${after}。`
+}
+
 function chooseDetailTransferTarget(row) {
   if (row.reason || detailActionSubmitting.value) return
   detailActionTargetMachineId.value = row.id
@@ -2462,7 +2499,7 @@ function detailNewPairPassingOffered(accountRegistration) {
     terminalSupportsFixedPairPassing(capabilities.value)
 }
 
-// 与朋友共同游玩, the row under 也可以 in 更改游玩偏好: offered where the terminal has declared the
+// 与朋友共同游玩, the row under 其他方式 in 更改游玩偏好: offered where the terminal has declared the
 // operation, greyed with its reason.
 function detailFriendPairOffered(accountRegistration) {
   return friendPairOffered(accountRegistration, capabilities.value?.queue_operations)
@@ -2706,15 +2743,6 @@ function markedSelfStatusTitle() {
 
 function markedSelfStatusDetail() {
   return queueSelfStatusDetail(queueSelfState())
-}
-
-// markedSelfStatusDetail with the part that is shown in bold set apart.
-function markedSelfStatusParts() {
-  const text = markedSelfStatusDetail() || ''
-  const highlighted = queueSelfStatusHighlight(queueSelfState())
-  const start = highlighted ? text.indexOf(highlighted) : -1
-  if (start < 0) return { before: text, highlighted: '', after: '' }
-  return { before: text.slice(0, start), highlighted, after: text.slice(start + highlighted.length) }
 }
 
 function markedSelfTone() {
@@ -3092,12 +3120,6 @@ function retryRejectedOnlineJoin() {
   }
 }
 
-function playerGenderText(gender) {
-  if (gender === 'MALE') return '♂'
-  if (gender === 'FEMALE') return '♀'
-  return '—'
-}
-
 function playerGenderLabel(gender) {
   if (gender === 'MALE') return '男'
   if (gender === 'FEMALE') return '女'
@@ -3347,7 +3369,7 @@ async function submitOnlineJoin() {
       ? 'SOLO'
       : profile.defaultPreference
   if (!['SOLO', 'OPEN_TO_JOIN'].includes(preference)) {
-    onlineJoinError.value = '请选择本次游玩偏好。'
+    onlineJoinError.value = '请先选择本次游玩偏好。'
     return
   }
   // The machine chosen for the player when the dialog opened was never asked about.
@@ -3544,12 +3566,6 @@ const machineCardText = {
   playingStatus: (machine) => queuePlayingStatus(machine, terminalOnline.value, currentTime.value),
   playingOvertime: (machine) => playingOvertime(machine),
   positionLabel: (machine, position, index) => positionLabel(machine, position, index),
-  // Times are not shown while the queue is out of date (the notice above says so).
-  positionRight: (machine, position) => (
-    snapshotStale.value || !terminalOnline.value || !position.registrations.length
-      ? ''
-      : positionEstimateText(position.estimatedWaitMinutes, position.registrations, machine, position.estimatedWaitUncertain)
-  ),
   registrationLabel: (registration, machine) => registrationLabel(registration, machine),
   tileKind,
   isSelf: (registration) => isMarkedRegistration(registration),
@@ -3575,7 +3591,7 @@ const SCAN_MAIN_ACTION = '扫描终端上的二维码'
 const SCAN_MAIN_LINE = '到店后用于加入排队或签到。'
 // While the own online registration waits for its check-in (and 我的排队 offers 扫码签到), the
 // big button says 扫码签到, and the sentence under it when the check-in is due.
-const scanCheckInDue = computed(() => myCard.value?.action === SCAN_CHECK_IN_ACTION)
+const scanCheckInDue = computed(() => Boolean(myCard.value?.checkInDue))
 const scanCheckInLine = computed(() => {
   const registration = markedSelfLocation.value?.registration
   const minutes = onlineCheckIn.value.minutes
@@ -3589,7 +3605,7 @@ const scanCheckInLine = computed(() => {
   return `须在 ${clock} 前、轮到游玩之前扫描现场终端上的二维码完成签到。`
 })
 
-// The row under 也可以 on 加入排队, in the words of the player app's join choice (JoinSheets.kt):
+// The row under 其他方式 on 加入排队, in the words of the player app's join choice (JoinSheets.kt):
 // a player already at the venue joins by scanning, without checking in.
 const SCAN_JOIN_ROW = {
   title: '扫描现场终端上的二维码',
@@ -3597,8 +3613,7 @@ const SCAN_JOIN_ROW = {
 }
 
 function runMyCardAction() {
-  if (myCard.value?.action === SCAN_CHECK_IN_ACTION) openScan()
-  else if (myCard.value?.action === BIND_ACCOUNT) keptBindingGuideVisible.value = true
+  if (myCard.value?.action === BIND_ACCOUNT) keptBindingGuideVisible.value = true
   else if (myCard.value?.action === KEPT_SIGN_IN_ACTION) openPage('account')
   else clearMarkedSelf()
 }
@@ -3705,6 +3720,7 @@ const myCard = computed(() => {
     const registration = location.registration
     const lines = [summary.wait, summary.place].filter(Boolean)
     let footStrong = ''
+    let checkInDue = false
     // A kept profile is told where its operations are (W2), in place of the mark's sentence.
     let foot = marked ? markedFoot : kept ? KEPT_CARD_FOOT : ''
     let action = marked ? MARKED_SELF_ACTION : kept ? BIND_ACCOUNT : ''
@@ -3713,11 +3729,12 @@ const myCard = computed(() => {
     } else if (!location.machine.operational) {
       foot = `停止原因：${stopReasonLabel(location.machine.stopReason, location.machine.stopReasonDetail)}。登记顺序仍然保留。`
     } else if (registration.onlineRegistrationPendingCheckIn) {
-      footStrong = `须在 ${onlineCheckIn.value.minutes} 分钟内、轮到游玩之前完成签到。`
-      foot = onlineCheckInHow(onlineCheckIn.value, accountSessionActive.value, kept)
-      // 扫码签到 opens the scan page (docs/mockups/web-scan-2026-12.html); a marked registration
-      // still has 取消标记为自己 on its own page. A kept profile binds first (A3).
-      action = kept ? BIND_ACCOUNT : SCAN_CHECK_IN_ACTION
+      // The big button above is 扫码签到 then, with the time it is due (scanCheckInLine): not said
+      // a second time here. A kept profile binds first (A3), so its card says both.
+      checkInDue = !kept
+      footStrong = kept ? `须在 ${onlineCheckIn.value.minutes} 分钟内、轮到游玩之前完成签到。` : ''
+      foot = kept ? onlineCheckInHow(onlineCheckIn.value, accountSessionActive.value, kept) : ''
+      action = kept ? BIND_ACCOUNT : ''
     }
     return {
       tone: summary.tone,
@@ -3728,6 +3745,7 @@ const myCard = computed(() => {
       footStrong,
       foot,
       action,
+      checkInDue,
       opens: true
     }
   }
@@ -3871,6 +3889,11 @@ const ownDetail = computed(() => {
   return isMarkedRegistration(detail.registration) ? detail : null
 })
 
+// A registration's menu (我的排队 or another player's details) reads its log for the log rows.
+watch(() => (selectedDetail.value?.kind === 'registration' ? selectedDetail.value.registration?.registrationId : null), (id) => {
+  if (id) loadMenuLogs(id)
+}, { immediate: true })
+
 // The details over the queue never show the own registration: its tile opens 我的排队.
 const isOwnDetail = computed(() => {
   const detail = selectedDetail.value
@@ -3884,47 +3907,148 @@ const ownAccountRegistration = computed(() => (
     : null
 ))
 
-// The status block of 我的排队 (web-operations-2026-12.html): the title, then the time and the
-// place in one line, then what the terminal says of the state, with the bold part set apart.
-const ownStatus = computed(() => {
-  const location = markedSelfLocation.value
-  if (!ownDetail.value || !location) return { tone: 'gray', title: '', lines: [], parts: null }
-  const summary = selfSummary(location)
-  const registration = location.registration
-  const special = !terminalOnline.value || !location.machine.operational ||
-    registration.onlineRegistrationPendingCheckIn || registration.temporarilyAway ||
-    registration.skipsOneTurn || registration.deferredOnce
-  // “当前没有共同游玩的登记” only where the registration lets others join.
-  const partner = special || (registration.preference === 'SOLO' && !location.registrations.some((other) => (
-    other.registrationId !== registration.registrationId
-  ))) ? '' : markedSelfPartnerText.value
-  const lines = [summary.wait, summary.place, partner].filter(Boolean).map(formatMiddleDots)
-  const parts = special
-    ? markedSelfStatusParts()
-    : accountPairedQueueStatusParts(ownAccountRegistration.value)
+// What the top of a registration's menu says, as the terminal's RegistrationMenuMain (2026-12-22):
+// the state in bold (待签到, 暂时离开, 将轮空一次, 将暂缓一次), or the time where there is none, with
+// the turns missed; under it the time, who it plays with or its play preference; then the notes.
+// 我的排队 adds the place, as the queue is not behind it there as it is behind a dialog.
+function registrationMenuView(detail) {
+  if (!detail || !['registration', 'registrationLog'].includes(detail.kind)) return null
+  const { registration, machine } = detail
+  const own = isMarkedRegistration(registration)
+  const pending = registration.onlineRegistrationPendingCheckIn
+  const absence = pending ? null : absenceLabel(registration, false)
+  let stateLine = ''
+  if (detail.isPlaying) {
+    const status = queuePlayingStatus(machine, terminalOnline.value, currentTime.value)
+    stateLine = !terminalOnline.value ? '队列状态待更新' : status === '刚刚开始' ? '本轮刚刚开始' : status || '正在游玩'
+  } else if (!registration.temporarilyAway) {
+    stateLine = positionEstimateText(detail.estimatedWaitMinutes, detail.locationRegistrations, machine, detail.estimateUncertain)
+  }
+  const head = pending ? { text: '待签到', tone: 'online' } : absence ? { text: absence, tone: 'absence' } : null
+  const headline = [head || { text: stateLine, tone: '' }]
+  if (registration.temporaryAwaySkippedTurns > 0 && !pending) {
+    headline.push({ text: `已轮空 ${registration.temporaryAwaySkippedTurns} 次`, tone: 'absence' })
+  }
+  if (registration.noShowCount > 0) headline.push({ text: `未到场 ${registration.noShowCount} 次`, tone: 'noshow' })
+  const notes = []
+  const add = (parts, tone = '') => {
+    if (!parts) return
+    const note = typeof parts === 'string' ? { before: parts, highlighted: '', after: '' } : parts
+    if (note.before || note.highlighted || note.after) notes.push({ ...note, tone })
+  }
+  if (pending) add(detailCheckInLimitParts(detail), 'online')
+  if (registration.noShowCount > 0) add(NO_SHOW_CLEARS_NOTE)
+  add(accountPairedQueueStatusParts(accountQueueRegistrationFor(registration)))
+  add(detailArrangementSentence(detail))
+  add(detailSoloPassParts(detail))
+  if (!detail.isPlaying) {
+    if (positionEstimateUncertain(detail.estimatedWaitMinutes, detail.locationRegistrations, machine, detail.estimateUncertain)) {
+      add(uncertainEstimateNote('这份登记', detail.estimateUpper))
+    }
+    add(earlierThanAheadNote({ ...detail, kind: 'registration' }))
+    add(registrationOnlineMissingNote(detail))
+  }
   return {
-    tone: summary.tone,
-    title: summary.title,
-    lines,
-    parts: parts && (parts.before || parts.highlighted || parts.after) ? parts : null
+    name: registration.displayId,
+    qq: registration.qqNumber || '',
+    // Without a QQ number to show, a temporary registration says so, as on the phone and the terminal.
+    temporary: registration.registrationType === 'TEMPORARY',
+    tone: pending ? 'online' : registration.noShowCount > 0 && !absence ? 'noshow' : '',
+    headline,
+    seconds: [
+      head ? stateLine : '',
+      registrationPartnerText({ ...detail, kind: 'registration' }) || preferenceLabel(registration),
+      own ? formatMiddleDots(`${machine.name} 的${compactMiddleDots(detail.locationLabel).replace('·固定组合', '')}`) : ''
+    ].filter(Boolean),
+    notes
+  }
+}
+
+const ownMenuView = computed(() => registrationMenuView(ownDetail.value))
+const detailMenuView = computed(() => (selectedDetail.value?.kind === 'registration' ? registrationMenuView(selectedDetail.value) : null))
+
+// The menu of a position, as the terminal's (PositionMenu): the time in bold, 固定组合 or who is
+// expected to join, the notes, and its registrations in the machine's waiting order.
+const positionMenuView = computed(() => {
+  const detail = selectedDetail.value
+  if (detail?.kind !== 'position') return null
+  const { machine, registrations, isPlaying } = detail
+  const overtime = isPlaying && playingOvertime(machine)
+  const status = isPlaying ? queuePlayingStatus(machine, terminalOnline.value, currentTime.value) : ''
+  const notes = []
+  if (overtime) notes.push({ text: '本轮已超过 20 分钟，请确认游玩是否已结束。', tone: 'absence' })
+  if (!isPlaying) {
+    if (positionEstimateUncertain(detail.estimate, registrations, machine, detail.estimateUncertain)) {
+      notes.push({ text: uncertainEstimateNote('这个位置', detail.estimateUpper), tone: '' })
+    }
+    notes.push({ text: earlierThanAheadNote(detail), tone: '' }, { text: positionOnlineMissingNote(detail), tone: '' })
+  }
+  const order = isPlaying ? [] : ownWaitingPositions(machine).flatMap((position) => position.registrations)
+    .map((registration) => registration.registrationId)
+  const alone = registrations.length === 1
+  return {
+    title: compactMiddleDots(detail.title).replace('·固定组合', ''),
+    headline: !isPlaying
+      ? positionEstimateText(detail.estimate, registrations, machine, detail.estimateUncertain)
+      : !terminalOnline.value ? '队列状态待更新' : status === '刚刚开始' ? '本轮刚刚开始' : status || '正在游玩',
+    tone: overtime ? 'absence' : '',
+    second: !alone && registrations.every((registration) => registration.fixedPair)
+      ? '固定组合'
+      : detail.commonPlayPreview ? `预计与“${detail.commonPlayPreview.displayId}”共同游玩` : '',
+    notes: notes.filter((note) => note.text),
+    members: registrations.map((registration) => {
+      const at = order.indexOf(registration.registrationId)
+      const absence = absenceLabel(registration, false)
+      const state = registration.onlineRegistrationPendingCheckIn
+        ? { text: '待签到', tone: 'online' }
+        : absence
+          ? { text: absence, tone: 'absence' }
+          : registration.noShowCount > 0
+            ? { text: `未到场 ${registration.noShowCount} 次`, tone: 'noshow' }
+            : alone ? { text: preferenceLabel(registration), tone: 'plain' } : null
+      return { registration, order: at < 0 ? '' : `顺序 ${at + 1}`, state }
+    })
   }
 })
 
 // The round buttons of 我的排队, in the order of the terminal's registration menu.
-const ownOperations = computed(() => {
-  const registration = ownAccountRegistration.value
+const ownOperations = computed(() => ownOperationsOf(ownAccountRegistration.value))
+
+// The same buttons on the card of the home page, without names as in the phone app (maintainer
+// 2026-11-29: “下方可以去掉文字”). Awaiting check-in the big button above is 扫码签到, and 退出排队 is
+// on the registration's own page.
+const homeOwnOperations = computed(() => {
+  const location = markedSelfLocation.value
+  if (!location || !accountSessionActive.value || !terminalOnline.value) return []
+  const registration = accountQueueRegistrationFor(location.registration)
+  return registration?.online_registration_pending_check_in ? [] : ownOperationsOf(registration)
+})
+
+// An operation chosen on the card: the registration's page opens and the operation on it, so that
+// 返回 leads back the same way as from the page's own buttons.
+const homeOperationPending = ref('')
+function runHomeOperation(key) {
+  homeOperationPending.value = key
+  openOwnRegistration()
+}
+watch([ownAccountRegistration, homeOperationPending], async ([registration, key]) => {
+  if (!registration || !key) return
+  homeOperationPending.value = ''
+  await nextTick()
+  ownOperations.value.find((operation) => operation.key === key)?.run()
+}, { flush: 'post' })
+
+function ownOperationsOf(registration) {
   if (!registration) return []
   const reason = (mode) => Boolean(detailActionUnavailableReason(registration, mode))
   const operations = []
+  // Awaiting check-in there is 扫码签到 beside 退出排队 instead (ownCheckInShown).
   if (!registration.online_registration_pending_check_in) {
     if (registration.machine_capacity > 1 || accountPairedMachineName(registration)) {
-      // The current preference in grey under the name, so that the button says what it changes
-      // (maintainer, 2026-12-05: “更改游玩偏好 单人游玩”); the same on the terminal and the app.
       operations.push({
         key: 'preference',
         icon: 'change-preference',
         label: '更改游玩偏好',
-        sub: preferenceLabel(ownDetail.value.registration),
         off: reason('preference'),
         run: openOwnPreference
       })
@@ -3934,8 +4058,7 @@ const ownOperations = computed(() => {
       operations.push({
         key: 'transfer',
         icon: 'transfer',
-        label: '转至',
-        second: others.length === 1 ? others[0].name : '其他机台',
+        label: transferEntryLabel(others),
         off: Boolean(detailTransferUnavailableReason(registration)),
         run: openOwnTransfer
       })
@@ -3960,8 +4083,6 @@ const ownOperations = computed(() => {
       operations.push({ key: 'postpone', icon: 'postpone', label: '延后游玩', off: reason('postpone'), run: openOwnPostpone })
     }
   }
-  // 结束本轮 while the own registration plays (玩家操作现场队列, P1): between 更改游玩偏好 and 退出排队.
-  if (ownEndRoundOperation.value) operations.push(ownEndRoundOperation.value)
   operations.push({
     key: 'leave',
     icon: 'leave-queue',
@@ -3971,12 +4092,18 @@ const ownOperations = computed(() => {
     run: () => requestDetailAction('leave')
   })
   return operations
-})
+}
 
-// Why the buttons are grey, under them, as the terminal says it (现场终端暂时离线……).
+// 扫码签到 and 退出排队 side by side, as the terminal's menu of an online registration awaiting
+// check-in has them.
+const ownCheckInShown = computed(() => ownAccountRegistration.value?.online_registration_pending_check_in === true)
+
+// Why the buttons are grey, under them, as the terminal says it (现场终端暂时离线……); once only,
+// where the operations of the band wait for the same.
 const ownOperationsReason = computed(() => {
   const registration = ownAccountRegistration.value
   if (!registration || detailActionError.value) return ''
+  if (ownBandActions.value?.gate?.kind === 'reason') return ''
   if (registration.machine_operational === false) return STOPPED_MACHINE_ACTION_NOTICE
   return detailActionUnavailableReason(registration, 'leave')
 })
@@ -4018,32 +4145,33 @@ const selectedPositionActions = computed(() => {
   return detail?.kind === 'position' ? playerQueueView(detail.machine, detail.registrations, detail.isPlaying) : null
 })
 
-// 结束本轮 on 我的排队 while the own registration plays (P1); grey for the same reasons as on the
-// position, which a tap shows under the buttons.
-const ownEndRoundOperation = computed(() => {
-  const registration = ownAccountRegistration.value
+// The band of 我的排队 (maintainer 2026-12-22: “网页端点击自己的登记，也应该有一定的终端远程控制功能”):
+// 结束本轮, 撤回至等待顺序, and where 补入至游玩位置 and 推进至此位置 are done (ownActions).
+const ownBandActions = computed(() => {
   const detail = ownDetail.value
-  if (!registration || registration.position !== 'PLAYING' || !detail?.machine?.playing.length) return null
-  const machine = detail.machine
-  const view = playerQueueView(machine, machine.playing, true)
-  if (!view?.endRound) return null
-  const reason = view.gate?.text || view.endRound.reason
-  return {
-    key: 'end-round',
-    icon: 'end-round',
-    label: '结束本轮',
-    off: !view.endRound.enabled,
-    run: () => {
-      if (!view.endRound.enabled) {
-        // 在现场扫码后可以操作 asks for the scan (spec 二.4); other reasons are said under the buttons.
-        if (view.gate?.kind === 'scan') showOnSiteGate()
-        else detailActionError.value = reason
-        return
-      }
-      startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true, fromOwn: true })
-    }
-  }
+  if (!detail?.machine || !ownAccountRegistration.value || ownCheckInShown.value) return null
+  return ownActions({
+    access: playerQueueAccess.value,
+    machine: detail.machine,
+    registration: detail.registration,
+    isPlaying: detail.isPlaying,
+    extras: registrationExtras.value,
+    nowMillis: currentTime.value,
+    terminalOnline: terminalOnline.value,
+    busy: playerQueueActionRun.value !== null,
+    closingGrace: businessHoursClosingGrace.value
+  })
 })
+
+function startOwnEndRound() {
+  const machine = ownDetail.value?.machine
+  if (machine) startPlayerQueueAction('endRound', { machine, registrations: machine.playing, isPlaying: true, fromOwn: true })
+}
+
+function startOwnCorrection() {
+  const detail = ownDetail.value
+  if (detail) startPlayerQueueAction('withdraw', { machine: detail.machine, registrations: [detail.registration], isPlaying: true, fromOwn: true })
+}
 
 // The confirmation open now: the steps taken (the last is shown) and what the player saw when
 // it was opened, which must still hold when it is sent (plan 4.1): the machine, the chosen
@@ -4153,14 +4281,6 @@ const playerQueueGate = ref(null)
 
 function showOnSiteGate() {
   playerQueueGate.value = { kind: 'scan' }
-}
-
-// 移除登记 beside 查看日志: grey under 在现场扫码后可以操作 it still answers a tap with that dialog.
-function tapRegistrationRemove() {
-  const actions = selectedRegistrationActions.value
-  if (!actions) return
-  if (actions.remove.enabled) startRegistrationAction('remove')
-  else if (actions.gate?.kind === 'scan') showOnSiteGate()
 }
 
 // The page the scan of 在现场扫码后可以操作 comes back to (spec 二.5): { kind: home | mine |
@@ -4353,6 +4473,38 @@ watch(playerQueueActionOutcome, (outcome) => {
   refreshQueueAfterChange()
 })
 
+// The way chosen on the 延后游玩 page and what it will do; confirmed on the page itself, as the
+// terminal's dialog (2026-12-22).
+const ownPostponePrompt = computed(() => {
+  const registration = ownAccountRegistration.value
+  const mode = detailActionMode.value
+  if (!registration || !POSTPONE_CONFIRMATION_MODES.includes(mode)) return null
+  const prompt = detailActionPrompt(registration, mode)
+  return prompt ? { ...prompt, ...postponeDialog({ registration, partnerName: ownPartnerName.value, mode }) } : null
+})
+
+// The other registration of the own fixed pair, where the page knows its name.
+const ownPartnerName = computed(() => fixedPartnerName(ownDetail.value?.registration) || '')
+
+function chooseOwnPostpone(card) {
+  if (card.reason) {
+    detailActionError.value = card.reason
+    return
+  }
+  openDetailAction(card.mode)
+}
+
+function confirmOwnPostpone() {
+  const registration = ownAccountRegistration.value
+  const prompt = ownPostponePrompt.value
+  if (!registration || !prompt) {
+    detailActionError.value = '请先选择延后方式。'
+    return
+  }
+  submitDetailQueueAction(registration, prompt.operation, prompt.extra || {})
+  afterOwnSubmit()
+}
+
 const ownPostponeCards = computed(() => {
   const registration = ownAccountRegistration.value
   if (!registration) return []
@@ -4373,8 +4525,9 @@ function openOwnTransfer() {
   const registration = ownAccountRegistration.value
   if (!registration) return
   requestDetailTransfer(registration)
-  // With one other machine the confirmation opens at once over 我的排队.
-  if (detailActionMode.value === 'transfer' && !detailActionTargetMachineId.value) openPage('mine/transfer')
+  // One page with the machines as a radio list and 取消／确认, as the terminal (2026-12-22); with
+  // one other machine it comes chosen.
+  if (detailActionMode.value === 'transfer') openPage('mine/transfer')
 }
 
 function openOwnPostpone() {
@@ -4397,6 +4550,34 @@ function openFriendPair() {
   }
   requestDetailFriendPair(registration)
   if (detailActionMode.value === 'friend_pair') openPage('mine/friend')
+}
+
+// The chosen machine's confirmation, shown on the 转至其他机台 page itself.
+const ownTransferPrompt = computed(() => {
+  const registration = ownAccountRegistration.value
+  if (!registration || detailActionMode.value !== 'transfer' || !detailActionTargetMachineId.value) return null
+  const prompt = detailTransferPrompt(registration)
+  if (!prompt) return null
+  // What becomes of the partner is a row; the rest are notes, as on the terminal.
+  return {
+    rows: transferRows({ registration, partnerName: ownPartnerName.value }),
+    notes: prompt.details.slice(registration.fixed_pair ? 2 : 1)
+  }
+})
+
+function confirmOwnTransfer() {
+  const registration = ownAccountRegistration.value
+  if (!registration || !ownTransferPrompt.value) {
+    detailActionError.value = '请先选择要转至的机台。'
+    return
+  }
+  const reason = detailTransferTargetReason(registration)
+  if (reason) {
+    detailActionError.value = reason
+    return
+  }
+  submitDetailTransfer(registration)
+  afterOwnSubmit()
 }
 
 function chooseOwnTransferTarget(row) {
@@ -4428,13 +4609,9 @@ function afterOwnSubmit() {
   else replacePage('mine')
 }
 
-const friendPairFlow = ref(null)
-
-// ← 返回 of 我的排队 and its pages: back as the browser goes; the confirmation of 与朋友共同游玩
-// first goes back to its list.
+// ← 返回 of 我的排队 and its pages: back as the browser goes.
 function ownPageBack() {
   const sub = pageRoute.segments[1] || ''
-  if (sub === 'friend' && friendPairFlow.value?.goBack()) return
   leavePage(sub === 'friend' ? 'mine/preference' : sub ? 'mine' : '')
 }
 
@@ -4443,47 +4620,25 @@ const ownConfirmation = computed(() => {
   const registration = ownAccountRegistration.value
   const mode = detailActionMode.value
   if (!registration || !mode) return null
-  if (mode === 'leave' || POSTPONE_CONFIRMATION_MODES.includes(mode)) {
+  if (mode === 'leave') {
     const prompt = detailActionPrompt(registration, mode)
     if (!prompt) return null
     return {
+      ...leaveDialog({ registration, partnerName: ownPartnerName.value }),
       title: prompt.title,
-      icon: mode === 'leave' ? 'leave-queue' : null,
-      lines: [prompt.detail],
-      limit: prompt.limitNotice || '',
-      note: prompt.note || '',
-      confirm: prompt.confirm,
-      danger: mode === 'leave',
+      icon: 'leave-queue',
+      danger: true,
       run: () => {
         submitDetailQueueAction(registration, prompt.operation, prompt.extra || {})
         afterOwnSubmit()
       }
     }
   }
-  if (mode === 'transfer' && detailActionTargetMachineId.value) {
-    const prompt = detailTransferPrompt(registration)
-    if (!prompt) return null
-    return {
-      title: prompt.title,
-      icon: 'transfer',
-      lines: prompt.details.slice(0, 1),
-      warning: prompt.warning,
-      afterLines: prompt.details.slice(1),
-      reason: detailTransferTargetReason(registration),
-      confirm: prompt.confirm || '确认转至其他机台',
-      run: () => {
-        submitDetailTransfer(registration)
-        afterOwnSubmit()
-      }
-    }
-  }
   if (mode === 'release_pair') {
-    const prompt = detailReleasePairPrompt(registration)
     return {
-      title: prompt.title,
+      ...releasePairDialog({ registration, partnerName: ownPartnerName.value, preference: detailActionPreference.value }),
+      title: detailReleasePairPrompt(registration).title,
       icon: 'dissolve-pair',
-      lines: [prompt.detail],
-      confirm: prompt.confirm,
       run: () => {
         submitDetailPreferenceChange(registration)
         afterOwnSubmit()
@@ -4601,6 +4756,8 @@ function alreadyQueuedOpenOwn() {
 }
 
 const joinPageTitle = '加入排队'
+// Waiting and the end have their own title in the middle (OutcomePage.vue).
+const joinFormShown = computed(() => ['LOOKUP', 'CONFIRM'].includes(onlineJoinStep.value))
 
 function leaveJoin() {
   closeOnlineJoin()
@@ -4631,7 +4788,7 @@ function preselectOnlineJoinMachine(profile) {
       : last
         ? '已选择上次加入的机台'
         : profile && !profile.lastJoinedMachineId
-          ? '没有上次加入的记录，已选择新登记预计等待最短的机台'
+          ? '尚未加入排队，已选择新登记预计等待最短的机台'
           : '已选择新登记预计等待最短的机台'
   if (chosen) applyOnlineJoinMachine(chosen)
 }
@@ -4645,7 +4802,7 @@ function chooseOnlineJoinMachine(machine) {
 // 上次加入 on the player card: the machine and the day, as the terminal's profile card.
 const onlineJoinLastJoinedText = computed(() => {
   const profile = onlineJoinProfile.value
-  if (!profile?.lastJoinedMachineId) return '没有记录'
+  if (!profile?.lastJoinedMachineId) return '尚未加入排队'
   const machine = onlineJoinMachineOptions.value.find((candidate) => candidate.id === profile.lastJoinedMachineId)
   const name = machine?.name || `机台 ${profile.lastJoinedMachineId}`
   const at = profile.lastJoinedAt ? new Date(profile.lastJoinedAt) : null
@@ -4656,7 +4813,7 @@ const onlineJoinLastJoinedText = computed(() => {
     new Date(at.getFullYear(), at.getMonth(), at.getDate())
   ) / 86400000)
   const day = days <= 0 ? '今天' : days === 1 ? '昨天' : `${days} 天前`
-  return `${name}·${day}`
+  return `${name}（${day}）`
 })
 
 // Why 完成并加入排队 is grey, in the summary line above it.
@@ -4664,7 +4821,7 @@ const onlineJoinBlockedReason = computed(() => {
   if (onlineJoinStep.value !== 'CONFIRM') return ''
   if (!selectedOnlineJoinMachine.value?.available) return '请选择当前可以接收新登记的机台。'
   if (onlineJoinNeedsPreference.value && !['SOLO', 'OPEN_TO_JOIN'].includes(onlineJoinPreference.value)) {
-    return '请选择本次游玩偏好。'
+    return '请先选择本次游玩偏好。'
   }
   return ''
 })
@@ -4857,7 +5014,7 @@ onBeforeUnmount(() => {
               <button v-else class="q-login-btn" type="button" @click="openPage('account')">登录</button>
             </div>
           </div>
-          <p class="q-top-count">{{ topCountLine }}</p>
+          <p class="q-top-count"><DotText :text="topCountLine" /></p>
           <div class="q-main-act">
             <button class="q-main-btn" type="button" @click="openScan">
               <!-- 扫码签到 carries the check-in icon, as on 我的排队 (an iconed operation shows its icon on
@@ -4883,11 +5040,11 @@ onBeforeUnmount(() => {
         <div v-if="hasSnapshot && testData" class="q-notice t-warn">
           <div><b>{{ TEST_NOTICE_TITLE }}</b><span>{{ TEST_NOTICE_TEXT }}</span></div>
         </div>
-        <div v-if="hasSnapshot && (snapshotStale || loadError)" class="q-notice t-warn">
-          <div>
-            <b>{{ loadError ? '连接已中断' : '队列数据已过期' }}</b>
-            <span>{{ staleNoticeText(capturedTimeText, snapshotStale, loadError) }}</span>
-          </div>
+        <!-- Under the title in red words and a grey sentence, as the management app's 现场终端离线
+             (2026-12-22: no tinted status cards). -->
+        <div v-if="hasSnapshot && (snapshotStale || loadError)" class="q-stale" role="status">
+          <b>{{ loadError ? '连接已中断' : '队列数据已过期' }}</b>
+          <span>{{ staleNoticeText(capturedTimeText, snapshotStale, loadError) }}</span>
         </div>
         <div v-if="hasSnapshot && (outsideBusinessHours || registrationOpen === false)" class="q-notice"
           :class="outsideBusinessHours && !(registrationOpen && !businessHoursClosingGrace) ? 't-warn' : 't-gray'">
@@ -4902,12 +5059,12 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-if="playerQueueRunBanner" class="q-result t-blue" role="status">
-          <div><b>{{ playerQueueRunBanner.title }}</b><p>{{ playerQueueRunBanner.detail }}</p></div>
+          <div><b>{{ playerQueueRunBanner.title }}</b><p><DotText :text="playerQueueRunBanner.detail" /></p></div>
         </div>
         <div v-else-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
           <div>
-            <b>{{ latestFeedback.title }}</b>
-            <p>{{ latestFeedback.detail }}</p>
+            <b><DotText :text="latestFeedback.title" /></b>
+            <p><DotText :text="latestFeedback.detail" /></p>
             <button v-if="latestFeedback.retry" class="q-act" type="button" @click="retrySafeRefresh">刷新最新状态</button>
           </div>
           <button class="q-close" type="button" aria-label="关闭操作结果" @click="dismissOperationFeedback(latestFeedback.id)">
@@ -4915,27 +5072,29 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <button v-if="myCard" ref="myCardElement" class="q-my" :class="`t-${myCard.tone}`" type="button"
-          :aria-label="`我的排队：${myCard.name || myCard.title}`" @click="myCard.opens ? openOwnRegistration() : null">
-          <span class="q-my-main">
-            <span class="q-my-left">
+        <!-- 我的排队 as the phone app's MyQueueCard: what it is, the state in colour, the place, and the
+             round buttons under a line. -->
+        <div v-if="myCard" ref="myCardElement" class="q-my" :class="`t-${myCard.tone}`">
+          <component :is="myCard.opens ? 'button' : 'div'" class="q-my-main" :type="myCard.opens ? 'button' : null"
+            @click="myCard.opens ? openOwnRegistration() : null">
+            <span class="q-my-text">
               <span class="q-my-label">我的排队</span>
-              <span class="q-my-name">{{ myCard.name }}</span>
-              <span v-if="!myCard.lines.length" class="q-my-outcome">{{ myCard.title }}</span>
-            </span>
-            <span v-if="myCard.lines.length" class="q-my-right">
-              <b>{{ myCard.title }}</b>
-              <span v-for="line in myCard.lines" :key="line">{{ line }}</span>
+              <span v-if="myCard.name" class="q-my-name">{{ myCard.name }}</span>
+              <b class="q-my-state"><DotText :text="myCard.title" /></b>
+              <span v-for="line in myCard.lines" :key="line" class="q-my-line"><DotText :text="line" /></span>
             </span>
             <ChevronRight v-if="myCard.opens" class="q-chev" :size="18" aria-hidden="true" />
-          </span>
-          <span v-if="myCard.foot || myCard.action" class="q-my-foot">
+          </component>
+          <div v-if="myCard.foot || myCard.action" class="q-my-foot">
             <span><strong v-if="myCard.footStrong">{{ myCard.footStrong }}</strong>{{ myCard.foot }}</span>
-            <span v-if="myCard.action" class="q-act" role="button" tabindex="0"
-              @click.stop="runMyCardAction" @keydown.enter.stop.prevent="runMyCardAction"><OperationIcon
-                v-if="myCard.action === SCAN_CHECK_IN_ACTION" name="check-in" :size="15" />{{ myCard.action }}</span>
-          </span>
-        </button>
+            <button v-if="myCard.action" class="q-act" type="button" @click="runMyCardAction">{{ myCard.action }}</button>
+          </div>
+          <div v-if="homeOwnOperations.length" class="q-my-ops">
+            <button v-for="op in homeOwnOperations" :key="op.key" type="button" :class="{ 'is-danger': op.danger, 'is-off': op.off }"
+              :aria-label="op.label" :title="op.label" :aria-disabled="op.off ? 'true' : null" :disabled="detailActionSubmitting"
+              @click="runHomeOperation(op.key)"><span class="q-my-op-circle"><OperationIcon :name="op.icon" :size="22" /></span></button>
+          </div>
+        </div>
 
         <section v-if="!hasSnapshot" class="q-state" aria-live="polite">
           <h2>{{ loading ? '正在读取现场队列' : loadError ? '无法连接服务端' : '现场终端尚未接入' }}</h2>
@@ -4950,7 +5109,7 @@ onBeforeUnmount(() => {
               :class="{ 'is-on': activeMachineGroup?.id === group.id }" :aria-pressed="activeMachineGroup?.id === group.id"
               @click="selectMachineGroup(group.id)">
               <b>{{ group.name }}</b>
-              <span>{{ groupSummary(group) }}</span>
+              <span><DotText :text="groupSummary(group)" /></span>
             </button>
           </nav>
           <div class="q-machines" :aria-busy="loading">
@@ -4962,8 +5121,8 @@ onBeforeUnmount(() => {
 
         <button v-if="myCard && myCard.opens && !myCardVisible" class="q-float" :class="`t-${myCard.tone}`" type="button"
           @click="openOwnRegistration()">
-          <span><span class="q-my-label">我的排队</span><b>{{ myCard.name }}{{ myCard.place ? `·${myCard.place}` : '' }}</b></span>
-          <span class="q-float-right"><b>{{ myCard.title }}</b><ChevronRight :size="18" aria-hidden="true" /></span>
+          <span><span class="q-my-label">我的排队</span><b><DotText :text="myCard.place ? `${myCard.name}·${myCard.place}` : myCard.name" /></b></span>
+          <span class="q-float-right"><b><DotText :text="myCard.title" /></b><ChevronRight :size="18" aria-hidden="true" /></span>
         </button>
       </template>
 
@@ -4975,12 +5134,12 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div v-if="playerQueueRunBanner" class="q-result t-blue" role="status">
-          <div><b>{{ playerQueueRunBanner.title }}</b><p>{{ playerQueueRunBanner.detail }}</p></div>
+          <div><b>{{ playerQueueRunBanner.title }}</b><p><DotText :text="playerQueueRunBanner.detail" /></p></div>
         </div>
         <div v-else-if="latestFeedback" class="q-result" :class="`t-${feedbackTone(latestFeedback)}`" aria-live="polite">
           <div>
-            <b>{{ latestFeedback.title }}</b>
-            <p>{{ latestFeedback.detail }}</p>
+            <b><DotText :text="latestFeedback.title" /></b>
+            <p><DotText :text="latestFeedback.detail" /></p>
             <button v-if="latestFeedback.retry" class="q-act" type="button" @click="retrySafeRefresh">刷新最新状态</button>
           </div>
           <button class="q-close" type="button" aria-label="关闭操作结果" @click="dismissOperationFeedback(latestFeedback.id)">
@@ -4996,64 +5155,35 @@ onBeforeUnmount(() => {
         </section>
         <section v-else-if="!ownDetail" class="q-state">
           <h2>本人没有正在排队的登记</h2>
-          <p>{{ markedSelfStatusDetail() || '登记可能已经结束或被移除。' }}</p>
+          <p><DotText :text="markedSelfStatusDetail() || '登记可能已经结束或被移除。'" /></p>
           <button class="q-secondary" type="button" @click="returnToHome">返回队列</button>
         </section>
 
         <!-- 自己的登记 -->
         <div v-else-if="!pageRoute.segments[1]" class="q-page">
-          <!-- As the terminal's registration sheet: a profile with its own avatar shows it on top and
-               the heading is centred under it; without one there is no avatar (no initial in its
-               place) and the heading keeps to the left (maintainer, 2026-12-15). -->
-          <div class="q-reg-top" :class="{ 'is-left': !selfProfile?.avatar_url }">
-            <span v-if="selfProfile?.avatar_url" class="q-avatar" :style="{ width: '56px', height: '56px', fontSize: '22px' }">
-              <img :src="selfProfile.avatar_url" alt="" />
-            </span>
-            <button v-if="ownAccountRegistration && detailRenameOffered(ownDetail)" class="q-pencil" type="button"
-              :aria-label="REGISTRATION_RENAME_ENTRY_LABEL" @click="openOwnRename">
-              <Pencil :size="18" aria-hidden="true" />
-            </button>
-            <h2 :class="{ 'has-pencil': ownAccountRegistration && detailRenameOffered(ownDetail) }">{{ ownDetail.registration.displayId }}</h2>
-            <div class="q-chips">
-              <span class="q-chip">{{ registrationTypeLabel(ownDetail.registration) }}</span>
-              <span v-if="ownDetail.registration.alsoQueuesAtPairedMachine && !ownDetail.registration.skipsPairedMachineThisRound && ownDetail.machine.pairedMachineId"
-                class="q-chip is-blue">{{ PAIRED_QUEUE_PILL }}</span>
-              <span v-if="ownDetail.registration.noShowCount > 0" class="q-chip is-warn">{{ noShowResultLabel(ownDetail.registration) }}</span>
-            </div>
-          </div>
-          <p v-if="testData" class="q-hint">{{ TEST_NOTICE_LINE }}</p>
-          <div class="q-status" :class="`t-${ownStatus.tone}`">
-            <b>{{ ownStatus.title }}</b>
-            <span v-for="(line, index) in ownStatus.lines" :key="index">{{ line }}</span>
-            <span v-if="ownStatus.parts" class="q-status-text">{{ ownStatus.parts.before }}<strong v-if="ownStatus.parts.highlighted">{{ ownStatus.parts.highlighted }}</strong>{{ ownStatus.parts.after }}
-            </span>
-          </div>
-          <p v-if="detailSoloPassParts(ownDetail)" class="q-hint">{{ detailSoloPassParts(ownDetail).before }}{{ detailSoloPassParts(ownDetail).highlighted }}{{ detailSoloPassParts(ownDetail).after }}</p>
-          <div class="q-rows">
-            <div class="q-r"><span>本次游玩偏好</span><b>{{ preferenceLabel(ownDetail.registration) }}</b></div>
-            <div class="q-r"><span>创建时间</span><b>{{ registrationTimeText(ownDetail.registration.createdAt, '尚无记录') }}</b></div>
-            <div v-if="!ownDetail.isPlaying" class="q-r"><span>上次游玩</span><b>{{ registrationTimeText(ownDetail.registration.lastPlayedAt, '尚未游玩') }}</b></div>
-          </div>
-          <p v-if="positionEstimateUncertain(ownDetail.estimatedWaitMinutes, ownDetail.locationRegistrations, ownDetail.machine, ownDetail.estimateUncertain)" class="q-hint">
-            {{ uncertainEstimateNote('这份登记', ownDetail.estimateUpper) }}
-          </p>
-          <p v-if="earlierThanAheadNote(ownDetail)" class="q-hint">{{ earlierThanAheadNote(ownDetail) }}</p>
-          <div v-if="ownDetail.registration.registrationId" class="q-log-link">
-            <button type="button" @click="openPage('mine/log')"><OperationIcon name="log" :size="16" />{{ REGISTRATION_LOG_ACTION }}</button>
-          </div>
+          <!-- As the terminal's registration menu (2026-12-22): what the registration is, its log rows,
+               the round buttons, the grey band with what is done at the venue, and 取消. -->
+          <p v-if="testData" class="q-hint" style="margin: 0 0 8px">{{ TEST_NOTICE_LINE }}</p>
+          <RegistrationMenuTop :view="ownMenuView" :avatar-url="selfProfile?.avatar_url || ''" :gender="selfProfile?.gender || ''"
+            :renamable="Boolean(ownAccountRegistration && detailRenameOffered(ownDetail))" :profile-opens="accountSessionActive"
+            :last="!accountSessionActive || !ownAccountRegistration" @rename="openOwnRename" @profile="openPage('account')">
+            <MenuLogBox v-if="ownDetail.registration.registrationId" :rows="ownMenuLogRows" :now="currentTime" @open="openPage('mine/log')" />
+          </RegistrationMenuTop>
 
           <template v-if="accountSessionActive && ownAccountRegistration">
-            <div class="q-ops">
-              <button v-for="op in ownOperations" :key="op.key" class="q-op" :class="{ 'is-danger': op.danger, 'is-off': op.off }"
-                type="button" :disabled="detailActionSubmitting" @click="op.run()">
-                <span class="q-op-circle"><OperationIcon :name="op.icon" :size="26" /></span>
-                <span class="q-op-name">{{ op.label }}<template v-if="op.second"><br><span class="q-nw">{{ op.second }}</span></template></span>
-                <span v-if="op.sub" class="q-op-sub">{{ op.sub }}</span>
-              </button>
+            <div v-if="ownCheckInShown" class="q-menu-buttons">
+              <button class="q-primary is-online" type="button" @click="openScan"><OperationIcon name="check-in" :size="18" />{{ SCAN_CHECK_IN_ACTION }}</button>
+              <button v-for="op in ownOperations" :key="op.key" class="q-secondary is-danger" :class="{ 'is-off': op.off }" type="button"
+                :disabled="detailActionSubmitting" @click="op.run()"><OperationIcon :name="op.icon" :size="18" />{{ op.label }}</button>
             </div>
-            <p v-if="ownOperationsReason" class="q-ops-reason">{{ ownOperationsReason }}</p>
-            <p v-if="detailActionError && !detailActionMode" class="q-ops-reason" role="alert">{{ detailActionError }}</p>
-            <p v-if="ownRunNotice" class="q-ops-reason" role="status">{{ ownRunNotice }}</p>
+            <OperationCircleRow v-else :actions="ownOperations" :disabled="detailActionSubmitting" />
+            <p v-if="ownOperationsReason" class="q-ops-reason"><DotText :text="ownOperationsReason" /></p>
+            <p v-if="detailActionError && !detailActionMode" class="q-ops-reason" role="alert"><DotText :text="detailActionError" /></p>
+            <p v-if="ownRunNotice" class="q-ops-reason" role="status"><DotText :text="ownRunNotice" /></p>
+            <PlayerQueuePositionActions v-if="ownBandActions" kind="own" :actions="ownBandActions" :machine="ownDetail.machine"
+              :registrations="[ownDetail.registration]" @scan="startOnSiteConfirmScan" @gated="showOnSiteGate"
+              @end-round="startOwnEndRound" @correction="startOwnCorrection" />
+            <div class="q-menu-cancel"><button class="q-text-btn" type="button" @click="ownPageBack">取消</button></div>
           </template>
           <div v-else-if="profileKept" class="q-card">
             <p>{{ KEPT_CARD_FOOT }}</p>
@@ -5094,11 +5224,7 @@ onBeforeUnmount(() => {
         <div v-else-if="pageRoute.segments[1] === 'preference' && ownAccountRegistration" class="q-page">
           <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="change-preference" :size="22" /></span>{{ preferenceChooserText(ownAccountRegistration).title }}</h1>
           <p class="q-intro">{{ preferenceChooserText(ownAccountRegistration).intro }}</p>
-          <p v-if="preferenceChooserText(ownAccountRegistration).fixedPairNote" class="q-hint">{{ preferenceChooserText(ownAccountRegistration).fixedPairNote }}</p>
-          <SoloPassTickBox v-if="detailPairPassingOffered(ownAccountRegistration) && !detailActionPreference"
-            v-model="detailActionPairPassing" fixed-pair :disabled="detailActionSubmitting"
-            :explanation-shown="playerAccount?.profile?.passing_introduced === true"
-            :explanation-key="playerAccount?.profile?.profile_id || ''" />
+          <p v-if="preferenceChooserText(ownAccountRegistration).fixedPairNote" class="q-intro">{{ preferenceChooserText(ownAccountRegistration).fixedPairNote }}</p>
           <PreferenceOptions v-if="ownAccountRegistration.machine_capacity > 1" v-model="detailActionPreference"
             v-model:passing="detailActionPassing" :passing-available="detailPassingOffered(ownAccountRegistration)"
             :disabled="detailActionSubmitting"
@@ -5112,55 +5238,105 @@ onBeforeUnmount(() => {
             :takes-effect-after-a-round="!ownAccountRegistration.also_queues_at_paired_machine && ownAccountRegistration.position !== 'PLAYING'"
             :explanation-shown="playerAccount?.profile?.paired_machine_queueing_introduced === true"
             :explanation-key="playerAccount?.profile?.profile_id || ''" />
+          <!-- A member of a fixed pair has its pair here, marked, with the pair's passing choice inside
+               the row, as on the terminal; a tap keeps the pair after a preference was chosen above. -->
+          <template v-if="ownAccountRegistration.fixed_pair && ownPartnerName">
+            <p class="q-group-label">{{ FRIEND_PAIR_SECTION_LABEL }}</p>
+            <div class="q-list">
+              <button class="q-li q-choice" :class="{ 'is-on': !detailActionPreference }" type="button"
+                :aria-pressed="detailActionPreference ? 'false' : 'true'" :disabled="detailActionSubmitting" @click="detailActionPreference = ''">
+                <span class="q-row-icon"><OperationIcon name="form-pair" :size="20" /></span>
+                <span class="q-li-main"><b>与朋友共同游玩</b><span>当前与“{{ ownPartnerName }}”组成固定组合。</span></span>
+              </button>
+              <SoloPassTickBox v-if="detailPairPassingOffered(ownAccountRegistration) && !detailActionPreference"
+                v-model="detailActionPairPassing" class="is-nested" fixed-pair :disabled="detailActionSubmitting"
+                :explanation-shown="playerAccount?.profile?.passing_introduced === true"
+                :explanation-key="playerAccount?.profile?.profile_id || ''" />
+            </div>
+          </template>
           <template v-if="detailFriendPairOffered(ownAccountRegistration)">
             <p class="q-group-label">{{ FRIEND_PAIR_SECTION_LABEL }}</p>
             <div class="q-list">
-              <button class="q-li" :class="{ 'is-off': detailFriendPairEntry(ownAccountRegistration).reason }" type="button"
+              <button class="q-li q-choice" :class="{ 'is-off': detailFriendPairEntry(ownAccountRegistration).reason }" type="button"
                 :disabled="detailActionSubmitting" @click="openFriendPair">
-                <span class="q-icon-tile"><Users :size="22" aria-hidden="true" /></span>
+                <span class="q-row-icon"><OperationIcon name="form-pair" :size="20" /></span>
                 <span class="q-li-main">
                   <b>{{ detailFriendPairEntry(ownAccountRegistration).title }}</b>
                   <span>{{ detailFriendPairEntry(ownAccountRegistration).description }}</span>
                 </span>
-                <ChevronRight v-if="!detailFriendPairEntry(ownAccountRegistration).reason" class="q-chev" :size="16" aria-hidden="true" />
+                <ChevronRight v-if="!detailFriendPairEntry(ownAccountRegistration).reason" class="q-chev is-middle" :size="16" aria-hidden="true" />
               </button>
             </div>
           </template>
-          <p v-if="detailActionError" class="q-hint is-warn" role="alert">{{ detailActionError }}</p>
-          <div class="q-fixed"><div>
+          <p v-if="detailActionError" class="q-hint is-warn" role="alert"><DotText :text="detailActionError" /></p>
+          <!-- 取消 and 确认 side by side, as the terminal's dialogs (2026-12-22). -->
+          <div class="q-confirm-row">
+            <button class="q-secondary" type="button" @click="leavePage('mine')">取消</button>
             <button class="q-primary" :class="{ 'is-off': detailPreferenceChangeIsEmpty(ownAccountRegistration) }" type="button"
               :disabled="detailActionSubmitting" @click="confirmOwnPreferenceChange">
-              <OperationIcon name="change-preference" :size="18" />确认更改游玩偏好
+              <OperationIcon name="change-preference" :size="18" />确认
             </button>
-          </div></div>
+          </div>
         </div>
 
         <!-- 选择要转至的机台 -->
         <div v-else-if="pageRoute.segments[1] === 'transfer' && ownAccountRegistration" class="q-page">
-          <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="transfer" :size="22" /></span>{{ TRANSFER_CHOOSER_TITLE }}</h1>
-          <div class="q-list">
-            <button v-for="row in detailTransferRows(ownAccountRegistration)" :key="row.id" class="q-li"
-              :class="{ 'is-off': row.reason }" type="button" :disabled="detailActionSubmitting" @click="chooseOwnTransferTarget(row)">
-              <span class="q-li-main"><b>{{ row.name }}</b><span>{{ row.description }}</span></span>
-              <span v-if="!row.reason" class="q-li-right"><span>{{ TRANSFER_WAIT_LABEL }}</span><b>{{ row.wait }}</b></span>
-              <ChevronRight v-if="!row.reason" class="q-chev" :size="16" aria-hidden="true" />
+          <!-- As the terminal's 转至其他机台 (2026-12-22): the machines as a radio list, what the
+               transfer does, and 取消／确认 on one page. -->
+          <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="transfer" :size="22" /></span>转至其他机台？</h1>
+          <p class="q-intro">“{{ ownAccountRegistration.display_id }}”当前在 <DotText :text="ownAccountRegistration.machine_name" />。转至其他机台后会排在队尾，原来的位置不会保留。</p>
+          <span class="q-label">机台</span>
+          <div class="q-list" role="radiogroup" aria-label="机台">
+            <button v-for="row in detailTransferRows(ownAccountRegistration)" :key="row.id" class="q-li q-choice"
+              :class="{ 'is-on': detailActionTargetMachineId === row.id, 'is-off': row.reason }" type="button" role="radio"
+              :aria-checked="detailActionTargetMachineId === row.id ? 'true' : 'false'" :aria-disabled="row.reason ? 'true' : 'false'"
+              :disabled="detailActionSubmitting" @click="chooseOwnTransferTarget(row)">
+              <span class="q-radio" :class="{ 'is-on': detailActionTargetMachineId === row.id }"></span>
+              <span class="q-li-main"><b><span><DotText :text="row.name" /></span></b><span><DotText :text="transferRowSentence(row)" /></span></span>
             </button>
           </div>
           <p v-if="ownAccountRegistration.fixed_pair && playerAccountQueueState.queue.machines.some((machine) => machine.id !== ownAccountRegistration.machine_id && machine.available && machine.capacity === 1)" class="q-hint">{{ TRANSFER_FIXED_PAIR_NOTE }}</p>
-          <p v-if="detailActionError" class="q-hint is-warn" role="alert">{{ detailActionError }}</p>
+          <template v-if="ownTransferPrompt">
+            <template v-if="ownTransferPrompt.rows.length">
+              <span class="q-label">{{ CHANGES_TITLE }}</span>
+              <OperationResultList :rows="ownTransferPrompt.rows" />
+            </template>
+            <p v-for="line in ownTransferPrompt.notes" :key="line" class="q-note-line"><DotText :text="line" /></p>
+          </template>
+          <p v-if="detailActionError" class="q-hint is-warn" role="alert"><DotText :text="detailActionError" /></p>
+          <div class="q-confirm-row">
+            <button class="q-secondary" type="button" @click="leavePage('mine')">取消</button>
+            <button class="q-primary" :class="{ 'is-off': !ownTransferPrompt || detailTransferTargetReason(ownAccountRegistration) }" type="button"
+              :disabled="detailActionSubmitting" @click="confirmOwnTransfer"><OperationIcon name="transfer" :size="18" />确认</button>
+          </div>
         </div>
 
         <!-- 延后游玩 -->
         <div v-else-if="pageRoute.segments[1] === 'postpone' && ownAccountRegistration" class="q-page">
+          <!-- As the terminal's 延后游玩 (2026-12-22): the three ways as one radio list, each with the
+               case it is for (or why it is grey); the chosen way's outcome under it, and 取消／确认. -->
           <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="postpone" :size="22" /></span>{{ postponeChooserHeading(ownAccountRegistration).title }}</h1>
-          <p class="q-intro">{{ postponeChooserHeading(ownAccountRegistration).intro }}</p>
-          <button v-for="card in ownPostponeCards" :key="card.mode" class="q-postpone-card" :class="{ 'is-off': card.reason }" type="button"
-            :disabled="detailActionSubmitting" @click="card.reason ? (detailActionError = card.reason) : requestDetailAction(card.mode)">
-            <span class="q-pc-head"><b>{{ card.title }}</b><ChevronRight class="q-chev" :size="16" aria-hidden="true" /></span>
-            <p class="q-pc-sum">{{ card.reason || card.summary }}</p>
-            <dl><template v-for="[label, text] in card.facts" :key="label"><dt>{{ label }}</dt><dd>{{ text }}</dd></template></dl>
-          </button>
-          <p v-if="detailActionError && !detailActionMode" class="q-hint is-warn" role="alert">{{ detailActionError }}</p>
+          <p class="q-intro">{{ (ownAccountRegistration.fixed_pair ? '这组登记是固定组合，两份登记会一起处理。' : '') + '暂不能游玩时，请选择延后方式。' }}</p>
+          <div class="q-list" role="radiogroup" aria-label="延后方式">
+            <button v-for="card in ownPostponeCards" :key="card.mode" class="q-li q-choice" type="button" role="radio"
+              :class="{ 'is-on': detailActionMode === card.mode, 'is-off': card.reason }"
+              :aria-checked="detailActionMode === card.mode ? 'true' : 'false'" :aria-disabled="card.reason ? 'true' : 'false'"
+              :disabled="detailActionSubmitting" @click="chooseOwnPostpone(card)">
+              <span class="q-radio" :class="{ 'is-on': detailActionMode === card.mode }"></span>
+              <span class="q-li-main"><b>{{ card.title }}</b><span>{{ card.reason || card.facts[0]?.[1] }}</span></span>
+            </button>
+          </div>
+          <template v-if="ownPostponePrompt">
+            <span class="q-label">{{ CHANGES_TITLE }}</span>
+            <OperationResultList :rows="ownPostponePrompt.rows" />
+            <p v-if="ownPostponePrompt.note" class="q-note-line">{{ ownPostponePrompt.note }}</p>
+          </template>
+          <p v-if="detailActionError" class="q-hint is-warn" role="alert"><DotText :text="detailActionError" /></p>
+          <div class="q-confirm-row">
+            <button class="q-secondary" type="button" @click="leavePage('mine')">取消</button>
+            <button class="q-primary" :class="{ 'is-off': !ownPostponePrompt }" type="button" :disabled="detailActionSubmitting"
+              @click="confirmOwnPostpone"><OperationIcon name="postpone" :size="18" />确认</button>
+          </div>
         </div>
 
         <!-- 修改登记昵称 -->
@@ -5168,19 +5344,19 @@ onBeforeUnmount(() => {
           <RegistrationRenameForm :registration="ownAccountRegistration" :page-registrations="queuePageRegistrations"
             :disabled="detailActionSubmitting" @cancel="leavePage('mine')"
             @save="(displayId) => { submitDetailRename(ownAccountRegistration, displayId); afterOwnSubmit() }" />
-          <p v-if="detailActionError" class="q-hint is-warn" role="alert">{{ detailActionError }}</p>
+          <p v-if="detailActionError" class="q-hint is-warn" role="alert"><DotText :text="detailActionError" /></p>
         </div>
 
         <!-- 与朋友共同游玩 -->
         <div v-else-if="pageRoute.segments[1] === 'friend' && ownAccountRegistration" class="q-page">
-          <FriendPairFlow ref="friendPairFlow" :rows="friendPairCandidateRows(ownAccountRegistration, queuePageRegistrations)"
-            :disabled="detailActionSubmitting"
+          <FriendPairFlow :registration="ownAccountRegistration" :positions="ownWaitingPositions(ownDetail.machine)"
+            :rows="friendPairCandidateRows(ownAccountRegistration, queuePageRegistrations)"
+            :disabled="detailActionSubmitting" :error="detailActionError"
             :passing-offered="detailNewPairPassingOffered(ownAccountRegistration)"
             :passing-explanation-shown="playerAccount?.profile?.passing_introduced === true"
             :passing-explanation-key="playerAccount?.profile?.profile_id || ''"
             @back="leavePage('mine/preference')"
             @confirm="(choice) => { submitDetailFriendPair(ownAccountRegistration, choice); afterOwnSubmit() }" />
-          <p v-if="detailActionError" class="q-hint is-warn" role="alert">{{ detailActionError }}</p>
         </div>
 
         <section v-else class="q-state">
@@ -5198,24 +5374,17 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="q-page">
-          <h1 class="q-page-title">{{ joinPageTitle }}</h1>
-          <p v-if="['LOOKUP', 'CONFIRM'].includes(onlineJoinStep) && onlineJoinAudience === 'OTHER'" class="q-steps">
-            <span :class="{ 'is-on': onlineJoinStep === 'LOOKUP' }">选择玩家资料</span><span class="q-sep">›</span><span :class="{ 'is-on': onlineJoinStep === 'CONFIRM' }">确认</span>
-          </p>
+          <h1 v-if="joinFormShown" class="q-page-title"><span class="q-title-icon"><OperationIcon name="join-queue" :size="22" /></span>{{ joinPageTitle }}</h1>
           <p v-if="testData" class="q-hint">{{ TEST_NOTICE_LINE }}</p>
 
-          <template v-if="onlineJoinStep === 'SELF_LOADING'">
-            <div class="q-spinner"></div>
-            <p class="q-intro" style="text-align: center; margin-top: 12px">{{ profileKept ? '正在读取此设备记住的玩家资料。' : '正在读取玩家账户中的玩家资料。' }}</p>
-          </template>
+          <OutcomePage v-if="onlineJoinStep === 'SELF_LOADING'" mark="WAITING" title="正在读取玩家资料" />
 
-          <template v-else-if="onlineJoinStep === 'SELF_ERROR'">
-            <div class="q-status t-warn"><b class="q-status-title">暂时无法确认本人资料</b><span><MoreIconText :text="onlineJoinError" /></span></div>
-            <div class="q-button-stack">
+          <OutcomePage v-else-if="onlineJoinStep === 'SELF_ERROR'" mark="WARNING" title="暂时无法确认本人资料" :text="onlineJoinError">
+            <template #actions>
               <button class="q-primary" type="button" :disabled="onlineJoinLoading" @click="retryOwnOnlineJoin">重新读取本人资料</button>
-              <button class="q-secondary" type="button" @click="beginOtherOnlineJoin">为他人线上加入排队</button>
-            </div>
-          </template>
+              <button class="q-secondary" type="button" @click="beginOtherOnlineJoin"><OperationIcon name="join-queue" :size="18" />为他人线上加入排队</button>
+            </template>
+          </OutcomePage>
 
           <form v-else-if="onlineJoinStep === 'LOOKUP'" @submit.prevent="queryOnlineProfile">
             <div v-if="!selfProfile" class="q-card">
@@ -5223,15 +5392,14 @@ onBeforeUnmount(() => {
               <p>登录后使用本人的玩家资料加入，到现场扫码即可签到。</p>
               <button class="q-secondary" type="button" @click="openPage('account')">登录玩家账户</button>
             </div>
-            <div class="q-section"><b>使用 QQ 号查找玩家资料</b></div>
-            <label class="q-label" for="q-online-qq">QQ 号</label>
+            <div class="q-reminder"><b>为他人线上加入排队</b>{{ onlineCheckInForOtherText(onlineCheckIn) }}</div>
+            <label class="q-label" for="q-online-qq">使用 QQ 号查找玩家资料</label>
             <input id="q-online-qq" class="q-input" :value="onlineJoinQq" inputmode="numeric" autocomplete="off" maxlength="12"
               placeholder="输入玩家资料绑定的 QQ 号" @input="handleOnlineJoinQqInput" />
-            <p class="q-hint"><MoreIconText text="没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ。" /></p>
-            <div class="q-note"><p>为他人线上加入排队时，{{ onlineCheckInForOtherText(onlineCheckIn) }}</p></div>
+            <p class="q-hint"><MoreIconText text="没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ 号。" /></p>
             <p v-if="onlineJoinError" class="q-hint is-warn" role="alert"><MoreIconText :text="onlineJoinError" /></p>
             <template v-if="!selfProfile">
-              <p class="q-group-label">也可以</p>
+              <p class="q-group-label">其他方式</p>
               <div class="q-list">
                 <button type="button" class="q-li" @click="openScan">
                   <span class="q-li-main"><b><OperationIcon name="scan" :size="18" />{{ SCAN_JOIN_ROW.title }}</b><span>{{ SCAN_JOIN_ROW.text }}</span></span>
@@ -5249,32 +5417,33 @@ onBeforeUnmount(() => {
               <div class="q-li" style="padding: 0 0 8px; min-height: 0">
                 <span class="q-avatar" :style="{ width: '44px', height: '44px', fontSize: '18px' }">{{ Array.from(onlineJoinProfile.nickname)[0] }}</span>
                 <span class="q-li-main">
-                  <b>{{ onlineJoinProfile.nickname }}<span v-if="['MALE', 'FEMALE'].includes(onlineJoinProfile.gender)" class="q-gender" :style="{ color: onlineJoinProfile.gender === 'MALE' ? 'var(--q-male)' : 'var(--q-female)', fontSize: '14px' }">{{ playerGenderText(onlineJoinProfile.gender) }}</span></b>
+                  <b>{{ onlineJoinProfile.nickname }}<GenderMark :gender="onlineJoinProfile.gender" /></b>
                   <span v-if="onlineJoinProfile.publicPlayerId">玩家编号 {{ onlineJoinProfile.publicPlayerId }}</span>
                 </span>
               </div>
               <div class="q-rows">
-                <div v-if="onlineJoinAudience === 'OTHER'" class="q-r"><span>QQ</span><b>{{ onlineJoinProfile.qqNumber }}</b></div>
+                <div v-if="onlineJoinAudience === 'OTHER'" class="q-r"><span>QQ 号</span><b>{{ onlineJoinProfile.qqNumber }}</b></div>
                 <div class="q-r"><span>默认游玩偏好</span><b>{{ profilePreferenceText(onlineJoinProfile.defaultPreference) }}</b></div>
-                <div class="q-r" style="border-bottom: 0"><span>上次加入</span><b>{{ onlineJoinLastJoinedText }}</b></div>
+                <div class="q-r" style="border-bottom: 0"><span>上次加入排队</span><b><DotText :text="onlineJoinLastJoinedText" /></b></div>
               </div>
             </div>
             <p v-if="onlineJoinAudience === 'SELF'" style="text-align: right; margin: 2px 2px 0">
-              <button class="q-link" type="button" @click="beginOtherOnlineJoin">为他人线上加入排队</button>
+              <button class="q-link has-icon" type="button" @click="beginOtherOnlineJoin"><OperationIcon name="join-queue" :size="15" />为他人线上加入排队</button>
             </p>
 
-            <div class="q-section"><b>机台</b><span v-if="onlineJoinMachineCaption">{{ onlineJoinMachineCaption }}</span></div>
-            <div class="q-list">
-              <button v-for="machine in onlineJoinMachineOptions" :key="machine.stableId || machine.id" class="q-li"
-                :class="{ 'is-on': onlineJoinMachineId === machine.id, 'is-off': !machine.available }" type="button"
+            <p class="q-label">机台<span v-if="onlineJoinMachineCaption" class="q-label-note">{{ onlineJoinMachineCaption }}</span></p>
+            <div class="q-list" role="radiogroup" aria-label="机台">
+              <button v-for="machine in onlineJoinMachineOptions" :key="machine.stableId || machine.id" class="q-li q-choice"
+                :class="{ 'is-on': onlineJoinMachineId === machine.id, 'is-off': !machine.available }" type="button" role="radio"
+                :aria-checked="onlineJoinMachineId === machine.id ? 'true' : 'false'"
                 :disabled="onlineJoinLoading" @click="machine.available ? chooseOnlineJoinMachine(machine) : (onlineJoinError = onlineJoinMachineRow(machine).description)">
-                <span v-if="machine.available" class="q-radio" :class="{ 'is-on': onlineJoinMachineId === machine.id }"></span>
-                <span class="q-li-main"><b>{{ machine.name }}</b><span>{{ onlineJoinMachineRow(machine).description }}</span></span>
+                <span class="q-radio" :class="{ 'is-on': onlineJoinMachineId === machine.id }"></span>
+                <span class="q-li-main"><b><span><DotText :text="machine.name" /></span></b><span><DotText :text="onlineJoinMachineRow(machine).description" /></span></span>
                 <span v-if="machine.available && onlineJoinMachineRow(machine).wait" class="q-li-right">
                   <span>{{ NEW_REGISTRATION_WAIT_LABEL }}</span>
                   <b :class="{ 'is-soon': onlineJoinMachineRow(machine).wait === '很快可以游玩' }">{{ onlineJoinMachineRow(machine).wait }}</b>
                 </span>
-                <span v-else-if="!machine.available" class="q-li-right"><b>不能选择</b></span>
+                <span v-else-if="onlineJoinMachineRow(machine).badge" class="q-li-right"><span>{{ onlineJoinMachineRow(machine).badge }}</span></span>
               </button>
             </div>
             <PairedQueueTickBox v-if="onlineJoinPairedMachine" v-model="onlineJoinPairedTick"
@@ -5282,9 +5451,9 @@ onBeforeUnmount(() => {
               :explanation-shown="onlineJoinProfile?.pairedQueueExplanationShown === true"
               :explanation-key="onlineJoinProfile?.profileId || ''" />
 
-            <div class="q-section"><b>本次游玩偏好</b><span v-if="onlineJoinNeedsPreference && !onlineJoinSinglePlayerMachine">这份资料设为每次询问</span></div>
+            <p class="q-label">本次游玩偏好<span v-if="onlineJoinNeedsPreference && !onlineJoinSinglePlayerMachine" class="q-label-note">这份资料设为每次询问</span></p>
             <div v-if="onlineJoinSinglePlayerMachine" class="q-note">
-              <p>{{ selectedOnlineJoinMachine.name }} 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。</p>
+              <p><DotText :text="selectedOnlineJoinMachine.name" /> 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。</p>
             </div>
             <template v-else-if="onlineJoinNeedsPreference">
               <PreferenceOptions :model-value="onlineJoinPreference" @update:model-value="selectOnlineJoinPreference"
@@ -5304,14 +5473,14 @@ onBeforeUnmount(() => {
                 :explanation-key="onlineJoinProfile?.profileId || ''" />
             </template>
 
-            <div class="q-section"><b>签到</b></div>
+            <p class="q-label">签到</p>
             <div class="q-status t-green">
               <b class="q-status-title">{{ onlineCheckInNoticeTitle(onlineCheckIn) }}</b>
-              <span>创建后，这份登记会显示为“线上登记·待签到”。请在创建线上登记后的 {{ onlineCheckIn.minutes }} 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<strong>{{ onlineCheckInTurnNotice(onlineCheckIn) }}</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF', onlineJoinAudience === 'SELF' && profileKept) }}已签到的线上登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。</span>
+              <span>创建后，这份登记会显示为“<DotText text="线上登记·待签到" />”。请在创建线上登记后的 {{ onlineCheckIn.minutes }} 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<strong>{{ onlineCheckInTurnNotice(onlineCheckIn) }}</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF', onlineJoinAudience === 'SELF' && profileKept) }}已签到的线上登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。</span>
               <span v-if="!onlineJoinProfile.setupComplete"><br>这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在现场终端补全资料，才能签到。</span>
             </div>
             <template v-if="onlineJoinAudience === 'SELF'">
-              <p class="q-group-label">也可以</p>
+              <p class="q-group-label">其他方式</p>
               <div class="q-list">
                 <button type="button" class="q-li" @click="openScan">
                   <span class="q-li-main"><b><OperationIcon name="scan" :size="18" />{{ SCAN_JOIN_ROW.title }}</b><span>{{ SCAN_JOIN_ROW.text }}</span></span>
@@ -5325,65 +5494,44 @@ onBeforeUnmount(() => {
             </div>
             <div class="q-fixed"><div>
               <p v-if="onlineJoinError || onlineJoinBlockedReason" class="q-sum is-warn"><MoreIconText :text="onlineJoinError || onlineJoinBlockedReason" /></p>
-              <p v-else-if="selectedOnlineJoinMachine" class="q-sum">“{{ onlineJoinProfile.nickname }}”将加入 <b>{{ selectedOnlineJoinMachine.name }}</b>，新登记预计等待 <b>{{ onlineJoinWaitSummary || '暂时无法估算' }}</b>。</p>
+              <p v-else-if="selectedOnlineJoinMachine" class="q-sum">“{{ onlineJoinProfile.nickname }}”将加入 <b><DotText :text="selectedOnlineJoinMachine.name" /></b>，新登记预计等待 <b>{{ onlineJoinWaitSummary || '暂时无法估算' }}</b>。</p>
               <button class="q-primary" :class="{ 'is-off': !onlineJoinCanSubmit }" type="button"
                 :disabled="onlineJoinLoading" @click="onlineJoinCanSubmit ? submitOnlineJoin() : (onlineJoinError = onlineJoinBlockedReason)">
-                {{ onlineJoinLoading ? '正在提交' : '完成并加入排队' }}
+                <OperationIcon v-if="!onlineJoinLoading" name="join-queue" :size="18" />{{ onlineJoinLoading ? '正在提交' : '完成并加入排队' }}
               </button>
             </div></div>
           </template>
 
-          <template v-else-if="onlineJoinStep === 'EXISTING'">
-            <div class="q-status t-blue">
-              <b class="q-status-title">这名玩家已经有一份有效登记，不能重复加入。</b>
-              <span>“{{ onlineJoinProfile?.nickname || onlineJoinExistingRegistration.display_id }}”当前在 {{ machineNameById(onlineJoinExistingRegistration.machine_id ?? onlineJoinExistingRegistration.machineId) }} 的{{ existingOnlineRegistrationText() }}。<template v-if="onlineJoinExistingRegistration.online_registration_pending_check_in">{{ onlineCheckInExistingText(onlineCheckIn) }}<strong>{{ onlineCheckInTurnNotice(onlineCheckIn, onlineJoinExistingRegistration.temporary_away_skipped_turns || 0) }}</strong></template></span>
-            </div>
-            <div class="q-button-stack">
+          <OutcomePage v-else-if="onlineJoinStep === 'EXISTING'" title="已在排队" text="这名玩家已经有一份有效登记，不能重复加入。">
+            <p class="q-outcome-note">“{{ onlineJoinProfile?.nickname || onlineJoinExistingRegistration.display_id }}”当前在 <DotText :text="machineNameById(onlineJoinExistingRegistration.machine_id ?? onlineJoinExistingRegistration.machineId)" /> 的{{ existingOnlineRegistrationText() }}。<template v-if="onlineJoinExistingRegistration.online_registration_pending_check_in">{{ onlineCheckInExistingText(onlineCheckIn) }}<strong>{{ onlineCheckInTurnNotice(onlineCheckIn, onlineJoinExistingRegistration.temporary_away_skipped_turns || 0) }}</strong></template></p>
+            <template #actions>
               <button class="q-primary" type="button" @click="openExistingOnlineRegistration(onlineJoinExistingRegistration)">
                 {{ onlineJoinAudience === 'OTHER' ? '查看这份登记' : '查看我的排队' }}
               </button>
-              <button v-if="onlineJoinAudience === 'SELF'" class="q-secondary" type="button" @click="beginOtherOnlineJoin">为他人线上加入排队</button>
-            </div>
-          </template>
+              <button v-if="onlineJoinAudience === 'SELF'" class="q-secondary" type="button" @click="beginOtherOnlineJoin"><OperationIcon name="join-queue" :size="18" />为他人线上加入排队</button>
+            </template>
+          </OutcomePage>
 
-          <template v-else-if="onlineJoinStep === 'PENDING'">
-            <div class="q-state" style="margin: 16px 0 0">
-              <h2>{{ onlineJoinTerminalApplied ? '现场终端已创建登记' : onlineJoinConfirming ? CONFIRMING_RESULT_TITLE : '正在等待现场终端确认' }}</h2>
-              <p>{{ onlineJoinTerminalApplied ? '正在更新排队位置，请保持页面打开。'
-                : onlineJoinConfirming ? CONFIRMING_REGISTRATION_DETAIL
-                  : '请保持页面打开。' }}</p>
-              <div class="q-spinner" style="margin-top: 0"></div>
-            </div>
-          </template>
+          <OutcomePage v-else-if="onlineJoinStep === 'PENDING'" mark="WAITING"
+            :title="onlineJoinTerminalApplied ? '现场终端已创建登记' : onlineJoinConfirming ? CONFIRMING_RESULT_TITLE : '正在等待现场终端确认'"
+            :text="onlineJoinTerminalApplied ? '正在更新排队位置，请保持页面打开。' : onlineJoinConfirming ? CONFIRMING_REGISTRATION_DETAIL : '请保持页面打开。'" />
 
-          <template v-else-if="onlineJoinStep === 'UNKNOWN'">
-            <div class="q-status t-warn"><b class="q-status-title">暂时无法确认登记是否已经提交</b><span>重新提交不会创建重复的登记。</span></div>
-            <div class="q-button-stack">
-              <button class="q-primary" type="button" :disabled="onlineJoinLoading" @click="resendOnlineJoin">重新提交</button>
-            </div>
-          </template>
+          <OutcomePage v-else-if="onlineJoinStep === 'UNKNOWN'" mark="WARNING" title="暂时无法确认登记是否已经提交" text="重新提交不会创建重复的登记。">
+            <template #actions><button class="q-primary" type="button" :disabled="onlineJoinLoading" @click="resendOnlineJoin">重新提交</button></template>
+          </OutcomePage>
 
-          <template v-else-if="onlineJoinStep === 'REJECTED'">
-            <div class="q-status t-warn"><b class="q-status-title">这次线上登记没有执行</b><span>{{ onlineJoinResultDetail }}</span></div>
-            <div class="q-button-stack">
-              <button class="q-primary" type="button" @click="retryRejectedOnlineJoin">{{ onlineJoinAudience === 'SELF' ? '重新读取本人资料' : '重新查询' }}</button>
-            </div>
-          </template>
+          <OutcomePage v-else-if="onlineJoinStep === 'REJECTED'" mark="FAILED" title="这次线上登记没有执行" :text="onlineJoinResultDetail">
+            <template #actions><button class="q-primary" type="button" @click="retryRejectedOnlineJoin">{{ onlineJoinAudience === 'SELF' ? '重新读取本人资料' : '重新查询' }}</button></template>
+          </OutcomePage>
 
-          <template v-else>
-            <div class="q-state" style="margin: 16px 0 12px; box-shadow: none">
-              <h2>{{ onlineJoinPostApplyEvent ? eventOutcomeTitle(onlineJoinPostApplyEvent) : '已加入排队' }}</h2>
-              <p>{{ onlineJoinPostApplyEvent?.detail || '已加入等待顺序。' }}</p>
-            </div>
+          <OutcomePage v-else :mark="onlineJoinPostApplyEvent ? '' : 'DONE'" :title="onlineJoinPostApplyEvent ? eventOutcomeTitle(onlineJoinPostApplyEvent) : '已加入排队'"
+            :text="onlineJoinPostApplyEvent ? onlineJoinPostApplyEvent.detail : onlineJoinResultPlace || '已加入等待顺序。'">
             <div v-if="!onlineJoinPostApplyEvent" class="q-status t-green">
               <b class="q-status-title">线上登记仍待现场签到</b>
-              <span v-if="onlineJoinResultPlace">{{ onlineJoinResultPlace }}</span>
               <span><strong>须在 {{ onlineCheckIn.minutes }} 分钟内、轮到游玩之前完成签到。</strong>{{ onlineCheckInHow(onlineCheckIn, onlineJoinAudience === 'SELF', onlineJoinAudience === 'SELF' && profileKept) }}</span>
             </div>
-            <div class="q-fixed"><div>
-              <button class="q-primary" type="button" @click="finishOnlineJoin">{{ onlineJoinAudience === 'SELF' ? '查看我的排队' : '返回队列' }}</button>
-            </div></div>
-          </template>
+            <template #actions><button class="q-primary" type="button" @click="finishOnlineJoin">{{ onlineJoinAudience === 'SELF' ? '查看我的排队' : '返回队列' }}</button></template>
+          </OutcomePage>
         </div>
       </template>
 
@@ -5435,28 +5583,28 @@ onBeforeUnmount(() => {
       <section class="q-dialog" role="dialog" aria-modal="true" :aria-label="selectedDetail.title">
         <!-- 另一机台的预览 -->
         <template v-if="selectedDetail.kind === 'pairedPreview' && selectedPairedPreview">
-          <div class="q-reg-top is-left"><h2>{{ selectedDetail.title }}</h2><p class="q-sub">{{ selectedPairedPreview.intro }}</p></div>
+          <div class="q-reg-top is-left"><h2><DotText :text="selectedDetail.title" /></h2><p class="q-sub"><DotText :text="selectedPairedPreview.intro" /></p></div>
           <div v-if="selectedPairedPreview.homePosition && selectedPairedPreview.destinationPosition" class="q-pv">
-            <div class="q-pv-box"><span>{{ PAIRED_QUEUE_PREVIEW_HOME_LABEL }}</span><b>{{ selectedPairedPreview.homePosition }}</b>
+            <div class="q-pv-box"><span>{{ PAIRED_QUEUE_PREVIEW_HOME_LABEL }}</span><b><DotText :text="selectedPairedPreview.homePosition" /></b>
               <small v-for="line in selectedPairedPreview.homeLines" :key="line">{{ line }}</small></div>
-            <div class="q-pv-box is-on"><span>{{ PAIRED_QUEUE_PREVIEW_DESTINATION_LABEL }}</span><b>{{ selectedPairedPreview.destinationPosition }}</b>
+            <div class="q-pv-box is-on"><span>{{ PAIRED_QUEUE_PREVIEW_DESTINATION_LABEL }}</span><b><DotText :text="selectedPairedPreview.destinationPosition" /></b>
               <small v-for="line in selectedPairedPreview.destinationLines" :key="line">{{ line }}</small></div>
           </div>
           <p class="q-group-label">{{ PAIRED_QUEUE_PREVIEW_MOVE_SECTION }}</p>
-          <p class="q-pv-move">{{ selectedPairedPreview.moveSentence }}</p>
+          <p class="q-pv-move"><DotText :text="selectedPairedPreview.moveSentence" /></p>
           <template v-if="selectedPairedPreview.progress !== null">
             <div class="q-pv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
               :aria-valuenow="Math.round(selectedPairedPreview.progress * 100)"><i :style="{ width: `${selectedPairedPreview.progress * 100}%` }"></i></div>
-            <div class="q-pv-ends"><span>{{ selectedPairedPreview.startLabel }}</span><span v-if="selectedPairedPreview.endLabel">{{ selectedPairedPreview.endLabel }}</span></div>
+            <div class="q-pv-ends"><span><DotText :text="selectedPairedPreview.startLabel" /></span><span v-if="selectedPairedPreview.endLabel"><DotText :text="selectedPairedPreview.endLabel" /></span></div>
           </template>
-          <p class="q-hint">{{ selectedPairedPreview.footnote }}</p>
+          <p class="q-hint"><DotText :text="selectedPairedPreview.footnote" /></p>
           <button v-if="selectedPairedPreview.location" class="q-secondary is-gap" style="margin-top: 12px" type="button"
             @click="openPairedPreviewRegistration">{{ PAIRED_QUEUE_PREVIEW_OPEN_REGISTRATION }}</button>
         </template>
 
         <!-- 他人的登记的日志 -->
         <template v-else-if="selectedDetail.kind === 'registrationLog'">
-          <h2 class="q-dialog-title"><OperationIcon name="log" :size="22" />{{ selectedDetail.title }}</h2>
+          <h2 class="q-dialog-title"><OperationIcon name="log" :size="22" /><DotText :text="selectedDetail.title" /></h2>
           <p v-if="registrationLogsLoading && !registrationLogs.length">正在读取日志</p>
           <p v-else-if="registrationLogsError && !registrationLogs.length">暂时无法读取日志</p>
           <p v-else-if="!registrationLogs.length">这份登记还没有日志</p>
@@ -5471,23 +5619,24 @@ onBeforeUnmount(() => {
 
         <!-- 机台 -->
         <template v-else-if="selectedDetail.kind === 'machine'">
-          <div class="q-reg-top is-left">
-            <h2><span v-if="machineRemark(selectedDetail.machine)" style="color: var(--q-muted); font-weight: 400">{{ machineRemark(selectedDetail.machine) }}</span><template v-if="machineRemark(selectedDetail.machine)">·</template>{{ machineShortName(selectedDetail.machine) }}</h2>
-            <p class="q-sub">机台 {{ selectedDetail.machine.id }}·{{ machineGroupName(selectedDetail.machine) }}</p>
-            <div class="q-chips">
-              <span class="q-chip">{{ machineGameTypeLabel(selectedDetail.machine.configuration) }}</span>
-              <span class="q-chip" :class="{ 'is-absence': !selectedDetail.machine.operational }">{{ selectedDetail.machine.operational ? '正常使用' : '已停止使用' }}</span>
-            </div>
+          <div class="q-reg-top is-left is-lined">
+            <h2><DotText :text="machineRemark(selectedDetail.machine) ? `${machineRemark(selectedDetail.machine)}·${machineShortName(selectedDetail.machine)}` : machineShortName(selectedDetail.machine)" /></h2>
+            <p class="q-sub"><DotText :text="`机台 ${selectedDetail.machine.id}·${machineGroupName(selectedDetail.machine)}`" /></p>
+            <!-- As the terminal's 机台详情: the state in one sentence, amber when stopped (no tinted tags). -->
+            <p class="q-machine-state" :class="{ 'is-stopped': !selectedDetail.machine.operational }">{{ selectedDetail.machine.operational
+              ? '当前正常使用。'
+              : `已停止使用：${stopReasonLabel(selectedDetail.machine.stopReason, selectedDetail.machine.stopReasonDetail)}。` }}</p>
           </div>
-          <div class="q-rows">
+          <!-- The facts in the terminal's order (MachineDetailsDialog), after the wait it shows on its home page. -->
+          <div class="q-rows is-framed">
             <div v-if="selectedDetail.machine.operational && machineCardText.newWaitText(selectedDetail.machine)" class="q-r"><span>新登记预计等待</span><b>{{ machineCardText.newWaitText(selectedDetail.machine) }}</b></div>
-            <div v-if="!selectedDetail.machine.operational" class="q-r"><span>停止原因</span><b>{{ stopReasonLabel(selectedDetail.machine.stopReason, selectedDetail.machine.stopReasonDetail) }}</b></div>
-            <div class="q-r"><span>游玩容量</span><b>{{ selectedDetail.machine.configuration.capacity }} 人</b></div>
-            <div class="q-r"><span>计划游玩时间</span><b>{{ machineRoundTimeLabel(selectedDetail.machine.configuration) }}</b></div>
             <div class="q-r"><span>机台编号</span><b>{{ selectedDetail.machine.id }}</b></div>
             <div class="q-r"><span>机台备注</span><b>{{ selectedDetail.machine.configuration.remark || '未填写' }}</b></div>
+            <div class="q-r"><span>游戏类型</span><b>{{ machineGameTypeLabel(selectedDetail.machine.configuration) }}</b></div>
             <div v-if="machineServerLabel(selectedDetail.machine.configuration)" class="q-r"><span>游戏服务器</span><b>{{ machineServerLabel(selectedDetail.machine.configuration) }}</b></div>
             <div v-if="selectedDetail.machine.configuration.gameVersionVisible && selectedDetail.machine.configuration.gameVersion" class="q-r"><span>游戏版本</span><b>{{ selectedDetail.machine.configuration.gameVersion }}</b></div>
+            <div class="q-r"><span>游玩容量</span><b>{{ selectedDetail.machine.configuration.capacity }} 人</b></div>
+            <div class="q-r"><span>计划游玩时间</span><b>{{ machineRoundTimeText(selectedDetail.machine.configuration) }}</b></div>
           </div>
           <button v-if="selectedDetail.machine.operational" class="q-primary" style="margin-top: 14px" :class="{ 'is-off': !onlineRegistrationAvailable }"
             type="button" @click="startJoin(selectedDetail.machine)">
@@ -5497,92 +5646,47 @@ onBeforeUnmount(() => {
 
         <!-- 位置 -->
         <template v-else-if="selectedDetail.kind === 'position'">
-          <div class="q-reg-top is-left">
-            <h2>{{ selectedDetail.title }}</h2>
-            <p class="q-sub">{{ selectedDetail.isPlaying ? selectedDetail.playingText : positionEstimateText(selectedDetail.estimate, selectedDetail.registrations, selectedDetail.machine, selectedDetail.estimateUncertain) }}</p>
-            <div class="q-chips">
-              <span class="q-chip">{{ selectedDetail.registrations.length }} 个登记</span>
-              <span v-if="selectedDetail.registrations.some((registration) => registration.temporarilyAway)" class="q-chip is-absence">包含暂时离开</span>
-              <span v-if="selectedDetail.registrations.some((registration) => registration.skipsOneTurn)" class="q-chip is-absence">包含将轮空一次</span>
-              <span v-if="selectedDetail.registrations.some((registration) => registration.deferredOnce)" class="q-chip is-absence">包含将暂缓一次</span>
-              <span v-if="selectedDetail.registrations.some((registration) => registration.noShowCount > 0)" class="q-chip is-warn">包含未到场记录</span>
-              <span v-if="selectedDetail.registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)" class="q-chip is-online">包含待签到登记</span>
-              <span v-if="selectedDetail.commonPlayPreview" class="q-chip">预计与“{{ selectedDetail.commonPlayPreview.displayId }}”共同游玩</span>
-            </div>
-          </div>
-          <!-- 玩家操作现场队列 (W1, W2, W4): above and below the registrations where offered. -->
-          <PlayerQueuePositionActions :actions="selectedPositionActions" :notice="onSiteConfirmNotice"
-            @scan="startOnSiteConfirmScan" @gated="showOnSiteGate"
+          <PlayerQueuePositionActions :actions="selectedPositionActions" :machine="selectedDetail.machine" :registrations="selectedDetail.registrations"
+            :notice="onSiteConfirmNotice" @scan="startOnSiteConfirmScan" @gated="showOnSiteGate"
             @end-round="startPositionEndRound" @remove="startPlayerQueueAction('remove')"
             @correction="startPositionCorrection" @no-show="startPlayerQueueAction('noShow')">
-            <div class="q-list">
-              <button v-for="registration in selectedDetail.registrations" :key="registration.registrationId || registration.displayId"
-                class="q-li" type="button" @click="openRegistrationFromPosition(registration)">
-                <span class="q-li-main"><b>{{ registration.displayId }}</b><span>{{ registrationLabel(registration, selectedDetail.machine) }}</span></span>
-                <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
-              </button>
+            <div class="q-menu-top is-last">
+              <div class="q-menu-head"><div class="q-menu-who"><h2>{{ positionMenuView.title }}</h2></div></div>
+              <p class="q-menu-headline"><span :class="positionMenuView.tone ? `is-${positionMenuView.tone}` : null">{{ positionMenuView.headline }}</span></p>
+              <p v-if="positionMenuView.second" class="q-menu-second">{{ positionMenuView.second }}</p>
+              <p v-for="note in positionMenuView.notes" :key="note.text" class="q-menu-note" :class="note.tone ? `is-${note.tone}` : null"><DotText :text="note.text" /></p>
+              <div class="q-list q-members">
+                <button v-for="member in positionMenuView.members" :key="member.registration.registrationId || member.registration.displayId"
+                  class="q-member" :class="member.state && ['online', 'noshow'].includes(member.state.tone) ? `is-${member.state.tone}` : null"
+                  type="button" @click="openRegistrationFromPosition(member.registration)">
+                  <span v-if="member.order" class="q-member-order">{{ member.order }}</span>
+                  <span class="q-member-name">{{ member.registration.displayId }}</span>
+                  <span v-if="member.state" class="q-member-state" :class="`is-${member.state.tone}`">{{ member.state.text }}</span>
+                  <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </PlayerQueuePositionActions>
-          <p v-if="!selectedDetail.isPlaying && positionEstimateUncertain(selectedDetail.estimate, selectedDetail.registrations, selectedDetail.machine, selectedDetail.estimateUncertain)" class="q-hint">
-            {{ uncertainEstimateNote('这个位置', selectedDetail.estimateUpper) }}
-          </p>
-          <p v-if="earlierThanAheadNote(selectedDetail)" class="q-hint">{{ earlierThanAheadNote(selectedDetail) }}</p>
-          <p v-if="positionOnlineMissingNote(selectedDetail)" class="q-hint">{{ positionOnlineMissingNote(selectedDetail) }}</p>
         </template>
 
         <!-- 他人的登记 -->
         <template v-else-if="selectedDetail.kind === 'registration'">
-          <div class="q-reg-top is-left">
-            <h2>{{ selectedDetail.title }}</h2>
-            <div class="q-chips">
-              <span class="q-chip">{{ registrationTypeLabel(selectedDetail.registration) }}</span>
-              <span v-if="selectedDetail.registration.onlineRegistrationPendingCheckIn" class="q-chip is-online">{{ onlineCheckInStateText(selectedDetail.registration.temporaryAwaySkippedTurns) }}</span>
-              <span v-else-if="selectedDetail.registration.onlineRegistrationCheckedIn" class="q-chip is-online">{{ ONLINE_REGISTRATION_CHECKED_IN_FACT }}</span>
-              <span v-if="absenceLabel(selectedDetail.registration)" class="q-chip is-absence">{{ absenceLabel(selectedDetail.registration) }}</span>
-              <span v-if="selectedDetail.registration.noShowCount > 0" class="q-chip is-warn">{{ noShowResultLabel(selectedDetail.registration) }}</span>
-            </div>
-          </div>
-          <p v-if="testData" class="q-hint">{{ TEST_NOTICE_LINE }}</p>
-          <!-- 玩家操作现场队列 of another player's registration (1.4.1): the gate above, 移除登记 and
-               the two panels under the details. -->
-          <PlayerQueuePositionActions kind="registration" :actions="selectedRegistrationActions" :notice="onSiteConfirmNotice"
+          <PlayerQueuePositionActions kind="registration" :actions="selectedRegistrationActions" :machine="selectedDetail.machine"
+            :registrations="[selectedDetail.registration]" :notice="onSiteConfirmNotice"
             @scan="startOnSiteConfirmScan" @gated="showOnSiteGate" @remove="startRegistrationAction('remove')"
             @correction="startRegistrationCorrection" @no-show="startRegistrationAction('noShow')">
-          <div class="q-status" :class="selectedDetail.isPlaying ? 't-blue' : 't-blue'">
-            <b>{{ selectedDetail.isPlaying ? '正在游玩' : positionEstimateText(selectedDetail.estimatedWaitMinutes, selectedDetail.locationRegistrations, selectedDetail.machine, selectedDetail.estimateUncertain) }}</b>
-            <span>{{ selectedDetail.machine.name }} 的{{ selectedDetail.locationLabel }}</span>
-            <span v-if="registrationPartnerText(selectedDetail)">{{ registrationPartnerText(selectedDetail) }}</span>
-          </div>
-          <p v-if="detailArrangementSentence(selectedDetail)" class="q-hint">{{ detailArrangementSentence(selectedDetail) }}</p>
-          <div class="q-rows">
-            <div class="q-r"><span>本次游玩偏好</span><b>{{ preferenceLabel(selectedDetail.registration) }}</b></div>
-            <div v-if="selectedDetail.registration.qqNumber" class="q-r"><span>QQ</span><b>{{ selectedDetail.registration.qqNumber }}</b></div>
-            <div class="q-r"><span>创建时间</span><b>{{ registrationTimeText(selectedDetail.registration.createdAt, '尚无记录') }}</b></div>
-            <div v-if="!selectedDetail.isPlaying" class="q-r"><span>上次游玩</span><b>{{ registrationTimeText(selectedDetail.registration.lastPlayedAt, '尚未游玩') }}</b></div>
-          </div>
-          <!-- 查看日志 and, for another player's registration, 移除登记 in small text on the same
-               line (maintainer 2026-12-16: “不要大按钮，要小字和日志左右分布”). -->
-          <div v-if="selectedDetail.registration.registrationId || selectedRegistrationActions" class="q-log-link"
-            :class="{ 'is-split': selectedRegistrationActions }">
-            <button v-if="selectedDetail.registration.registrationId" type="button" @click="openRegistrationLog"><OperationIcon name="log" :size="16" />{{ REGISTRATION_LOG_ACTION }}</button>
-            <button v-if="selectedRegistrationActions" class="q-log-remove" :class="{ 'is-off': !selectedRegistrationActions.remove.enabled }"
-              type="button" :aria-disabled="selectedRegistrationActions.remove.enabled ? 'false' : 'true'"
-              :disabled="!selectedRegistrationActions.remove.enabled && selectedRegistrationActions.gate?.kind !== 'scan'"
-              @click="tapRegistrationRemove"><OperationIcon name="remove-registration" :size="14" />{{ selectedRegistrationActions.remove.title }}</button>
-          </div>
-          <p v-if="positionEstimateUncertain(selectedDetail.estimatedWaitMinutes, selectedDetail.locationRegistrations, selectedDetail.machine, selectedDetail.estimateUncertain)" class="q-hint">
-            {{ uncertainEstimateNote('这份登记', selectedDetail.estimateUpper) }}
-          </p>
-          <p v-if="earlierThanAheadNote(selectedDetail)" class="q-hint">{{ earlierThanAheadNote(selectedDetail) }}</p>
-          <p v-if="registrationOnlineMissingNote(selectedDetail)" class="q-hint">{{ registrationOnlineMissingNote(selectedDetail) }}</p>
+            <RegistrationMenuTop :view="detailMenuView" last>
+              <MenuLogBox v-if="selectedDetail.registration.registrationId" :rows="detailMenuLogRows" :now="currentTime" @open="openRegistrationLog" />
+            </RegistrationMenuTop>
           </PlayerQueuePositionActions>
+          <p v-if="testData" class="q-hint" style="text-align: center">{{ TEST_NOTICE_LINE }}</p>
           <template v-if="!selfProfile && selectedDetail.registration.registrationId">
             <button class="q-secondary" style="margin-top: 12px" type="button" @click="markAndOpenOwn(selectedDetail.registration)">标记为自己</button>
             <p class="q-hint" style="text-align: center">标记使用的昵称、QQ 号和登记信息仅保存在此浏览器中。</p>
           </template>
         </template>
         <div v-if="selectedDetail.kind !== 'registrationLog'" class="q-dialog-close">
-          <button class="q-text-btn" type="button" @click="closeDetail">关闭</button>
+          <button class="q-text-btn" type="button" @click="closeDetail">{{ ['position', 'registration'].includes(selectedDetail.kind) ? '取消' : '关闭' }}</button>
         </div>
       </section>
     </div>
@@ -5595,8 +5699,7 @@ onBeforeUnmount(() => {
         :operator-name="playerQueueAccess?.operatorName || ''" :next="playerQueueActionView.next" :next-name="playerQueueActionView.nextName"
         :closing-grace="businessHoursClosingGrace" :extras="registrationExtras" :allow-defer="playerQueueAllowDefer"
         :paired-machine-name="playerQueueActionView.pairedMachineName" :remove-current="playerQueueActionView.removeCurrent" :busy="playerQueueBusy"
-        :registration-line="(registration) => registrationLabel(registration, playerQueueActionView.machine)"
-        @go="goPlayerQueueAction" @back="backPlayerQueueAction" @send="submitPlayerQueueAction" />
+        :now-millis="currentTime" @go="goPlayerQueueAction" @back="backPlayerQueueAction" @send="submitPlayerQueueAction" />
     </div>
 
     <!-- 在现场扫码后可以操作 on a tap of a grey button (1.4.1, spec 二.4), or why 结束本轮 of a
@@ -5607,13 +5710,16 @@ onBeforeUnmount(() => {
         <template v-if="playerQueueGate.kind === 'scan'">
           <h2 class="q-dialog-title">{{ ON_SITE_CONFIRMATION_TITLE }}</h2>
           <p>{{ ON_SITE_CONFIRMATION_TEXT }}</p>
-          <button class="q-primary" type="button" @click="startOnSiteConfirmScan"><OperationIcon name="scan" :size="18" />扫码</button>
+          <div class="q-confirm-row">
+            <button class="q-secondary" type="button" @click="playerQueueGate = null">取消</button>
+            <button class="q-primary" type="button" @click="startOnSiteConfirmScan"><OperationIcon name="scan" :size="18" />扫码</button>
+          </div>
         </template>
         <template v-else>
           <h2 class="q-dialog-title"><OperationIcon :name="playerQueueGate.icon" :size="22" />{{ playerQueueGate.title }}</h2>
-          <p>{{ playerQueueGate.text }}</p>
+          <p><DotText :text="playerQueueGate.text" /></p>
+          <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="playerQueueGate = null">关闭</button></div>
         </template>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="playerQueueGate = null">关闭</button></div>
       </section>
     </div>
 
@@ -5625,19 +5731,23 @@ onBeforeUnmount(() => {
     <!-- Last confirmations of the own registration's operations. -->
     <div v-if="pageRoute.name === 'mine' && ownAccountRegistration && ownConfirmation" class="q-dim" @click.self="cancelOwnConfirmation">
       <section class="q-dialog" role="alertdialog" aria-modal="true" :aria-label="ownConfirmation.title">
-        <h2 class="q-dialog-title"><OperationIcon v-if="ownConfirmation.icon" :name="ownConfirmation.icon" :size="22" />{{ ownConfirmation.title }}</h2>
-        <p v-for="line in ownConfirmation.lines" :key="line">{{ line }}</p>
-        <p v-if="ownConfirmation.limit" class="is-small" style="color: var(--q-absence)">{{ ownConfirmation.limit }}</p>
-        <div v-if="ownConfirmation.warning" class="q-warn-box">{{ ownConfirmation.warning }}</div>
-        <p v-for="line in ownConfirmation.afterLines || []" :key="`after-${line}`">{{ line }}</p>
-        <p v-if="ownConfirmation.note" class="is-small">{{ ownConfirmation.note }}</p>
-        <p v-if="ownConfirmation.reason" class="is-small" style="color: var(--q-warn)">{{ ownConfirmation.reason }}</p>
-        <p v-if="detailActionError" class="is-small" style="color: var(--q-warn)" role="alert">{{ detailActionError }}</p>
-        <button :class="ownConfirmation.danger ? 'q-danger' : ['q-primary', { 'is-off': ownConfirmation.reason }]" type="button"
-          :disabled="detailActionSubmitting" @click="ownConfirmation.reason ? null : ownConfirmation.run()">
-          <OperationIcon v-if="ownConfirmation.icon" :name="ownConfirmation.icon" :size="18" />{{ ownConfirmation.confirm }}
-        </button>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="cancelOwnConfirmation">取消</button></div>
+        <div class="q-dialog-top" :class="{ 'is-plain': !ownConfirmation.rows.length && !ownConfirmation.note }">
+          <h2 class="q-dialog-title"><OperationIcon :name="ownConfirmation.icon" :size="22" /><DotText :text="ownConfirmation.title" /></h2>
+          <p><DotText :text="ownConfirmation.lead" /></p>
+        </div>
+        <template v-if="ownConfirmation.rows.length">
+          <span class="q-label">{{ CHANGES_TITLE }}</span>
+          <OperationResultList :rows="ownConfirmation.rows" />
+        </template>
+        <p v-if="ownConfirmation.note" class="q-note-line"><DotText :text="ownConfirmation.note" /></p>
+        <p v-if="detailActionError" class="q-note-line is-warn" role="alert"><DotText :text="detailActionError" /></p>
+        <!-- 取消 and 确认 side by side, 确认 with the operation's icon, as the terminal's dialogs (2026-12-22). -->
+        <div class="q-confirm-row">
+          <button class="q-secondary" type="button" @click="cancelOwnConfirmation">取消</button>
+          <button :class="ownConfirmation.danger ? 'q-danger' : 'q-primary'" type="button" :disabled="detailActionSubmitting" @click="ownConfirmation.run()">
+            <OperationIcon :name="ownConfirmation.icon" :size="18" />确认
+          </button>
+        </div>
       </section>
     </div>
 
@@ -5645,9 +5755,11 @@ onBeforeUnmount(() => {
     <div v-if="pageRoute.name === 'join' && onlineJoinClosingWarning" class="q-dim" @click.self="onlineJoinClosingWarning = null">
       <section class="q-dialog" role="alertdialog" aria-modal="true" :aria-label="CLOSING_WARNING_TITLE">
         <h2 class="q-dialog-title">{{ CLOSING_WARNING_TITLE }}</h2>
-        <p>{{ onlineJoinClosingWarningText }}</p>
-        <button class="q-primary" type="button" @click="confirmOnlineJoinClosingWarning">{{ onlineJoinWarningSubmitting ? CLOSING_WARNING_CONFIRM : onlineJoinWarningMachine ? `选择 ${onlineJoinWarningMachine.name}` : '选择机台' }}</button>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="onlineJoinClosingWarning = null">取消</button></div>
+        <p><DotText :text="onlineJoinClosingWarningText" /></p>
+        <div class="q-confirm-row">
+          <button class="q-secondary" type="button" @click="onlineJoinClosingWarning = null">取消</button>
+          <button class="q-primary" type="button" @click="confirmOnlineJoinClosingWarning"><OperationIcon v-if="onlineJoinWarningSubmitting" name="join-queue" :size="18" />{{ onlineJoinWarningSubmitting ? CLOSING_WARNING_CONFIRM : onlineJoinWarningMachine ? `选择 机台 ${onlineJoinWarningMachine.id}` : '选择机台' }}</button>
+        </div>
       </section>
     </div>
 
@@ -5664,9 +5776,9 @@ onBeforeUnmount(() => {
     <div v-if="alreadyQueuedVisible" class="q-dim" @click.self="alreadyQueuedVisible = false">
       <section class="q-dialog" role="alertdialog" aria-modal="true" aria-label="已在排队">
         <h2 class="q-dialog-title">已在排队</h2>
-        <p>{{ alreadyQueuedText }}</p>
+        <p><DotText :text="alreadyQueuedText" /></p>
         <button class="q-primary" type="button" @click="alreadyQueuedOpenOwn">查看我的排队</button>
-        <button class="q-secondary is-gap" type="button" @click="alreadyQueuedForOther">为他人线上加入排队</button>
+        <button class="q-secondary is-gap" type="button" @click="alreadyQueuedForOther"><OperationIcon name="join-queue" :size="18" />为他人线上加入排队</button>
         <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="alreadyQueuedVisible = false">取消</button></div>
       </section>
     </div>
@@ -5680,8 +5792,10 @@ onBeforeUnmount(() => {
       <section class="q-dialog" role="alertdialog" aria-modal="true" aria-label="更换“我的排队”标记？">
         <h2 class="q-dialog-title">更换“我的排队”标记？</h2>
         <p>当前标记的是“{{ markedSelf?.displayId }}”的登记。确认后，将改为标记“{{ pendingSelfRegistration.displayId }}”的登记。</p>
-        <button class="q-primary" type="button" @click="confirmReplaceMarkedSelf(); openOwnRegistration()">确认更换</button>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="pendingSelfRegistration = null">保留原标记</button></div>
+        <div class="q-confirm-row">
+          <button class="q-secondary" type="button" @click="pendingSelfRegistration = null">取消</button>
+          <button class="q-primary" type="button" @click="confirmReplaceMarkedSelf(); openOwnRegistration()">确认</button>
+        </div>
       </section>
     </div>
   </div>

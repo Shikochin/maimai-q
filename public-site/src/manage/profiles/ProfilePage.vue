@@ -2,6 +2,7 @@
 // The page of one profile (ManagementProfilePage; mockups m_profile_page and C5), laid out as the
 // player app's 玩家资料: every row opens its own page; the two switches save when tapped; the
 // 玩家账户 group (修改密码, 在所有设备上退出登录, 解除玩家账户绑定) only for a bound profile.
+import DotText from '../../queue/DotText.vue'
 import { computed, ref, watch } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import Avatar from '../components/Avatar.vue'
@@ -9,9 +10,8 @@ import PageNote from '../components/PageNote.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
 import SheetNotice from '../components/SheetNotice.vue'
-import SheetPrimary from '../components/SheetPrimary.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetText from '../components/SheetText.vue'
-import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import SwitchRow from '../components/SwitchRow.vue'
 import * as api from '../api.js'
@@ -21,9 +21,10 @@ import { setProfileBlocked } from '../settings/playerQueueActions.js'
 import ProfileDetailRow from './ProfileDetailRow.vue'
 import ProfileFullPage from './ProfileFullPage.vue'
 import ProfileGonePage from './ProfileGonePage.vue'
+import GenderMark from '../../queue/GenderMark.vue'
 import {
   PROFILE_FIELD_NICKNAME, PROFILE_FIELD_PASSWORD, PROFILE_FIELD_PREFERENCE, PROFILE_FIELD_QQ,
-  closeProfilePages, findProfile, genderMark, genderWord, preferenceWord, qqVisibilityWord, submitProfile
+  closeProfilePages, findProfile, genderWord, preferenceWord, qqVisibilityWord, submitProfile
 } from './profilesTab.js'
 
 const props = defineProps({ page: { type: Object, required: true } })
@@ -38,7 +39,6 @@ const deletable = computed(() => Boolean(capabilities.value.profileDelete) && !p
 // The additions need a terminal that carries them out (功能审查后的调整): grey with the reason.
 const signOutUpdated = computed(() => capabilities.value.playerAccountSignOut === true)
 const unbindUpdated = computed(() => capabilities.value.playerAccountUnbind === true)
-const mark = computed(() => (profile.value ? genderMark(profile.value.gender) : null))
 
 // Devices that keep this unbound profile (1.4.0); the row is shown only while some do.
 const keptOn = computed(() => (profile.value && !profile.value.webAccountBound ? profile.value.memoryDeviceCount || 0 : 0))
@@ -156,9 +156,9 @@ function unbind() {
       <Avatar :profile="profile" :size="72" :font-size="24.08" />
       <div class="m-profile-head-name">
         <span class="m-profile-head-nickname">{{ profile.nickname }}</span>
-        <span v-if="mark" class="m-profile-head-gender" :style="{ color: mark.color }">{{ mark.mark }}</span>
+        <GenderMark :gender="profile.gender" />
       </div>
-      <div class="m-profile-head-detail">{{ joinDetail(profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : '', `资料第 ${profile.profileRevision} 版`) }}</div>
+      <div class="m-profile-head-detail"><DotText :text="joinDetail(profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : '', `资料第 ${profile.profileRevision} 版`)" /></div>
     </div>
 
     <SectionLabel text="资料" />
@@ -212,38 +212,33 @@ function unbind() {
     <SheetTitle title="删除玩家资料？" />
     <SheetText :text="`确认后，“${profile.nickname}”的玩家资料会被删除，玩家账户和现有登录会话也会失效。这份资料仍有登记在排队时，现场终端会拒绝删除。`" />
     <SheetNotice text="此操作无法撤销。" danger />
-    <SheetPrimary text="删除玩家资料" danger :enabled="deletable" @click="deleteProfile" />
-    <SheetTextButton text="取消" @click="sheet = null" />
+    <SheetActions confirm-text="删除玩家资料" danger :enabled="deletable" @confirm="deleteProfile" @cancel="sheet = null" />
   </AppSheet>
 
   <AppSheet v-if="profile && sheet === 'signOut'" label="在所有设备上退出登录？" @close="sheet = null">
     <SheetTitle title="在所有设备上退出登录？" />
     <SheetText :text="`确认后，“${profile.nickname}”在所有设备上的登录状态将立即失效。`" />
-    <SheetPrimary text="在所有设备上退出登录" :enabled="accountEditable" @click="signOutEverywhere" />
-    <SheetTextButton text="取消" @click="sheet = null" />
+    <SheetActions confirm-text="在所有设备上退出登录" :enabled="accountEditable" @confirm="signOutEverywhere" @cancel="sheet = null" />
   </AppSheet>
 
   <AppSheet v-if="profile && sheet === 'forget'" label="在所有设备上取消记住这份玩家资料？" @close="sheet = null">
     <SheetTitle title="在所有设备上取消记住这份玩家资料？" />
     <SheetText :text="`确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。`" />
-    <SheetPrimary text="在所有设备上取消记住" :enabled="accountEditable" @click="forgetEverywhere" />
-    <SheetTextButton text="取消" @click="sheet = null" />
+    <SheetActions confirm-text="在所有设备上取消记住" :enabled="accountEditable" @confirm="forgetEverywhere" @cancel="sheet = null" />
   </AppSheet>
 
   <AppSheet v-if="profile && sheet === 'unbind'" label="解除玩家账户绑定？" @close="sheet = null">
     <SheetTitle title="解除玩家账户绑定？" />
     <SheetText :text="`确认后，“${profile.nickname}”的玩家资料会保留为本地玩家资料，玩家账户和现有登录会话会失效。`" />
-    <SheetPrimary text="解除玩家账户绑定" danger :enabled="editable" @click="unbind" />
-    <SheetTextButton text="取消" @click="sheet = null" />
+    <SheetActions confirm-text="解除玩家账户绑定" danger :enabled="editable" @confirm="unbind" @cancel="sheet = null" />
   </AppSheet>
 </template>
 
 <style scoped>
 .m-profile-head { display: flex; flex-direction: column; align-items: center; padding-top: 4px; }
-.m-profile-head-name { display: flex; align-items: center; justify-content: center; max-width: 100%; margin-top: 8px; }
+.m-profile-head-name { display: flex; align-items: baseline; justify-content: center; max-width: 100%; margin-top: 8px; font-size: 14.62px; }
 .m-profile-head-nickname { min-width: 0; font-size: 14.62px; font-weight: 600; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.m-profile-head-gender { flex: none; font-size: 14.62px; font-weight: 500; line-height: 22px; margin-left: 4px; }
-.m-profile-head-detail { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; text-align: center; }
+.m-profile-head-detail { font-size: 10.32px; color: var(--text2); line-height: 18px; margin-top: 2px; text-align: center; }
 .m-profile-delete { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; font-size: 12.9px; color: var(--red); }
 .m-profile-delete:disabled { color: var(--text3); }
 .m-profile-kept-note { margin-top: 5px; }

@@ -1,6 +1,7 @@
 <script setup>
 import { CircleQuestionMark } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import DotText from './DotText.vue'
 import PairedQueueIntroduction from './PairedQueueIntroduction.vue'
 import {
   PAIRED_QUEUE_DETAILS_BUTTON_LABEL,
@@ -70,26 +71,29 @@ function openDetails(countdownSeconds) {
       <label :class="{ 'is-disabled': disabled || blockedByFixedPair }">
         <input type="checkbox" :checked="modelValue" :disabled="disabled || blockedByFixedPair"
           @change="change" />
-        <span>{{ label }}</span>
+        <span><DotText :text="label" /></span>
       </label>
       <button type="button" class="paired-tick-box-help" :aria-label="PAIRED_QUEUE_DETAILS_BUTTON_LABEL"
         :title="PAIRED_QUEUE_DETAILS_BUTTON_LABEL" @click="openDetails(0)">
         <CircleQuestionMark :size="18" aria-hidden="true" />
       </button>
     </div>
-    <small>{{ note }}</small>
+    <small><DotText :text="note" /></small>
     <PairedQueueIntroduction v-if="detailsOpen" :paired-machine-name="pairedMachineName"
       :countdown-seconds="detailsCountdown" @close="detailsOpen = false" />
   </div>
 </template>
 
 <style scoped>
-.paired-tick-box { display: block; min-width: 0; margin-top: 14px; text-align: left; }
-.paired-tick-box:first-child { margin-top: 0; }
+/* A row of its own under a list, framed as the list is, the box under its radio dots. */
+.paired-tick-box {
+  display: block; min-width: 0; margin-top: 12px; padding: 12px 16px 12px 14px; border-radius: 14px; text-align: left;
+  background: var(--q-card, #fff); box-shadow: inset 0 0 0 1px var(--q-sep, #d2d2d7);
+}
 .paired-tick-box-row { display: flex; align-items: flex-start; gap: 6px; }
 .paired-tick-box-row label {
   display: flex; min-width: 0; flex: 1; align-items: flex-start; gap: 10px; cursor: pointer;
-  font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--q-text, #1d1d1f);
+  font-size: var(--fs-control); font-weight: 500; line-height: 1.45; color: var(--q-text, #1d1d1f);
 }
 .paired-tick-box-row label.is-disabled { cursor: default; opacity: .55; }
 .paired-tick-box-row input {
@@ -99,11 +103,11 @@ function openDetails(countdownSeconds) {
 }
 .paired-tick-box-row input:checked {
   box-shadow: none; background-color: var(--q-blue, #007aff);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.4 13.0 L9.9 18.0 L18.6 6.0'/%3E%3C/svg%3E");
 }
 .paired-tick-box-help {
   display: grid; width: 34px; height: 34px; flex: none; place-items: center; margin: -6px -6px 0 0; padding: 0;
   border: 0; border-radius: 50%; color: var(--q-blue, #007aff); background: transparent; cursor: pointer;
 }
-.paired-tick-box small { display: block; margin: 4px 0 0 32px; color: var(--q-muted, #6e6e73); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.paired-tick-box small { display: block; margin: 4px 0 0 32px; color: var(--q-muted, #6e6e73); font-size: var(--fs-caption); font-weight: 400; line-height: 1.5; }
 </style>

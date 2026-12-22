@@ -97,8 +97,7 @@ export function positionStepAllowed(rules, step, scope) {
       return true
     case 'remove':
       return scope.canEdit
-    case 'transferChoose':
-    case 'transferConfirm':
+    case 'transfer':
       return rules.transferReason === ''
     case 'release':
       return rules.releaseReason === ''
@@ -109,8 +108,6 @@ export function positionStepAllowed(rules, step, scope) {
     case 'friendCreate':
     case 'friendProfile':
     case 'friendProfileConfirm':
-    case 'friendTemporary':
-    case 'friendTemporaryConfirm':
       return rules.pairReason === ''
     case 'advance':
       return rules.canAdvance && !rules.playReason

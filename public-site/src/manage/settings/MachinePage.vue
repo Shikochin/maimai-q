@@ -14,7 +14,7 @@ import PageNote from '../components/PageNote.vue'
 import RadioRow from '../components/RadioRow.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
-import SheetPrimary from '../components/SheetPrimary.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetText from '../components/SheetText.vue'
 import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
@@ -276,14 +276,12 @@ function remove() {
     <AppSheet v-else-if="sheet === 'resume' && live" @close="closeSheet">
       <SheetTitle :title="`恢复正常使用 ${live.name}？`" />
       <SheetText text="恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。" />
-      <SheetPrimary text="确认恢复正常使用" @click="resume" />
-      <SheetTextButton text="取消" @click="closeSheet" />
+      <SheetActions @confirm="resume" @cancel="closeSheet" />
     </AppSheet>
     <AppSheet v-else-if="sheet === 'delete' && live" @close="closeSheet">
       <SheetTitle :title="`删除 ${live.name}？`" />
       <SheetText text="这台机台将从当前配置中移除。" />
-      <SheetPrimary text="删除机台" danger @click="remove" />
-      <SheetTextButton text="取消" @click="closeSheet" />
+      <SheetActions confirm-text="删除机台" danger @confirm="remove" @cancel="closeSheet" />
     </AppSheet>
   </template>
 </template>
@@ -309,7 +307,7 @@ function remove() {
 .s-step { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
 .s-step span {
   width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  box-shadow: inset 0 0 0 1px var(--sep); color: var(--blue); font-size: 15.48px; font-weight: 500; line-height: 1;
+  box-shadow: inset 0 0 0 1px var(--sep); color: var(--blue); font-size: 14.62px; font-weight: 500; line-height: 1;
 }
 .s-step:disabled span { box-shadow: inset 0 0 0 1px var(--hair); color: var(--text3); }
 .s-sheet-gap { height: 8px; }

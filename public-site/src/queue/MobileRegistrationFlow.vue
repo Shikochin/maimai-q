@@ -1,24 +1,17 @@
 <script setup>
-import {
-  ArrowLeft,
-  Check,
-  ChevronRight,
-  CircleCheck,
-  Clock3,
-  RefreshCw,
-  Search,
-  Smartphone,
-  TriangleAlert,
-  UserPlus,
-  X
-} from '@lucide/vue'
+import ProfileChoices from './ProfileChoices.vue'
+import { ArrowLeft, ChevronRight, X } from '@lucide/vue'
+import TickMark from './TickMark.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import MobileProfileSettings from './MobileProfileSettings.vue'
 import MoreIconText from './MoreIconText.vue'
 import PreferenceOptions from './PreferenceOptions.vue'
 import { avatarColor, firstCharacter } from './avatarColor.js'
 import { notificationSettings } from './notificationKinds.js'
+import DotText from './DotText.vue'
 import OperationIcon from './OperationIcon.vue'
+import GenderMark from './GenderMark.vue'
+import OutcomePage from './OutcomePage.vue'
 import { followOnSiteCheckIn } from './onSiteCheckIn.js'
 import { onSiteConfirmationError, onSiteConfirmationResult, rememberOnSiteConfirmed, takeOnSiteConfirmScan } from './playerQueueActions.js'
 import { KEPT_PREFERENCE_NOTE, readKeptProfile, readKeptQueue } from './keptProfile.js'
@@ -168,7 +161,12 @@ const sessionEndpoint = computed(() => (
 // The machines to choose from, as the online join lists them: what waits there and the wait of
 // a new registration, or why a machine cannot be chosen.
 // The page's title while a scan checks an online registration in.
-const checkingIn = computed(() => ['SIGN_IN', 'CHECKING_IN', 'CHECKED_IN', 'CHECK_IN_FAILED'].includes(step.value))
+const checkingIn = computed(() => step.value === 'SIGN_IN')
+
+// The page is over: its button leads back to the queue, so there is no second 返回 at the top.
+const ended = computed(() => [
+  'SUCCESS', 'CHECKED_IN', 'ALREADY_QUEUED', 'REJECTED', 'CHECK_IN_FAILED', 'ERROR', 'ON_SITE_ERROR', 'SUBMIT_ERROR', 'RESULT_ERROR'
+].includes(step.value))
 
 const machineChoices = computed(() => sessionMachines.value.map((machine) => {
   const count = Number(machine?.registration_count) || 0
@@ -352,6 +350,16 @@ const newProfileValid = computed(() => (
   ['MALE', 'FEMALE', 'UNDISCLOSED'].includes(newProfileDraft.gender) &&
   ['SOLO', 'OPEN_TO_JOIN', 'ASK_EVERY_TIME'].includes(newProfileDraft.default_preference)
 ))
+
+// Why 继续核对 is grey, in the terminal's words (its 创建玩家资料), above the button.
+const qqNumberProblem = (value) => {
+  if (!value.trim()) return '请输入 QQ 号。'
+  return /^\d{5,12}$/.test(value.trim()) ? '' : 'QQ 号应为 5 至 12 位数字。'
+}
+const newProfileProblem = computed(() => {
+  if (newProfileValid.value) return ''
+  return newProfileDraft.nickname.trim() ? qqNumberProblem(newProfileDraft.qq_number) : '请填写昵称。'
+})
 
 const completionValid = computed(() => (
   selectedProfile.value?.qqPresent || /^\d{5,12}$/.test(completionDraft.qq_number.trim())
@@ -736,7 +744,7 @@ async function submitRegistration() {
     return
   }
   if (!profile || !['SOLO', 'OPEN_TO_JOIN'].includes(preference)) {
-    errorDetail.value = '请选择本次游玩偏好。'
+    errorDetail.value = '请先选择本次游玩偏好。'
     return
   }
   // As the online join asks before it submits a registration that may come too late.
@@ -918,12 +926,6 @@ function genderLabel(value) {
   return '不愿透露'
 }
 
-function genderSymbol(value) {
-  if (value === 'MALE') return '♂'
-  if (value === 'FEMALE') return '♀'
-  return ''
-}
-
 function recentUsageText(profile) {
   if (!profile.lastUsedAt) return profile.usageCount ? `已使用 ${profile.usageCount} 次` : '尚未使用'
   return `${new Date(profile.lastUsedAt).toLocaleDateString('zh-CN')} 使用过`
@@ -980,7 +982,7 @@ function preselectMachine(profile) {
     : last
     ? '已选择上次加入的机台'
     : profile && !profile.lastJoinedMachineId
-    ? '没有上次加入的记录，已选择新登记预计等待最短的机台'
+    ? '尚未加入排队，已选择新登记预计等待最短的机台'
     : '已选择新登记预计等待最短的机台'
   closingWarningAcknowledged.value = false
   applyChosenMachine()
@@ -1284,6 +1286,13 @@ const failureTitle = computed(() => ({
   REJECTED: '这次登记没有执行'
 }[step.value] || ''))
 
+const failureNote = computed(() => {
+  if (step.value === 'SUBMIT_ERROR') return '重新提交不会创建重复的登记。'
+  return step.value === 'REJECTED' && !(resultDetail.value || '').includes('请重新扫描')
+    ? '如需继续，请重新扫描现场终端上正在显示的二维码。'
+    : ''
+})
+
 // The reason no new registration can be made, as the title of 不能新登记时扫码.
 const checkInOnlyTitle = computed(() => String(errorDetail.value || '当前不接收新的排队登记').replace(/。$/, ''))
 
@@ -1295,7 +1304,7 @@ const currentChoice = computed(() => (
 // 上次加入 on the player card: the machine and the day, as the terminal's profile card.
 const lastJoinedText = computed(() => {
   const profile = confirmationProfile.value
-  if (!profile?.lastJoinedMachineId) return '没有记录'
+  if (!profile?.lastJoinedMachineId) return '尚未加入排队'
   const machine = machineChoices.value.find((candidate) => candidate.id === profile.lastJoinedMachineId)
   const name = machine?.name || `机台 ${profile.lastJoinedMachineId}`
   if (!profile.lastJoinedAt) return name
@@ -1304,13 +1313,13 @@ const lastJoinedText = computed(() => {
   const days = Math.round((
     new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(at.getFullYear(), at.getMonth(), at.getDate())
   ) / 86400000)
-  return `${name}·${days <= 0 ? '今天' : days === 1 ? '昨天' : `${days} 天前`}`
+  return `${name}（${days <= 0 ? '今天' : days === 1 ? '昨天' : `${days} 天前`}）`
 })
 
 // Why 完成并加入排队 is grey, in the summary line above it.
 const confirmBlockedReason = computed(() => {
   if (machineChosenOnPhone.value && !chosenMachineId.value) return '请选择当前可以接收新登记的机台。'
-  if (needsCurrentPreference.value && !selectedPreference.value) return '请选择本次游玩偏好。'
+  if (needsCurrentPreference.value && !selectedPreference.value) return '请先选择本次游玩偏好。'
   return ''
 })
 
@@ -1355,7 +1364,7 @@ onBeforeUnmount(() => {
   <div class="q-app q-white">
     <div class="q-shell">
       <div class="q-nav">
-        <button class="q-back" type="button" @click="navigateBack">
+        <button v-if="!ended" class="q-back" type="button" @click="navigateBack">
           <ArrowLeft :size="18" aria-hidden="true" />{{ backLabel }}
         </button>
       </div>
@@ -1364,19 +1373,12 @@ onBeforeUnmount(() => {
         <template v-if="checkingIn">
           <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="check-in" :size="22" /></span>现场签到</h1>
         </template>
-        <template v-else-if="['SELECT', 'CONFIRM', 'CHECK_IN_ONLY', 'ALREADY_QUEUED'].includes(step)">
-          <h1 class="q-page-title">加入排队<span class="q-kind-chip">现场扫码</span></h1>
-          <p v-if="['SELECT', 'CONFIRM'].includes(step) && !signedIn" class="q-steps">
-            <span :class="{ 'is-on': step === 'SELECT' }">选择玩家资料</span><span class="q-sep">›</span><span :class="{ 'is-on': step === 'CONFIRM' }">确认</span>
-          </p>
+        <template v-else-if="['SELECT', 'CONFIRM', 'CHECK_IN_ONLY'].includes(step)">
+          <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="join-queue" :size="22" /></span>加入排队</h1>
         </template>
 
         <!-- Waiting -->
-        <div v-if="['LOADING', 'SUBMITTING', 'PENDING', 'CHECKING_IN'].includes(step)" class="scan-done" aria-live="polite">
-          <h2>{{ waitingTitle }}</h2>
-          <p>{{ waitingDetail }}</p>
-          <div class="q-spinner"></div>
-        </div>
+        <OutcomePage v-if="['LOADING', 'SUBMITTING', 'PENDING', 'CHECKING_IN'].includes(step)" mark="WAITING" :title="waitingTitle" :text="waitingDetail" />
 
         <!-- 选择玩家资料 -->
         <template v-else-if="step === 'SELECT'">
@@ -1388,14 +1390,14 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p class="q-hint">输入昵称，或完整的 QQ 号、玩家编号，搜索本人的玩家资料。</p>
-          <p v-if="errorDetail" class="q-hint is-red" role="alert">{{ errorDetail }}</p>
+          <p v-if="errorDetail" class="q-hint is-red" role="alert"><DotText :text="errorDetail" /></p>
           <div v-if="displayedProfiles.length" class="q-list scan-results">
             <button v-for="profile in displayedProfiles" :key="profile.profileId" type="button" class="q-li" @click="selectProfile(profile)">
               <span class="q-avatar" :style="{ width: '40px', height: '40px', fontSize: '16px', background: avatarColor(profile.profileId) }">{{ firstCharacter(profile.nickname) }}</span>
               <span class="q-li-main">
-                <b>{{ profile.nickname }}<span v-if="genderSymbol(profile.gender)" class="q-gender" :class="`is-${profile.gender.toLowerCase()}`">{{ genderSymbol(profile.gender) }}</span></b>
+                <b>{{ profile.nickname }}<GenderMark :gender="profile.gender" /></b>
                 <span v-if="!profile.setupComplete" class="is-warn">需要补全玩家资料</span>
-                <span v-else>{{ formatMiddleDots([preferenceLabel(profile.defaultPreference), profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : ''].filter(Boolean).join('·')) }}</span>
+                <span v-else><DotText :text="[preferenceLabel(profile.defaultPreference), profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : ''].filter(Boolean).join('·')" /></span>
               </span>
               <ChevronRight class="q-chev" :size="16" aria-hidden="true" />
             </button>
@@ -1404,7 +1406,7 @@ onBeforeUnmount(() => {
             <h4>{{ searching ? '正在搜索' : '没有找到玩家资料' }}</h4>
             <p>{{ searching ? '请稍候。' : '可以更换关键词，或创建一份玩家资料。' }}</p>
           </div>
-          <p class="q-group-label">也可以</p>
+          <p class="q-group-label">其他方式</p>
           <div class="q-list">
             <button type="button" class="q-li" @click="beginNewProfile">
               <span class="q-li-main"><b>创建玩家资料</b><span>还没有玩家资料时，在这里创建。</span></span>
@@ -1423,25 +1425,16 @@ onBeforeUnmount(() => {
           <p class="q-intro">所有设置会保存到现场玩家资料库。</p>
           <label class="q-label" for="scan-new-nickname">昵称</label>
           <input id="scan-new-nickname" v-model="newProfileDraft.nickname" class="q-input" maxlength="18" autocomplete="off" placeholder="输入现场容易辨认的昵称" />
-          <p class="q-label">性别</p>
-          <div class="q-seg" role="radiogroup" aria-label="性别">
-            <button v-for="value in ['MALE', 'FEMALE', 'UNDISCLOSED']" :key="value" type="button" role="radio"
-              :class="{ 'is-on': newProfileDraft.gender === value }" :aria-checked="newProfileDraft.gender === value"
-              @click="newProfileDraft.gender = value">{{ genderLabel(value) }}</button>
-          </div>
+          <ProfileChoices v-model="newProfileDraft.gender" kind="gender" />
           <label class="q-label" for="scan-new-qq">QQ 号</label>
           <input id="scan-new-qq" v-model="newProfileDraft.qq_number" class="q-input" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="5 至 12 位数字"
             @input="newProfileDraft.qq_number = newProfileDraft.qq_number.replace(/\D/g, '').slice(0, 12)" />
-          <p class="q-hint">QQ 用于现场联系、Bot 识别和排队通知。</p>
-          <p class="q-label">默认游玩偏好</p>
-          <div class="q-seg" role="radiogroup" aria-label="默认游玩偏好">
-            <button v-for="value in ['SOLO', 'OPEN_TO_JOIN', 'ASK_EVERY_TIME']" :key="value" type="button" role="radio"
-              :class="{ 'is-on': newProfileDraft.default_preference === value }" :aria-checked="newProfileDraft.default_preference === value"
-              @click="newProfileDraft.default_preference = value">{{ preferenceLabel(value) }}</button>
-          </div>
+          <p class="q-hint">QQ 号会与这份玩家资料绑定，并显示在登记详情中，供现场联系。</p>
+          <ProfileChoices v-model="newProfileDraft.default_preference" kind="preference" />
           <MobileProfileSettings :settings="newProfileDraft" @change="updateDraft(newProfileDraft, $event)" />
-          <p v-if="errorDetail" class="q-hint is-red" role="alert">{{ errorDetail }}</p>
+          <p v-if="errorDetail" class="q-hint is-red" role="alert"><DotText :text="errorDetail" /></p>
           <div class="q-fixed"><div>
+            <p v-if="newProfileProblem" class="q-sum is-warn">{{ newProfileProblem }}</p>
             <button class="q-primary" :class="{ 'is-off': !newProfileValid }" type="submit">继续核对</button>
           </div></div>
         </form>
@@ -1455,10 +1448,11 @@ onBeforeUnmount(() => {
             <input id="scan-complete-qq" v-model="completionDraft.qq_number" class="q-input" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="5 至 12 位数字"
               @input="completionDraft.qq_number = completionDraft.qq_number.replace(/\D/g, '').slice(0, 12)" />
           </template>
-          <div v-else class="q-note"><p>原有 QQ 会继续保留，无需重新填写。</p></div>
+          <div v-else class="q-note"><p>原有 QQ 号会继续保留，无需重新填写。</p></div>
           <MobileProfileSettings :settings="completionDraft" @change="updateDraft(completionDraft, $event)" />
-          <p v-if="errorDetail" class="q-hint is-red" role="alert">{{ errorDetail }}</p>
+          <p v-if="errorDetail" class="q-hint is-red" role="alert"><DotText :text="errorDetail" /></p>
           <div class="q-fixed"><div>
+            <p v-if="!completionValid" class="q-sum is-warn">{{ qqNumberProblem(completionDraft.qq_number) }}</p>
             <button class="q-primary" :class="{ 'is-off': !completionValid }" type="submit">继续核对</button>
           </div></div>
         </form>
@@ -1469,14 +1463,14 @@ onBeforeUnmount(() => {
             <div class="scan-player-top">
               <span class="q-avatar" :style="{ width: '44px', height: '44px', fontSize: '18px', background: avatarColor(confirmationProfile.profileId || confirmationProfile.nickname) }">{{ firstCharacter(confirmationProfile.nickname) }}</span>
               <span class="q-li-main">
-                <b>{{ confirmationProfile.nickname }}<span v-if="genderSymbol(confirmationProfile.gender)" class="q-gender" :class="`is-${confirmationProfile.gender.toLowerCase()}`">{{ genderSymbol(confirmationProfile.gender) }}</span></b>
+                <b>{{ confirmationProfile.nickname }}<GenderMark :gender="confirmationProfile.gender" /></b>
                 <span v-if="confirmationProfile.publicPlayerId">玩家编号 {{ confirmationProfile.publicPlayerId }}</span>
               </span>
             </div>
             <div class="q-rows">
-              <div v-if="draftMode === 'NEW'" class="q-r"><span>QQ</span><b>{{ confirmationProfile.qqNumber }}</b></div>
+              <div v-if="draftMode === 'NEW'" class="q-r"><span>QQ 号</span><b>{{ confirmationProfile.qqNumber }}</b></div>
               <div class="q-r"><span>默认游玩偏好</span><b>{{ preferenceLabel(confirmationProfile.defaultPreference) }}</b></div>
-              <div v-if="draftMode !== 'NEW'" class="q-r"><span>上次加入</span><b>{{ lastJoinedText }}</b></div>
+              <div v-if="draftMode !== 'NEW'" class="q-r"><span>上次加入排队</span><b><DotText :text="lastJoinedText" /></b></div>
             </div>
           </div>
           <p v-if="rememberedUsed && !signedIn" class="scan-alt-links">
@@ -1484,38 +1478,38 @@ onBeforeUnmount(() => {
             <button v-if="onSiteCode && !profileKept" class="q-link" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="16" />登录并签到</button>
           </p>
 
-          <div class="q-section"><b>机台</b><span>{{ machineChosenOnPhone ? machineCaption : '已选择二维码所属的机台' }}</span></div>
-          <div class="q-list">
+          <p class="q-label">机台<span class="q-label-note">{{ machineChosenOnPhone ? machineCaption : '已选择二维码所属的机台' }}</span></p>
+          <div class="q-list" :role="machineChosenOnPhone ? 'radiogroup' : undefined" aria-label="机台">
             <template v-if="machineChosenOnPhone">
-              <button v-for="machine in machineChoices" :key="machine.id" type="button" class="q-li"
+              <button v-for="machine in machineChoices" :key="machine.id" type="button" class="q-li q-choice" role="radio"
                 :class="{ 'is-on': machine.id === chosenMachineId, 'is-off': !machine.available }"
-                :aria-pressed="machine.id === chosenMachineId" @click="machine.available ? chooseMachine(machine) : (errorDetail = machine.description)">
-                <span v-if="machine.available" class="q-radio" :class="{ 'is-on': machine.id === chosenMachineId }"></span>
-                <span class="q-li-main"><b>{{ machine.name }}</b><span :class="{ 'is-warn': machine.late }">{{ machine.description }}</span></span>
+                :aria-checked="machine.id === chosenMachineId ? 'true' : 'false'" @click="machine.available ? chooseMachine(machine) : (errorDetail = machine.description)">
+                <span class="q-radio" :class="{ 'is-on': machine.id === chosenMachineId }"></span>
+                <span class="q-li-main"><b><span><DotText :text="machine.name" /></span></b><span :class="{ 'is-warn': machine.late }"><DotText :text="machine.description" /></span></span>
                 <span v-if="machine.wait" class="q-li-right"><span>{{ NEW_REGISTRATION_WAIT_LABEL }}</span><b :class="{ 'is-soon': machine.wait === '很快可以游玩' }">{{ machine.wait }}</b></span>
               </button>
             </template>
             <div v-else class="q-li">
-              <span class="q-li-main"><b>{{ sessionMachineName }}</b><span v-if="currentChoice">{{ currentChoice.description }}</span></span>
+              <span class="q-li-main"><b><span><DotText :text="sessionMachineName" /></span></b><span v-if="currentChoice"><DotText :text="currentChoice.description" /></span></span>
               <span v-if="currentChoice?.wait" class="q-li-right"><span>{{ NEW_REGISTRATION_WAIT_LABEL }}</span><b :class="{ 'is-soon': currentChoice.wait === '很快可以游玩' }">{{ currentChoice.wait }}</b></span>
             </div>
           </div>
-          <PairedQueueTickBox v-if="showsPairedTickBox" v-model="allowsPairedArrangement" class="scan-paired"
+          <PairedQueueTickBox v-if="showsPairedTickBox" v-model="allowsPairedArrangement"
             :paired-machine-name="pairedMachineName"
             :explanation-shown="draftMode !== 'NEW' && selectedProfile?.pairedQueueExplanationShown === true"
             :explanation-key="draftMode === 'NEW' ? 'new-profile' : (selectedProfile?.profileId || '')" />
 
-          <div class="q-section"><b>本次游玩偏好</b><span v-if="needsCurrentPreference">这份资料设为每次询问</span></div>
+          <p class="q-label">本次游玩偏好<span v-if="needsCurrentPreference" class="q-label-note">这份资料设为每次询问</span></p>
           <div v-if="singlePlayerMachine" class="q-note">
-            <p>{{ sessionMachineName }} 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。</p>
+            <p><DotText :text="sessionMachineName" /> 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。</p>
           </div>
           <template v-else-if="needsCurrentPreference">
             <PreferenceOptions v-model="selectedPreference" v-model:passing="allowsPassing" :passing-available="passingAvailable" recommended
               :passing-explanation-shown="draftMode !== 'NEW' && selectedProfile?.passingExplanationShown === true"
               :passing-explanation-key="draftMode === 'NEW' ? 'new-profile' : (selectedProfile?.profileId || '')" />
-            <div v-if="rememberOffered" class="q-card scan-remember">
+            <div v-if="rememberOffered" class="scan-remember">
               <button type="button" class="q-tick" role="checkbox" :aria-checked="rememberPreference ? 'true' : 'false'" @click="rememberPreference = !rememberPreference">
-                <span class="q-box" :class="{ 'is-on': rememberPreference }"><Check v-if="rememberPreference" :size="15" :stroke-width="3" aria-hidden="true" /></span>
+                <span class="q-box" :class="{ 'is-on': rememberPreference }"><TickMark v-if="rememberPreference" :size="15" :stroke-width="3" aria-hidden="true" /></span>
                 <span class="q-tick-text"><b>{{ REMEMBER_PREFERENCE_LABEL }}</b></span>
               </button>
             </div>
@@ -1533,9 +1527,9 @@ onBeforeUnmount(() => {
           <div class="q-note"><p>这份登记在现场扫码创建，提交成功后无需签到。</p></div>
           <div class="q-fixed"><div>
             <p v-if="errorDetail || confirmBlockedReason" class="q-sum is-warn" role="alert">{{ errorDetail || confirmBlockedReason }}</p>
-            <p v-else class="q-sum">“{{ confirmationProfile.nickname }}”将加入 <b>{{ sessionMachineName }}</b>，新登记预计等待 <b>{{ newRegistrationWaitSummary || '暂时无法估算' }}</b>。</p>
+            <p v-else class="q-sum">“{{ confirmationProfile.nickname }}”将加入 <b><DotText :text="sessionMachineName" /></b>，新登记预计等待 <b>{{ newRegistrationWaitSummary || '暂时无法估算' }}</b>。</p>
             <button class="q-primary" :class="{ 'is-off': confirmBlockedReason }" type="button"
-              @click="confirmBlockedReason ? (errorDetail = confirmBlockedReason) : submitRegistration()">完成并加入排队</button>
+              @click="confirmBlockedReason ? (errorDetail = confirmBlockedReason) : submitRegistration()"><OperationIcon name="join-queue" :size="18" />完成并加入排队</button>
           </div></div>
         </template>
 
@@ -1559,26 +1553,22 @@ onBeforeUnmount(() => {
 
         <!-- 已登录、已在排队时扫码 -->
         <template v-else-if="step === 'ALREADY_QUEUED'">
-          <div class="scan-done">
-            <h2>已在排队</h2>
-            <p>这名玩家已经有一份有效登记，不能重复加入。</p>
-          </div>
-          <div v-if="alreadyQueuedStatus" class="q-status t-blue">
-            <b>{{ alreadyQueuedStatus.title }}</b>
-            <span>{{ alreadyQueuedStatus.line }}</span>
-            <span v-if="alreadyQueuedStatus.together">{{ alreadyQueuedStatus.together }}</span>
-          </div>
-          <p v-if="profileKept && alreadyQueuedRegistration?.online_registration_pending_check_in" class="q-hint">{{ KEPT_PROFILE_CHECK_IN }}</p>
-          <div class="q-fixed"><div>
-            <button class="q-primary" type="button" @click="leaveFlow('#/mine')">查看我的排队</button>
-          </div></div>
+          <OutcomePage title="已在排队" text="这名玩家已经有一份有效登记，不能重复加入。">
+            <div v-if="alreadyQueuedStatus" class="q-status t-blue">
+              <b><DotText :text="alreadyQueuedStatus.title" /></b>
+              <span><DotText :text="alreadyQueuedStatus.line" /></span>
+              <span v-if="alreadyQueuedStatus.together">{{ alreadyQueuedStatus.together }}</span>
+            </div>
+            <p v-if="profileKept && alreadyQueuedRegistration?.online_registration_pending_check_in" class="q-outcome-note">{{ KEPT_PROFILE_CHECK_IN }}</p>
+            <template #actions><button class="q-primary" type="button" @click="leaveFlow('#/mine')">查看我的排队</button></template>
+          </OutcomePage>
         </template>
 
         <!-- 登录并签到 -->
         <template v-else-if="step === 'SIGN_IN'">
           <p class="q-intro">登录后，为本人待签到的线上登记完成签到。</p>
           <form v-if="signInForm.stage === 'QQ'" @submit.prevent="lookupSignIn">
-            <label class="q-label" for="scan-sign-in-qq">登录 QQ</label>
+            <label class="q-label" for="scan-sign-in-qq">QQ 号</label>
             <input id="scan-sign-in-qq" v-model="signInForm.qq" class="q-input" type="text" inputmode="numeric" maxlength="12" autocomplete="username"
               placeholder="输入 QQ 号" @input="signInForm.qq = signInForm.qq.replace(/\D/g, '').slice(0, 12); signInForm.error = ''" />
             <p v-if="signInForm.error" class="q-hint is-red" role="alert">{{ signInForm.error }}</p>
@@ -1587,8 +1577,8 @@ onBeforeUnmount(() => {
             </div></div>
           </form>
           <form v-else-if="signInForm.stage === 'PASSWORD'" @submit.prevent="signInAndCheckIn">
-            <p class="q-label">登录 QQ</p>
-            <div class="q-qq-row"><b>{{ signInForm.qq }}</b><button class="q-text-btn" type="button" :disabled="signInForm.submitting" @click="changeSignInQq">更换 QQ</button></div>
+            <p class="q-label">QQ 号</p>
+            <div class="q-qq-row"><b>{{ signInForm.qq }}</b><button class="q-text-btn" type="button" :disabled="signInForm.submitting" @click="changeSignInQq">更换 QQ 号</button></div>
             <label class="q-label" for="scan-sign-in-password">账户密码</label>
             <input id="scan-sign-in-password" v-model="signInForm.password" class="q-input" type="password" maxlength="128" autocomplete="current-password"
               placeholder="输入账户密码" autofocus />
@@ -1596,7 +1586,7 @@ onBeforeUnmount(() => {
             <p v-if="signInForm.forgotVisible" class="q-hint">忘记密码时，请联系管理员核验身份并重置密码。</p>
             <p v-if="signInForm.error" class="q-hint is-red" role="alert">{{ signInForm.error }}</p>
             <div class="q-fixed"><div>
-              <button class="q-primary" :class="{ 'is-off': !signInForm.password }" type="submit" :disabled="signInForm.submitting">
+              <button class="q-primary" type="submit" :disabled="signInForm.submitting">
                 <OperationIcon name="check-in" :size="18" />{{ signInForm.submitting ? '正在登录' : '登录并签到' }}
               </button>
             </div></div>
@@ -1605,54 +1595,45 @@ onBeforeUnmount(() => {
             <div class="q-status t-warn">
               <template v-if="signInForm.lookup === 'PROFILE'">
                 <b class="q-status-title">这个 QQ 仅绑定了本地玩家资料</b>
-                <span><MoreIconText text="请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 和密码登录。" /></span>
+                <span><MoreIconText text="请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”并扫码设置密码。完成后，再使用 QQ 号和密码登录。" /></span>
               </template>
               <template v-else-if="signInForm.lookup === 'NONE'">
                 <b class="q-status-title">这个 QQ 尚未绑定玩家资料</b>
-                <span>请在现场终端创建玩家资料时，用手机扫描二维码创建玩家账户。完成后，再使用 QQ 和密码登录。</span>
+                <span>请在现场终端创建玩家资料时，用手机扫描二维码创建玩家账户。完成后，再使用 QQ 号和密码登录。</span>
               </template>
               <template v-else>
                 <b class="q-status-title">这个 QQ 尚未绑定玩家账户</b>
-                <span><MoreIconText text="请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 和密码登录。" /></span>
+                <span><MoreIconText text="请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”并扫码设置密码。完成绑定后，再使用 QQ 号和密码登录。" /></span>
               </template>
             </div>
-            <div class="q-button-stack"><button class="q-secondary" type="button" @click="changeSignInQq">更换 QQ</button></div>
+            <div class="q-button-stack"><button class="q-secondary" type="button" @click="changeSignInQq">更换 QQ 号</button></div>
           </template>
         </template>
 
         <!-- Results -->
-        <template v-else-if="step === 'SUCCESS'">
-          <div class="scan-done"><h2>已加入排队</h2><p>这份登记在现场扫码创建，无需签到。</p></div>
-          <div class="q-status t-blue"><b class="q-status-title">{{ resultDetail }}</b></div>
-          <div class="q-fixed"><div><button class="q-primary" type="button" @click="leaveFlow()">查看排队状态</button></div></div>
-        </template>
-        <template v-else-if="step === 'CHECKED_IN'">
-          <div class="scan-done"><h2>现场签到已完成</h2><p>这份线上登记已完成现场签到。</p></div>
-          <div class="q-fixed"><div><button class="q-primary" type="button" @click="leaveFlow('#/mine')">查看我的排队</button></div></div>
-        </template>
-        <template v-else>
-          <div class="q-status t-warn">
-            <b class="q-status-title">{{ failureTitle }}</b>
-            <span>{{ ['ERROR', 'ON_SITE_ERROR'].includes(step) ? errorDetail : resultDetail }}</span>
-          </div>
-          <div v-if="step === 'SUBMIT_ERROR'" class="q-note"><p>重新提交不会创建重复的登记。</p></div>
-          <p v-if="step === 'REJECTED' && !(resultDetail || '').includes('请重新扫描')" class="q-hint">如需继续，请重新扫描现场终端上正在显示的二维码。</p>
-          <div v-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn && profileKept" class="q-card">
+        <OutcomePage v-else-if="step === 'SUCCESS'" mark="DONE" title="已加入排队" :text="resultDetail" note="这份登记在现场扫码创建，无需签到。">
+          <template #actions><button class="q-primary" type="button" @click="leaveFlow()">查看排队状态</button></template>
+        </OutcomePage>
+        <OutcomePage v-else-if="step === 'CHECKED_IN'" mark="DONE" title="现场签到已完成" text="这份线上登记已完成现场签到。">
+          <template #actions><button class="q-primary" type="button" @click="leaveFlow('#/mine')">查看我的排队</button></template>
+        </OutcomePage>
+        <OutcomePage v-else :mark="step === 'REJECTED' ? 'FAILED' : 'WARNING'" :title="failureTitle"
+          :text="['ERROR', 'ON_SITE_ERROR'].includes(step) ? errorDetail : resultDetail" :note="failureNote">
+          <div v-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn" class="q-card">
             <h4>已有线上登记</h4>
-            <p>{{ KEPT_PROFILE_CHECK_IN }}</p>
+            <p v-if="profileKept">{{ KEPT_PROFILE_CHECK_IN }}</p>
+            <template v-else>
+              <p>已有线上登记的玩家，登录玩家账户后即可完成签到。</p>
+              <button class="q-secondary" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="18" />登录并签到</button>
+            </template>
           </div>
-          <div v-else-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn" class="q-card">
-            <h4>已有线上登记</h4>
-            <p>已有线上登记的玩家，登录玩家账户后即可完成签到。</p>
-            <button class="q-primary" type="button" @click="beginSignIn"><OperationIcon name="check-in" :size="18" />登录并签到</button>
-          </div>
-          <div class="q-button-stack">
+          <template #actions>
             <button v-if="step === 'ERROR'" class="q-primary" type="button" @click="initialize">重试</button>
             <button v-if="step === 'SUBMIT_ERROR'" class="q-primary" type="button" @click="resendRegistration">重新提交</button>
             <button v-if="step === 'RESULT_ERROR'" class="q-primary" type="button" @click="retryResult">重新读取处理结果</button>
-            <button class="q-secondary" type="button" @click="leaveFlow()">返回队列</button>
-          </div>
-        </template>
+            <button :class="['ERROR', 'SUBMIT_ERROR', 'RESULT_ERROR'].includes(step) ? 'q-secondary' : 'q-primary'" type="button" @click="leaveFlow()">返回队列</button>
+          </template>
+        </OutcomePage>
       </div>
     </div>
 
@@ -1660,28 +1641,27 @@ onBeforeUnmount(() => {
       <section class="q-dialog" role="alertdialog" aria-modal="true" :aria-label="CLOSING_WARNING_TITLE">
         <h2 class="q-dialog-title">{{ CLOSING_WARNING_TITLE }}</h2>
         <p>{{ closingWarningSentence }}</p>
-        <button class="q-primary" type="button" @click="confirmClosingWarning">{{ CLOSING_WARNING_CONFIRM }}</button>
-        <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="closingWarningVisible = false">取消</button></div>
+        <div class="q-confirm-row">
+          <button class="q-secondary" type="button" @click="closingWarningVisible = false">取消</button>
+          <button class="q-primary" type="button" @click="confirmClosingWarning"><OperationIcon name="join-queue" :size="18" />{{ CLOSING_WARNING_CONFIRM }}</button>
+        </div>
       </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.scan-done { margin: 12px 0 14px; text-align: center; }
-.scan-done h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
-.scan-done p { margin: 0 0 12px; font-size: 14px; color: var(--q-muted); }
 .scan-player { padding-bottom: 4px; }
 .scan-player-top { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
-.scan-player-top .q-li-main > b { display: flex; align-items: baseline; gap: 4px; font-size: 17px; font-weight: 600; }
-.scan-player-top .q-li-main > span { display: block; margin-top: 1px; font-size: 13px; color: var(--q-muted); }
+.scan-player-top .q-li-main > b { display: flex; align-items: baseline; gap: 4px; font-size: var(--fs-section); font-weight: 600; }
+.scan-player-top .q-li-main > span { display: block; margin-top: 1px; font-size: var(--fs-caption); color: var(--q-muted); }
 .scan-player .q-rows .q-r:last-child { border-bottom: 0; }
 .scan-alt-links { display: flex; justify-content: space-between; gap: 12px; margin: 8px 2px 0; }
 .scan-alt-links .q-link { display: inline-flex; align-items: center; gap: 4px; }
+.scan-results { margin-top: 12px; }
 .scan-results .q-li-main > b { align-items: baseline; }
 .q-li-main > b :deep(svg), .q-li-main > b svg { flex: none; }
-.scan-paired { margin-top: 12px; }
-.scan-remember { padding: 2px 14px 6px; }
-.q-gender.is-male { color: var(--q-male, #007aff); }
-.q-gender.is-female { color: var(--q-female, #ff2d55); }
+/* A tick without a frame under the list, as the terminal's; the box under the radio dots. */
+.scan-remember { padding: 4px 16px 0; }
+.scan-remember .q-tick { gap: 10px; }
 </style>

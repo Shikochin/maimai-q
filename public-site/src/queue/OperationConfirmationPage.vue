@@ -9,7 +9,9 @@
 // 允许现场终端编辑资料: the rows then name the profile and the terminal instead of a registration
 // and its position (maintainer 2026-12-16).
 import { onMounted, ref, watch } from 'vue'
+import TickMark from './TickMark.vue'
 import { fetchWithTimeout } from './commandDelivery.js'
+import DotText from './DotText.vue'
 
 const props = defineProps({
   token: { type: String, required: true },
@@ -149,10 +151,10 @@ onMounted(load)
     </template>
 
     <template v-else-if="state === 'READY' && confirmation">
-      <div class="oc-card q-rows">
+      <div class="q-rows is-framed">
         <div class="q-r"><span>{{ confirmation.operation === 'EDIT_PROFILE' ? '玩家资料' : '登记' }}</span><b>{{ confirmation.displayName }}</b></div>
-        <div class="q-r"><span>{{ confirmation.operation === 'EDIT_PROFILE' ? '终端' : '位置' }}</span><b>{{ confirmation.positionLabel }}</b></div>
-        <div class="q-r"><span>操作</span><b :class="{ 'oc-danger': confirmation.operation === 'LEAVE_QUEUE' }">{{ confirmation.operationLabel }}</b></div>
+        <div class="q-r"><span>{{ confirmation.operation === 'EDIT_PROFILE' ? '终端' : '位置' }}</span><b><DotText :text="confirmation.positionLabel" /></b></div>
+        <div class="q-r"><span>操作</span><b :class="{ 'oc-danger': confirmation.operation === 'LEAVE_QUEUE' }"><DotText :text="confirmation.operationLabel" /></b></div>
       </div>
       <p class="oc-note">{{ confirmation.canConfirm ? NOTE : confirmation.refusal }}</p>
       <p v-if="submitError" class="oc-note oc-error" role="alert">{{ submitError }}</p>
@@ -161,7 +163,7 @@ onMounted(load)
     </template>
 
     <div v-else-if="state === 'DONE'" class="oc-done" role="status">
-      <span class="oc-tick" aria-hidden="true">✓</span>
+      <TickMark class="oc-tick" :size="44" :stroke-width="2.6" aria-hidden="true" />
       <b>{{ DONE_TITLE }}</b>
       <p>{{ DONE_TEXT }}</p>
       <button class="q-text-btn" type="button" @click="emit('leave')">返回队列</button>
@@ -179,18 +181,14 @@ onMounted(load)
 /* The sizes of the mockup (scan-check-in-mockup.html: .ph2, .cd, .rw, .okc). */
 .oc-page { padding-top: 22px; }
 .oc-title { margin-bottom: 12px; }
-.oc-card { background: var(--q-card); border-radius: 16px; padding: 3px 14px; margin-top: 10px; }
-.oc-card .q-r { font-size: 14px; padding: 9px 0; }
-.oc-card .q-r:last-child { border-bottom: 0; }
-.oc-card .q-r > b { font-weight: 400; }
 .oc-card .q-r > b.oc-danger { color: var(--q-red); font-weight: 600; }
-.oc-note { margin: 12px 4px 0; font-size: 13px; line-height: 19px; color: var(--q-muted); }
+.oc-note { margin: 12px 0 0; font-size: var(--fs-caption); line-height: 19px; color: var(--q-muted); }
 .oc-error { color: var(--q-warn); }
 .oc-confirm { margin-top: 18px; }
 .oc-foot { display: flex; justify-content: center; margin-top: 6px; }
 .oc-done { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.oc-tick { width: 56px; height: 56px; border-radius: 50%; background: var(--q-success-bg); color: var(--q-success); font-size: 28px; display: flex; align-items: center; justify-content: center; margin: 34px auto 0; }
-.oc-done b { margin-top: 16px; font-size: 20px; font-weight: 600; }
-.oc-done p { margin: 8px 10px 0; font-size: 13px; line-height: 19px; color: var(--q-muted); }
+.oc-tick { color: var(--q-text); margin: 34px auto 0; }
+.oc-done b { margin-top: 16px; font-size: var(--fs-section); font-weight: 600; }
+.oc-done p { margin: 12px 10px 0; font-size: var(--fs-caption); line-height: 19px; color: var(--q-muted); }
 .oc-done .q-text-btn { margin-top: 12px; }
 </style>

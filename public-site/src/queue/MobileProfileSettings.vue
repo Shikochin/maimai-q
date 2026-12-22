@@ -1,5 +1,5 @@
 <script setup>
-import { Check } from '@lucide/vue'
+import ProfileChoices from './ProfileChoices.vue'
 import { NOTIFICATION_KINDS, NOTIFICATIONS_LINE, NOTIFICATIONS_OFF_LINE, NOTIFICATIONS_SWITCH_TITLE } from './notificationKinds.js'
 
 defineProps({
@@ -19,16 +19,10 @@ function update(key, value) {
 </script>
 
 <template>
-  <!-- QQ 显示范围 and 排队通知 of a player profile (1.2.0 redraw): a segmented choice and a list of
+  <!-- QQ 显示范围 and 排队通知 of a player profile (1.2.0 redraw): radio cells and a list of
     switches, as on the terminal's profile form. -->
   <template v-if="showVisibility">
-    <p class="q-label">QQ 显示范围</p>
-    <div class="q-seg" role="radiogroup" aria-label="QQ 显示范围">
-      <button type="button" role="radio" :class="{ 'is-on': settings.qq_visibility === 'TERMINAL_ONLY' }"
-        :aria-checked="settings.qq_visibility === 'TERMINAL_ONLY'" @click="update('qq_visibility', 'TERMINAL_ONLY')">仅现场终端显示</button>
-      <button type="button" role="radio" :class="{ 'is-on': settings.qq_visibility === 'PUBLIC_WEBSITE' }"
-        :aria-checked="settings.qq_visibility === 'PUBLIC_WEBSITE'" @click="update('qq_visibility', 'PUBLIC_WEBSITE')">在所有设备上显示</button>
-    </div>
+    <ProfileChoices :model-value="settings.qq_visibility" kind="visibility" @update:model-value="update('qq_visibility', $event)" />
   </template>
   <p v-if="showHeading" class="q-label">排队通知</p>
   <div class="q-list profile-settings-switches">
@@ -37,12 +31,14 @@ function update(key, value) {
       <span class="q-li-main"><b>{{ NOTIFICATIONS_SWITCH_TITLE }}</b><span>{{ NOTIFICATIONS_OFF_LINE }}</span></span>
       <span class="q-switch" :class="{ 'is-on': settings.notification_enabled }" aria-hidden="true"></span>
     </button>
-    <!-- The four kinds as tick boxes under the switch (web-account-2026-12.html). -->
-    <button v-for="kind in NOTIFICATION_KINDS" :key="kind.field" type="button" class="q-li profile-settings-kind" role="checkbox"
+  </div>
+  <!-- The four kinds, each with its switch, in a list of their own: as on the terminal and the phone. -->
+  <div class="q-list profile-settings-switches profile-settings-kinds">
+    <button v-for="kind in NOTIFICATION_KINDS" :key="kind.field" type="button" class="q-li" role="switch"
       :aria-checked="settings[kind.field] ? 'true' : 'false'" :disabled="readOnly || !settings.notification_enabled"
       @click="update(kind.field, !settings[kind.field])">
-      <span class="q-box" :class="{ 'is-on': settings[kind.field] }" aria-hidden="true"><Check v-if="settings[kind.field]" :size="15" :stroke-width="3" /></span>
       <span class="q-li-main"><b>{{ kind.title }}</b><span>{{ kind.line }}</span></span>
+      <span class="q-switch" :class="{ 'is-on': settings[kind.field], 'is-off': !settings.notification_enabled }" aria-hidden="true"></span>
     </button>
   </div>
   <p class="q-hint">{{ NOTIFICATIONS_LINE }}</p>
@@ -51,7 +47,5 @@ function update(key, value) {
 <style scoped>
 .profile-settings-switches .q-li:disabled { cursor: default; }
 .profile-settings-switches .q-li:disabled .q-li-main b { color: var(--q-tert); }
-.profile-settings-kind { align-items: flex-start; }
-.profile-settings-kind .q-li-main > b { font-weight: 500; }
-.profile-settings-kind:disabled .q-box { opacity: .5; }
+.profile-settings-kinds { margin-top: 10px; }
 </style>

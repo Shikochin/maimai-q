@@ -1,7 +1,7 @@
 // What the registration menu offers now, as the terminal's menu decides it (RegistrationRules and
-// registrationRules of ManagementQueueSheets.kt), and the menu's 撤回 sentence.
+// registrationRules of ManagementQueueSheets.kt).
 import { QUEUE_NO_EDIT_REASON } from '../sheetScope.js'
-import { fixedPartner, registrationStoppedReason } from '../queueSheets.js'
+import { registrationStoppedReason } from '../queueSheets.js'
 import { canEnterPlaying, canMarkNoShow, noShowUnavailableReason, positionNameOf, postponed } from '../queueTab.js'
 
 /**
@@ -45,8 +45,7 @@ export function registrationStepAllowed(rules, step, scope, registration) {
       return true
     case 'remove':
       return scope.canEdit
-    case 'transferChoose':
-    case 'transferConfirm':
+    case 'transfer':
       return scope.canEdit && !playing && !pending
     case 'pencilChoice':
     case 'rename':
@@ -68,47 +67,6 @@ export function registrationStepAllowed(rules, step, scope, registration) {
     default:
       return false
   }
-}
-
-/**
- * The sentences of 撤回至等待顺序？ (managementWithdrawConfirmText): the terminal's, saying what
- * happens to the round, the fixed pair and the preferences (copy consistency 2026-12-21).
- */
-export function withdrawConfirmText(machine, registrations, wholePosition) {
-  const label = positionNameOf(machine, null)
-  const registration = registrations.length === 1 ? registrations[0] : null
-  const remaining = registration ? machine.playing.find((item) => item.registrationId !== registration.registrationId) : null
-  if (wholePosition || !registration) {
-    return `如果这些登记对应的玩家均未参加本轮游玩，可撤回${label} 中的全部登记。撤回后，这些登记将按原有顺序回到队首，系统不会记录本轮游玩。` +
-      `${label} 会保持空缺，系统不会自动开始下一轮。如需调整等待顺序或更改本次游玩偏好，请在撤回后操作。`
-  }
-  if (!remaining) {
-    return `确认后，“${registration.displayId}”的登记将回到队首，${label} 会保持空缺，系统不会自动开始下一轮。这份登记的游玩偏好不会改变。`
-  }
-  if (registration.fixedPair) {
-    return `“${registration.displayId}”和“${remaining.displayId}”当前为固定组合。确认后，固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”。` +
-      `“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在${label}。`
-  }
-  return `确认后，“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在${label}。两份登记的本次游玩偏好仍为“允许他人加入”。`
-}
-
-/**
- * The sentences of 补入至游玩位置？ (managementMoveIntoPlayingText): the terminal's, saying whose
- * preference changes and the fixed pair it leaves (copy consistency 2026-12-21).
- */
-export function moveIntoPlayingText(machine, registration) {
-  const label = positionNameOf(machine, null)
-  const names = (list) => list.map((item) => `“${item.displayId}”`).join('和')
-  const current = machine.playing.filter((item) => item.registrationId !== registration.registrationId)
-  let text = `确认后，“${registration.displayId}”的登记将进入${label}` + (current.length ? `，与${names(current)}共同游玩。` : '。')
-  const solo = [...current, registration].filter((item) => !item.fixedPair && item.preference === 'SOLO')
-  if (solo.length) text += `${names(solo)}的本次游玩偏好将改为“允许他人加入”。`
-  const partner = fixedPartner(registration, [...machine.playing, ...machine.waiting])
-  if (partner) {
-    text += `“${registration.displayId}”当前与“${partner.displayId}”组成固定组合。补入后，这组固定组合将解除。` +
-      `“${partner.displayId}”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。`
-  }
-  return text
 }
 
 /** What 撤回至等待顺序 does to one registration of the playing position (the terminal's sentences). */

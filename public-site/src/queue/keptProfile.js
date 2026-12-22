@@ -49,7 +49,7 @@ export function forgetKeptText(nickname) {
 }
 // The profile was bound elsewhere, or is gone (A7).
 export const KEPT_BOUND_TITLE = '这份玩家资料已绑定玩家账户'
-export const KEPT_BOUND_TEXT = '请使用 QQ 和密码登录。此设备不再记住这份玩家资料。'
+export const KEPT_BOUND_TEXT = '请使用 QQ 号和密码登录。此设备不再记住这份玩家资料。'
 export const KEPT_ENDED_TEXT = '此设备不再记住这份玩家资料。'
 // The card for the other ends: the profile changed its QQ or is gone, or it was forgotten (by the
 // management app, another keeping on this device, the time limit).

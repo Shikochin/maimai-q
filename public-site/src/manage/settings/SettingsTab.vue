@@ -9,9 +9,8 @@ import DetailRow from '../components/DetailRow.vue'
 import NoticeBox from '../components/NoticeBox.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
-import SheetPrimary from '../components/SheetPrimary.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetText from '../components/SheetText.vue'
-import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import Spinner from '../components/Spinner.vue'
 import SwitchRow from '../components/SwitchRow.vue'
@@ -164,8 +163,7 @@ async function leave() {
     <SheetText :text="hasRegistrations
       ? '现场终端将移除所有机台的登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。'
       : '当前没有登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。'" />
-    <SheetPrimary :text="hasRegistrations ? '清空并关闭登记排队' : '关闭登记排队'" danger @click="confirmClose" />
-    <SheetTextButton text="取消" @click="closeSheet" />
+    <SheetActions :confirm-text="hasRegistrations ? '清空并关闭登记排队' : '关闭登记排队'" danger @confirm="confirmClose" @cancel="closeSheet" />
   </AppSheet>
 </template>
 

@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import DotText from '../../queue/DotText.vue'
 
 const props = defineProps({
   text: { type: String, required: true },
@@ -14,5 +15,5 @@ const parts = computed(() => {
 </script>
 
 <template>
-  <p class="m-sheet-text" :class="{ 'is-centred': centred }">{{ parts[0] }}<b v-if="parts[1]" style="font-weight:600">{{ parts[1] }}</b>{{ parts[2] }}</p>
+  <p class="m-sheet-text" :class="{ 'is-centred': centred }"><DotText :text="parts[0]" /><b v-if="parts[1]" style="font-weight:600"><DotText :text="parts[1]" /></b><DotText :text="parts[2]" /></p>
 </template>

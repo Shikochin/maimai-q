@@ -1,29 +1,29 @@
 <script setup>
-// 位置菜单 (PositionMenu of ManagementQueuePositionSheet.kt; mockups m_pos_sheet and B3): the
-// position's name and wait, the round buttons (结束本轮 or 进入游玩位置, 转至, 组成 or 解除固定
-// 组合), 允许后方的登记越过, its registrations (each opens its own sheet), and the two panels.
+// 位置菜单 as the terminal's and the management app's (PositionMenu of
+// ManagementQueuePositionSheet.kt, 2026-12-22): the position's name; its play time or wait as
+// plain text; its registrations as one list (顺序 N, each opens its own menu); under a line the
+// round buttons that arrange it (转至, 组成 or 解除固定组合) and 允许后方的登记越过; the grey band
+// folded per “……时” cell (结束本轮 or 进入游玩位置, 推进 or 撤回, 未到场 with 移除 under it); 取消.
 // Emits `step` with the step chosen.
+import DotText from '../../../queue/DotText.vue'
 import { computed, inject } from 'vue'
 import Icon from '../../components/Icon.vue'
+import MenuBand from '../../components/MenuBand.vue'
 import MenuCircleRow from '../../components/MenuCircleRow.vue'
-import QueuePanel from '../../components/QueuePanel.vue'
-import QueuePanelButton from '../../components/QueuePanelButton.vue'
 import RowGroup from '../../components/RowGroup.vue'
 import SheetTextButton from '../../components/SheetTextButton.vue'
 import { joinDetail, sendAllowsPassing, shownTick, state } from '../../store.js'
 import { QUEUE_MACHINE_STOPPED_REASON, QUEUE_NO_EDIT_REASON } from '../sheetScope.js'
 import { QUEUE_WAITING_REASON } from '../queueFlows.js'
 import { transferLabel } from '../queueSheets.js'
-import { CORRECTION_SECTION_TITLE, MOVE_INTO_PLAYING_ACTION, NO_SHOW_SECTION_TITLE, formatPositionWaitEstimate } from '../queueTexts.js'
+import { CORRECTION_SECTION_TITLE, NO_SHOW_SECTION_TITLE, UNCERTAIN_WAIT_NOTE, formatPositionWaitEstimate, soloPassingStatusText } from '../queueTexts.js'
 import {
-  playingTime,
+  passingState,
+  playedMinutes,
   positionName as namePosition,
   positionNameOf,
   preferenceLabel,
-  registrationNames,
-  shownPositions,
-  tileColors,
-  tileLine
+  shownPositions
 } from '../queueTab.js'
 import PassingTick from '../flows/PassingTick.vue'
 
@@ -35,64 +35,79 @@ const props = defineProps({
   index: { type: Number, default: null },
   registrations: { type: Array, required: true },
   /** positionRules(…). */
-  rules: { type: Object, required: true }
+  rules: { type: Object, required: true },
+  /** The open cell of the band, kept by the sheet so that it stays open on the way back. */
+  bandOpen: { type: String, default: null }
 })
-const emit = defineEmits(['step'])
+const emit = defineEmits(['step', 'update:bandOpen'])
 
 const playing = computed(() => props.index === null)
 const name = computed(() => namePosition(props.scope.overview, props.machine, props.index))
+const playingLabel = computed(() => positionNameOf(props.machine, null))
 const pending = computed(() => props.registrations.some((registration) => registration.pendingCheckIn))
 const group = computed(() => props.registrations.length > 1)
 const names = computed(() => props.registrations.map((registration) => registration.displayId).join('、'))
+const isPair = computed(() => props.registrations.length === 2 && props.registrations.every((registration) => registration.fixedPair))
+const soloAlone = computed(() => {
+  const single = props.registrations.length === 1 ? props.registrations[0] : null
+  return single && !single.fixedPair && single.preference === 'SOLO' ? single : null
+})
 
 function step(kind) {
   emit('step', { kind })
 }
 
-const sub = computed(() => {
+// Its play time, more than 20 minutes in orange; or its wait as the row of the tab shows it
+// (timed with the previews of a pair).
+const shown = computed(() => (playing.value
+  ? null
+  : shownPositions(props.scope.overview, props.machine).find((position) => position.ownIndex === props.index) || null))
+const headline = computed(() => {
   const machine = props.machine
-  if (playing.value) return playingTime(machine, props.scope.nowMillis)
-  // As the row of the tab shows it: counted and timed with the previews of a pair.
-  const shown = shownPositions(props.scope.overview, machine).find((position) => position.ownIndex === props.index)
-  const order = shown?.number ?? (machine.waitingPositions.findIndex((position) => position.index === props.index) + 1)
-  return joinDetail(
-    `第 ${order} 个等待位置`,
-    machine.operational && !props.registrations.some((registration) => registration.temporarilyAway)
-      ? formatPositionWaitEstimate(shown?.estimatedWaitMinutes ?? null, shown?.estimatedWaitUncertain === true)
-      : ''
-  )
+  if (playing.value) {
+    const minutes = playedMinutes(machine, props.scope.nowMillis)
+    return { text: minutes ? `已游玩 ${minutes} 分钟` : '本轮刚刚开始', color: minutes > 20 ? 'var(--absence)' : 'var(--text)' }
+  }
+  if (!machine.operational) return { text: '机台恢复正常使用后重新估算', color: 'var(--text)' }
+  if (props.registrations.some((registration) => registration.temporarilyAway)) return { text: '暂时离开，无法估算', color: 'var(--text)' }
+  return { text: formatPositionWaitEstimate(shown.value?.estimatedWaitMinutes ?? null, shown.value?.estimatedWaitUncertain === true), color: 'var(--text)' }
+})
+const overtime = computed(() => playing.value && props.machine.operational && (playedMinutes(props.machine, props.scope.nowMillis) ?? 0) > 20)
+const uncertain = computed(() => !playing.value && props.machine.operational && shown.value?.estimatedWaitUncertain === true &&
+  !props.registrations.some((registration) => registration.temporarilyAway))
+// While it lets others pass: who passes it, now or next, or only that it is turned on.
+const passingLine = computed(() => {
+  if (props.machine.capacity !== 2 || playing.value) return null
+  const on = isPair.value ? props.registrations.every((registration) => registration.allowsPassing) : soloAlone.value?.allowsPassing === true
+  if (!on) return null
+  return soloPassingStatusText(passingState(props.scope.overview, props.registrations[0].registrationId), isPair.value)
 })
 
-// The round buttons.
+// The registrations as one list; a row opens that registration's menu. 顺序 N counts the whole
+// waiting order, not the place inside the position (maintainer 2026-12-22).
+function orderOf(registration) {
+  const at = props.machine.waiting.findIndex((item) => item.registrationId === registration.registrationId)
+  return at >= 0 ? at + 1 : null
+}
+function statusOf(registration) {
+  if (registration.pendingCheckIn) return { text: '待签到', color: 'var(--online)', tint: 'var(--onlineBg)', strong: true }
+  if (registration.deferredOnce) return { text: '将暂缓一次', color: 'var(--absence)', strong: true }
+  if (registration.skipsOneTurn) return { text: '将轮空一次', color: 'var(--absence)', strong: true }
+  if (registration.temporarilyAway) return { text: '暂时离开', color: 'var(--absence)', strong: true }
+  if (registration.noShowCount > 0) return { text: `未到场 ${registration.noShowCount} 次`, color: 'var(--noshow)', tint: 'var(--noshowBg)', strong: true }
+  if (props.registrations.length === 1) return { text: preferenceLabel(registration.preference), color: 'var(--text2)' }
+  return null
+}
+
+// The round buttons that arrange the position: 转至, 组成 or 解除固定组合.
 const actions = computed(() => {
-  const scope = props.scope
-  const machine = props.machine
   const rules = props.rules
-  const others = scope.otherMachines(machine)
+  const others = props.scope.otherMachines(props.machine)
   const list = []
-  // 结束本轮 on the playing position and on the group that enters next (the terminal's
-  // showsRoundEndShortcut); 进入游玩位置 while nobody plays, grey without a group that can.
-  if ((playing.value || rules.isNext) && machine.playing.length) {
-    list.push({
-      key: 'endRound', title: '结束本轮', description: rules.playReason, enabled: !rules.playReason, icon: 'end-round',
-      run: () => scope.go({ kind: 'endRound', machineId: machine.id })
-    })
-  } else if ((playing.value && machine.waiting.length) || rules.isNext) {
-    list.push({
-      key: 'enterPlaying', title: '进入游玩位置', description: rules.enterReason, enabled: !rules.enterReason, icon: 'enter-playing',
-      run: () => scope.go({ kind: 'enterPlaying', machineId: machine.id })
-    })
-  }
   if (rules.transferReason !== null) {
     list.push({
       key: 'transfer', title: transferLabel(others), description: rules.transferReason, enabled: !rules.transferReason, icon: 'transfer',
-      run: () => emit('step', others.length === 1 ? { kind: 'transferConfirm', machineId: others[0].id } : { kind: 'transferChoose' })
-    })
-  }
-  if (rules.releaseReason !== null) {
-    list.push({
-      key: 'release', title: '解除固定组合', description: rules.releaseReason, enabled: !rules.releaseReason, icon: 'dissolve-pair',
-      run: () => step('release')
+      run: () => step('transfer')
     })
   }
   if (rules.pairReason !== null) {
@@ -101,17 +116,18 @@ const actions = computed(() => {
       run: () => step(props.registrations.length === 2 ? 'pairConfirm' : 'friendMethod')
     })
   }
+  if (rules.releaseReason !== null) {
+    list.push({
+      key: 'release', title: '解除固定组合', description: rules.releaseReason, enabled: !rules.releaseReason, icon: 'dissolve-pair',
+      run: () => step('release')
+    })
+  }
   return list
 })
 
 // 允许后方的登记越过 under the round buttons, as the terminal's position menu: a fixed pair's box,
 // or that of a 单人游玩 registration alone in its position, at a waiting position of a machine for
 // two without a pending online registration, where the terminal carries it out.
-const isPair = computed(() => props.registrations.length === 2 && props.registrations.every((registration) => registration.fixedPair))
-const soloAlone = computed(() => {
-  const single = props.registrations.length === 1 ? props.registrations[0] : null
-  return single && !single.fixedPair && single.preference === 'SOLO' ? single : null
-})
 const passingOffered = computed(() => {
   if (playing.value || pending.value || props.machine.capacity !== 2) return false
   const capabilities = props.scope.overview.capabilities
@@ -137,105 +153,108 @@ function togglePassing() {
   sendAllowsPassing(props.machine.id, props.registrations, !passingChecked.value, joinDetail(names.value, name.value))
 }
 
-const removeTitle = computed(() => (group.value ? '移除这组登记' : '移除登记'))
-function removeTap() {
-  if (props.scope.canEdit) step('remove')
-  else props.scope.explain(removeTitle.value, QUEUE_NO_EDIT_REASON, 'remove-registration')
+// The grey band, every cell folded to its title (maintainer 2026-12-22).
+function bandButton(text, icon, run, reason, kind = 'danger') {
+  return reason ? { text, icon, kind: 'disabled', reason } : { text, icon, kind, run }
 }
-
-const rowNames = computed(() => registrationNames(props.scope.overview))
-function rowLine(registration) {
-  const line = tileLine(registration, rowNames.value)
-  const preference = preferenceLabel(registration.preference)
-  return line === preference ? line : joinDetail(line, preference)
-}
-function rowColor(registration) {
-  return tileColors(registration)[1]
-}
-
-// 屏幕记录与现场不一致时: 推进至此位置 only where the terminal offers it (canAdvanceToPlaying).
-const correction = computed(() => {
+const bandCells = computed(() => {
   const rules = props.rules
-  const label = positionNameOf(props.machine, null)
-  if (!rules.canAdvance && !rules.canMoveIn && !rules.canWithdraw) return null
-  let description
-  if (rules.canWithdraw && group.value) description = `将整组按原顺序撤回等待顺序，${label} 会保持空缺。`
-  else if (rules.canWithdraw) description = `将这份登记撤回等待顺序，${label} 会保持空缺。`
-  else if (rules.canAdvance) description = '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。'
-  else description = `如果现场已有两名玩家共同游玩，但屏幕上的${label} 中只有一份登记，可将这份登记补入其中。`
-  if (rules.canWithdraw) return { description, title: '撤回至等待顺序', icon: 'return-to-waiting', next: 'withdraw' }
-  if (rules.canAdvance) return { description, title: '推进至此位置', icon: 'advance-to-position', next: 'advance' }
-  return { description, title: MOVE_INTO_PLAYING_ACTION, icon: 'move-into-playing', next: 'moveIntoPlaying' }
+  const machine = props.machine
+  const scope = props.scope
+  const cells = []
+  if ((playing.value || rules.isNext) && machine.playing.length) {
+    cells.push({
+      title: '游玩结束时',
+      description: `结束${playingLabel.value} 的本轮游玩，再选择结束方式。`,
+      button: bandButton('结束本轮', 'end-round', () => scope.go({ kind: 'endRound', machineId: machine.id }), rules.playReason || null, 'primary')
+    })
+  } else if ((playing.value && machine.waiting.length) || rules.isNext) {
+    cells.push({
+      title: '下一组玩家开始游玩时',
+      description: `将下一组可以游玩的登记移入${playingLabel.value}。`,
+      button: bandButton(`进入${playingLabel.value}`, 'enter-playing', () => scope.go({ kind: 'enterPlaying', machineId: machine.id }), rules.enterReason || null, 'primary')
+    })
+  }
+  if (rules.canAdvance) {
+    cells.push({
+      title: CORRECTION_SECTION_TITLE,
+      description: `将这个位置中的登记移入${playingLabel.value}，补记之前已完成的游玩轮次。`,
+      button: bandButton('推进至此位置', 'advance-to-position', () => step('advance'), rules.playReason || null)
+    })
+  } else if (rules.canWithdraw) {
+    cells.push({
+      title: CORRECTION_SECTION_TITLE,
+      description: group.value
+        ? `将整组按原顺序撤回至等待顺序最前，${playingLabel.value} 会保持空缺。`
+        : `将这份登记撤回至等待顺序最前，${playingLabel.value} 会保持空缺。`,
+      button: bandButton('撤回至等待顺序', 'return-to-waiting', () => step('withdraw'), rules.playReason || null)
+    })
+  }
+  const reason = rules.noShowReason
+  if (reason !== null && reason !== undefined) {
+    const removeTitle = group.value ? '移除这组登记' : '移除登记'
+    cells.push({
+      title: NO_SHOW_SECTION_TITLE,
+      description: reason || '由现场其他玩家记录未到场，再选择处理方式。',
+      button: bandButton(group.value ? '这组玩家未到场' : '这名玩家未到场', 'no-show', () => step('noShow'), reason || null),
+      // Removing is the lesser choice under 未到场 (maintainer 2026-12-21).
+      textAction: scope.canEdit
+        ? { text: removeTitle, icon: 'remove-registration', kind: 'danger', run: () => step('remove') }
+        : { text: removeTitle, icon: 'remove-registration', kind: 'disabled', reason: QUEUE_NO_EDIT_REASON }
+    })
+  }
+  return cells
 })
-function correctionTap() {
-  const { title, icon, next } = correction.value
-  if (props.rules.playReason) props.scope.explain(title, props.rules.playReason, icon)
-  else step(next)
-}
-
-// 玩家不在现场时: while the position plays or enters next (the terminal's canMarkNoShow).
-const noShowTitle = computed(() => (group.value ? '这组玩家未到场' : '这名玩家未到场'))
-function noShowTap() {
-  const reason = props.rules.noShowReason
-  if (reason) props.scope.explain(noShowTitle.value, reason, 'no-show')
-  else step('noShow')
-}
 </script>
 
 <template>
-  <h2 :id="titleId" class="q-pos-name">{{ name }}</h2>
-  <p v-if="sub" class="q-pos-sub">{{ sub }}</p>
-  <!-- The mockup's 18 above the circles: their row keeps 4 of its own. -->
-  <MenuCircleRow v-if="actions.length" :actions="actions" class="q-circles" @select="(action) => action.run()"
-    @disabled="(action) => scope.explain(action.title, action.description, action.icon)" />
-  <RowGroup v-if="passingOffered" :top="12">
-    <PassingTick :scope="scope" :checked="passingChecked" :fixed-pair="isPair" :reason="passingReason" @toggle="togglePassing" />
-  </RowGroup>
-  <template v-if="registrations.length">
-    <!-- 此位置中的登记, its line, then 移除这组登记; right after the circles 12, after the tick box 18. -->
-    <div class="m-section-label" :style="{ marginTop: passingOffered ? '18px' : '12px' }">
-      <span>此位置中的登记</span>
-      <button type="button" class="m-section-label-action q-remove" :class="{ 'is-off': !scope.canEdit }" @click="removeTap">
-        <Icon name="remove-registration" :size="12" />{{ removeTitle }}
+  <h2 :id="titleId" class="q-pos-name"><DotText :text="name" /></h2>
+  <p v-if="!registrations.length" class="q-pos-empty">这个位置当前没有登记。</p>
+  <template v-else>
+    <p class="m-menu-headline q-pos-headline" :style="{ color: headline.color }"><DotText :text="headline.text" /></p>
+    <p v-if="overtime" class="m-menu-note" style="color: var(--absence)">本轮已超过 20 分钟，请确认游玩是否已结束。</p>
+    <p v-if="isPair" class="m-menu-second">固定组合</p>
+    <p v-if="uncertain" class="m-menu-note"><DotText :text="UNCERTAIN_WAIT_NOTE" /></p>
+    <p v-if="passingLine" class="m-menu-note"><DotText :text="passingLine.before" /><span v-if="passingLine.highlighted" class="q-blue"><DotText :text="passingLine.highlighted" /></span><DotText :text="passingLine.after" /></p>
+    <div class="q-members">
+      <button v-for="registration in registrations" :key="registration.registrationId" type="button" class="q-member"
+        :style="statusOf(registration)?.tint ? { background: statusOf(registration).tint } : null"
+        @click="scope.go({ kind: 'registration', machineId: machine.id, registrationId: registration.registrationId })">
+        <span v-if="orderOf(registration) !== null" class="q-member-order">顺序 {{ orderOf(registration) }}</span>
+        <span class="q-member-name">{{ registration.displayId }}</span>
+        <span v-if="statusOf(registration)" class="q-member-status"
+          :style="{ color: statusOf(registration).color, fontWeight: statusOf(registration).strong ? 500 : 400 }"><DotText :text="statusOf(registration).text" /></span>
+        <Icon name="chevron" :size="13.76" class="q-chevron" />
       </button>
     </div>
-    <RowGroup :top="8">
-      <button v-for="registration in registrations" :key="registration.registrationId" type="button" class="q-member"
-        @click="scope.go({ kind: 'registration', machineId: machine.id, registrationId: registration.registrationId })">
-        <div class="q-member-text">
-          <div class="q-member-name">{{ registration.displayId }}</div>
-          <div class="q-member-line" :style="{ color: rowColor(registration) }">{{ rowLine(registration) }}</div>
-        </div>
-        <Icon name="chevron" :size="14" class="q-chevron" />
-      </button>
+  </template>
+  <template v-if="actions.length || passingOffered">
+    <div class="q-line"></div>
+    <MenuCircleRow v-if="actions.length" :actions="actions" @select="(action) => action.run()"
+      @disabled="(action) => scope.explain(action.title, action.description, action.icon)" />
+    <RowGroup v-if="passingOffered" :top="actions.length ? 14 : 0">
+      <PassingTick :scope="scope" :checked="passingChecked" :fixed-pair="isPair" :reason="passingReason" @toggle="togglePassing" />
     </RowGroup>
   </template>
-  <QueuePanel v-if="correction" :title="CORRECTION_SECTION_TITLE" :description="correction.description">
-    <QueuePanelButton :text="correction.title" :icon="correction.icon" danger :enabled="!rules.playReason" @click="correctionTap" />
-  </QueuePanel>
-  <QueuePanel v-if="rules.noShowReason !== null" :title="NO_SHOW_SECTION_TITLE"
-    :description="group ? '这组玩家轮到时不在现场，可在此记录未到场。' : '这名玩家轮到时不在现场，可在此记录未到场。'">
-    <QueuePanelButton :text="noShowTitle" icon="no-show" danger :enabled="!rules.noShowReason" @click="noShowTap" />
-  </QueuePanel>
-  <div class="q-gap-4"></div>
-  <SheetTextButton text="关闭" @click="scope.close()" />
+  <MenuBand :cells="bandCells" :open="bandOpen" @update:open="(value) => emit('update:bandOpen', value)"
+    @action="(cell, button) => button.run()" @disabled="(button) => scope.explain(button.text, button.reason, button.icon)" />
+  <SheetTextButton text="取消" @click="scope.close()" />
 </template>
 
 <style scoped>
 .q-pos-name { margin: 0; font-size: 18.92px; font-weight: 600; line-height: 28px; }
-.q-pos-sub { margin: 2px 0 0; font-size: 12.04px; color: var(--text2); line-height: 20px; }
-.q-circles { margin-top: 14px; }
-/* 8 after the line, as the app's row (the label's own gap is 10). */
-.q-remove { color: var(--red); padding: 4px 2px; margin-left: -2px; border-radius: 8px; }
-.q-remove.is-off { color: var(--text3); }
-.q-member { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 10px 8px 10px 14px; text-align: left; }
-.q-member-text { flex: 1; min-width: 0; }
-.q-member-name { font-size: 14.62px; font-weight: 600; line-height: 23px; }
-.q-member-line { font-size: 10.32px; line-height: 17px; }
+.q-pos-headline { margin-top: 6.88px; }
+.q-pos-empty { margin: 6.88px 0 0; font-size: 12.04px; color: var(--text2); line-height: 20px; }
+.q-blue { color: var(--blue); font-weight: 500; }
+.q-members { margin-top: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); overflow: hidden; }
+.q-member { position: relative; display: flex; align-items: center; gap: 8.6px; width: 100%; min-height: 41.28px; padding: 0 8.6px 0 12.04px; text-align: left; }
+.q-member + .q-member::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--hair); }
+.q-member-order { width: 39.56px; flex: none; font-size: 10.32px; font-weight: 500; color: var(--text3); }
+.q-member-name { flex: 1; min-width: 0; font-size: 12.9px; font-weight: 500; line-height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-member-status { flex: none; font-size: 10.32px; }
 .q-chevron { color: var(--faint); }
-.q-gap-4 { height: 4px; }
-/* As the sheets' titles on a wide screen. */
+.q-line { height: 1px; background: var(--hair); margin: 17.2px 0 15.48px; }
 @media (min-width: 900px) {
-  .q-pos-name { font-size: 20px; }
+  .q-pos-name { font-size: 18.92px; }
 }
 </style>

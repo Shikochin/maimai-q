@@ -183,6 +183,6 @@ async function toggle() {
 .push-row.is-off { background: var(--q-card); }
 .push-row.is-off .q-li-main b { color: var(--q-tert); }
 .push-row.is-off .q-li-main > span { color: var(--q-muted); }
-.push-link { display: inline-block; margin-top: 4px; font-size: 14px; }
+.push-link { display: inline-block; margin-top: 4px; font-size: var(--fs-body); }
 .push-switch { flex: none; display: flex; align-items: center; min-height: 44px; margin: -7px 0; }
 </style>

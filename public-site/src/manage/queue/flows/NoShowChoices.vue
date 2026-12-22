@@ -1,137 +1,168 @@
 <script setup>
-// 这名玩家未到场 / 这组玩家未到场 (ManagementNoShowChoices): the three ways as cards, as the
-// terminal's; emits `select` with the resolution.
-import { computed } from 'vue'
-import NoticeBox from '../../components/NoticeBox.vue'
-import QueueChoiceCard from '../../components/QueueChoiceCard.vue'
-import SheetNotice from '../../components/SheetNotice.vue'
+// 记录这名玩家未到场 / 记录这组玩家未到场 on one page, as the terminal's (ManagementNoShowChoices,
+// 2026-12-22): the red top area with the lead; the three ways as the radio list; what will happen
+// once one is chosen; 取消 beside 确认 (red with the icon for removal; grey until a way is chosen).
+// Sends the choice itself.
+import DotText from '../../../queue/DotText.vue'
+import { computed, ref } from 'vue'
+import ChoiceList from '../../components/ChoiceList.vue'
+import MenuTop from '../../components/MenuTop.vue'
+import ResultList from '../../components/ResultList.vue'
+import SheetActions from '../../components/SheetActions.vue'
 import SheetText from '../../components/SheetText.vue'
-import SheetTextButton from '../../components/SheetTextButton.vue'
 import SheetTitle from '../../components/SheetTitle.vue'
 import { NO_SHOW_DEFER, NO_SHOW_DEFER_GROUP, NO_SHOW_MOVE_TO_TAIL, NO_SHOW_REMOVE, deferOneRoundUsed } from '../queueFlows.js'
 import {
   DEFER_ONE_ROUND_USED_REASON,
+  NO_SHOW_CLEARS_NOTE,
   ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE,
   ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY,
   PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE,
   noShowMoveToTailFits,
   noShowRemoveFits
 } from '../queueTexts.js'
-import { positionNameOf } from '../queueTab.js'
+import { positionName as namePosition, positionNameOf } from '../queueTab.js'
 
 const props = defineProps({
   scope: { type: Object, required: true },
   machine: { type: Object, required: true },
   registrations: { type: Array, required: true },
-  playing: { type: Boolean, default: false }
+  playing: { type: Boolean, default: false },
+  bannerSubject: { type: String, required: true }
 })
-const emit = defineEmits(['select', 'cancel'])
+const emit = defineEmits(['cancel'])
 
-const view = computed(() => {
+const group = computed(() => props.registrations.length > 1)
+const removalOnly = computed(() => props.registrations.some((registration) => registration.onlineRegistrationNotPlayed))
+const label = computed(() => positionNameOf(props.machine, null))
+const deferKey = computed(() => (group.value ? NO_SHOW_DEFER_GROUP : NO_SHOW_DEFER))
+const selected = ref(removalOnly.value ? NO_SHOW_REMOVE : null)
+const refused = ref(false)
+
+const lead = computed(() => {
   const registrations = props.registrations
-  const playing = props.playing
-  const group = registrations.length > 1
-  const removalOnly = registrations.some((registration) => registration.onlineRegistrationNotPlayed)
-  // Settling a no-show by deferring defers the whole fixed pair, as the engine checks it.
-  const deferUsed = deferOneRoundUsed(registrations, props.scope.allRegistrations)
-  const allowDefer = props.scope.overview.terminalPolicy.allowDeferOneRound
-  const label = positionNameOf(props.machine, null)
-  const fixedPair = group && registrations.length === 2 && registrations.every((registration) => registration.fixedPair)
-  // The terminal's titles: 记录这名玩家未到场 for one registration (the count opens the text), 记录这组玩家未到场 for a group.
-  const occurrence = (registrations.length === 1 ? registrations[0].noShowCount : 0) + 1
-  const anyPreviousNoShow = registrations.some((registration) => registration.noShowCount > 0)
-
-  let intro
-  if (group && removalOnly) {
-    intro = `组内有已完成签到、尚未游玩的线上登记。${ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}` +
-      (fixedPair ? '需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。' : '需要保留另一份登记时，请分别对两份登记记录未到场。')
-  } else if (removalOnly) {
-    intro = `这份线上登记已完成签到，尚未游玩。${ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}`
-  } else if (group && deferUsed) {
-    intro = '组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择整组移至队尾或移除整组登记。'
-  } else if (deferUsed) {
-    intro = '这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择移至队尾或移除登记。'
-  } else if (group && !anyPreviousNoShow) {
-    intro = '以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。'
-  } else if (group && !allowDefer) {
-    intro = '这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
-  } else if (group) {
-    intro = '这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
-  } else if (occurrence === 1) {
-    intro = '请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。'
-  } else if (!allowDefer) {
-    intro = '系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
-  } else {
-    intro = '确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
+  if (group.value) {
+    const fixedPair = registrations.length === 2 && registrations.every((registration) => registration.fixedPair)
+    const subject = registrations.map((registration) => `“${registration.displayId}”`).join('和')
+    let text = fixedPair ? `${subject}是固定组合，轮到时都不在现场。` : `${subject}轮到时都不在现场。`
+    text += '两份登记会一起处理。'
+    if (removalOnly.value) {
+      text += `组内有已完成签到、尚未游玩的线上登记。${ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}`
+      text += fixedPair ? '需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。' : '需要保留另一份登记时，请分别对两份登记记录未到场。'
+    } else {
+      text += '请根据这组玩家是否仍会回来，选择处理方式。'
+    }
+    return text
   }
-  if (!group) intro = `这是这名玩家第 ${occurrence} 次未到场。${intro}`
-
-  const players = group ? '这组玩家' : '玩家'
-  const registrationWord = group ? '这组登记' : '这份登记'
-  const whole = group ? '整组' : ''
-  let deferReason = ''
-  if (removalOnly) deferReason = ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
-  else if (deferUsed) deferReason = group ? '组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。' : DEFER_ONE_ROUND_USED_REASON
-  else if (!allowDefer) deferReason = '系统规则不允许暂缓一次。'
-
-  return {
-    group,
-    title: group ? '记录这组玩家未到场' : '记录这名玩家未到场',
-    playingNotice: group
-      ? `处理后，两份登记都将离开${label}。该位置将保持空缺，请核对现场情况后手动开始下一轮。`
-      : `处理后，这份登记将离开${label}。如果游玩位置空出，请核对现场情况后手动开始下一轮。`,
-    intro,
-    defer: {
-      summary: `${whole}跳过一次游玩机会`,
-      facts: [
-        ['适用', `${players}暂时不在现场，预计很快回来。`],
-        ['处理后', playing
-          ? `${whole}离开${label} 并回到队首，跳过本次机会。`
-          : `${whole}跳过本次机会，${registrationWord}的等待顺序不变。`],
-        ['之后', `跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。`]
-      ],
-      reason: deferReason
-    },
-    tail: {
-      title: group ? '整组移至队尾' : '移至队尾',
-      summary: `保留登记，${whole}移至队尾`,
-      facts: [
-        // As the terminal (noShowMoveToTailFits): the first time, also a player not known to come back.
-        ['适用', noShowMoveToTailFits(players, anyPreviousNoShow)],
-        ['处理后', playing ? `${whole}离开${label} 并移至队尾。` : `${registrationWord}移至队尾。`],
-        ['之后', '按正常轮换再次轮到，不需要再操作。']
-      ],
-      reason: removalOnly ? ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE : ''
-    },
-    remove: {
-      title: group ? '移除整组登记' : '移除登记',
-      summary: `${whole}从队列中移除`,
-      facts: [
-        // The first time only a player surely gone; later (or when removing is the only choice) also one not known to come back.
-        ['适用', noShowRemoveFits(players, anyPreviousNoShow || removalOnly)],
-        ['处理后', `从队列中移除${registrationWord}。`],
-        ['之后', '玩家如需继续游玩，须重新加入排队。']
-      ]
-    },
-    pairedNotice: registrations.some((registration) => registration.alsoQueuesAtPairedMachine)
-  }
+  const registration = registrations[0]
+  return `“${registration.displayId}”轮到时不在现场，这是第 ${registration.noShowCount + 1} 次未到场。` +
+    (removalOnly.value ? ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY : '请根据玩家是否仍会回来，选择处理方式。')
 })
+
+const choices = computed(() => {
+  const players = group.value ? '这组玩家' : '玩家'
+  const whole = group.value ? '整组' : ''
+  const repeated = props.registrations.some((registration) => registration.noShowCount > 0)
+  // Settling a no-show by deferring defers the whole fixed pair, as the engine checks it.
+  let deferReason = ''
+  if (removalOnly.value) deferReason = ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
+  else if (deferOneRoundUsed(props.registrations, props.scope.allRegistrations)) {
+    deferReason = group.value ? '组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。' : DEFER_ONE_ROUND_USED_REASON
+  } else if (!props.scope.overview.terminalPolicy.allowDeferOneRound) deferReason = '系统规则不允许暂缓一次。'
+  return [
+    {
+      key: deferKey.value, title: `${whole}暂缓一次`, description: deferReason || `${players}暂时不在现场，预计很快回来。`,
+      enabled: !deferReason, reason: deferReason
+    },
+    {
+      key: NO_SHOW_MOVE_TO_TAIL, title: `${whole}移至队尾`,
+      description: removalOnly.value ? ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE : noShowMoveToTailFits(players, repeated),
+      enabled: !removalOnly.value, reason: ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
+    },
+    { key: NO_SHOW_REMOVE, title: group.value ? '移除整组登记' : '移除登记', description: noShowRemoveFits(players, repeated || removalOnly.value) }
+  ]
+})
+
+const result = computed(() => {
+  const choice = selected.value
+  if (!choice) return null
+  const registrations = props.registrations
+  let rows
+  if (choice === NO_SHOW_REMOVE) {
+    rows = [{
+      icon: 'remove-registration', iconColor: 'var(--red)', name: registrations.map((item) => item.displayId).join('、'),
+      outcomes: [{ text: '从队列中移除', color: 'var(--red)' }]
+    }]
+  } else {
+    const firstWaiting = props.machine.waitingPositions[0]
+    const front = firstWaiting ? namePosition(props.scope.overview, props.machine, firstWaiting.index) : '等待顺序最前'
+    let moved
+    if (choice === deferKey.value && props.playing) moved = `暂缓一次，离开${label.value}，回到${front}`
+    else if (choice === deferKey.value) moved = '暂缓一次，等待顺序不变'
+    else if (props.playing) moved = `离开${label.value}，移至队尾`
+    else moved = '移至队尾'
+    const byCount = new Map()
+    for (const registration of registrations) {
+      byCount.set(registration.noShowCount, [...(byCount.get(registration.noShowCount) || []), registration])
+    }
+    rows = [...byCount.entries()].map(([count, same]) => ({
+      name: same.map((item) => item.displayId).join('、'),
+      outcomes: [{ text: moved, color: 'var(--absence)' }, { text: `未到场次数变为 ${count + 1} 次`, color: 'var(--red)' }]
+    }))
+  }
+  // Whoever else is in the playing position plays on; left empty, it stays so until someone starts
+  // the next round.
+  if (props.playing) {
+    const absent = new Set(registrations.map((item) => item.registrationId))
+    const stillPlaying = props.machine.playing.filter((item) => !absent.has(item.registrationId))
+    if (stillPlaying.length) rows.push(...stillPlaying.map((item) => ({ name: item.displayId, outcomes: [{ text: '继续本轮游玩' }] })))
+    else rows.push({ icon: 'enter-playing', place: `${label.value} 会空出，需要手动开始下一轮。` })
+  }
+  let note
+  if (choice === deferKey.value) note = `跳过一次后自动解除，游玩一轮之前不能再次暂缓。${NO_SHOW_CLEARS_NOTE}`
+  else if (choice === NO_SHOW_MOVE_TO_TAIL) note = `之后按正常轮换再次轮到，不需要再操作。${NO_SHOW_CLEARS_NOTE}`
+  else note = '玩家如需继续游玩，须重新加入排队。'
+  return { rows, note }
+})
+
+function select(choice) {
+  selected.value = choice.key
+  refused.value = false
+}
+function confirm() {
+  props.scope.send(
+    {
+      action: 'MARK_NO_SHOW',
+      machine: props.machine,
+      registrationIds: props.registrations.map((registration) => registration.registrationId),
+      noShowResolution: selected.value,
+      startNextWhenPlayingBecomesEmpty: !props.playing,
+      reason: '管理端处理未到场'
+    },
+    '记录未到场',
+    props.bannerSubject
+  )
+}
 </script>
 
 <template>
-  <SheetTitle :title="view.title" icon="no-show" />
-  <NoticeBox v-if="playing" :text="view.playingNotice" tone="info" class="q-notice-10" />
-  <SheetText :text="view.intro" />
-  <SheetNotice v-if="view.pairedNotice" :text="PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE" />
-  <QueueChoiceCard :title="view.group ? '整组暂缓一次' : '暂缓一次'" :summary="view.defer.summary" :facts="view.defer.facts" :reason="view.defer.reason"
-    @click="emit('select', view.group ? NO_SHOW_DEFER_GROUP : NO_SHOW_DEFER)" />
-  <QueueChoiceCard :title="view.tail.title" :summary="view.tail.summary" :facts="view.tail.facts" :reason="view.tail.reason"
-    @click="emit('select', NO_SHOW_MOVE_TO_TAIL)" />
-  <QueueChoiceCard :title="view.remove.title" :summary="view.remove.summary" :facts="view.remove.facts" reason="" destructive
-    title-icon="remove-registration" @click="emit('select', NO_SHOW_REMOVE)" />
-  <SheetTextButton text="取消" @click="emit('cancel')" />
+  <MenuTop tone="noshow">
+    <SheetTitle :title="group ? '记录这组玩家未到场' : '记录这名玩家未到场'" icon="no-show" />
+    <SheetText :text="lead" />
+    <SheetText v-if="registrations.some((registration) => registration.alsoQueuesAtPairedMachine)" :text="PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE" />
+  </MenuTop>
+  <ChoiceList class="q-choices" :choices="choices" :selected="selected" @select="select"
+    @disabled="(choice) => scope.explain(choice.title, choice.reason, 'no-show')" />
+  <template v-if="result">
+    <p class="m-dialog-heading">确认后的变化</p>
+    <ResultList :rows="result.rows" />
+    <p class="m-dialog-note"><DotText :text="result.note" /></p>
+  </template>
+  <p v-if="refused && !selected" class="m-dialog-note is-warn" style="margin-top: 12px">请先选择处理方式。</p>
+  <SheetActions :danger="selected === NO_SHOW_REMOVE" :icon="selected === NO_SHOW_REMOVE ? 'remove-registration' : null"
+    :enabled="Boolean(selected)" @cancel="emit('cancel')" @confirm="confirm" @disabled="refused = true" />
 </template>
 
 <style scoped>
-.q-notice-10 { margin-top: 10px; }
+.q-choices { margin-top: 15.48px; }
 </style>

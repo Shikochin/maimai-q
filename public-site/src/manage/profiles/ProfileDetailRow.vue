@@ -1,6 +1,7 @@
 <script setup>
 // A row of a group as DetailRow, grey and not tappable while [enabled] is false (ProfileDetailRow);
 // [danger] the red name of 解除玩家账户绑定.
+import DotText from '../../queue/DotText.vue'
 import DetailRow from '../components/DetailRow.vue'
 import Icon from '../components/Icon.vue'
 import { fail } from '../store.js'
@@ -22,7 +23,7 @@ const emit = defineEmits(['click'])
   <div v-else class="m-detail-row is-off" aria-disabled="true" :role="reason ? 'button' : null"
     :class="{ 'is-explained': reason }" @click="reason && fail(reason, reasonTitle || label)">
     <span class="m-detail-row-label">{{ label }}</span>
-    <span class="m-detail-row-value">{{ value }}</span>
+    <span class="m-detail-row-value"><DotText :text="value" /></span>
     <Icon class="m-chevron" name="chevron" :size="14" />
   </div>
 </template>

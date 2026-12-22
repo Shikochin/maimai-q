@@ -1,4 +1,6 @@
 <script setup>
+import DotText from './DotText.vue'
+
 defineProps({
   time: String,
   machine: String,
@@ -9,7 +11,7 @@ defineProps({
 <template>
   <p class="log-facts">
     <span v-if="time" class="log-time">{{ time }}</span>
-    <span v-if="machine">{{ machine }}</span>
+    <span v-if="machine"><DotText :text="machine" /></span>
     <span v-if="source">{{ source }}</span>
   </p>
 </template>

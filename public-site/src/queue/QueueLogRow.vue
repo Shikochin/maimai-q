@@ -7,9 +7,11 @@
 // the entry. The type of the entry (登记变动 and the like) is no longer shown: the icon and the
 // title say what happened.
 import { computed } from 'vue'
+import DotText from './DotText.vue'
 import OperationIcon from './OperationIcon.vue'
 import QueueLogTiles from './QueueLogTiles.vue'
-import { logClockText, logOperationIcon } from './queueSnapshot.js'
+import { logClockText } from './queueSnapshot.js'
+import { logEntryIconName } from './menuLogRows.js'
 
 const props = defineProps({
   /** { event, outcomes } of nestLogEvents. */
@@ -23,10 +25,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['open'])
 
-const icon = computed(() => {
-  const operation = logOperationIcon(props.row.event.operation)
-  return operation ? operation.toLowerCase().replace(/_/g, '-') : null
-})
+const icon = computed(() => logEntryIconName(props.row.event))
 const time = computed(() => logClockText(props.row.event.occurredAt))
 </script>
 
@@ -35,14 +34,14 @@ const time = computed(() => logClockText(props.row.event.occurredAt))
     <span class="lv-time">{{ time }}</span>
     <span class="lv-icon"><OperationIcon v-if="icon" :name="icon" :size="iconSize" /></span>
     <span class="lv-body">
-      <span class="lv-title">{{ row.event.title }}</span>
+      <span class="lv-title"><DotText :text="row.event.title" /></span>
       <QueueLogTiles v-if="row.event.subjects.length" :subjects="row.event.subjects" :is-self="isSelf" />
-      <span v-else-if="row.event.detail" class="lv-sentence">{{ row.event.detail }}</span>
+      <span v-else-if="row.event.detail" class="lv-sentence"><DotText :text="row.event.detail" /></span>
       <span v-for="(outcome, index) in row.outcomes" :key="outcome.eventId || `outcome-${index}`" class="lv-sub">
-        <span class="lv-sub-title">{{ outcome.title }}</span>
+        <span class="lv-sub-title"><DotText :text="outcome.title" /></span>
         <QueueLogTiles v-if="outcome.subjects.length" :subjects="outcome.subjects" :is-self="isSelf" />
       </span>
-      <span class="lv-meta">{{ meta }}<em v-if="mine" class="lv-mine">与我有关</em></span>
+      <span class="lv-meta"><DotText :text="meta" /><em v-if="mine" class="lv-mine">与我有关</em></span>
     </span>
     <!-- The chevron of the mockups (i-chev), 14 wide. -->
     <svg class="lv-go" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

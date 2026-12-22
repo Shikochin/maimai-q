@@ -8,10 +8,9 @@ import {
 
 // 修改登记昵称, as the terminal's dialog of that name: the nickname this one registration shows,
 // not the profile's. The field starts from the current nickname and takes at most 18 characters;
-// a nickname that another registration of the queue shows is told under the field, and 保存昵称
-// is grey for it and for an empty field, with the terminal's reasons. The terminal checks again.
-// A page of its own under 我的排队 (1.2.0 redraw): the title, the field, and 保存昵称 fixed at the
-// bottom; ← 返回 above leaves it (`cancel` is kept for hosts that show the form elsewhere).
+// a nickname that another registration of the queue shows is told under the field, and 确认 is grey
+// for it and for an empty field, with the terminal's reasons. The terminal checks again.
+// A page of its own under 我的排队: the title, the field, then 取消 and 确认 as on the terminal.
 const props = defineProps({
   // The player's own registration as the account API reports it.
   registration: { type: Object, required: true },
@@ -56,13 +55,13 @@ function save() {
     <input id="q-registration-rename" class="q-input" :class="{ 'is-error': taken }" type="text" :value="draft"
       :disabled="disabled" :placeholder="REGISTRATION_RENAME_TEXT.placeholder" autocomplete="off"
       :aria-invalid="taken ? 'true' : 'false'" @input="handleInput" @keydown.enter.prevent="save" />
-    <p class="q-hint" :class="{ 'is-red': taken }">{{ taken ? REGISTRATION_RENAME_TEXT.takenHint : REGISTRATION_RENAME_TEXT.hint }}</p>
-    <p v-if="reason" class="q-hint is-red" role="alert">{{ reason }}</p>
-    <div class="q-fixed"><div>
+    <p v-if="taken || reason" class="q-hint is-red" role="alert">{{ taken ? REGISTRATION_RENAME_TEXT.takenHint : reason }}</p>
+    <div class="q-confirm-row">
+      <button type="button" class="q-secondary" @click="emit('cancel')">取消</button>
       <button type="button" class="q-primary" :class="{ 'is-off': unavailableReason }"
         :aria-disabled="unavailableReason ? 'true' : 'false'" :disabled="disabled" @click="save">
-        {{ REGISTRATION_RENAME_TEXT.save }}
+        确认
       </button>
-    </div></div>
+    </div>
   </div>
 </template>

@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import SheetPrimary from '../components/SheetPrimary.vue'
 import SheetText from '../components/SheetText.vue'
-import SheetTextButton from '../components/SheetTextButton.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import QueueSheetChanged from './QueueSheetChanged.vue'
 import { QUEUE_MACHINE_STOPPED_REASON, QUEUE_NO_EDIT_REASON } from './sheetScope.js'
@@ -52,7 +52,6 @@ function send() {
   <AppSheet v-else label="进入游玩位置？" @close="scope.close()">
     <SheetTitle title="进入游玩位置？" icon="enter-playing" />
     <SheetText :text="entryText" />
-    <SheetPrimary text="确认" icon="enter-playing" @click="send" />
-    <SheetTextButton text="取消" @click="scope.close()" />
+    <SheetActions icon="enter-playing" @cancel="scope.close()" @confirm="send" />
   </AppSheet>
 </template>

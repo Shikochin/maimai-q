@@ -4,9 +4,8 @@ import { computed, nextTick, ref } from 'vue'
 import FieldHelp from '../../components/FieldHelp.vue'
 import InputField from '../../components/InputField.vue'
 import SectionLabel from '../../components/SectionLabel.vue'
-import SheetPrimary from '../../components/SheetPrimary.vue'
+import SheetActions from '../../components/SheetActions.vue'
 import SheetText from '../../components/SheetText.vue'
-import SheetTextButton from '../../components/SheetTextButton.vue'
 import SheetTitle from '../../components/SheetTitle.vue'
 import { joinDetail } from '../../store.js'
 import { REGISTRATION_NAME_LIMIT } from '../queueSheets.js'
@@ -56,18 +55,21 @@ function save() {
       // The banners name the registration as it is called once renamed.
       joinDetail(name, props.positionName)
     )
+  } else {
+    // Unchanged: 确认 just closes, as the terminal's and the management app's (2026-12-22).
+    props.scope.close()
   }
 }
 </script>
 
 <template>
   <SheetTitle title="修改登记昵称" />
-  <SheetText text="只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。" />
+  <SheetText text="只修改这份登记显示的昵称，不会修改玩家资料。" />
+  <div class="m-sheet-line"></div>
   <SectionLabel text="昵称" />
   <InputField :model-value="text" placeholder="例如：Rin" :error="Boolean(error) || taken" autofocus label="昵称"
     @update:model-value="onInput" />
   <FieldHelp :text="error || (taken ? '这个昵称已有一份有效登记。' : '请使用现场玩家能够认出的昵称。')" :error="Boolean(error) || taken" />
   <!-- Grey until the name differs from the one it has, as the profile pages' 保存. -->
-  <SheetPrimary text="保存昵称" :enabled="text.trim() !== registration.displayId" @click="save" />
-  <SheetTextButton text="取消" @click="emit('back')" />
+  <SheetActions @confirm="save" @cancel="emit('back')" />
 </template>

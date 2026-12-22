@@ -29,7 +29,6 @@ export const ON_SITE_CONFIRMATION_TEXT = '扫描现场终端上的二维码后�
 export const BLOCKED_TEXT = '管理员已停用这个账户使用移动设备操作队列的功能。'
 export const TERMINAL_OFFLINE_TEXT = '现场终端离线，暂不能使用移动设备操作队列。'
 export const ROUND_JUST_STARTED_TEXT = '这一轮刚刚开始，请稍后再结束本轮。'
-export const OWN_POSITION_TEXT = '不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。'
 export const OWN_REMOVAL_TEXT = '移除本人的登记，请使用“退出排队”。'
 export const OWN_NO_SHOW_TEXT = '这个位置中有本人的登记，不能记录为未到场。'
 const UNAVAILABLE_TEXT = '当前不能使用移动设备操作队列，请刷新后查看。'
@@ -167,8 +166,8 @@ export function removalReminder(group) {
 /** The line beside the 未到场 button on a removal, when the button can be used. */
 export function removalNoShowExplanation(group) {
   return group
-    ? '这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。'
-    : '这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。'
+    ? '应记录这组玩家未到场，并选择如何处理这组登记。'
+    : '应记录这名玩家未到场，并选择如何处理这份登记。'
 }
 
 function noShowMoveToTailFits(players, repeated) {
@@ -520,18 +519,18 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
       enabled: open && !stopped
     }
   } else if (canAdvanceTo(machine, ownPosition, registrations, extras, nowMillis)) {
-    correction = {
-      action: 'ADVANCE_TO_WAITING_POSITION',
-      title: '推进至此位置',
-      icon: 'advance-to-position',
-      description: '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。',
-      enabled: open && !stopped && !own
-    }
+    correction = own
+      ? onlyOnTerminalPart(machine, 'ADVANCE_TO_WAITING_POSITION')
+      : {
+          action: 'ADVANCE_TO_WAITING_POSITION',
+          title: '推进至此位置',
+          icon: 'advance-to-position',
+          description: '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。',
+          enabled: open && !stopped
+        }
   }
   // The reason of this part alone replaces its description, as the no-show panel's does (P3, P4).
-  if (correction && open && !correction.enabled) {
-    correction.description = stopped ? QUEUE_MACHINE_STOPPED_REASON : OWN_POSITION_TEXT
-  }
+  if (correction && open && stopped) correction.description = QUEUE_MACHINE_STOPPED_REASON
 
   let noShow = null
   if (!registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)) {
@@ -636,6 +635,59 @@ export function registrationActions({ access, machine, registration, isPlaying, 
   }
 
   return { gate, remove, correction, noShow }
+}
+
+/**
+ * What the player's own [registration] offers beside its own operations (maintainer 2026-12-22:
+ * what the terminal's menu offers, except what concerns players who are not there), or null where
+ * there is nothing: { gate, endRound, correction }. 结束本轮 while it plays, and while its position
+ * enters next. [correction] is 撤回至等待顺序 of this registration alone while it plays; while it
+ * waits, 补入至游玩位置 or 推进至此位置 where the terminal offers them, which say that they are done
+ * on the terminal only (onlyOnTerminalPart). The gate is left out where nothing waits for it.
+ */
+export function ownActions({ access, machine, registration, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace = false }) {
+  if (!access || !machine || !registration || registration.onlineRegistrationPendingCheckIn) return null
+  const id = registration.registrationId
+  if (!id || id !== access.registrationId) return null
+  const place = isPlaying
+    ? machine.playing
+    : ownWaitingPositions(machine).find((position) => position.registrations.some((item) => item.registrationId === id))?.registrations
+  if (!place?.some((item) => item.registrationId === id)) return null
+  const view = positionActions({ access, machine, registrations: place, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace })
+  if (!view) return null
+
+  let correction = view.correction
+  if (isPlaying) {
+    const stopped = !view.gate && !machine.operational
+    correction = { ...correction, description: stopped ? QUEUE_MACHINE_STOPPED_REASON : withdrawRegistrationText(machine, registration) }
+  } else if (canMoveIntoPlaying(machine, registration, extras)) {
+    correction = onlyOnTerminalPart(machine, MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND)
+  }
+  if (!view.endRound && !correction) return null
+  return { gate: view.endRound || !correction.onlyOnTerminal ? view.gate : null, endRound: view.endRound, correction }
+}
+
+/**
+ * 补入至游玩位置 or 推进至此位置 of the player's own registration, done on the terminal only: with
+ * 推进 a player could pass everybody ahead from a phone. It keeps its title, in grey, and says so
+ * without a button (maintainer 2026-12-22: “保留灰色标题，点开之后里面没有按钮，显示只能去终端操作”);
+ * left out, it would look as if it did not apply now. No scan on site opens it.
+ */
+function onlyOnTerminalPart(machine, action) {
+  const label = playingPositionName(machine)
+  const moves = action === MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND
+  let description = moves
+    ? `只能在现场终端上使用“补入至游玩位置”，将这份登记补入至${label}，与${quotedNames(machine.playing)}共同游玩。`
+    : `只能在现场终端上使用“推进至此位置”，将这个位置中的登记移入${label}，补记之前已完成的游玩轮次。`
+  if (!machine.operational) description = QUEUE_MACHINE_STOPPED_REASON
+  return {
+    action,
+    title: moves ? '补入至游玩位置' : '推进至此位置',
+    icon: moves ? 'move-into-playing' : 'advance-to-position',
+    description,
+    enabled: false,
+    onlyOnTerminal: true
+  }
 }
 
 /**

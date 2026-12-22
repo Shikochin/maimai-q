@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CLOSING_WARNING_CONFIRM, closingWarningText } from '../src/queue/waitEstimateCopy.js'
 import { leaveConfirmation, postponeConfirmation } from '../src/queue/queueActionAvailability.js'
-import { endRoundTexts, noShowConfirmation, sendPlayerQueueAction, successTitle } from '../src/queue/playerQueueActions.js'
+import { operationBandItems } from '../src/queue/operationDialogs.js'
+import { endRoundTexts, noShowConfirmation, ownActions, sendPlayerQueueAction, successTitle } from '../src/queue/playerQueueActions.js'
 import { queueSelfStatusTitle, queueSelfStatusDetail, staleNoticeText } from '../src/queue/queueSnapshot.js'
 
 test('closing warnings distinguish selecting a machine from submitting a registration', () => {
@@ -109,4 +110,50 @@ test('a no-show reports the terminal result even when the requested action was r
   const older = await send()
   assert.equal(older.title, '已记录未到场')
   assert.equal(older.detail, '现场终端已完成这次操作。')
+})
+
+test('what only the terminal does for the own registration is a grey title without a button', () => {
+  const registration = (id, extra = {}) => ({ registrationId: id, displayId: id, preference: 'OPEN_TO_JOIN', ...extra })
+  const position = (...registrations) => ({ registrations })
+  const now = 1_800_000_000_000
+  const machine = (playing, waiting, extra = {}) => ({
+    id: 'A', name: '机台 A', capacity: 2, operational: true, playing, waitingPositions: waiting,
+    playingStartedAt: now - 25 * 60_000, ...extra
+  })
+  const allowed = { allowed: true, reason: null, reasonText: '', operatorName: '北川', registrationId: 'own', operations: [] }
+  const scan = { ...allowed, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED' }
+  const band = (access, place, isPlaying = false) => {
+    const own = [...place.playing, ...place.waitingPositions.flatMap((item) => item.registrations)].find((item) => item.registrationId === 'own')
+    const actions = ownActions({ access, machine: place, registration: own, isPlaying, extras: new Map(), nowMillis: now, terminalOnline: true, busy: false })
+    return { actions, items: operationBandItems({ actions, kind: 'own', machine: place, registrations: [own] }) }
+  }
+
+  // 补入至游玩位置 beside 结束本轮 of the round it would join.
+  const joins = machine([registration('甲')], [position(registration('own'))])
+  for (const access of [allowed, scan]) {
+    const { actions, items } = band(access, joins)
+    assert.deepEqual(items.map((item) => item.title), ['游玩结束时', '屏幕记录与现场不一致时'])
+    assert.equal(items[1].button, null)
+    assert.equal(items[1].icon, 'move-into-playing')
+    assert.match(items[1].description, /^只能在现场终端上使用“补入至游玩位置”，/)
+    // The gate is for 结束本轮 alone.
+    assert.equal(Boolean(actions.gate), access === scan)
+  }
+
+  // 推进至此位置 of a later position: nothing here waits for the scan, so none is asked for.
+  const later = machine([registration('甲'), registration('乙')], [position(registration('丙'), registration('丁')), position(registration('own'))])
+  for (const access of [allowed, scan]) {
+    const { actions, items } = band(access, later)
+    assert.equal(actions.gate, null)
+    assert.equal(items.length, 1)
+    assert.equal(items[0].button, null)
+    assert.match(items[0].description, /^只能在现场终端上使用“推进至此位置”，/)
+  }
+
+  // While it plays, both can be used here; 玩家不在现场时 is never among them.
+  const { items } = band(allowed, machine([registration('own'), registration('甲')], []), true)
+  assert.deepEqual(items.map((item) => [item.title, item.button.text, item.button.enabled]), [
+    ['游玩结束时', '结束本轮', true],
+    ['屏幕记录与现场不一致时', '撤回至等待顺序', true]
+  ])
 })

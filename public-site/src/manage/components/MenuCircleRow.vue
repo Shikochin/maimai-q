@@ -7,6 +7,7 @@
 // actions: [{ key, title, icon, enabled = true, destructive = false }]
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
+import DotText from '../../queue/DotText.vue'
 
 const props = defineProps({ actions: { type: Array, required: true } })
 const emit = defineEmits(['select', 'disabled'])
@@ -51,7 +52,8 @@ const layout = computed(() => {
   const rowWidth = width.value
   if (!rowWidth) return { size: LABEL_SIZES[0], lefts: props.actions.map(() => 0) }
   const least = CIRCLE + BUTTON_PADDING * 2
-  const widthsAt = (size) => props.actions.map((action) => Math.max(textWidth(action.title, size) + BUTTON_PADDING * 2, least))
+  // The interpunct and its spacing take one character (DotText), measured as one.
+  const widthsAt = (size) => props.actions.map((action) => Math.max(textWidth(String(action.title).replace(/\s*·\s*/g, '中'), size) + BUTTON_PADDING * 2, least))
   let size = LABEL_SIZES[LABEL_SIZES.length - 1]
   for (const candidate of LABEL_SIZES) {
     if (equallySpacedLefts(widthsAt(candidate), rowWidth, NAME_GAP)) {
@@ -94,7 +96,7 @@ function tap(action) {
       :style="{ left: `${layout.lefts[index] || 0}px`, minWidth: `${CIRCLE + BUTTON_PADDING * 2}px` }"
       :aria-disabled="action.enabled === false ? 'true' : null" @click="tap(action)">
       <span class="m-circle-disc"><Icon v-if="action.icon" :name="action.icon" :size="24" /></span>
-      <span class="m-circle-label" :style="{ fontSize: `${layout.size}px` }">{{ action.title }}</span>
+      <span class="m-circle-label" :style="{ fontSize: `${layout.size}px` }"><DotText :text="action.title" /></span>
     </button>
   </div>
 </template>

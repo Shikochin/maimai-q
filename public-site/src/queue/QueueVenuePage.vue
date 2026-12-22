@@ -6,6 +6,7 @@
 // (docs/mockups/web-home-actions-2026-12.html).
 import { ArrowLeft, ChevronDown, ChevronRight } from '@lucide/vue'
 import { ref } from 'vue'
+import DotText from './DotText.vue'
 
 defineProps({
   venue: { type: Object, default: null },
@@ -43,11 +44,11 @@ function toggle(row) {
   <div class="q-page">
     <h1 class="q-page-title">机厅与系统</h1>
     <p class="q-group-label">机厅</p>
-    <div class="q-rows">
+    <div class="q-rows is-framed">
       <div class="q-r"><span>机厅名称</span><b>{{ venue?.name || '尚未提供' }}</b></div>
       <div v-if="closesAt" class="q-r"><span>今日闭店</span><b>{{ closesAt }}</b></div>
       <div class="q-r"><span>机台</span><b>{{ machineCount }} 台</b></div>
-      <div class="q-r"><span>现场终端</span><b>{{ terminalStatus }}{{ lastReport ? `·最后上报 ${lastReport}` : '' }}</b></div>
+      <div class="q-r"><span>现场终端</span><b><DotText :text="lastReport ? `${terminalStatus}·最后上报 ${lastReport}` : terminalStatus" /></b></div>
       <div class="q-r"><span>机厅 ID</span><b>{{ venue?.code || '尚未分配' }}</b></div>
     </div>
 
@@ -61,11 +62,11 @@ function toggle(row) {
       <p v-if="error" class="q-hint is-warn" role="status">
         {{ hasVersions ? '更新失败，以下为上次读取的结果。' : '暂时无法读取版本信息，请稍后重试。' }}
       </p>
-      <div class="q-rows">
+      <div class="q-rows is-framed">
         <template v-for="row in rows" :key="row.key">
           <button class="q-r q-r-button" type="button" :aria-expanded="openRow === row.key" @click="toggle(row)">
             <span>{{ row.name }}</span>
-            <b>{{ currentVersion(row) }}<i class="q-vtag" :class="`is-${row.tone}`">{{ row.statusLabel }}</i></b>
+            <b>{{ currentVersion(row) }}<i class="q-vtag" :class="[`is-${row.tone}`, { 'is-under': currentVersion(row) }]">{{ row.statusLabel }}</i></b>
             <ChevronDown class="q-r-chev" :class="{ 'is-open': openRow === row.key }" :size="16" aria-hidden="true" />
           </button>
           <div v-if="openRow === row.key" class="q-r-more">
@@ -82,7 +83,7 @@ function toggle(row) {
 
     <template v-if="installOffered || fromHomeScreen">
       <p class="q-group-label">这台设备</p>
-      <div class="q-rows">
+      <div class="q-rows is-framed">
         <button v-if="installOffered" class="q-r q-r-action" type="button" @click="emit('install')">
           <span>添加到主屏幕<small>从主屏幕打开，断网时也能打开页面。</small></span>
           <ChevronRight class="q-r-chev" :size="16" aria-hidden="true" />

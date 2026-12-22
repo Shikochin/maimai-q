@@ -41,10 +41,9 @@ const canViewTest = computed(() => {
 </script>
 
 <template>
-  <NoticeBox v-if="hoursNotice" :title="hoursNotice.title" :text="hoursNotice.text" tone="warning" />
-  <!-- Unknown while the server cannot be reached (the line under the venue says so). -->
-  <NoticeBox v-if="!overview.terminalOnline && !serverUnreachable" title="现场终端离线"
-    text="页面显示上次同步时的队列状态。现场终端恢复连接后才会处理在管理端提交的操作。" tone="danger" />
+  <!-- The closing period is a reminder: the amber container, as the terminal's. -->
+  <NoticeBox v-if="hoursNotice" :title="hoursNotice.title" :text="hoursNotice.text" tone="warning" boxed />
+  <!-- The terminal being offline is said once, under the venue (QueueVenueLines). -->
   <NoticeBox v-if="testNotice" :text="testNotice" tone="warning" />
   <button v-if="canViewTest" type="button" class="q-test-view" @click="viewTest(overview.testSession.sessionId)">查看测试数据</button>
 </template>

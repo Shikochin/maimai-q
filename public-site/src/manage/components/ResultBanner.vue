@@ -6,6 +6,7 @@ import { watch } from 'vue'
 import Icon from './Icon.vue'
 import Spinner from './Spinner.vue'
 import { STILL_WAITING, closeBanner, state } from '../store.js'
+import DotText from '../../queue/DotText.vue'
 
 // Kept while an operation is followed, except the note after 30 seconds: a terminal that is
 // offline can leave it for minutes over the page, so it closes as the others do and the result
@@ -34,8 +35,8 @@ watch(() => state.banner, (banner) => {
           <Spinner v-else :size="16" />
         </span>
         <div class="m-banner-body">
-          <div class="m-banner-title">{{ state.banner.title }}</div>
-          <div v-if="state.banner.detail" class="m-banner-detail">{{ state.banner.detail }}</div>
+          <div class="m-banner-title"><DotText :text="state.banner.title" /></div>
+          <div v-if="state.banner.detail" class="m-banner-detail"><DotText :text="state.banner.detail" /></div>
         </div>
         <button v-if="!kept(state.banner)" type="button" class="m-banner-close" aria-label="关闭" @click="closeBanner">×</button>
       </div>

@@ -4,10 +4,11 @@
 // machine and source; the whole sentence as the terminal wrote it; then 这项操作刚完成时 (or
 // the note of an older terminal); 关闭.
 import { computed } from 'vue'
+import DotText from './DotText.vue'
 import OperationIcon from './OperationIcon.vue'
 import QueueLogFacts from './QueueLogFacts.vue'
 import QueueLogEntryLayout from './QueueLogEntryLayout.vue'
-import { logOperationIcon } from './queueSnapshot.js'
+import { logEntryIconName } from './menuLogRows.js'
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -17,10 +18,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['close'])
 
-const icon = computed(() => {
-  const operation = logOperationIcon(props.event.operation)
-  return operation ? operation.toLowerCase().replace(/_/g, '-') : null
-})
+const icon = computed(() => logEntryIconName(props.event))
 </script>
 
 <template>
@@ -28,7 +26,7 @@ const icon = computed(() => {
     <section class="q-dialog lv-dialog" role="dialog" aria-modal="true" :aria-label="event.title">
       <h2 class="lv-dialog-title"><OperationIcon v-if="icon" :name="icon" :size="22" />{{ event.title }}</h2>
       <QueueLogFacts class="lv-dialog-meta" v-bind="meta" />
-      <p v-if="event.detail" class="lv-dialog-sentence">{{ event.detail }}</p>
+      <p v-if="event.detail" class="lv-dialog-sentence"><DotText :text="event.detail" /></p>
       <QueueLogEntryLayout :event="event" :load="load" />
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('close')">关闭</button></div>
     </section>

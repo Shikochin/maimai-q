@@ -2,6 +2,7 @@
 // 创建登记 第 2 步 确认 (CreateStepConfirm). [profileId] null: a temporary registration, whose
 // name is typed here. 保存为默认游玩偏好 changes the profile after the terminal has created the
 // registration (a chain of two commands under one banner).
+import DotText from '../../queue/DotText.vue'
 import { computed, nextTick, ref } from 'vue'
 import Avatar from '../components/Avatar.vue'
 import BarButton from '../components/BarButton.vue'
@@ -9,16 +10,16 @@ import FieldHelp from '../components/FieldHelp.vue'
 import FullPage from '../components/FullPage.vue'
 import InputField from '../components/InputField.vue'
 import PageNote from '../components/PageNote.vue'
-import RadioRow from '../components/RadioRow.vue'
+import ChoiceList from '../components/ChoiceList.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
 import TickRow from '../components/TickRow.vue'
 import { back, canOperate, joinDetail, queueActionSuccess, sendChain, state, terminalStep } from '../store.js'
 import { newRegistrationWait } from './machineSheets.js'
-import { genderMark } from './queueFlows.js'
+import GenderMark from '../../queue/GenderMark.vue'
 import { REGISTRATION_NAME_LIMIT } from './queueSheets.js'
 import { PAIRED_MACHINE_ARRANGEMENT_HINT, pairedMachineArrangementLabel } from './queueTexts.js'
-import { limitCodePoints, machineSummary, preferenceLabel } from './queueTab.js'
+import { limitCodePoints, preferenceLabel } from './queueTab.js'
 import { createBlockedReason, createMachineReason, createNameTaken, profileRegistered, saveDefaultStep } from './createRegistration.js'
 
 const props = defineProps({ profileId: { type: String, default: null } })
@@ -108,23 +109,32 @@ function submit() {
   }
   closeCreate()
 }
+
+/** A machine's line, as the terminal's: its wait for a new registration. */
+function machineDescription(candidate) {
+  const wait = newRegistrationWait(candidate)
+  if (wait === '很快可以游玩') return '新登记很快可以游玩。'
+  if (wait === '暂时无法估算') return '新登记预计等待时间暂时无法估算。'
+  return `新登记预计等待${wait}。`
+}
 </script>
 
 <template>
   <!-- The chosen profile was deleted meanwhile: said so, never turned into a temporary registration under another name. -->
-  <FullPage v-if="profileId && !profile" title="确认" step-label="第 2 步，共 2 步">
+  <!-- As the terminal's two pages: both named 加入排队, no steps (maintainer 2026-12-22). -->
+  <FullPage v-if="profileId && !profile" title="加入排队" icon="join-queue">
     <PageNote text="玩家资料已不存在。" centred style="margin-top: 60px" />
   </FullPage>
-  <FullPage v-else title="确认" step-label="第 2 步，共 2 步">
+  <FullPage v-else title="加入排队" icon="join-queue">
     <div v-if="profile" class="q-cf-card">
       <Avatar :profile="profile" :size="44" />
       <div class="q-cf-card-text">
         <div class="q-cf-name">
           <span class="q-cf-name-text">{{ profile.nickname }}</span>
-          <span v-if="genderMark(profile.gender)" class="q-cf-gender" :style="{ color: genderMark(profile.gender)[1] }">{{ genderMark(profile.gender)[0] }}</span>
+          <GenderMark :gender="profile.gender" />
         </div>
         <div class="q-cf-detail">
-          {{ joinDetail(profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : '', `默认游玩偏好：${preferenceLabel(profile.defaultPreference)}`) }}
+          <DotText :text="joinDetail(profile.publicPlayerId ? `玩家编号 ${profile.publicPlayerId}` : '', `默认游玩偏好：${preferenceLabel(profile.defaultPreference)}`)" />
         </div>
       </div>
       <button type="button" class="q-cf-change" @click="back()">更换</button>
@@ -136,47 +146,44 @@ function submit() {
       <FieldHelp :text="taken ? '这个昵称已有一份有效登记。' : '最多 18 个字符，不能与其他登记的昵称重复。'" :error="taken" />
     </template>
 
+    <!-- The terminal's confirm page (JoinConfirmScreen): one radio everywhere, the sections headed as there. -->
     <SectionLabel text="机台" />
-    <RowGroup class="q-cf-inset" role="radiogroup">
-      <button v-for="candidate in overview.machines" :key="candidate.id" type="button" class="q-cf-machine"
-        :class="{ 'is-selected': candidate.id === machineId, 'is-off': createMachineReason(candidate) !== null }"
-        role="radio" :aria-checked="candidate.id === machineId ? 'true' : 'false'" :disabled="createMachineReason(candidate) !== null"
-        @click="chooseMachine(candidate)">
-        <span class="m-radio" :class="{ 'is-on': candidate.id === machineId }"></span>
-        <div class="q-cf-machine-text">
-          <b>{{ candidate.name }}</b>
-          <span>{{ createMachineReason(candidate) ?? machineSummary(candidate) }}</span>
-        </div>
-        <div v-if="createMachineReason(candidate) === null" class="q-cf-machine-wait">
-          <small>新登记预计等待</small><b>{{ newRegistrationWait(candidate) }}</b>
-        </div>
-      </button>
-    </RowGroup>
+    <ChoiceList :choices="overview.machines.map((candidate) => ({
+      key: candidate.id,
+      title: candidate.name,
+      description: createMachineReason(candidate) ?? machineDescription(candidate),
+      enabled: createMachineReason(candidate) === null,
+      reason: createMachineReason(candidate),
+      machine: candidate
+    }))" :selected="machineId" @select="(choice) => chooseMachine(choice.machine)" />
 
     <SectionLabel text="本次游玩偏好" />
     <PageNote v-if="singlePlayer" style="margin-top: 10px"
       :text="`${machine ? machine.name : '所选机台'} 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。`" />
-    <RowGroup v-else-if="asks" class="q-cf-inset">
-      <RadioRow :selected="choice === 'SOLO'" title="单人游玩" description="这份登记将独自占用一个等待位置。" @click="choice = 'SOLO'" />
-      <RadioRow :selected="choice === 'OPEN_TO_JOIN'" title="允许他人加入"
-        description="与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。" badge="推荐" @click="choice = 'OPEN_TO_JOIN'" />
-      <TickRow v-if="profile && overview.capabilities.profileEditAll" :checked="saveDefault"
-        title="将本次选择保存为默认游玩偏好，以后不再询问。" @toggle="saveDefault = !saveDefault" />
-    </RowGroup>
+    <template v-else-if="asks">
+      <ChoiceList :choices="[
+        { key: 'SOLO', title: '单人游玩', description: '这份登记将独自占用一个等待位置。' },
+        { key: 'OPEN_TO_JOIN', title: '允许他人加入', description: '与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。' }
+      ]" :selected="choice" @select="(item) => { choice = item.key }" />
+      <RowGroup v-if="profile && overview.capabilities.profileEditAll" :top="12">
+        <TickRow :checked="saveDefault" title="将本次选择保存为默认游玩偏好，以后不再询问。" @toggle="saveDefault = !saveDefault" />
+      </RowGroup>
+    </template>
     <template v-else>
       <PageNote :text="`本次将使用“${preferenceLabel(profile.defaultPreference)}”。`" color="var(--text)" style="margin-top: 10px" />
-      <PageNote text="这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记菜单中更改游玩偏好。" style="margin-top: 4px" />
+      <PageNote text="这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记详情中更改游玩偏好。" style="margin-top: 4px" />
     </template>
 
     <RowGroup v-if="offersPaired" :top="12">
-      <TickRow :checked="paired" :title="pairedMachineArrangementLabel(pairedName)" :description="PAIRED_MACHINE_ARRANGEMENT_HINT"
+      <TickRow :checked="paired" named :title="pairedMachineArrangementLabel(pairedName)" :description="PAIRED_MACHINE_ARRANGEMENT_HINT"
         @toggle="paired = !paired" />
     </RowGroup>
 
     <template #bottom>
       <div>
-        <p v-if="blockedReason" class="q-cf-reason">{{ blockedReason }}</p>
-        <BarButton text="加入排队" :enabled="!blockedReason && !sending && canOperate()" @click="submit" />
+        <!-- As the terminal's footer: why the button is grey, in amber, before it. -->
+        <p v-if="blockedReason" class="q-cf-reason"><DotText :text="blockedReason" /></p>
+        <BarButton text="加入排队" icon="join-queue" :enabled="!blockedReason && !sending && canOperate()" @click="submit" />
       </div>
     </template>
   </FullPage>
@@ -188,20 +195,9 @@ function submit() {
   box-shadow: inset 0 0 0 1px var(--sep);
 }
 .q-cf-card-text { flex: 1; min-width: 0; }
-.q-cf-name { display: flex; align-items: center; font-size: 14.62px; font-weight: 600; line-height: 22px; color: var(--text); }
+.q-cf-name { display: flex; align-items: baseline; font-size: 14.62px; font-weight: 600; line-height: 22px; color: var(--text); }
 .q-cf-name-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.q-cf-gender { flex: none; margin-left: 9px; font-weight: 500; }
-.q-cf-detail { font-size: 11.18px; color: var(--text2); line-height: 18px; margin-top: 2px; }
+.q-cf-detail { font-size: 10.32px; color: var(--text2); line-height: 18px; margin-top: 2px; }
 .q-cf-change { flex: none; padding: 8px; border-radius: 8px; color: var(--blue); font-size: 12.04px; font-weight: 500; }
-.q-cf-inset { --m-divider-inset: 48px; }
-.q-cf-machine { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 14px; text-align: left; }
-.q-cf-machine.is-selected { background: var(--selRow); }
-.q-cf-machine-text { flex: 1; min-width: 0; }
-.q-cf-machine-text b { display: block; font-size: 14.62px; font-weight: 600; line-height: 22px; color: var(--text); }
-.q-cf-machine-text span { display: block; font-size: 10.32px; line-height: 17px; margin-top: 2px; color: var(--text2); }
-.q-cf-machine.is-off .q-cf-machine-text b, .q-cf-machine.is-off .q-cf-machine-text span { color: var(--text3); }
-.q-cf-machine-wait { flex: none; margin-left: -2px; text-align: right; }
-.q-cf-machine-wait small { display: block; font-size: 10.32px; color: var(--text3); line-height: 16px; }
-.q-cf-machine-wait b { display: block; font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); }
-.q-cf-reason { margin: 0 0 8px 4px; font-size: 11.18px; line-height: 18px; color: var(--text2); }
+.q-cf-reason { margin: 0 0 8px 4px; font-size: 12.04px; line-height: 20px; color: var(--warn); }
 </style>

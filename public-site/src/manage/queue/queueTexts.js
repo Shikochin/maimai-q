@@ -28,6 +28,25 @@ export const FIXED_PAIR_PASSING_HINT =
 const FIXED_PAIR_PASSING_CANCEL = '可以在位置菜单或“更改游玩偏好”中取消。'
 
 /** The title of the explanation of letting others pass. */
+/** The explanation of the tick box for the two machines (PairedMachineQueueNotices.kt), word for word. */
+export const PAIRED_MACHINE_ARRANGEMENT_DETAILS_TITLE = '自动在两台机台之间安排登记'
+export function pairedMachineArrangementDetails(pairedMachineName, leadMinutes = 12) {
+  return [
+    '开启后，这份登记仍在当前机台排队。',
+    `${pairedMachineName} 能够更早安排这份登记游玩时，其等待顺序中会显示预览。预览持续显示至少 ${leadMinutes} 分钟后，登记才会自动转至 ${pairedMachineName} 并进入游玩位置。`,
+    '这份登记可能比当前机台的预计时间更早被安排游玩。预览显示一段时间后，系统会发送排队通知。请留意现场提示和通知，合理安排时间。',
+    `自动转至 ${pairedMachineName} 后未到场时，登记会回到当前机台原来的等待顺序，未到场记录不会增加，这项选择同时取消。`,
+    '游玩一轮之后，登记会保留在上次游玩的机台，这项选择保持开启。',
+    [
+      '以下情况，登记不会被安排到另一机台：',
+      '· 暂缓一次、轮空一次、暂时离开和待签到期间。',
+      '· 等待顺序被调整、登记从游玩位置撤回，或在排队期间开启这项选择之后，直到这份登记游玩一轮。',
+      '· 固定组合。'
+    ].join('\n'),
+    '可以在“更改游玩偏好”中取消。'
+  ]
+}
+
 export const PASSING_DETAILS_TITLE = '允许后方的登记越过'
 
 /** The explanation of letting others pass, for one registration or for a fixed pair. */
@@ -160,8 +179,8 @@ export function removalReminder(group) {
 /** The line under the 未到场 button on a removal confirmation, when the button can be used. */
 export function removalNoShowExplanation(group) {
   return group
-    ? '这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。'
-    : '这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。'
+    ? '应记录这组玩家未到场，并选择如何处理这组登记。'
+    : '应记录这名玩家未到场，并选择如何处理这份登记。'
 }
 
 /** How a wait of more than two hours is shown (maintainer, 2026-11-28). */
@@ -214,12 +233,17 @@ export const ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY = '线上登记第一次�
 /** Under the two outcomes that are not offered in that case. */
 export const ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = '线上登记第一次轮到时不提供。'
 
-/**
- * The confirmation of 推进至此位置, in the terminal's words without its count of positions; the
- * player clients say the same (advanceConfirmationText, copy consistency 2026-12-21).
- */
-export function advanceConfirmText(position, names, playingPosition) {
-  return `请确认现场已轮到${position}中的${names}游玩。确认后，系统将从本轮开始，按轮换规则补记游玩轮次；` +
-    '每补记一轮，该轮玩家的登记会回到队尾。暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，' +
-    `不记为已经游玩。补记完成后，${names}的登记将进入${playingPosition}。`
-}
+/** Under the counts of a registration that missed its turn (NO_SHOW_CLEARS_NOTE). */
+export const NO_SHOW_CLEARS_NOTE = '正常完成一次游玩后，未到场记录会自动清除。'
+
+/** What a temporary registration cannot do, in its menu's card (TEMPORARY_REGISTRATION_LIMITS). */
+export const TEMPORARY_REGISTRATION_LIMITS =
+  '这份登记没有关联玩家资料。玩家只能在现场终端上操作这份登记，不会收到排队通知，系统也不会在两台机台之间安排这份登记。'
+
+/** The time an online registration has for its check-in, and its turn before it (OnlineCheckInCopy). */
+export const ONLINE_CHECK_IN_LIMIT = '请在创建线上登记后的 45 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。'
+export const ONLINE_CHECK_IN_TURN = '即使未满 45 分钟，首次轮到时仍未签到，登记也会轮空一次并移至队尾；再次轮到时仍未签到，登记会自动移除。'
+export const ONLINE_CHECK_IN_TURN_AFTER_SKIP = '这份登记已轮空一次。即使未满 45 分钟，再次轮到进入游玩位置时仍未签到，登记会自动移除。'
+
+/** Under a wait that the moves between the two machines of a pair may change (UNCERTAIN_WAIT_NOTE). */
+export const UNCERTAIN_WAIT_NOTE = '受系统在两台机台之间安排登记的影响，等待时间可能不准确，请以现场实际情况为准。'

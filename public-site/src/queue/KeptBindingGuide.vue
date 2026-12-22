@@ -27,6 +27,6 @@ const steps = computed(() => keptBindingSteps(props.nickname))
 
 <style scoped>
 .kept-steps { list-style: none; margin: 6px 0 14px; padding: 0; display: grid; gap: 12px; }
-.kept-steps li { display: flex; gap: 10px; font-size: 15px; line-height: 1.35; color: var(--q-text); }
+.kept-steps li { display: flex; gap: 10px; font-size: var(--fs-control); line-height: 1.35; color: var(--q-text); }
 .kept-steps b { flex: none; width: 12px; font-weight: 600; color: var(--q-blue); }
 </style>

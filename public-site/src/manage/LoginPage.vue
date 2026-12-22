@@ -4,6 +4,7 @@
 // 在此设备上保持登录 30 天 keeps the session for 30 days; without it the session ends when the
 // browser closes or after 12 hours (plan 二, decision 2). Narrow screens draw it as the app's
 // first page (连接服务端), wide screens as the card of B1.
+import DotText from '../queue/DotText.vue'
 import { computed, onMounted, ref } from 'vue'
 import BarButton from './components/BarButton.vue'
 import FieldHelp from './components/FieldHelp.vue'
@@ -55,7 +56,7 @@ async function submit() {
   <div class="m-login" :class="{ 'is-wide': isWide }">
     <form class="m-login-card" @submit.prevent="submit">
       <h1 class="m-login-title">登录网页端管理端</h1>
-      <p class="m-login-subtitle">{{ subtitle }}</p>
+      <p class="m-login-subtitle"><DotText :text="subtitle" /></p>
       <NoticeBox v-if="state.sessionMessage" :text="state.sessionMessage" tone="warning" />
       <SectionLabel text="管理令牌" />
       <InputField v-model="token" placeholder="输入管理令牌" password shows-password-on-request autocomplete="current-password"
@@ -74,13 +75,13 @@ async function submit() {
 
 <style scoped>
 .m-login { min-height: 100vh; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 104px) 16px 150px; }
-.m-login-title { margin: 0; font-size: 22.36px; font-weight: 600; line-height: 34px; text-align: center; }
+.m-login-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 34px; text-align: center; }
 .m-login-subtitle { margin: 6px 0 0; font-size: 12.04px; color: var(--text2); line-height: 20px; text-align: center; }
 .m-login-keep { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 12.04px; cursor: pointer; min-height: 32px; }
 .m-login.is-wide { padding: 120px 16px 40px; }
 .m-login.is-wide .m-login-card { width: 380px; margin: 0 auto; background: #fff; border-radius: 20px; padding: 28px 24px 22px; box-shadow: inset 0 0 0 1px var(--sep); }
 .m-login.is-wide .m-login-title { font-size: 24px; text-align: left; line-height: 32px; }
-.m-login.is-wide .m-login-subtitle { font-size: 13px; text-align: left; line-height: 19px; }
-.m-login.is-wide .m-login-keep { font-size: 14px; }
+.m-login.is-wide .m-login-subtitle { font-size: 12.9px; text-align: left; line-height: 19px; }
+.m-login.is-wide .m-login-keep { font-size: 14.62px; }
 .m-login-button { margin-top: 16px; }
 </style>

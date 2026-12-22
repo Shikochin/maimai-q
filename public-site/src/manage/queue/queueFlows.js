@@ -41,15 +41,6 @@ export const NO_SHOW_DEFER_GROUP = 'DEFER_GROUP_ONE_ROUND'
 export const NO_SHOW_MOVE_TO_TAIL = 'MOVE_TO_TAIL'
 export const NO_SHOW_REMOVE = 'REMOVE'
 
-/**
- * ♂ in blue, ♀ in pink; null for 不愿透露. Returned as the Kotlin Pair: [symbol, colour]
- * (the colours of .m-gender.is-male / .is-female).
- */
-export function genderMark(gender) {
-  if (gender === 'MALE') return ['♂', '#1479d1']
-  if (gender === 'FEMALE') return ['♀', '#d6457a']
-  return null
-}
 
 /**
  * Whether 暂缓一次 was used by [registrations] or their fixed partners among [all] and they have

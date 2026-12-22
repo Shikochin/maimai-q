@@ -1,6 +1,7 @@
 <script setup>
 // The label above a field or a group, with a line after it, and an optional word that acts.
 import Icon from './Icon.vue'
+import DotText from '../../queue/DotText.vue'
 
 defineProps({
   text: { type: String, required: true },
@@ -13,7 +14,7 @@ const emit = defineEmits(['action'])
 
 <template>
   <div class="m-section-label">
-    <span>{{ text }}</span>
+    <span><DotText :text="text" /></span>
     <button v-if="action" type="button" class="m-section-label-action" :class="{ 'is-danger': danger }" @click="emit('action')">
       <Icon v-if="actionIcon" :name="actionIcon" :size="12" />{{ action }}
     </button>

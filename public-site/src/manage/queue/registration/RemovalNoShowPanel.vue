@@ -1,11 +1,11 @@
 <script setup>
-// 这名玩家未到场 on removing others' registrations (ManagementRemovalNoShowPanel; maintainer
-// 2026-12-14, as the terminal's): the menus' 未到场 button in its panel, here without the heading;
-// grey with the reason in place of the explanation when it does not apply. Emits `noShow`.
-import { computed } from 'vue'
-import QueuePanel from '../../components/QueuePanel.vue'
-import QueuePanelButton from '../../components/QueuePanelButton.vue'
-import { removalNoShowExplanation } from '../queueTexts.js'
+// 这名玩家未到场 on removing others' registrations (ManagementRemoveContent; maintainer 2026-12-14):
+// the 情形 玩家不在现场时, the folding control of the menus and not a grey box of its own (maintainer
+// 2026-12-22: “应该是把灰框改成情形控件”); grey with the reason in place of the explanation when it
+// does not apply. Emits `noShow`.
+import { computed, ref } from 'vue'
+import MenuBand from '../../components/MenuBand.vue'
+import { NO_SHOW_SECTION_TITLE, removalNoShowExplanation } from '../queueTexts.js'
 import { removalNoShowReason } from '../queueTab.js'
 
 const props = defineProps({
@@ -15,18 +15,19 @@ const props = defineProps({
 })
 const emit = defineEmits(['noShow'])
 
+const open = ref(null)
 const group = computed(() => props.registrations.length > 1)
 const title = computed(() => (group.value ? '这组玩家未到场' : '这名玩家未到场'))
 const reason = computed(() => removalNoShowReason(props.machine, props.registrations))
-
-function tap() {
-  if (reason.value) props.scope.explain(title.value, reason.value, 'no-show')
-  else emit('noShow')
-}
+const cells = computed(() => [{
+  title: NO_SHOW_SECTION_TITLE,
+  description: reason.value || removalNoShowExplanation(group.value),
+  button: reason.value
+    ? { text: title.value, icon: 'no-show', kind: 'disabled', reason: reason.value }
+    : { text: title.value, icon: 'no-show', kind: 'danger' }
+}])
 </script>
 
 <template>
-  <QueuePanel :title="null" :description="reason || removalNoShowExplanation(group)">
-    <QueuePanelButton :text="title" icon="no-show" danger :enabled="!reason" @click="tap" />
-  </QueuePanel>
+  <MenuBand v-model:open="open" :cells="cells" @action="emit('noShow')" @disabled="scope.explain(title, reason, 'no-show')" />
 </template>

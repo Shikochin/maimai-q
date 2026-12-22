@@ -314,7 +314,7 @@ watch(() => rollback.entry, (entry) => {
 
 <template>
   <div class="m-logs">
-    <TabHeader title="操作日志" />
+    <TabHeader title="操作日志" icon="log" />
     <OfflineNotice />
     <!-- The server's queue log plus the terminal's own records (contract 八). -->
     <p class="m-logs-intro">{{ intro }}</p>
@@ -389,11 +389,11 @@ watch(() => rollback.entry, (entry) => {
 @media (min-width: 900px) {
   .m-logs { max-width: 760px; margin: 0 auto; }
 }
-.m-logs-intro { margin: 1px 0 0; font-size: 11.18px; color: var(--text2); line-height: 15.48px; }
+.m-logs-intro { margin: 1px 0 0; font-size: 10.32px; color: var(--text2); line-height: 15.48px; }
 .m-logs-chips { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .m-logs-chip {
   height: 36px; padding: 0 8px 0 14px; border-radius: 18px; display: inline-flex; align-items: center; gap: 2px;
-  background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); font-size: 11.18px; color: var(--text); white-space: nowrap;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); font-size: 10.32px; color: var(--text); white-space: nowrap;
 }
 .m-logs-chip .m-icon { color: var(--text2); }
 .m-logs-chip.is-on { background: var(--soft); box-shadow: none; color: var(--blue); font-weight: 600; }
@@ -401,7 +401,7 @@ watch(() => rollback.entry, (entry) => {
 .m-logs-chip.is-on .m-icon, .m-logs-chip.is-date .m-icon { color: var(--blue); }
 .m-logs-empty { padding: 60px 24px; text-align: center; }
 .m-logs-empty-title { margin: 0; font-size: 12.04px; font-weight: 600; color: var(--text); }
-.m-logs-empty-text { margin: 6px 0 0; font-size: 9.89px; color: var(--text2); line-height: 14.19px; }
+.m-logs-empty-text { margin: 6px 0 0; font-size: 9.46px; color: var(--text2); line-height: 14.19px; }
 /* The rows, their day headings and white cards are the visual log's (manage.css, .lv-). */
 .m-logs-list { margin-top: 2px; }
 .m-logs-more { padding-top: 8px; }

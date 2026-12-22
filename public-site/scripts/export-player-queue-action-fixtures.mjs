@@ -89,6 +89,14 @@ const snapshots = structuredClone(pageScenarios.snapshots)
   })
   snapshots.pairedNext = pairedNext
 }
+// 2026-12-22: one registration playing at machine A of busy, so that 补入至游玩位置 is offered for
+// those of 位置 A1, and is done on the terminal only for the player's own.
+{
+  const fillIn = structuredClone(snapshots.busy)
+  const machineA = (Array.isArray(fillIn.machines) ? fillIn.machines : Object.values(fillIn.machines)).find((machine) => machine.id === 'A')
+  machineA.playing = machineA.playing.slice(0, 1)
+  snapshots.fillIn = fillIn
+}
 const SNAPSHOT_NAMES = Object.keys(snapshots)
 
 function readSnapshot(name) {
@@ -111,6 +119,9 @@ const ACCESS = {
   allowedMove: { available: true, allowed: true, operator_name: '北川', registration_id: null, operations: ['MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', ' finish_round ', 3, ''] },
   scan: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '北川' },
   scanMove: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '北川', operations: ['MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND'] },
+  scanOwnA: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '星野', registration_id: 'a'.repeat(24) },
+  scanOwnC: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '小雨', registration_id: 'c'.repeat(24) },
+  scanOwnF: { available: true, allowed: false, reason: 'ON_SITE_CONFIRMATION_REQUIRED', operator_name: '固定甲', registration_id: 'f'.repeat(24) },
   blocked: { available: true, allowed: false, reason: 'blocked', operator_name: '北川' },
   offline: { available: true, allowed: false, reason: 'TERMINAL_OFFLINE', operator_name: '北川' },
   other: { available: true, allowed: false, reason: 'SOMETHING_NEW', reason_text: '  另一个原因。  ', operator_name: '北川' },
@@ -123,18 +134,20 @@ const cases = []
 const add = (fn, args, result) => { cases.push({ fn, args, result: result === undefined ? null : result }) }
 const ids = (registrations) => registrations.map((registration) => registration.registrationId)
 const plainGate = (gate) => (gate ? { scan: gate.kind === 'scan', title: gate.title ?? null, text: gate.text } : null)
+const plainCorrection = (part) => (part
+  ? { action: part.action, title: part.title, description: part.description, enabled: part.enabled, onlyOnTerminal: part.onlyOnTerminal === true }
+  : null)
+const plainEndRound = (part) => (part
+  ? { enabled: part.enabled, reason: part.reason, removeCurrent: part.removeCurrent, description: part.description }
+  : null)
 const plainActions = (result) => (result
   ? {
       gate: plainGate(result.gate),
       group: result.group,
       own: result.own,
-      endRound: result.endRound
-        ? { enabled: result.endRound.enabled, reason: result.endRound.reason, removeCurrent: result.endRound.removeCurrent, description: result.endRound.description }
-        : null,
+      endRound: plainEndRound(result.endRound),
       remove: { title: result.remove.title, enabled: result.remove.enabled, reason: result.remove.reason },
-      correction: result.correction
-        ? { action: result.correction.action, title: result.correction.title, description: result.correction.description, enabled: result.correction.enabled }
-        : null,
+      correction: plainCorrection(result.correction),
       noShow: result.noShow ? { title: result.noShow.title, description: result.noShow.description, enabled: result.noShow.enabled } : null
     }
   : null)
@@ -143,11 +156,12 @@ const plainRegistrationActions = (result) => (result
   ? {
       gate: plainGate(result.gate),
       remove: { title: result.remove.title, enabled: result.remove.enabled, reason: result.remove.reason },
-      correction: result.correction
-        ? { action: result.correction.action, title: result.correction.title, description: result.correction.description, enabled: result.correction.enabled }
-        : null,
+      correction: plainCorrection(result.correction),
       noShow: result.noShow ? { title: result.noShow.title, description: result.noShow.description, enabled: result.noShow.enabled } : null
     }
+  : null)
+const plainOwnActions = (result) => (result
+  ? { gate: plainGate(result.gate), endRound: plainEndRound(result.endRound), correction: plainCorrection(result.correction) }
   : null)
 const plainRoundButton = (result) => (result ? { enabled: result.enabled, reason: result.reason, gate: plainGate(result.gate) } : null)
 
@@ -217,6 +231,20 @@ for (const name of SNAPSHOT_NAMES) {
               plainRegistrationActions(actions.registrationActions({
                 access: accessOf(key), machine, registration, isPlaying, extras, nowMillis: NOW, terminalOnline, busy, closingGrace
               })))
+          }
+        }
+        // The player's own registration (2026-12-22): its band of 我的排队, at the times that matter.
+        for (const key of ['none', 'allowed', 'allowedOwnA', 'allowedOwnC', 'allowedOwnF', 'scanOwnA', 'scanOwnC', 'scanOwnF']) {
+          for (const offset of [0, 15 * MINUTE]) {
+            for (const grace of [closingGrace, !closingGrace]) {
+              const own = actions.ownActions({
+                access: accessOf(key), machine, registration, isPlaying, extras, nowMillis: NOW + offset, terminalOnline: true, busy: false, closingGrace: grace
+              })
+              // Null for everybody else's: one case of each is enough.
+              if (own || (offset === 0 && grace === closingGrace)) {
+                add('ownActions', { ...single, access: key, now: offset, terminalOnline: true, busy: false, closingGrace: grace }, plainOwnActions(own))
+              }
+            }
           }
         }
         if (isPlaying) add('withdrawRegistrationText', single, actions.withdrawRegistrationText(machine, registration))

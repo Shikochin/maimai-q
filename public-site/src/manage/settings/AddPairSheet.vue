@@ -5,9 +5,8 @@ import { computed, ref } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SheetNotice from '../components/SheetNotice.vue'
-import SheetPrimary from '../components/SheetPrimary.vue'
+import SheetActions from '../components/SheetActions.vue'
 import SheetText from '../components/SheetText.vue'
-import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import TickRow from '../components/TickRow.vue'
 import { pairedMachineKindLabel } from './settingsMachines.js'
@@ -45,21 +44,19 @@ function add() {
       <SheetText :text="`两台机台的游戏类型或游戏服务器不同：${selected[0].name} 为 ${pairedMachineKindLabel(selected[0].configuration)}，` +
         `${selected[1].name} 为 ${pairedMachineKindLabel(selected[1].configuration)}。确认后，登记可能自动转至另一机台。` +
         '请仅在玩家可以在两台机台游玩时继续。'" />
-      <SheetPrimary text="仍然添加" @click="add" />
-      <SheetTextButton text="取消" @click="emit('close')" />
+      <SheetActions confirm-text="仍然添加" @confirm="add" @cancel="emit('close')" />
     </template>
     <template v-else>
       <SheetTitle title="添加一对机台" />
       <SheetText text="选择两台游玩容量相同的机台。一台机台只能属于一对。" />
       <RowGroup :top="14" style="--m-divider-inset: 48px">
-        <TickRow v-for="machine in choices" :key="machine.stableId" :checked="selectedIds.includes(machine.stableId)" :title="machine.name"
+        <TickRow v-for="machine in choices" :key="machine.stableId" :checked="selectedIds.includes(machine.stableId)" named :title="machine.name"
           :description="`${pairedMachineKindLabel(machine.configuration)}·${machine.configuration.capacity} 人`"
           @toggle="toggle(machine.stableId)" />
       </RowGroup>
       <SheetNotice v-if="capacitiesDiffer" text="两台机台的游玩容量不同，不能设为一对机台。" danger />
-      <SheetPrimary text="添加" :enabled="selected.length === 2 && selected[0].stableId !== selected[1].stableId && !capacitiesDiffer"
-        @click="kindsDiffer ? (confirmingDifference = true) : add()" />
-      <SheetTextButton text="取消" @click="emit('close')" />
+      <SheetActions confirm-text="添加" :enabled="selected.length === 2 && selected[0].stableId !== selected[1].stableId && !capacitiesDiffer"
+        @confirm="kindsDiffer ? (confirmingDifference = true) : add()" @cancel="emit('close')" />
     </template>
   </AppSheet>
 </template>

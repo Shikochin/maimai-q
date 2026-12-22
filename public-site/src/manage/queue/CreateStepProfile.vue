@@ -1,6 +1,7 @@
 <script setup>
 // 创建登记 第 1 步 选择玩家资料 (CreateStepProfile): the terminal's 推荐排序, the profiles already
-// queued last and grey; 也可以 创建临时登记 or 批量创建临时登记 (C6).
+// queued last and grey; 其他方式: 创建临时登记 or 批量创建临时登记 (C6).
+import DotText from '../../queue/DotText.vue'
 import { computed, ref, watch } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
 import Avatar from '../components/Avatar.vue'
@@ -15,7 +16,7 @@ import SheetText from '../components/SheetText.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
 import { open, state } from '../store.js'
-import { genderMark } from './queueFlows.js'
+import GenderMark from '../../queue/GenderMark.vue'
 import { preferenceLabel } from './queueTab.js'
 import {
   matchingProfiles,
@@ -62,7 +63,8 @@ function pick(profile) {
 </script>
 
 <template>
-  <FullPage title="选择玩家资料" step-label="第 1 步，共 2 步">
+  <!-- As the terminal's two pages: both named 加入排队, no steps (maintainer 2026-12-22). -->
+  <FullPage title="加入排队" icon="join-queue">
     <!-- The 玩家资料库 tab's field (.searchf): the magnifier, 44 high, the light border. -->
     <label class="q-cr-search">
       <Icon name="search" :size="18" />
@@ -70,7 +72,7 @@ function pick(profile) {
         autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
     <p v-if="overview.profiles.length" class="q-cr-count">
-      {{ normalized ? `按推荐排序·找到 ${shown.length} 份` : `按推荐排序·共 ${overview.profiles.length} 份` }}
+      <DotText :text="normalized ? `按推荐排序·找到 ${shown.length} 份` : `按推荐排序·共 ${overview.profiles.length} 份`" />
     </p>
     <PageNote v-if="!overview.profiles.length" text="还没有玩家资料" centred style="margin-top: 24px" />
     <template v-else-if="!shown.length">
@@ -84,13 +86,13 @@ function pick(profile) {
           <div class="q-cr-name" :class="{ 'is-grey': places[profile.id] !== undefined }">
             <span class="q-cr-name-text">{{ profile.nickname }}</span>
             <!-- In its colour on a grey row too, the name's size, 9 from it (the mockup's .gm2). -->
-            <span v-if="genderMark(profile.gender)" class="q-cr-gender" :style="{ color: genderMark(profile.gender)[1] }">{{ genderMark(profile.gender)[0] }}</span>
+            <GenderMark :gender="profile.gender" />
           </div>
-          <div class="q-cr-line" :style="{ color: rowLine(profile).color }">{{ rowLine(profile).text }}</div>
+          <div class="q-cr-line" :style="{ color: rowLine(profile).color }"><DotText :text="rowLine(profile).text" /></div>
         </div>
       </button>
     </RowGroup>
-    <SectionLabel text="也可以" />
+    <SectionLabel text="其他方式" />
     <RowGroup>
       <QueueChoiceRow title="创建临时登记" description="不保存玩家资料，只输入本次排队使用的昵称。"
         @click="open({ kind: 'createRegistration', step: 2, temporary: true })" />
@@ -118,12 +120,12 @@ function pick(profile) {
 }
 .q-cr-search input::placeholder { color: var(--ph); }
 .q-cr-search input::-webkit-search-cancel-button { display: none; }
-.q-cr-count { margin: 8px 0 0; font-size: 11.18px; line-height: 17px; color: var(--text3); }
+.q-cr-count { margin: 8px 0 0; font-size: 10.32px; line-height: 17px; color: var(--text3); }
 .q-cr-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 14px; text-align: left; }
 .q-cr-row-text { flex: 1; min-width: 0; }
-.q-cr-name { display: flex; align-items: center; font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); }
+.q-cr-name { display: flex; align-items: baseline; font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); }
 .q-cr-name.is-grey { color: var(--text3); }
 .q-cr-name-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.q-cr-gender { flex: none; margin-left: 9px; font-weight: 500; }
-.q-cr-line { font-size: 11.18px; line-height: 18px; margin-top: 2px; }
+.q-cr-name.is-grey svg.gender-mark { color: inherit; }
+.q-cr-line { font-size: 10.32px; line-height: 18px; margin-top: 2px; }
 </style>

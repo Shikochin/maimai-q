@@ -1,4 +1,5 @@
 <script setup>
+import DotText from './DotText.vue'
 // 这项操作刚完成时 (操作日志可视化 二.5, mockup W2 and M2): the queue of each machine the entry
 // concerns right after the operation, drawn as the queue page draws its positions, a size
 // smaller. Each position: its name, and in blue where a registration came from (原 A1); its
@@ -28,7 +29,7 @@ function tileClass(tile) {
 <template>
   <div class="lv-diagram">
     <div v-for="(machine, machineIndex) in layout.machines" :key="machine.machineId || machineIndex" class="lv-machine">
-      <p class="lv-machine-name">{{ machine.name }}</p>
+      <p class="lv-machine-name"><DotText :text="machine.name" /></p>
       <div v-for="(position, index) in machine.positions" :key="`${position.label}-${index}`" class="lv-pos"
         :class="{ 'is-playing': position.playing && !position.departed, 'is-departed': position.departed }">
         <div class="lv-pos-label">

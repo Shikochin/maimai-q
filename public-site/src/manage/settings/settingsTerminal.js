@@ -2,7 +2,7 @@
 // mockup frames C1–C3): the terminal's status with 让现场终端检查更新, the venue's and the
 // terminal's names, and the terminal's 界面大小 (the levels of its 应用详情). Every change is a
 // command the terminal carries out.
-import { clock, clockSeconds } from '../format.js'
+import { clock } from '../format.js'
 import { DAYS_OF_WEEK } from '../model.js'
 import { normalizedBusinessHours } from './settingsTab.js'
 
@@ -11,7 +11,8 @@ export const NAMES_KEY = 'terminal-names'
 export const SIZE_KEY = 'terminal-size'
 
 /** The orange of an offline terminal and of its offline time (.stat .d.o, .bars i.off). */
-export const OFFLINE_ORANGE = '#f0a03c'
+/** An offline terminal in red words and red bars (maintainer 2026-12-22: no dots, “这圆点是什么，不要滥用”). */
+export const OFFLINE_RED = 'var(--red)'
 
 /** The terminal's TERMINAL_SIZE_LEVELS (TerminalScale.kt): the sizes of its 应用详情. */
 export const TERMINAL_SIZE_LEVELS = [1.00, 1.04, 1.07, 1.11, 1.14, 1.18, 1.21]
@@ -55,12 +56,12 @@ export function validName(name, limit = NAME_LIMIT) {
   return trimmed && [...trimmed].length <= limit ? trimmed : null
 }
 
-/** Today's time alone (22:46:10); another day's with its date (managementStatusTime). */
+/** Today's time alone (22:46); another day's with its date (managementStatusTime); no seconds (2026-12-22). */
 export function statusTime(millis, nowMillis = Date.now()) {
   const time = new Date(millis)
   const now = new Date(nowMillis)
   const today = time.getFullYear() === now.getFullYear() && time.getMonth() === now.getMonth() && time.getDate() === now.getDate()
-  return today ? clockSeconds(millis) : `${time.getMonth() + 1} 月 ${time.getDate()} 日 ${clockSeconds(millis)}`
+  return today ? clock(millis) : `${time.getMonth() + 1} 月 ${time.getDate()} 日 ${clock(millis)}`
 }
 
 /** A part of the bars of 今天的连接: ONLINE, OFFLINE or LATER (ManagementConnectionSlot). */

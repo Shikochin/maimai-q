@@ -2,6 +2,7 @@
 // A row that does something rather than open a page (添加机台, 删除机台), grey when it cannot
 // (SettingsActionRow); [off]: grey but still tappable, so that the page can say why
 // (ManagementExplainingActionRow).
+import DotText from '../../queue/DotText.vue'
 defineProps({
   text: { type: String, required: true },
   enabled: { type: Boolean, default: true },
@@ -14,7 +15,7 @@ const emit = defineEmits(['click'])
 
 <template>
   <button type="button" class="s-action-row" :class="{ 'is-danger': danger, 'is-centred': centred, 'is-off': off }"
-    :disabled="!enabled" :aria-disabled="off ? 'true' : null" @click="emit('click')">{{ text }}</button>
+    :disabled="!enabled" :aria-disabled="off ? 'true' : null" @click="emit('click')"><DotText :text="text" /></button>
 </template>
 
 <style scoped>

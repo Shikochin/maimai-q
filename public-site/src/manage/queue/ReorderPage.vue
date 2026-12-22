@@ -7,16 +7,16 @@
 // waiting order; the two of a fixed pair are one row, since the terminal keeps them side by side;
 // 确认调整等待顺序 sends REPLACE_REGISTRATION_ORDER and the terminal groups the new order into
 // positions again. 还原 puts either back. The way cannot be changed while an adjustment waits.
+import DotText from '../../queue/DotText.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BarButton from '../components/BarButton.vue'
 import FullPage from '../components/FullPage.vue'
 import Icon from '../components/Icon.vue'
-import NoticeBox from '../components/NoticeBox.vue'
 import PageNote from '../components/PageNote.vue'
 import TextLink from '../components/TextLink.vue'
 import { back, canOperate, isPending, queueAction, state } from '../store.js'
 import { QUEUE_NO_EDIT_REASON } from './sheetScope.js'
-import { positionNameOf } from './queueTab.js'
+import { positionNameOf, preferenceLabel } from './queueTab.js'
 
 const props = defineProps({ page: { type: Object, required: true } })
 
@@ -27,7 +27,9 @@ const overview = computed(() => state.overview)
 const machine = computed(() => overview.value?.machines.find((item) => item.id === props.page.machineId) || null)
 const positions = computed(() => (machine.value ? machine.value.waitingPositions.filter((position) => position.registrations.length) : []))
 const units = computed(() => reorderUnits(positions.value))
-const mode = ref('POSITIONS')
+// 单份登记 first: registrations have their own order, positions are made from it (maintainer
+// 2026-12-22: “登记有固有顺序，位置是登记顺序基础上按实际状态和游玩偏好的一个组合”).
+const mode = ref('REGISTRATIONS')
 const items = computed(() => (mode.value === 'POSITIONS' ? positions.value : units.value))
 // Starts again when the terminal's order changes underneath, or the way changes.
 const signature = computed(() => mode.value + JSON.stringify(positions.value.map((position) => position.registrations.map((registration) => registration.registrationId))))
@@ -52,11 +54,20 @@ function reorderUnits(list) {
 }
 
 /** The numbers in the waiting order the unit at [slot] takes: “3”, or “3、4” for a pair. */
-function unitLabel(slot) {
+function unitLabel(slot, sequence = order.value) {
   let first = 1
-  for (let index = 0; index < slot; index++) first += units.value[order.value[index]].registrations.length
-  const size = units.value[order.value[slot]].registrations.length
+  for (let index = 0; index < slot; index++) first += units.value[sequence[index]].registrations.length
+  const size = units.value[sequence[slot]].registrations.length
   return Array.from({ length: size }, (_, index) => first + index).join('、')
+}
+/** Its order as it was: the unit's place in the order before any move. */
+function formerUnitLabel(original) {
+  return unitLabel(original, units.value.map((_, index) => index))
+}
+/** The small line of a row, as a tile on the home says it: 固定组合, or the play preference. */
+function rowLine(registrations) {
+  if (registrations.length && registrations.every((registration) => registration.fixedPair)) return '固定组合'
+  return [...new Set(registrations.map((registration) => (registration.fixedPair ? '固定组合' : preferenceLabel(registration.preference))))].join('、')
 }
 
 function selectMode(value) {
@@ -204,29 +215,32 @@ function confirm() {
     ? `${machine.name}。按住右侧的横线拖动整个位置；位置中的登记和固定组合不会拆开。`
     : `${machine.name}。按住右侧的横线拖动单份登记；固定组合的两份登记一起移动。确认后，现场终端将按新的顺序重新分为等待位置。`">
     <div class="q-ro-seg" role="radiogroup" aria-label="调整方式">
-      <button v-for="[value, label] in [['POSITIONS', '整个位置'], ['REGISTRATIONS', '单份登记']]" :key="value" type="button"
+      <button v-for="[value, label] in [['REGISTRATIONS', '单份登记'], ['POSITIONS', '整个位置']]" :key="value" type="button"
         role="radio" :aria-checked="mode === value" :class="{ 'is-on': mode === value }"
         :disabled="mode !== value && changed" @click="selectMode(value)">{{ label }}</button>
     </div>
     <PageNote v-if="changed" text="切换调整方式前，请先确认调整或点按“还原”。" style="margin-top: 8px" />
     <div v-if="pairedNotice" class="q-ro-space"></div>
-    <NoticeBox v-if="pairedNotice" :text="PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE" tone="info" />
+    <PageNote v-if="pairedNotice" :text="PAIRED_MACHINE_PLACE_GIVEN_UP_GENERAL_NOTICE" style="margin-top: 8px" />
     <div class="q-ro-space"></div>
     <div class="q-ro-list" :class="{ 'is-dragging': dragging !== null }">
       <div v-for="(original, slot) in order" :key="mode + original" :ref="(element) => { if (element) slots[original] = element }"
         class="q-ro-slot" :class="{ 'is-lifted': dragging === original }"
         :style="dragging === original ? { transform: `translateY(${offset}px)` } : null">
         <div class="q-ro-row" :class="{ 'is-lifted': dragging === original }">
+          <!-- As the terminal's row (ReorderRegistrationRow): the order or the position, what it was
+               under it once moved; the nicknames and their line; no name chips. -->
           <div v-if="mode === 'POSITIONS'" class="q-ro-key">
             <b :class="{ 'is-moved': slot !== original }">{{ positionNameOf(machine, positions[slot].index) }}</b>
-            <span>原 {{ machine.id }}{{ positions[original].index }}</span>
+            <span v-if="slot !== original">原为{{ positionNameOf(machine, positions[original].index) }}</span>
           </div>
           <div v-else class="q-ro-key">
-            <b :class="{ 'is-moved': slot !== original }">{{ unitLabel(slot) }}</b>
-            <span>原 {{ machine.id }}{{ units[original].formerPosition }}</span>
+            <b :class="{ 'is-moved': slot !== original }">顺序 {{ unitLabel(slot) }}</b>
+            <span v-if="slot !== original">原为顺序 {{ formerUnitLabel(original) }}</span>
           </div>
           <div class="q-ro-names">
-            <span v-for="registration in items[original].registrations" :key="registration.registrationId">{{ registration.displayId }}</span>
+            <b>{{ items[original].registrations.map((registration) => registration.displayId).join('、') }}</b>
+            <span><DotText :text="rowLine(items[original].registrations)" /></span>
           </div>
           <button type="button" class="q-ro-handle" :aria-label="mode === 'POSITIONS'
             ? `拖动${positionNameOf(machine, positions[slot].index)}`
@@ -239,7 +253,7 @@ function confirm() {
     </div>
     <template #bottom>
       <div>
-        <p v-if="reason" class="q-ro-reason">{{ reason }}</p>
+        <p v-if="reason" class="q-ro-reason"><DotText :text="reason" /></p>
         <BarButton text="确认调整等待顺序" :enabled="changed && !reason && !busy && canOperate()" @click="confirm" />
         <TextLink v-if="changed" text="还原" @click="restore" />
       </div>
@@ -260,23 +274,21 @@ function confirm() {
 .q-ro-slot { position: relative; padding-top: 8px; }
 .q-ro-slot.is-lifted { z-index: 1; }
 .q-ro-row {
-  display: flex; align-items: center; min-height: 60px; padding: 8px 4px 8px 12px; border-radius: 14px; background: #fff;
+  display: flex; align-items: center; min-height: 58.48px; padding: 8.6px 4px 8.6px 14.62px; border-radius: 13.76px; background: #fff;
   box-shadow: inset 0 0 0 1px var(--sep);
 }
-.q-ro-row.is-lifted { box-shadow: 0 8px 22px rgba(0, 0, 0, .16), inset 0 0 0 1.5px var(--blue); }
-.q-ro-key { width: 58px; flex: none; }
-.q-ro-key b { display: block; font-size: 10.32px; font-weight: 600; line-height: 16px; color: var(--text2); }
-.q-ro-key b.is-moved { color: var(--blue); }
+.q-ro-row.is-lifted { background: var(--soft); box-shadow: 0 10px 24px rgba(0, 0, 0, .16), inset 0 0 0 1px var(--outline); }
+.q-ro-key { width: 58.48px; flex: none; }
+.q-ro-key b { display: block; font-size: 10.32px; font-weight: 400; line-height: 17px; color: var(--text3); }
+.q-ro-key b.is-moved { color: var(--blue); font-weight: 500; }
 .q-ro-key span { display: block; font-size: 9.46px; line-height: 15px; color: var(--text3); }
-.q-ro-names { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; }
-.q-ro-names span {
-  max-width: 100%; padding: 6px 8px; border-radius: 10px; background: var(--page); font-size: 12.04px; line-height: 19px; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.q-ro-names { flex: 1; min-width: 0; margin-left: 8px; }
+.q-ro-names b { display: block; font-size: 12.9px; font-weight: 500; line-height: 19px; color: var(--text); overflow-wrap: anywhere; }
+.q-ro-names span { display: block; margin-top: 2px; font-size: 10.32px; line-height: 17px; color: var(--text2); }
 .q-ro-handle {
   flex: none; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
   color: var(--text3); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
 }
 .q-ro-slot.is-lifted .q-ro-handle { cursor: grabbing; }
-.q-ro-reason { margin: 0 0 8px 4px; font-size: 11.18px; line-height: 18px; color: var(--text2); }
+.q-ro-reason { margin: 0 0 8px 4px; font-size: 12.04px; line-height: 20px; color: var(--warn); }
 </style>

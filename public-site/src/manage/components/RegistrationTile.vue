@@ -2,6 +2,7 @@
 // A registration's block (RegistrationTile): name and its small line in the colours of its
 // state; [own] with a blue border, [busy] with a small spinner while the terminal is waited for.
 import Spinner from './Spinner.vue'
+import DotText from '../../queue/DotText.vue'
 
 defineProps({
   name: { type: String, required: true },
@@ -19,8 +20,8 @@ const emit = defineEmits(['click'])
 <template>
   <button type="button" class="m-tile" :class="{ 'is-alone': alone, 'is-own': own, 'is-preview': preview, 'is-busy': busy }"
     :style="{ background }" @click.stop="emit('click')">
-    <span class="m-tile-name">{{ name }}</span>
-    <span class="m-tile-small" :class="{ 'is-strong': smallColor !== 'var(--text2)' }" :style="{ color: smallColor }">{{ smallLine }}</span>
+    <span class="m-tile-name"><DotText :text="name" /></span>
+    <span class="m-tile-small" :class="{ 'is-strong': smallColor !== 'var(--text2)' }" :style="{ color: smallColor }"><DotText :text="smallLine" /></span>
     <Spinner v-if="busy" :size="14" />
   </button>
 </template>

@@ -1,6 +1,6 @@
 <script setup>
 // 批量创建临时登记 (ManagementBatchCreatePage; plan docs/plans/management-additions-2026-12.md,
-// 三 甲组; mockup C6), from 创建登记's 也可以: the terminal's 批量创建登记 — a machine, a count from 1
+// 三 甲组; mockup C6), from 创建登记's 其他方式: the terminal's 批量创建登记 — a machine, a count from 1
 // to what the machine can still take, created at once and numbered by the terminal (never only
 // some of them).
 import { computed, ref } from 'vue'
@@ -8,6 +8,7 @@ import * as api from '../api.js'
 import BarButton from '../components/BarButton.vue'
 import FullPage from '../components/FullPage.vue'
 import PageNote from '../components/PageNote.vue'
+import RadioRow from '../components/RadioRow.vue'
 import RowGroup from '../components/RowGroup.vue'
 import SectionLabel from '../components/SectionLabel.vue'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
@@ -62,22 +63,14 @@ function create() {
 </script>
 
 <template>
-  <FullPage title="批量创建临时登记" :subtitle="`这些登记将使用“${machine?.capacity === 1 ? '单人游玩' : '允许他人加入'}”，并按创建先后排列在队尾。创建后，玩家可以在各自登记的菜单中点按“认领”。`">
+  <FullPage title="批量创建临时登记" :subtitle="`这些登记将使用“${machine?.capacity === 1 ? '单人游玩' : '允许他人加入'}”，并按创建先后排列在队尾。创建后，玩家可以在各自的登记详情中点按“认领”。`">
     <PageNote v-if="!overview" text="正在读取" centred style="margin-top: 40px" />
     <template v-else>
       <PageNote v-if="blocked" :text="blocked" color="var(--warn)" />
       <SectionLabel text="机台" />
       <RowGroup role="radiogroup">
-        <button v-for="item in machines" :key="item.id" type="button" class="q-bc-machine"
-          :class="{ 'is-selected': item.id === machine?.id, 'is-off': createMachineReason(item) !== null }"
-          role="radio" :aria-checked="item.id === machine?.id ? 'true' : 'false'" :disabled="createMachineReason(item) !== null"
-          @click="select(item)">
-          <span class="m-radio" :class="{ 'is-on': item.id === machine?.id }"></span>
-          <div class="q-bc-machine-text">
-            <b>{{ item.name }}</b>
-            <span>{{ batchMachineLine(item) }}</span>
-          </div>
-        </button>
+        <RadioRow v-for="item in machines" :key="item.id" :selected="item.id === machine?.id" :title="item.name"
+          :description="batchMachineLine(item)" :enabled="createMachineReason(item) === null" @click="select(item)" />
       </RowGroup>
       <SectionLabel text="数量" />
       <div class="q-bc-stepper">
@@ -93,18 +86,12 @@ function create() {
 </template>
 
 <style scoped>
-.q-bc-machine { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 14px; background: #fff; text-align: left; }
-.q-bc-machine.is-selected { background: var(--selRow); }
-.q-bc-machine-text { flex: 1; min-width: 0; }
-.q-bc-machine-text b { display: block; font-size: 12.9px; font-weight: 600; line-height: 20px; color: var(--text); }
-.q-bc-machine-text span { display: block; font-size: 11.18px; line-height: 18px; margin-top: 2px; color: var(--text2); }
-.q-bc-machine.is-off .q-bc-machine-text b, .q-bc-machine.is-off .q-bc-machine-text span { color: var(--text3); }
 .q-bc-stepper { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: 14px; }
-.q-bc-stepper b { min-width: 40px; font-size: 30px; font-weight: 600; text-align: center; color: var(--text); }
+.q-bc-stepper b { min-width: 40px; font-size: 25.8px; font-weight: 600; text-align: center; color: var(--text); }
 .q-bc-stepper b.is-off { color: var(--text3); }
 .q-bc-step {
   width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px var(--outline); color: var(--blue);
-  display: flex; align-items: center; justify-content: center; font-size: 22px; line-height: 28px;
+  display: flex; align-items: center; justify-content: center; font-size: 18.92px; line-height: 28px;
 }
 .q-bc-step:disabled { box-shadow: inset 0 0 0 1px var(--sep); color: var(--text3); }
 </style>

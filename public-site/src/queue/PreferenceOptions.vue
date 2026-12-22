@@ -50,32 +50,31 @@ function choose(value) {
 
 <style scoped>
 .preference-options {
-  overflow: hidden; margin-bottom: 6px; border-radius: 14px; background: var(--q-card, #fff);
+  position: relative; overflow: hidden; border-radius: 14px; background: var(--q-card, #fff);
   box-shadow: inset 0 0 0 1px var(--q-sep, #d2d2d7); color: var(--q-text, #1d1d1f);
 }
-.preference-option { display: flow-root; }
+/* The grey edge drawn over the rows, so that the chosen one, tinted, does not hide it. */
+.preference-options::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--q-sep, #d2d2d7); pointer-events: none; }
 .preference-option + .preference-option { border-top: 1px solid var(--q-line, #e5e5ea); }
 .preference-option.active { background: var(--q-selected, #f5f9ff); }
+/* The terminal's radio list (DialogChoiceList, the 延后游玩 style; 2026-12-22). */
 .preference-option-choice {
-  display: flex; width: 100%; gap: 12px; align-items: flex-start; padding: 14px; text-align: left;
+  display: flex; width: 100%; gap: 12px; align-items: flex-start; padding: 12px 16px 12px 14px; text-align: left;
   font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer;
 }
 .preference-option-choice:disabled { cursor: default; }
 .preference-option-dot {
-  display: flex; flex: none; width: 22px; height: 22px; margin-top: 1px; align-items: center; justify-content: center;
-  border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--q-radio, #c7c7cc);
+  flex: none; width: 20px; height: 20px; margin-top: 1px;
+  border-radius: 50%; box-shadow: inset 0 0 0 2px var(--q-radio, #c7c7cc);
 }
-.preference-option.active .preference-option-dot { box-shadow: inset 0 0 0 2px var(--q-blue, #007aff); }
-.preference-option.active .preference-option-dot::after {
-  content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--q-blue, #007aff);
-}
+.preference-option.active .preference-option-dot { box-shadow: inset 0 0 0 6px var(--q-blue, #007aff); }
 .preference-option-main { flex: 1; min-width: 0; }
-.preference-option-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.preference-option-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-control); font-weight: 500; line-height: 20px; }
 .preference-option-badge {
-  font-style: normal; font-size: 11px; font-weight: 600; color: var(--q-blue, #007aff);
+  font-style: normal; font-size: var(--fs-label); font-weight: 600; color: var(--q-blue, #007aff);
   background: var(--q-soft, #eaf3ff); border-radius: 100px; padding: 1px 8px;
 }
-.preference-option-description { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--q-muted, #6e6e73); }
-/* 单人游玩 holds its tick box under a hairline, lined up with the text above. */
-.preference-option > .solo-pass-tick-box { margin: -4px 14px 14px 48px; }
+.preference-option-description { display: block; margin-top: 2px; font-size: var(--fs-caption); line-height: 17px; color: var(--q-muted, #6e6e73); }
+/* 单人游玩 holds its tick box under a grey line, the box lined up with the text above. */
+.preference-option > .solo-pass-tick-box { padding: 12px 16px 12px 46px; border-top: 1px solid var(--q-line, #e5e5ea); }
 </style>
