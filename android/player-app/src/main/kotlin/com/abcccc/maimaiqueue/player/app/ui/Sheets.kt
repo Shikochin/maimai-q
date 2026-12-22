@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +92,7 @@ fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit) {
     }
     AppSheet(onDismiss = { if (remaining == 0) onClose() }, dismissible = remaining == 0) {
         SheetTitle(explanation.title)
+        SheetTopLine()
         explanation.blocks.forEach { block ->
             SheetText(block.text)
             block.items.forEach { item ->
@@ -162,6 +165,7 @@ const val KEPT_BINDING_FOOT = "完成后，此设备将改为登录这份资料�
 fun KeptBindingSheet(nickname: String, onScan: () -> Unit, onClose: () -> Unit) {
     AppSheet(onDismiss = onClose) {
         SheetTitle(BIND_ACCOUNT)
+        SheetTopLine()
         KeptBindingSteps(nickname)
         Text(KEPT_BINDING_FOOT, color = com.abcccc.maimaiqueue.SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 14.dp))
         Spacer(Modifier.height(14.dp))
@@ -176,7 +180,12 @@ fun ForgetKeptSheet(nickname: String, onForget: () -> Unit, onBack: () -> Unit) 
     AppSheet(onDismiss = onBack) {
         SheetTitle("取消记住这份玩家资料？")
         SheetText("此设备的“我的排队”将不再显示“$nickname”的登记，也不再接收排队通知。玩家资料和登记不受影响。")
-        SheetPrimary(FORGET_KEPT, danger = true, onClick = onForget)
-        SheetTextButton("返回", onBack)
+        SheetActions(
+            confirmText = FORGET_KEPT,
+            onConfirm = onForget,
+            onCancel = onBack,
+            danger = true,
+            cancelText = "返回"
+        )
     }
 }

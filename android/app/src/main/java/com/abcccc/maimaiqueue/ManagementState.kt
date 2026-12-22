@@ -65,7 +65,7 @@ internal sealed interface ManagementPage {
     data object Commands : ManagementPage
     /** 创建玩家资料 (C4). */
     data object CreateProfile : ManagementPage
-    /** 批量创建临时登记 (C6), from 创建登记's 也可以. */
+    /** 批量创建临时登记 (C6), from 创建登记's 其他方式. */
     data object BatchCreate : ManagementPage
 }
 
@@ -605,12 +605,3 @@ internal fun joinDetail(vararg parts: String): String = parts.filter { it.isNotB
 internal fun managementPanelDescription(text: String): String = com.abcccc.maimaiqueue.phone.panelDescription(text)
 
 internal fun managementKeptTogether(text: String): String = com.abcccc.maimaiqueue.phone.keptTogether(text)
-
-/**
- * The pieces of a facts line, each but the last ending in its dot, laid out one after another so
- * a line wraps only between them (约 12 分钟后游玩 was split into 游 and 玩).
- */
-internal fun managementFactPieces(facts: List<String>): List<String> {
-    val shown = facts.filter { it.isNotBlank() }
-    return shown.mapIndexed { index, fact -> if (index < shown.lastIndex) "$fact·" else fact }
-}

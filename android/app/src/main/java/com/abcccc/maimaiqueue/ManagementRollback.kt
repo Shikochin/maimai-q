@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.ui.text.withLink
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import com.abcccc.maimaiqueue.phone.LogDiagramMachine
 import com.abcccc.maimaiqueue.phone.LogDiagramMachineView
 import com.abcccc.maimaiqueue.phone.LogDiagramMessage
@@ -228,6 +230,7 @@ internal fun ManagementLogEntryBody(
         }
     }
     SheetTitle(entry.title, managementLogIcon(entry))
+    SheetTopLine()
     LogEntryFacts(
         entry.occurredAtMillis.takeIf { it > 0L }?.let {
             auditLogEntryTimeText(it, System.currentTimeMillis(), MANAGEMENT_VENUE_ZONE)
@@ -255,7 +258,7 @@ internal fun ManagementLogEntryBody(
                 append(actor.third)
             },
             color = SecondaryText,
-            fontSize = 14.sp,
+            fontSize = QueueTextSize.Body,
             lineHeight = (18f / 0.86f).sp,
             modifier = Modifier.padding(top = 8.dp)
         )
@@ -263,7 +266,7 @@ internal fun ManagementLogEntryBody(
         Text(
             entry.detail,
             color = SecondaryText,
-            fontSize = 14.sp,
+            fontSize = QueueTextSize.Body,
             lineHeight = (18f / 0.86f).sp,
             modifier = Modifier.padding(top = 8.dp)
         )
@@ -304,7 +307,7 @@ private fun RollbackPanelButton(reading: Boolean, enabled: Boolean, onClick: () 
         Text(
             if (reading) "正在读取回溯后的变化" else "查看回溯后的变化",
             color = color,
-            fontSize = 15.sp,
+            fontSize = QueueTextSize.Control,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false
@@ -407,13 +410,14 @@ private fun RollbackConfirmSheet(
     val time = managementClock(preview.eventTimeMillis.takeIf { it > 0L } ?: entry.occurredAtMillis)
     AppSheet(onDismiss = { flow.close() }) {
         SheetTitle("将排队状态回溯到 $time？")
+        SheetTopLine()
         Text(
             joinDetail(
                 entry.detail.trim().removeSuffix("。").ifBlank { entry.title },
                 managementLogSourceWord(entry.operationSource)
             ),
             color = SecondaryText,
-            fontSize = 14.sp,
+            fontSize = QueueTextSize.Body,
             lineHeight = 20.sp,
             modifier = Modifier.padding(top = 3.dp)
         )
@@ -462,14 +466,16 @@ private fun RollbackConfirmSheet(
         Text(
             "$time 之后创建的登记将保留，并按创建先后排在各自所在机台的队尾。确认前如果排队状态有新的变动，现场终端不会执行本次回溯。",
             color = TertiaryText,
-            fontSize = 12.8.sp,
+            fontSize = QueueTextSize.Caption,
             lineHeight = 18.6.sp,
             modifier = Modifier.padding(top = 10.dp)
         )
-        SheetPrimary("确认回溯排队状态", danger = true, enabled = !state.isPending(ROLLBACK_KEY), onClick = {
+        SheetActions(
+            confirmText = "确认",
+            onConfirm = {
             // Sent once: the sheet is closed by the first tap, so a second (in the same moment)
             // finds no preview and sends nothing.
-            if (flow.preview !== preview) return@SheetPrimary
+            if (flow.preview !== preview) return@SheetActions
             val queueId = overview.queueId
             val count = preview.undoneCount
             flow.close()
@@ -479,8 +485,11 @@ private fun RollbackConfirmSheet(
                 onDone = onApplied,
                 reasonOnlyWhenRefused = true
             ) { api -> api.applyRollback(queueId, preview.eventId, preview.latestEventId) }
-        })
-        SheetTextButton("取消") { flow.close() }
+        },
+            onCancel = { flow.close() },
+            danger = true,
+            enabled = !state.isPending(ROLLBACK_KEY)
+        )
     }
 }
 
@@ -488,7 +497,7 @@ private fun RollbackConfirmSheet(
 @Composable
 private fun RollbackLabel(text: String, top: Dp) {
     Row(Modifier.fillMaxWidth().padding(top = top), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+        Text(text, color = SecondaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).height(1.dp).background(SectionLine))
     }
@@ -508,12 +517,12 @@ private fun RollbackRow(time: String?, name: String, detail: String, detailColor
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (time != null) {
-            Text(time, color = TertiaryText, fontSize = 12.8.sp, modifier = Modifier.width(34.dp).alignByBaseline())
+            Text(time, color = TertiaryText, fontSize = QueueTextSize.Caption, modifier = Modifier.width(34.dp).alignByBaseline())
         }
         Text(
             name,
             color = PrimaryText,
-            fontSize = 15.sp,
+            fontSize = QueueTextSize.Control,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 21.sp,
             modifier = Modifier.widthIn(min = 64.dp).alignByBaseline()
@@ -522,7 +531,7 @@ private fun RollbackRow(time: String?, name: String, detail: String, detailColor
             Text(
                 detail,
                 color = detailColor,
-                fontSize = 12.8.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 18.6.sp,
                 modifier = Modifier.weight(1f).alignByBaseline()
             )

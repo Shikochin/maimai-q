@@ -1,5 +1,6 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.GenderMark
 import com.abcccc.maimaiqueue.phone.*
 
 import androidx.compose.foundation.background
@@ -88,7 +89,7 @@ fun ProfileTab(
         RowGroup {
             DetailRow("当前机厅", venueName, onClick = callbacks.onVenue)
             RowDivider()
-            DetailRow("应用详情", BuildConfig.VERSION_NAME, dot = updateAvailable, onClick = callbacks.onAppDetails)
+            DetailRow("应用详情", if (updateAvailable) "发现新版本" else BuildConfig.VERSION_NAME, notice = updateAvailable, onClick = callbacks.onAppDetails)
         }
         return
     }
@@ -105,19 +106,17 @@ fun ProfileTab(
             if (avatarUrl != null) PlayerAvatarPicture(avatarUrl, 72) else PlayerAvatarCircle(profile.profileId, profile.nickname, 72)
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(profile.nickname, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            genderMark(profile.gender)?.let { (mark, color) ->
-                Text(mark, color = color, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
-            }
+            Text(profile.nickname, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.alignByBaseline())
+            GenderMark(profile.gender, 20.sp)
         }
         Text(
             listOfNotNull(profile.publicPlayerId?.let { "玩家编号 $it" }, account.venue.name?.takeIf(String::isNotEmpty) ?: venueName.ifEmpty { null })
                 .joinToString("·"),
             color = SecondaryText,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             lineHeight = 18.sp
         )
-        Text("点按头像修改头像", color = SystemBlue, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp).clickable(onClick = callbacks.onAvatar))
+        Text("点按头像修改头像", color = SystemBlue, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp).clickable(onClick = callbacks.onAvatar))
     }
     SectionLabel("资料")
     RowGroup {
@@ -175,7 +174,7 @@ fun ProfileTab(
     RowGroup {
         DetailRow("当前机厅", account.venue.name?.takeIf(String::isNotEmpty) ?: venueName, onClick = callbacks.onVenue)
         RowDivider()
-        DetailRow("应用详情", BuildConfig.VERSION_NAME, dot = updateAvailable, onClick = callbacks.onAppDetails)
+        DetailRow("应用详情", if (updateAvailable) "发现新版本" else BuildConfig.VERSION_NAME, notice = updateAvailable, onClick = callbacks.onAppDetails)
     }
     Text(
         "网页端与移动端使用同一个玩家账户。",
@@ -184,12 +183,6 @@ fun ProfileTab(
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 20.dp)
     )
-}
-
-internal fun genderMark(gender: String?): Pair<String, Color>? = when (gender) {
-    "MALE" -> "♂" to Color(0xFF1479D1)
-    "FEMALE" -> "♀" to Color(0xFFE04B87)
-    else -> null
 }
 
 /** The website's playerGenderLabel. */
@@ -235,18 +228,16 @@ private fun KeptProfileContent(
         val avatarUrl = profile.avatarUrl
         if (avatarUrl != null) PlayerAvatarPicture(avatarUrl, 72) else PlayerAvatarCircle(profile.profileId, profile.nickname, 72)
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(profile.nickname, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            genderMark(profile.gender)?.let { (mark, color) ->
-                Text(mark, color = color, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
-            }
+            Text(profile.nickname, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.alignByBaseline())
+            GenderMark(profile.gender, 20.sp)
         }
         Text(
             listOfNotNull(profile.publicPlayerId?.let { "玩家编号 $it" }, venue.ifEmpty { null }).joinToString("·"),
             color = SecondaryText,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             lineHeight = 18.sp
         )
-        Text(KEPT_ACCOUNT_LINE, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(KEPT_ACCOUNT_LINE, color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
     }
     Text(KEPT_PROFILE_NOTE, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp))
     RowGroup(top = 12.dp) {
@@ -262,7 +253,7 @@ private fun KeptProfileContent(
     RowGroup {
         DetailRow("当前机厅", venue, onClick = callbacks.onVenue)
         RowDivider()
-        DetailRow("应用详情", BuildConfig.VERSION_NAME, dot = updateAvailable, onClick = callbacks.onAppDetails)
+        DetailRow("应用详情", if (updateAvailable) "发现新版本" else BuildConfig.VERSION_NAME, notice = updateAvailable, onClick = callbacks.onAppDetails)
     }
 }
 

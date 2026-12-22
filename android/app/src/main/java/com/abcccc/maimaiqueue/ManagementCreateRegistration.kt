@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,18 +36,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.phone.AppSheet
 import com.abcccc.maimaiqueue.phone.BarButton
+import com.abcccc.maimaiqueue.phone.BarReason
 import com.abcccc.maimaiqueue.phone.FieldHelp
 import com.abcccc.maimaiqueue.phone.FullPage
 import com.abcccc.maimaiqueue.phone.InputField
 import com.abcccc.maimaiqueue.phone.PageNote
-import com.abcccc.maimaiqueue.phone.RadioRow
 import com.abcccc.maimaiqueue.phone.RowDivider
 import com.abcccc.maimaiqueue.phone.RowGroup
 import com.abcccc.maimaiqueue.phone.SectionLabel
 import com.abcccc.maimaiqueue.phone.SheetPrimary
 import com.abcccc.maimaiqueue.phone.SheetText
 import com.abcccc.maimaiqueue.phone.SheetTitle
-import com.abcccc.maimaiqueue.phone.TickRow
 
 // 创建登记 (mockups m_create1 and m_create2; the terminal's two-page 加入排队): 第 1 步 选择玩家资料
 // (or 创建临时登记), 第 2 步 确认 with the machine, the play preference and the tick box for the
@@ -62,7 +62,7 @@ internal fun ManagementCreateRegistrationPage(state: ManagementState) {
     var temporary by remember { mutableStateOf(false) }
     BackHandler(enabled = step == 2) { step = 1 }
     if (overview == null) {
-        FullPage(title = "选择玩家资料", onBack = state::back, stepLabel = "第 1 步，共 2 步") {
+        FullPage(title = "加入排队", icon = OperationIcon.JOIN_QUEUE, onBack = state::back) {
             PageNote("正在读取", centred = true, top = 40.dp)
         }
         return
@@ -82,7 +82,7 @@ internal fun ManagementCreateRegistrationPage(state: ManagementState) {
         if (!temporary && profile == null) {
             // The chosen profile was deleted meanwhile: said so, never turned into a temporary
             // registration under another name.
-            FullPage(title = "确认", onBack = { step = 1 }, stepLabel = "第 2 步，共 2 步") {
+            FullPage(title = "加入排队", icon = OperationIcon.JOIN_QUEUE, onBack = { step = 1 }) {
                 PageNote("玩家资料已不存在。", centred = true, top = 60.dp)
             }
         } else {
@@ -120,15 +120,16 @@ private fun CreateStepProfile(
         openedOrder
     ).mapNotNull { byId[it.id] }
     val readsContact = overview.capabilities.profileReadPrivate
-    FullPage(title = "选择玩家资料", onBack = state::back, stepLabel = "第 1 步，共 2 步") {
+    // As the terminal's two pages: both named 加入排队, no steps (maintainer 2026-12-22).
+    FullPage(title = "加入排队", icon = OperationIcon.JOIN_QUEUE, onBack = state::back) {
         Spacer(Modifier.padding(top = 2.dp))
         // The 玩家资料库 tab's field (.searchf): the magnifier, 44 high, the light border.
-        ProfileSearchField(query, placeholder = "搜索昵称、QQ 号或玩家编号") { query = it }
+        ProfileSearchField(query) { query = it }
         if (overview.profiles.isNotEmpty()) {
             Text(
                 if (normalized.isEmpty()) "按推荐排序·共 ${overview.profiles.size} 份" else "按推荐排序·找到 ${shown.size} 份",
                 color = TertiaryText,
-                fontSize = 13.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -150,7 +151,7 @@ private fun CreateStepProfile(
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CreateAvatar(profile, state.endpoint, 40.dp, grey = place != null)
+                        ManagementProfileAvatar(profile, state.endpoint, 40.dp, grey = place != null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             CreateProfileName(profile, 15.sp, grey = place != null)
@@ -165,7 +166,7 @@ private fun CreateStepProfile(
                                     incomplete -> AbsenceStatusColor
                                     else -> SecondaryText
                                 },
-                                fontSize = 13.sp,
+                                fontSize = QueueTextSize.Caption,
                                 lineHeight = 18.sp,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
@@ -174,7 +175,7 @@ private fun CreateStepProfile(
                 }
             }
         }
-        SectionLabel("也可以")
+        SectionLabel("其他方式")
         RowGroup {
             ManagementQueueChoiceRow("创建临时登记", "不保存玩家资料，只输入本次排队使用的昵称。", onClick = onTemporary)
             // C6 of management-additions.
@@ -212,6 +213,7 @@ private fun CreateStepConfirm(
     var choice by remember(profile?.id) { mutableStateOf<String?>(null) }
     var saveDefault by remember(profile?.id) { mutableStateOf(false) }
     var paired by remember(profile?.id) { mutableStateOf(false) }
+    var pairedDetails by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     // Set by the first tap: a second tap before the page closes sends nothing.
     var sending by remember { mutableStateOf(false) }
@@ -228,14 +230,13 @@ private fun CreateStepConfirm(
     }
     val blockedReason = managementCreateBlockedReason(overview, profile, name, machineId, preference)
     FullPage(
-        title = "确认",
+        title = "加入排队",
+        icon = OperationIcon.JOIN_QUEUE,
         onBack = onChange,
-        stepLabel = "第 2 步，共 2 步",
         bottom = {
-            if (blockedReason.isNotEmpty()) {
-                Text(blockedReason, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
-            }
-            BarButton("加入排队", enabled = blockedReason.isEmpty() && !sending, onClick = {
+            // As the terminal's footer: why the button is grey, in amber, before it.
+            BarReason(blockedReason)
+            BarButton("加入排队", icon = OperationIcon.JOIN_QUEUE.imageVector, enabled = blockedReason.isEmpty() && !sending, onClick = {
                 if (sending) return@BarButton
                 // Checked again against the newest queue: the machine may have stopped or filled
                 // up, or the player joined, since the page last drew.
@@ -292,7 +293,7 @@ private fun CreateStepConfirm(
                     .border(1.dp, Separator, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CreateAvatar(profile, state.endpoint, 44.dp, grey = false)
+                ManagementProfileAvatar(profile, state.endpoint, 44.dp, grey = false)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     CreateProfileName(profile, 17.sp, grey = false)
@@ -302,7 +303,7 @@ private fun CreateStepConfirm(
                             "默认游玩偏好：${managementPreferenceLabel(profile.defaultPreference)}"
                         ),
                         color = SecondaryText,
-                        fontSize = 13.sp,
+                        fontSize = QueueTextSize.Caption,
                         lineHeight = 18.sp,
                         modifier = Modifier.padding(top = 2.dp)
                     )
@@ -310,7 +311,7 @@ private fun CreateStepConfirm(
                 Text(
                     "更换",
                     color = SystemBlue,
-                    fontSize = 14.sp,
+                    fontSize = QueueTextSize.Body,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onChange).padding(8.dp)
                 )
@@ -326,60 +327,94 @@ private fun CreateStepConfirm(
             )
             FieldHelp(if (taken) "这个昵称已有一份有效登记。" else "最多 18 个字符，不能与其他登记的昵称重复。", error = taken)
         }
-        SectionLabel("机台")
-        RowGroup {
+        // The terminal's confirm page (JoinConfirmScreen): one radio everywhere, the sections
+        // headed as there, the tick boxes as there.
+        FlowSectionLabel("机台")
+        Spacer(Modifier.height(10.dp))
+        FlowListGroup {
             overview.machines.forEachIndexed { index, candidate ->
-                if (index > 0) RowDivider(48.dp)
                 val reason = managementCreateMachineReason(candidate)
-                CreateMachineRow(
-                    selected = candidate.id == machineId,
+                val selected = candidate.id == machineId
+                FlowListRow(
                     title = candidate.name,
-                    description = reason ?: managementMachineSummary(candidate),
-                    wait = if (reason == null) managementNewRegistrationWait(candidate) else null,
-                    enabled = reason == null
-                ) {
-                    machineId = candidate.id
-                    paired = false
-                }
-            }
-        }
-        SectionLabel("本次游玩偏好")
-        when {
-            singlePlayer -> PageNote(
-                "${machine?.name ?: "所选机台"} 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。",
-                top = 10.dp
-            )
-            asks -> RowGroup {
-                RadioRow(choice == "SOLO", "单人游玩", "这份登记将独自占用一个等待位置。") { choice = "SOLO" }
-                RowDivider(48.dp)
-                RadioRow(
-                    choice == "OPEN_TO_JOIN",
-                    "允许他人加入",
-                    "与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。",
-                    badge = "推荐"
-                ) { choice = "OPEN_TO_JOIN" }
-                if (profile != null && overview.capabilities.profileEditAll) {
-                    RowDivider(48.dp)
-                    TickRow(
-                        checked = saveDefault,
-                        title = "将本次选择保存为默认游玩偏好，以后不再询问。",
-                        description = null
-                    ) { saveDefault = !saveDefault }
-                }
-            }
-            else -> {
-                PageNote("本次将使用“${managementPreferenceLabel(profile!!.defaultPreference)}”。", color = PrimaryText, top = 10.dp)
-                PageNote("这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记菜单中更改游玩偏好。", top = 4.dp)
+                    description = reason ?: managementCreateMachineDescription(candidate),
+                    onClick = {
+                        machineId = candidate.id
+                        paired = false
+                    },
+                    leading = { DialogRadio(selected, enabled = reason == null) },
+                    dividerInset = if (index > 0) 0.dp else null,
+                    selected = selected,
+                    enabled = reason == null,
+                    disabledReason = reason
+                )
             }
         }
         if (offersPaired) {
-            RowGroup(top = 12.dp) {
-                TickRow(
+            Spacer(Modifier.height(12.dp))
+            FlowPairedMachineChoice(
+                PairedMachineQueueJoinOption(
+                    machineLabel = machine?.name.orEmpty(),
+                    pairedMachineLabel = pairedName!!,
                     checked = paired,
-                    title = pairedMachineArrangementLabel(pairedName),
-                    description = PAIRED_MACHINE_ARRANGEMENT_HINT
-                ) { paired = !paired }
+                    onToggle = { paired = !paired },
+                    onShowDetails = { pairedDetails = true }
+                )
+            )
+        }
+        FlowSectionLabel("本次游玩偏好", "这份资料设为每次询问".takeIf { profile != null && asks && !singlePlayer })
+        Spacer(Modifier.height(10.dp))
+        when {
+            singlePlayer -> CreateNote("${machine?.name ?: "所选机台"} 仅能容纳一人游玩，本次将使用“单人游玩”。玩家资料中的默认游玩偏好不会改变。")
+            asks -> {
+                PlayPreferenceChoiceGroup(
+                    selected = choice?.let { if (it == "SOLO") PlayPreference.SOLO else PlayPreference.OPEN_TO_JOIN },
+                    onSelect = { choice = if (it == PlayPreference.SOLO) "SOLO" else "OPEN_TO_JOIN" }
+                )
+                if (profile != null && overview.capabilities.profileEditAll) {
+                    Spacer(Modifier.height(12.dp))
+                    FlowCheckRow(saveDefault, "将本次选择保存为默认游玩偏好，以后不再询问。") { saveDefault = !saveDefault }
+                }
             }
+            else -> CreateNote(
+                "本次将使用“${managementPreferenceLabel(profile!!.defaultPreference)}”。",
+                "这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记详情中更改游玩偏好。"
+            )
+        }
+    }
+    if (pairedDetails && pairedName != null) {
+        AppSheet(onDismiss = { pairedDetails = false }) {
+            SheetTitle(PAIRED_MACHINE_ARRANGEMENT_DETAILS_TITLE)
+            SheetText(
+                pairedMachineArrangementDetails(pairedName).joinToString("\n\n") { p ->
+                    (listOf(p.text) + p.items.map { "· $it" }).joinToString("\n")
+                }
+            )
+            SheetPrimary("我知道了", onClick = { pairedDetails = false })
+        }
+    }
+}
+
+/** A machine's line on the confirm page, as the terminal's: its wait for a new registration. */
+private fun managementCreateMachineDescription(machine: ManagementMachine): String =
+    when (val wait = managementNewRegistrationWait(machine)) {
+        "很快可以游玩" -> "新登记很快可以游玩。"
+        "暂时无法估算" -> "新登记预计等待时间暂时无法估算。"
+        else -> "新登记预计等待$wait。"
+    }
+
+/** The terminal's note card (JoinNote): a sentence and maybe a smaller one under it. */
+@Composable
+private fun CreateNote(text: String, small: String? = null) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius)).background(CardBackground)
+            .border(1.dp, Separator, RoundedCornerShape(CardRadius))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Text(text, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
+        if (small != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(small, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
         }
     }
 }
@@ -466,7 +501,7 @@ private fun managementSaveDefaultStep(profileId: String, preference: String): Ma
  * character on one of the terminal's six colours. A queued profile is grey.
  */
 @Composable
-private fun CreateAvatar(profile: ManagementProfile, endpoint: String, size: Dp, grey: Boolean) {
+internal fun ManagementProfileAvatar(profile: ManagementProfile, endpoint: String, size: Dp, grey: Boolean) {
     val colors = listOf(
         Color(0xFF2F6B9A), Color(0xFF3B7D5C), Color(0xFF8B5E83),
         Color(0xFFA05A4A), Color(0xFF58677C), Color(0xFF8A6A24)
@@ -548,43 +583,6 @@ private fun managementRecentRegistrations(overview: ManagementOverview): List<Re
     }
 }
 
-/** RadioRow with the mockup's 预计等待 column on the right (the terminal's confirm page). */
-@Composable
-private fun CreateMachineRow(
-    selected: Boolean,
-    title: String,
-    description: String,
-    wait: String?,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().background(if (selected) SelectedRowBackground else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(CardBackground)
-                .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else InputBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
-            Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
-        }
-        if (wait != null) {
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text("新登记预计等待", color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
-                Text(wait, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-            }
-        }
-    }
-}
-
 @Composable
 private fun CreateProfileName(profile: ManagementProfile, size: androidx.compose.ui.unit.TextUnit, grey: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -595,11 +593,9 @@ private fun CreateProfileName(profile: ManagementProfile, size: androidx.compose
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline()
         )
-        // In its colour on a grey row too, the name's size, 9 from it (the mockup's .gm2).
-        managementGenderMark(profile.gender)?.let { (symbol, color) ->
-            Text(symbol, color = color, fontSize = size, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 9.dp))
-        }
+        // As grey as the name on a grey row.
+        GenderMark(profile.gender, size, if (grey) TertiaryText else GenderMarkColor)
     }
 }

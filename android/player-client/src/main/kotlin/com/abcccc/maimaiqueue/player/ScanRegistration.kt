@@ -239,6 +239,13 @@ object ScanRegistrationRules {
     fun needsCurrentPreference(session: ScanSession, profile: ScanProfile): Boolean =
         !singlePlayerMachine(session) && profile.defaultPreference == "ASK_EVERY_TIME"
 
+    /** Why 完成并加入排队 is grey, or null (the website's confirmBlockedReason). */
+    fun blockedReason(session: ScanSession, profile: ScanProfile, choices: ScanChoices): String? = when {
+        session.machineChoice && session.machineId.isNullOrEmpty() -> OnlineJoinRules.CHOOSE_MACHINE_REASON
+        needsCurrentPreference(session, profile) && choices.selectedPreference == null -> OnlineJoinRules.CHOOSE_PREFERENCE_REASON
+        else -> null
+    }
+
     /** Under the title 确认加入排队, in the terminal's two sentences. */
     fun confirmationSubtitle(session: ScanSession): String =
         if (singlePlayerMachine(session)) {
@@ -391,7 +398,7 @@ object ScanRegistrationRules {
     }
 
     const val LAST_JOINED_CAPTION = "已选择上次加入的机台"
-    const val NO_RECORD_CAPTION = "没有上次加入的记录，已选择新登记预计等待最短的机台"
+    const val NO_RECORD_CAPTION = "尚未加入排队，已选择新登记预计等待最短的机台"
     const val SHORTEST_CAPTION = "已选择新登记预计等待最短的机台"
     const val CHOSEN_CAPTION = "已改选"
 

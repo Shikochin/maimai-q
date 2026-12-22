@@ -186,23 +186,33 @@ fun panguSpacing(value: AnnotatedString): AnnotatedString {
 }
 
 /**
- * Room added on each side of the `·` separator when it is drawn, as a share of the font size
- * (docs/ui-guide.md). The text itself stays compact (`甲·乙`), so stored, synced and logged
- * strings do not change. A half-width space in the system font is about 0.25 em, which reads
- * slightly too wide around the dot; this is a little narrower.
+ * Width of the `·` glyph in the system font, as a share of the font size: Roboto's middle dot
+ * is 535 of 2048 units wide (read from /system/fonts/Roboto-Regular.ttf, 2026-12-22).
  */
-const val APP_MIDDLE_DOT_SIDE_SPACE_EM = 0.15f
+internal const val SYSTEM_MIDDLE_DOT_ADVANCE_EM = 0.2612f
+
+/**
+ * The `·` separator and the room on its two sides together take a little less than the width of
+ * one Chinese character: 0.86 em, which is one pixel less on each side at size 14 (docs/ui-guide.md;
+ * maintainer 2026-12-22: “间隔号两侧的间距可以再缩一个像素，目前还是略大一点点”“注意各端一致”, after the
+ * full character of 2026-12-21). The website has the same share (DotText.vue). The text itself
+ * stays compact (`甲·乙`), so stored, synced and logged strings do not change.
+ */
+const val APP_MIDDLE_DOT_WIDTH_EM = 0.86f
+
+/** Letter spacing given to the dot so that the dot and its room are [APP_MIDDLE_DOT_WIDTH_EM]. */
+val APP_MIDDLE_DOT_LETTER_SPACING_EM = APP_MIDDLE_DOT_WIDTH_EM - SYSTEM_MIDDLE_DOT_ADVANCE_EM
 
 /**
  * Gives every `·` the same room on both sides. Android spreads letter spacing evenly before and
- * after a glyph, so spacing the dot alone by twice the side room adds that room on each side,
- * in proportion to the font size, whatever the surrounding text.
+ * after a glyph, so spacing the dot alone centres it in a box of that width, in proportion
+ * to the font size, whatever the surrounding text.
  */
 fun withAppMiddleDotSideSpace(value: AnnotatedString): AnnotatedString {
     var dotIndex = value.text.indexOf('·')
     if (dotIndex < 0) return value
     val builder = AnnotatedString.Builder(value)
-    val dotStyle = SpanStyle(letterSpacing = (APP_MIDDLE_DOT_SIDE_SPACE_EM * 2).em)
+    val dotStyle = SpanStyle(letterSpacing = APP_MIDDLE_DOT_LETTER_SPACING_EM.em)
     while (dotIndex >= 0) {
         builder.addStyle(dotStyle, dotIndex, dotIndex + 1)
         dotIndex = value.text.indexOf('·', dotIndex + 1)

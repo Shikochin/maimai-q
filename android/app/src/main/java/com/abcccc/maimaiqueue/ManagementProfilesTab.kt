@@ -1,14 +1,13 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.Image
+import com.abcccc.maimaiqueue.phone.SheetActions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +51,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,9 +76,7 @@ import com.abcccc.maimaiqueue.phone.RowDivider
 import com.abcccc.maimaiqueue.phone.RowGroup
 import com.abcccc.maimaiqueue.phone.SectionLabel
 import com.abcccc.maimaiqueue.phone.SheetNotice
-import com.abcccc.maimaiqueue.phone.SheetPrimary
 import com.abcccc.maimaiqueue.phone.SheetText
-import com.abcccc.maimaiqueue.phone.SheetTextButton
 import com.abcccc.maimaiqueue.phone.SheetTitle
 import com.abcccc.maimaiqueue.phone.SwitchRow
 import com.abcccc.maimaiqueue.phone.TabPageHeader
@@ -143,7 +143,7 @@ internal fun ManagementProfilesTab(state: ManagementState) {
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth()) {
                         // C4 of management-additions: 创建玩家资料 on the right, as 创建登记 on 排队登记.
-                        TabPageHeader("玩家资料库") {
+                        TabPageHeader("玩家资料库", OperationIcon.PROFILE_LIBRARY) {
                             val createReason = overview?.let { managementAdditionReason(it.capabilities.profileCreate) }
                             HeaderButton(
                                 "创建玩家资料",
@@ -164,7 +164,7 @@ internal fun ManagementProfilesTab(state: ManagementState) {
                             Text(
                                 if (normalizedQuery.isEmpty()) "共 ${profiles.size} 份·按最近更新排序" else "找到 ${shown.size} 份·按最近更新排序",
                                 color = TertiaryText,
-                                fontSize = 13.sp,
+                                fontSize = QueueTextSize.Caption,
                                 lineHeight = 17.sp,
                                 modifier = Modifier.padding(top = 8.dp)
                             )
@@ -241,21 +241,19 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                 Text(
                     profile.nickname,
                     color = PrimaryText,
-                    fontSize = 17.sp,
+                    fontSize = QueueTextSize.CardTitle,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 22.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).alignByBaseline()
                 )
-                profileGenderMark(profile.gender)?.let { (mark, color) ->
-                    Text(mark, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
-                }
+                GenderMark(profile.gender, QueueTextSize.CardTitle)
             }
             Text(
                 joinDetail(profile.publicPlayerId?.let { "玩家编号 $it" }.orEmpty(), "资料第 ${profile.profileRevision} 版"),
                 color = SecondaryText,
-                fontSize = 13.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 18.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 2.dp)
@@ -314,7 +312,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                 // Grey where the server or the terminal cannot do it yet, still tappable to say why.
                 val signOutReason = managementAdditionReason(capabilities.playerAccountSignOut)
                 if (signOutReason != null && capabilities.profileResetPassword && !pending) {
-                    ManagementStatusDetailRow("在所有设备上退出登录", "", dot = null, enabled = false) {
+                    ManagementStatusDetailRow("在所有设备上退出登录", "", enabled = false) {
                         state.fail(signOutReason, "暂不能在所有设备上退出登录")
                     }
                 } else {
@@ -351,7 +349,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     Text(
                         "解除玩家账户绑定",
                         color = if (unbindable && unbindReason == null) Destructive else TertiaryText,
-                        fontSize = 15.sp,
+                        fontSize = QueueTextSize.Control,
                         modifier = Modifier.weight(1f)
                     )
                     RowChevron(18.dp)
@@ -380,7 +378,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                 Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = deletable) { deleteVisible = true },
                 contentAlignment = Alignment.Center
             ) {
-                Text("删除玩家资料", color = if (deletable) Destructive else TertiaryText, fontSize = 15.sp)
+                Text("删除玩家资料", color = if (deletable) Destructive else TertiaryText, fontSize = QueueTextSize.Control)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -391,7 +389,9 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
             SheetTitle("删除玩家资料？")
             SheetText("确认后，“${profile.nickname}”的玩家资料会被删除，玩家账户和现有登录会话也会失效。这份资料仍有登记在排队时，现场终端会拒绝删除。")
             SheetNotice("此操作无法撤销。", danger = true)
-            SheetPrimary("删除玩家资料", danger = true, onClick = {
+            SheetActions(
+                confirmText = "删除玩家资料",
+                onConfirm = {
                 deleteVisible = false
                 state.track(
                     ManagementOperationLabel("删除玩家资料", profile.nickname, "玩家资料已删除，玩家账户和现有会话已失效。"),
@@ -404,8 +404,10 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                         expectedUpdatedAtMillis = profile.updatedAtMillis
                     )
                 }
-            })
-            SheetTextButton("取消") { deleteVisible = false }
+            },
+                onCancel = { deleteVisible = false },
+                danger = true
+            )
         }
     }
 
@@ -413,7 +415,9 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
         AppSheet(onDismiss = { signOutVisible = false }) {
             SheetTitle("在所有设备上退出登录？")
             SheetText("确认后，“${profile.nickname}”在所有设备上的登录状态将立即失效。")
-            SheetPrimary("在所有设备上退出登录", onClick = {
+            SheetActions(
+                confirmText = "在所有设备上退出登录",
+                onConfirm = {
                 signOutVisible = false
                 // Done by the server alone: green at once.
                 state.direct(
@@ -422,8 +426,9 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     val count = api.signOutEverywhere(profile.id)
                     joinDetail(profile.nickname, count?.let { "$it 台设备" }.orEmpty())
                 }
-            })
-            SheetTextButton("取消") { signOutVisible = false }
+            },
+                onCancel = { signOutVisible = false }
+            )
         }
     }
 
@@ -431,7 +436,9 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
         AppSheet(onDismiss = { forgetVisible = false }) {
             SheetTitle("在所有设备上取消记住这份玩家资料？")
             SheetText("确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。")
-            SheetPrimary("在所有设备上取消记住", onClick = {
+            SheetActions(
+                confirmText = "在所有设备上取消记住",
+                onConfirm = {
                 forgetVisible = false
                 // Done by the server alone: green at once.
                 state.direct(
@@ -440,8 +447,9 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     val count = api.forgetProfileEverywhere(profile.id)
                     joinDetail(profile.nickname, count?.let { "$it 台设备" }.orEmpty())
                 }
-            })
-            SheetTextButton("取消") { forgetVisible = false }
+            },
+                onCancel = { forgetVisible = false }
+            )
         }
     }
 
@@ -449,14 +457,18 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
         AppSheet(onDismiss = { unbindVisible = false }) {
             SheetTitle("解除玩家账户绑定？")
             SheetText("确认后，“${profile.nickname}”的玩家资料会保留为本地玩家资料，玩家账户和现有登录会话会失效。")
-            SheetPrimary("解除玩家账户绑定", danger = true, onClick = {
+            SheetActions(
+                confirmText = "解除玩家账户绑定",
+                onConfirm = {
                 unbindVisible = false
                 state.track(
                     ManagementOperationLabel("解除玩家账户绑定", profile.nickname, "玩家账户绑定已解除。"),
                     setOf(profile.id)
                 ) { api -> api.unbindPlayerAccount(profile.id) }
-            })
-            SheetTextButton("取消") { unbindVisible = false }
+            },
+                onCancel = { unbindVisible = false },
+                danger = true
+            )
         }
     }
 }
@@ -748,7 +760,7 @@ internal fun managementProfilesInOpenedOrder(profiles: List<ManagementProfile>, 
 
 /** The search field (.searchf): 44 high, the magnifier and the placeholder of the old page. */
 @Composable
-internal fun ProfileSearchField(value: String, placeholder: String = "搜索昵称、玩家编号或 QQ", onChange: (String) -> Unit) {
+internal fun ProfileSearchField(value: String, placeholder: String = "搜索昵称、QQ 号或玩家编号", onChange: (String) -> Unit) {
     Row(
         Modifier.padding(top = 10.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(CardBackground)
             .border(1.dp, Separator, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
@@ -757,12 +769,12 @@ internal fun ProfileSearchField(value: String, placeholder: String = "搜索昵�
         Icon(Icons.Filled.Search, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, color = PlaceholderText, fontSize = 17.sp, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, color = PlaceholderText, fontSize = QueueTextSize.CardTitle, maxLines = 1)
             BasicTextField(
                 value = value,
                 onValueChange = onChange,
                 singleLine = true,
-                textStyle = TextStyle(color = PrimaryText, fontSize = 17.sp),
+                textStyle = TextStyle(color = PrimaryText, fontSize = QueueTextSize.CardTitle),
                 cursorBrush = SolidColor(SystemBlue),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -771,7 +783,6 @@ internal fun ProfileSearchField(value: String, placeholder: String = "搜索昵�
 }
 
 /** One profile of the list (.lr): avatar, name and gender, number and QQ, the status pills, “›”. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileListRow(
     profile: ManagementProfile,
@@ -802,47 +813,50 @@ private fun ProfileListRow(
                     Text(
                         profile.nickname,
                         color = PrimaryText,
-                        fontSize = 15.sp,
+                        fontSize = QueueTextSize.Control,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 20.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f, fill = false).alignByBaseline()
                     )
-                    profileGenderMark(profile.gender)?.let { (mark, color) ->
-                        // 9 from the name, as the mockup's .lt gap and .gm2 margin.
-                        Text(mark, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 9.dp))
-                    }
+                    GenderMark(profile.gender, QueueTextSize.Control)
                 }
                 Text(
                     joinDetail(
                         profile.publicPlayerId?.let { "玩家编号 $it" }.orEmpty(),
-                        profile.qqNumber?.let { "QQ $it" } ?: if (readsContact) "未填写 QQ" else ""
+                        profile.qqNumber?.let { "QQ 号 $it" } ?: if (readsContact) "未填写 QQ 号" else ""
                     ),
                     color = SecondaryText,
-                    fontSize = 13.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 18.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 Text(
                     lastJoinedQueueLine(profile.lastUsedAtMillis, nowMillis, MANAGEMENT_VENUE_ZONE),
                     color = SecondaryText,
-                    fontSize = 13.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 18.sp
                 )
-                val pills = buildList {
+                // The states in words, amber where something limits or is asked for, as the
+                // terminal's library says 需要补全玩家资料; no tinted tags (maintainer 2026-12-21).
+                val states = buildList {
                     if (profile.webAccountBound) add("已绑定玩家账户" to false)
-                    if (profile.webAccountBound && !profile.terminalEditingAllowed) add("终端编辑须扫码认证" to true)
+                    if (profile.webAccountBound && !profile.terminalEditingAllowed) add("在现场终端编辑须扫码认证" to true)
                     if (profileNeedsCompletion(profile, readsContact)) add("需要补全玩家资料" to true)
                 }
-                if (pills.isNotEmpty()) {
-                    FlowRow(
-                        Modifier.padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        pills.forEach { (text, warning) -> ProfileStatusPill(text, warning) }
-                    }
+                if (states.isNotEmpty()) {
+                    Text(
+                        buildAnnotatedString {
+                            states.forEachIndexed { index, (text, warning) ->
+                                if (index > 0) append(" · ")
+                                withStyle(SpanStyle(color = if (warning) WarningText else SecondaryText)) { append(text) }
+                            }
+                        },
+                        color = SecondaryText,
+                        fontSize = QueueTextSize.Caption,
+                        lineHeight = 17.sp
+                    )
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -851,27 +865,12 @@ private fun ProfileListRow(
     }
 }
 
-/** A status pill of the list: blue for 已绑定玩家账户, orange for what limits or asks for something. */
-@Composable
-private fun ProfileStatusPill(text: String, warning: Boolean) {
-    Text(
-        text,
-        color = if (warning) AbsenceStatusColor else SystemBlue,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 15.sp,
-        maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(if (warning) AbsenceStatusBackground else SoftBlue)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    )
-}
-
 @Composable
 private fun ProfilesEmptyLine(text: String) {
     Text(
         text,
         color = SecondaryText,
-        fontSize = 14.sp,
+        fontSize = QueueTextSize.Body,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp)
     )
@@ -913,9 +912,9 @@ private fun ProfileDetailRow(label: String, value: String, enabled: Boolean, onC
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = TertiaryText, fontSize = 15.sp)
+        Text(label, color = TertiaryText, fontSize = QueueTextSize.Control)
         Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
-            if (value.isNotEmpty()) Text(value, color = TertiaryText, fontSize = 15.sp, textAlign = TextAlign.End)
+            if (value.isNotEmpty()) Text(value, color = TertiaryText, fontSize = QueueTextSize.Control, textAlign = TextAlign.End)
         }
         RowChevron(18.dp)
     }
@@ -990,28 +989,15 @@ internal fun ProfileGenderCells(selected: String, onSelect: (String) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
-                    Modifier.size(20.dp).clip(CircleShape).background(CardBackground)
-                        .border(if (on) 2.dp else 1.5.dp, if (on) SystemBlue else InputBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (on) Box(Modifier.size(9.dp).clip(CircleShape).background(SystemBlue))
-                }
+                DialogRadio(on)
                 Spacer(Modifier.width(8.dp))
-                Text(label, color = PrimaryText, fontSize = 15.sp, maxLines = 1)
-                profileGenderMark(value)?.let { (mark, color) ->
-                    Text(mark, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 3.dp))
+                Row {
+                    Text(label, color = PrimaryText, fontSize = QueueTextSize.Control, maxLines = 1, modifier = Modifier.alignByBaseline())
+                    GenderMark(value, QueueTextSize.Control)
                 }
             }
         }
     }
-}
-
-/** The colours of the player app and the terminal (♂ #1479D1, ♀ #E04B87); none when undisclosed. */
-private fun profileGenderMark(gender: String): Pair<String, Color>? = when (gender) {
-    "MALE" -> "♂" to Color(0xFF1479D1)
-    "FEMALE" -> "♀" to Color(0xFFE04B87)
-    else -> null
 }
 
 private fun profileGenderWord(gender: String): String = when (gender) {

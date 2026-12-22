@@ -1,12 +1,12 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.GenderMark
 import com.abcccc.maimaiqueue.phone.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,12 +28,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.CardBackground
-import com.abcccc.maimaiqueue.InputBorder
+import com.abcccc.maimaiqueue.DialogRadio
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SelectedRowBackground
 import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.Text
+import com.abcccc.maimaiqueue.player.FormProblems
 import com.abcccc.maimaiqueue.player.AccountBinding
 import com.abcccc.maimaiqueue.player.NotificationSettings
 import com.abcccc.maimaiqueue.player.ProfileCreationDraft
@@ -71,10 +71,11 @@ fun BindingScreen(
     val binding = state.binding
     FullPage(
         title = "绑定玩家账户",
-        subtitle = "请核对这是本人的现场玩家资料。设置密码后，这份资料将绑定玩家账户；之后使用 QQ 和密码登录。" +
+        subtitle = "请核对这是本人的现场玩家资料。设置密码后，这份资料将绑定玩家账户；之后使用 QQ 号和密码登录。" +
             if (binding.checkIn) "绑定后自动完成现场签到。" else "",
         onBack = onBack,
         bottom = {
+            BarReason(FormProblems.newPassword(state.password, state.confirmation))
             BarButton(
                 if (state.submitting) "正在绑定" else "确认绑定",
                 onClick = onSubmit,
@@ -192,7 +193,13 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
         CreationStep.PREFERENCE -> "选择默认游玩偏好" to "使用这份资料创建登记时，默认采用这里的选择。"
         CreationStep.NOTIFICATIONS -> "设置排队通知" to NOTIFICATIONS_SUBTITLE
         CreationStep.PASSWORD -> "设置账户密码" to "请设置本人能够记住的密码；忘记密码时，需要联系管理员重置。"
-        CreationStep.SUMMARY -> "确认玩家资料" to "玩家账户包含玩家资料和账户密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 和密码登录账户，自行修改资料。"
+        CreationStep.SUMMARY -> "确认玩家资料" to "玩家账户包含玩家资料和账户密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 号和密码登录账户，自行修改资料。"
+    }
+    val problem = when (state.step) {
+        CreationStep.IDENTITY -> FormProblems.nickname(draft.nickname)
+        CreationStep.CONTACT -> FormProblems.qqNumber(draft.qqNumber)
+        CreationStep.PASSWORD -> FormProblems.newPassword(draft.password, draft.passwordConfirmation)
+        else -> null
     }
     val canGoOn = when (state.step) {
         CreationStep.IDENTITY -> draft.nicknameValid
@@ -213,6 +220,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
                     enabled = !state.submitting && draft.valid
                 )
             } else {
+                BarReason(problem)
                 BarButton(if (state.reviewing) "完成修改" else "下一步", onClick = ::goForward, enabled = canGoOn)
             }
         }
@@ -254,11 +262,11 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
                 RadioRow(draft.defaultPreference == "SOLO", "单人游玩", "创建的登记将独自占用一个等待位置。") {
                     state.draft = draft.copy(defaultPreference = "SOLO")
                 }
-                RowDivider(48.dp)
+                RowDivider(0.dp)
                 RadioRow(draft.defaultPreference == "OPEN_TO_JOIN", "允许他人加入", "创建的登记接受系统分配的共同游玩，以缩短等待时间。") {
                     state.draft = draft.copy(defaultPreference = "OPEN_TO_JOIN")
                 }
-                RowDivider(48.dp)
+                RowDivider(0.dp)
                 RadioRow(draft.defaultPreference == "ASK_EVERY_TIME", "每次询问", "每次创建登记时，再选择本次游玩偏好。") {
                     state.draft = draft.copy(defaultPreference = "ASK_EVERY_TIME")
                 }
@@ -338,17 +346,11 @@ internal fun ChoiceCells(options: List<Pair<String, String>>, selected: String, 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
-                    Modifier.size(20.dp).clip(CircleShape).background(CardBackground)
-                        .border(if (on) 2.dp else 1.5.dp, if (on) SystemBlue else InputBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (on) Box(Modifier.size(9.dp).clip(CircleShape).background(SystemBlue))
-                }
+                DialogRadio(on)
                 Spacer(Modifier.width(8.dp))
-                Text(label, color = PrimaryText, fontSize = 15.sp, maxLines = 1)
-                (if (marks) genderMark(value) else null)?.let { (mark, color) ->
-                    Text(mark, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 3.dp))
+                Row {
+                    Text(label, color = PrimaryText, fontSize = 15.sp, maxLines = 1, modifier = Modifier.alignByBaseline())
+                    GenderMark(if (marks) value else null, 15.sp)
                 }
             }
         }

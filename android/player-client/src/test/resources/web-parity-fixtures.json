@@ -5,7 +5,7 @@
  "waitEstimateCopy.js": "3bdf99e7395edf3374ec1fbc1c46ef5d460b61f2629dd5f206db6eb208e11c78",
  "pairedQueueCopy.js": "7308f456fb912b6198c5ab1b05bdf970074ad7dfb144dce75536dd7add1f7e3f",
  "soloPassCopy.js": "d45d698ac6d279dd93fbb04faa957d3dcb90276cf89ccbb6cec4820db185903f",
- "queueActionAvailability.js": "963564cd4d5b47a905a971e1e42b79a0d8fd7f97816e5d73225346aa22b41b44",
+ "queueActionAvailability.js": "70581ecfcbf8685e957939e7afa1fcf7574cb88a8d0b1786cdbb6bb7b910b7d7",
  "queueCommandChain.js": "6fe0a19b2e9e8c0e0b9cf25166861ebd2346e3be1308b67b7eb1963b48201190",
  "commandDelivery.js": "9bd771cb709e69e922747f01cad80a7844d3fc056e4c64526f5dccae2ac3db31",
  "queueSnapshot.js": "2cd829b955ce858f1b0823d8398e50b4105dbc050c2facc831bd5427f26a5ae4",
@@ -66,7 +66,7 @@
   "cancel_skip_one_turn": "CANCEL_SKIP_ONE_TURN",
   "cancel_temporary_leave": "CANCEL_TEMPORARY_LEAVE"
  },
- "actions.FRIEND_PAIR_SECTION_LABEL": "也可以",
+ "actions.FRIEND_PAIR_SECTION_LABEL": "其他方式",
  "actions.FRIEND_PAIR_ENTRY_TITLE": "与朋友共同游玩",
  "actions.FRIEND_PAIR_TEXT": {
   "selectTitle": "选择朋友的登记",
@@ -83,7 +83,7 @@
  "actions.RENAME_MAX_LENGTH": 18,
  "actions.RENAME_TEXT": {
   "title": "修改登记昵称",
-  "intro": "只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。",
+  "intro": "只修改这份登记显示的昵称，不会修改玩家资料。",
   "label": "昵称",
   "placeholder": "例如：Rin",
   "hint": "请使用现场玩家能够认出的昵称。",

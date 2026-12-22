@@ -115,7 +115,7 @@ internal fun ManagementQueueTab(state: ManagementState) {
                     Text(
                         if (state.loading) "正在读取" else "暂时无法读取排队状态，下拉可重新读取。",
                         color = TertiaryText,
-                        fontSize = 14.sp,
+                        fontSize = QueueTextSize.Body,
                         lineHeight = 20.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 40.dp)
@@ -141,7 +141,7 @@ internal fun ManagementQueueTab(state: ManagementState) {
                     Text(
                         "数据每 30 秒自动刷新，下拉可立即刷新",
                         color = TertiaryText,
-                        fontSize = 12.sp,
+                        fontSize = QueueTextSize.Caption,
                         lineHeight = 16.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
@@ -194,27 +194,36 @@ internal fun rememberManagementQueueClock(): Long {
  */
 @Composable
 private fun QueueVenueLines(overview: ManagementOverview, serverUnreachable: Boolean) {
-    Text(overview.venueName, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 2.dp))
+    Text(overview.venueName, color = SecondaryText, fontSize = QueueTextSize.Control, lineHeight = 20.sp, modifier = Modifier.padding(top = 2.dp))
+    // The terminal being offline is said here once, in red, with what it means for the operations
+    // sent from here (review 2026-12-22: no second, coloured card).
+    val offline = serverUnreachable || !overview.terminalOnline
+    // No dot (maintainer 2026-12-22: “这圆点是什么，不要滥用”): offline is said in red words.
     Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(7.dp).clip(CircleShape)
-                .background(if (overview.terminalOnline && !serverUnreachable) OnlineRegistrationStatusColor else Destructive)
-        )
-        Spacer(Modifier.width(6.dp))
         val registrations = overview.machines.sumOf { it.registrationCount }
+        val status = when {
+            serverUnreachable -> "暂时无法连接服务端。"
+            overview.terminalOnline -> "现场终端在线"
+            else -> "现场终端离线"
+        }
+        val line = if (serverUnreachable) status else joinDetail(status, "${overview.machines.size} 台机台", "当前共 $registrations 份登记")
         Text(
-            if (serverUnreachable) {
-                "暂时无法连接服务端。"
-            } else {
-                joinDetail(
-                    if (overview.terminalOnline) "现场终端在线" else "现场终端离线",
-                    "${overview.machines.size} 台机台",
-                    "当前共 $registrations 份登记"
-                )
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(line)
+                if (offline) addStyle(androidx.compose.ui.text.SpanStyle(color = Destructive), 0, status.length)
             },
             color = SecondaryText,
-            fontSize = 13.sp,
+            fontSize = QueueTextSize.Caption,
             lineHeight = 18.sp
+        )
+    }
+    if (!serverUnreachable && !overview.terminalOnline) {
+        Text(
+            "页面显示上次同步时的队列状态。现场终端恢复连接后才会处理在管理端提交的操作。",
+            color = SecondaryText,
+            fontSize = QueueTextSize.Caption,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 4.dp)
         )
     }
 }
@@ -250,10 +259,6 @@ private fun QueueNotices(
             NoticeTone.WARNING
         )
     }
-    // Unknown while the server cannot be reached (the line under the venue says so).
-    if (!overview.terminalOnline && !serverUnreachable) {
-        NoticeBox("现场终端离线", "页面显示上次同步时的队列状态。现场终端恢复连接后才会处理在管理端提交的操作。", NoticeTone.DANGER)
-    }
     // While the app looks at the test (查看测试数据, 1.4.0), the line over the page says so.
     overview.testSession?.takeIf { !it.viewing }?.let { session ->
         NoticeBox(null, session.notice, NoticeTone.WARNING)
@@ -263,7 +268,7 @@ private fun QueueNotices(
                 Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { onViewTest(sessionId) }
                     .padding(horizontal = 13.dp, vertical = 10.dp)
             ) {
-                Text("查看测试数据", color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("查看测试数据", color = SystemBlue, fontSize = QueueTextSize.Body, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -287,11 +292,11 @@ private fun QueueGroupSwitcher(
                     .clickable { onSelect(group.id) }.padding(vertical = 6.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(group.name, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+                Text(group.name, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
                 Text(
                     "${inGroup.size} 台机台·${inGroup.sumOf { it.registrationCount }} 份登记",
                     color = SecondaryText,
-                    fontSize = 11.sp,
+                    fontSize = QueueTextSize.Label,
                     fontWeight = FontWeight.Medium,
                     lineHeight = 14.sp
                 )
@@ -312,23 +317,27 @@ private fun QueueMachineCard(
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onSheet(ManagementQueueSheet.Machine(machine.id)) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(machine.name, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
-                    Text("›", color = TertiaryText, fontSize = 20.sp, modifier = Modifier.padding(start = 3.dp))
+                    Text(com.abcccc.maimaiqueue.phone.machineHeadingText(machine.name), color = PrimaryText, fontSize = QueueTextSize.SectionTitle, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
+                    Text("›", color = TertiaryText, fontSize = QueueTextSize.SectionTitle, modifier = Modifier.padding(start = 3.dp))
                 }
-                Text(managementMachineSummary(machine), color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 1.dp))
+                Text(managementMachineSummary(machine), color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 18.sp, modifier = Modifier.padding(top = 1.dp))
             }
             QueueRoundButton(overview, machine, onSheet)
         }
+        // Said once, in the terminal's light orange container and words (machine summary and the
+        // playing position say nothing more), with the reason the operator needs.
         if (!machine.operational) {
             Column(
-                Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(WarningBackground)
-                    .padding(horizontal = 11.dp, vertical = 9.dp)
+                Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(WarningBackground)
+                    .padding(11.dp)
             ) {
-                Text("${machine.name} 已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("机台已停止使用", color = WarningText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    "停止原因：${managementStopReasonLabel(machine.stopReason, machine.stopReasonDetail)}",
+                    "停止原因：${managementStopReasonLabel(machine.stopReason, machine.stopReasonDetail)}。" +
+                        "玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。",
                     color = WarningText,
-                    fontSize = 12.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 17.sp
                 )
             }
@@ -338,7 +347,7 @@ private fun QueueMachineCard(
             sub = when {
                 machine.playing.isEmpty() -> null
                 !overview.terminalOnline -> "待更新"
-                !machine.operational -> "已暂停"
+                !machine.operational -> null
                 else -> managementPlayingTime(machine, nowMillis)
             },
             playing = true,
@@ -348,7 +357,7 @@ private fun QueueMachineCard(
             onClick = { onSheet(ManagementQueueSheet.Position(machine.id, null)) }
         ) {
             if (machine.playing.isEmpty()) {
-                Text("暂无登记", color = TertiaryText, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                Text("暂无登记", color = TertiaryText, fontSize = QueueTextSize.Caption, modifier = Modifier.padding(8.dp))
             } else {
                 val alone = machine.playing.size == 1
                 machine.playing.forEach { registration ->
@@ -364,8 +373,9 @@ private fun QueueMachineCard(
             val ownIndex = position.ownIndex
             PositionRow(
                 label = managementPositionName(machine, position.number),
-                sub = managementPositionShortWait(machine, position.registrations, position.estimatedWaitMinutes, position.estimatedWaitUncertain)
-                    ?.let(::managementLabelColumnWait),
+                // As on the terminal's home, the wait is said in the position menu, not here
+                // (maintainer 2026-12-22: “这个估时太挤了吧”).
+                sub = null,
                 playing = false,
                 overtime = false,
                 // A position that shows a preview of the other machine is not yet a position of
@@ -428,7 +438,7 @@ private fun QueueRoundButton(overview: ManagementOverview, machine: ManagementMa
         // The mockup's .btn-s.small: 15 at the apps' 86 % (12.9), the icon 6 from it.
         OperationIconImage(icon, color, 16.dp)
         Spacer(Modifier.width(6.dp))
-        Text(title, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(title, color = color, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -521,29 +531,6 @@ internal fun managementTileLine(registration: ManagementRegistration, names: Map
 }
 
 /**
- * The tags of a registration's menu after its kind and QQ: its state as its tile says it, and who
- * it plays with ([partnerTag], see managementPartnerTag), which takes the place of the play
- * preference or 固定组合 as on the terminal; a state such as 将暂缓一次 keeps its own tag before it.
- */
-internal fun managementMenuTags(
-    registration: ManagementRegistration,
-    names: Map<String, String>,
-    arrangement: String?,
-    partnerTag: String?
-): List<String> {
-    // The menu says what the last no-show did, as the terminal's menu does (2026-12-21).
-    val tile = managementTileLine(registration, names, arrangement)
-    val state = if (tile == managementPlainTileLine(registration) && registration.noShowCount > 0) {
-        managementNoShowResultLabel(registration)
-    } else {
-        tile
-    }
-    if (partnerTag == null) return listOf(state)
-    val plain = registration.noShowCount == 0 && state == managementPlainTileLine(registration)
-    return if (plain) listOf(partnerTag) else listOf(state, partnerTag)
-}
-
-/**
  * Who [registration] plays with, as the terminal's registration menu tags it: its fixed partner,
  * the registration playing beside it, the one sharing its waiting position, or the one expected
  * to play with it (共同游玩预览). As the terminal (registrationPlayArrangement), the waiting
@@ -604,10 +591,6 @@ internal fun managementPairedStatus(
         previewPosition = managementPairedPreviewPosition(overview, registration.registrationId)
     )
 }
-
-/** 未到场 N 次，上次为暂缓一次 (or 移至队尾), as the terminal's registration menu says it. */
-internal fun managementNoShowResultLabel(registration: ManagementRegistration): String =
-    "未到场 ${registration.noShowCount} 次，上次为" + if (registration.lastNoShowActionWasDefer) "暂缓一次" else "移至队尾"
 
 /** The rest of the order: an earlier no-show, then 固定组合, then the play preference. */
 private fun managementPlainTileLine(registration: ManagementRegistration): String = when {
@@ -828,40 +811,11 @@ internal fun managementPlayedMinutes(machine: ManagementMachine, nowMillis: Long
     return maxOf(0L, (nowMillis - started) / 60_000L)
 }
 
-/** N 个等待位置·M 份登记, 当前空闲, with （已停止使用） on a stopped machine. */
+/** N 个等待位置·M 份登记 or 当前空闲; a stopped machine says so in its notice, not here. */
 internal fun managementMachineSummary(machine: ManagementMachine): String {
     val summary = "${machine.waitingPositions.count { it.registrations.isNotEmpty() }} 个等待位置·${machine.registrationCount} 份登记"
-    if (!machine.operational) return "$summary（已停止使用）"
     return if (machine.registrationCount > 0) summary else "当前空闲"
 }
-
-/** The short wait under a position's name: 约 9 分钟, 最快约 9 分钟, 很快可以游玩. */
-internal fun managementPositionShortWait(
-    machine: ManagementMachine,
-    registrations: List<ManagementRegistration>,
-    estimatedWaitMinutes: Int?,
-    estimatedWaitUncertain: Boolean
-): String? {
-    if (!machine.operational) return null
-    if (registrations.any { it.temporarilyAway }) return null
-    val minutes = estimatedWaitMinutes ?: return null
-    return when {
-        minutes <= 0 && estimatedWaitUncertain -> "可能很快可以游玩"
-        minutes <= 0 -> "很快可以游玩"
-        else -> formatWaitAmount(minutes.toLong(), earliest = estimatedWaitUncertain)
-    }
-}
-
-/**
- * [wait] as the narrow label column of a position (PositionRow) shows it: broken between words,
- * never inside one as 分/钟 or 游/玩. A wait in hours and minutes takes two lines (约 1 小时 /
- * 20 分钟), as does 可能很快可以游玩 (可能很快 / 可以游玩); a number keeps to its unit (a
- * no-break space) should a larger font size break a line elsewhere.
- */
-internal fun managementLabelColumnWait(wait: String): String =
-    wait.replace(Regex("""(\d+ 小时) (\d+ 分钟)"""), "$1\n$2")
-        .replace("可能很快可以游玩", "可能很快\n可以游玩")
-        .replace(Regex("""(\d+) (小时|分钟)"""), "$1\u00A0$2")
 
 internal fun managementStopReasonLabel(reason: String?, detail: String?): String = when (reason?.uppercase()) {
     null -> "原因未记录"

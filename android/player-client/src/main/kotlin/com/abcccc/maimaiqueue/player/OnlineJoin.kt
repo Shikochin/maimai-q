@@ -276,6 +276,16 @@ object OnlineJoinRules {
         machine?.available == true &&
             (!needsPreference(machine, profile) || choices.preference == "SOLO" || choices.preference == "OPEN_TO_JOIN")
 
+    /** Why 完成并加入排队 is grey, or null (the website's onlineJoinBlockedReason). */
+    fun blockedReason(machine: OnlineJoinMachine?, profile: OnlineJoinProfile?, choices: OnlineJoinChoices): String? = when {
+        machine?.available != true -> CHOOSE_MACHINE_REASON
+        !canSubmit(machine, profile, choices) -> CHOOSE_PREFERENCE_REASON
+        else -> null
+    }
+
+    const val CHOOSE_MACHINE_REASON = "请选择当前可以接收新登记的机台。"
+    const val CHOOSE_PREFERENCE_REASON = "请先选择本次游玩偏好。"
+
     /** 新登记预计等待 of the chosen machine; with the tick box on, the other machine's when earlier. */
     fun waitSummary(machine: OnlineJoinMachine?, options: List<OnlineJoinMachine>, choices: OnlineJoinChoices): String? {
         if (machine?.available != true) return null

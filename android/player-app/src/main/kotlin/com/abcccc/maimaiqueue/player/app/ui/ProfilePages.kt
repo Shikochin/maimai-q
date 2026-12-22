@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.abcccc.maimaiqueue.DisabledBackground
 import com.abcccc.maimaiqueue.SuccessText
 import com.abcccc.maimaiqueue.SystemBlue
+import com.abcccc.maimaiqueue.player.FormProblems
 import com.abcccc.maimaiqueue.player.NotificationSettings
 import com.abcccc.maimaiqueue.player.PlayerProfile
 import com.abcccc.maimaiqueue.player.app.BuildConfig
@@ -131,13 +132,13 @@ fun ProfilePageScreen(
                         state.currentPassword = it.take(128)
                         state.error = ""
                     },
-                    placeholder = "修改 QQ 时必须填写",
+                    placeholder = "修改 QQ 号时必须填写",
                     password = true
                 )
             }
             SectionLabel("QQ 显示范围")
             ChoiceCells(
-                listOf("PUBLIC_WEBSITE" to "在所有设备上显示", "TERMINAL_ONLY" to "仅现场终端显示"),
+                listOf("TERMINAL_ONLY" to "仅现场终端显示", "PUBLIC_WEBSITE" to "在所有设备上显示"),
                 state.qqVisibility,
                 onSelect = { state.qqVisibility = it }
             )
@@ -151,11 +152,11 @@ fun ProfilePageScreen(
         ) {
             RowGroup(top = 16.dp) {
                 RadioRow(state.preference == "SOLO", "单人游玩", "创建的登记将独自占用一个等待位置。") { state.preference = "SOLO" }
-                RowDivider(48.dp)
+                RowDivider(0.dp)
                 RadioRow(state.preference == "OPEN_TO_JOIN", "允许他人加入", "创建的登记接受系统分配的共同游玩，以缩短等待时间。") {
                     state.preference = "OPEN_TO_JOIN"
                 }
-                RowDivider(48.dp)
+                RowDivider(0.dp)
                 RadioRow(state.preference == "ASK_EVERY_TIME", "每次询问", "每次创建登记时，再选择本次游玩偏好。") {
                     state.preference = "ASK_EVERY_TIME"
                 }
@@ -210,6 +211,9 @@ fun ProfilePageScreen(
             subtitle = "修改密码后，此设备保持登录，其他设备上的登录将立即退出。",
             onBack = callbacks.onBack,
             bottom = {
+                BarReason(
+                    if (state.currentPassword.isEmpty()) "请输入当前密码。" else FormProblems.newPassword(state.newPassword, state.confirmation, "新密码")
+                )
                 BarButton(
                     if (state.saving) "正在修改" else "修改密码",
                     onClick = callbacks.onSave,
@@ -218,11 +222,11 @@ fun ProfilePageScreen(
             }
         ) {
             SectionLabel("当前密码")
-            InputField(state.currentPassword, { state.currentPassword = it.take(128); state.error = ""; state.notice = "" }, placeholder = "", password = true, autoFocus = true)
+            InputField(state.currentPassword, { state.currentPassword = it.take(128); state.error = ""; state.notice = "" }, placeholder = "输入当前密码", password = true, autoFocus = true)
             SectionLabel("新密码")
             InputField(state.newPassword, { state.newPassword = it.take(128); state.error = ""; state.notice = "" }, placeholder = "至少 8 个字符", password = true)
             SectionLabel("再次输入新密码")
-            InputField(state.confirmation, { state.confirmation = it.take(128); state.error = ""; state.notice = "" }, placeholder = "", password = true)
+            InputField(state.confirmation, { state.confirmation = it.take(128); state.error = ""; state.notice = "" }, placeholder = "再次输入新密码", password = true)
             if (state.error.isNotEmpty()) FieldHelp(state.error, error = true)
             if (state.notice.isNotEmpty()) PageNote(state.notice, color = SuccessText)
         }

@@ -31,30 +31,9 @@ internal const val PROFILE_EDIT_OPERATION_LABEL = "编辑玩家资料"
 internal const val PROFILE_EDIT_CONFIRMATION_UNAVAILABLE =
     "暂时无法连接服务端，无法完成扫码认证。请稍后重试。"
 
-/** Shown under the round buttons of a registration whose player asks for it (contract 十). */
-internal const val OPERATION_CONFIRMATION_NOTE = "这名玩家已设置：在现场终端操作这份登记前，须由本人扫码认证。"
-
-/** The note when the setting is the fixed partner's, not this player's (copy consistency 2026-12-21). */
-internal fun partnerOperationConfirmationNote(partnerDisplayId: String): String =
-    "固定组合中的“$partnerDisplayId”已设置：在现场终端操作这组登记前，须扫码认证，两名玩家均可认证。"
-
-/**
- * The note under the registration menu's operations, or null when nobody asks for a confirmation:
- * the setting is told as whose it is, the partner's not put on this player.
- */
-internal fun operationConfirmationNoteFor(
-    queue: MachineQueue,
-    key: Int,
-    profiles: List<PlayerProfile>
-): String? {
-    val asking = profilesAskingForConfirmation(queue, listOf(key), profiles)
-    if (asking.isEmpty()) return null
-    val registration = queue.allRegistrations.firstOrNull { it.key == key } ?: return null
-    if (asking.any { it.id == registration.playerProfileId }) return OPERATION_CONFIRMATION_NOTE
-    val partner = queue.allRegistrations.firstOrNull { it.key == registration.fixedPartnerKey }
-        ?: return OPERATION_CONFIRMATION_NOTE
-    return partnerOperationConfirmationNote(partner.displayId)
-}
+// The note under the registration menu's round buttons (“这名玩家已设置：……须由本人扫码认证。”)
+// was removed on 2026-12-22 (maintainer: “这个文字位置放得不好，不行就删”): tapping an operation opens
+// the scan dialog, whose first sentence already says it.
 
 /** Why 转至其他机台 of a whole position is unavailable when one of its players asks for it. */
 internal const val OPERATION_CONFIRMATION_TRANSFER_REASON =

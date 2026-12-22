@@ -1,6 +1,7 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
+import com.abcccc.maimaiqueue.phone.SheetTopLine
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -253,7 +254,7 @@ internal fun ManagementLogsTab(state: ManagementState) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = PageGutter)) {
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth()) {
-                        TabPageHeader("操作日志")
+                        TabPageHeader("操作日志", OperationIcon.LOG)
                         // The server's queue log (read_queue_logs) plus, from this version, the
                         // terminal's own records (contract 八: settings, profile changes, system
                         // records, kept from public pages and stripped of contacts), so no longer
@@ -264,7 +265,7 @@ internal fun ManagementLogsTab(state: ManagementState) {
                             "显示排队状态的变动，以及现场终端上的设置修改、玩家资料修改和系统记录，不包含联系方式。" +
                                 if (rollbackOffered) "点按本次开启登记排队之后的一项操作，可以将排队状态回溯到这项操作刚完成时。" else "",
                             color = SecondaryText,
-                            fontSize = 13.sp,
+                            fontSize = QueueTextSize.Caption,
                             lineHeight = 18.sp,
                             modifier = Modifier.padding(top = 1.dp)
                         )
@@ -391,7 +392,7 @@ private fun ManagementLogDateFilter(selected: String, days: List<String>, onSele
         Text(
             managementLogDateLabel(selected),
             color = SystemBlue,
-            fontSize = 13.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.SemiBold
         )
         Spacer(Modifier.width(2.dp))
@@ -401,6 +402,7 @@ private fun ManagementLogDateFilter(selected: String, days: List<String>, onSele
         val choices = (days + selected).distinct().sortedDescending()
         AppSheet(onDismiss = { open = false }) {
             SheetTitle("日期")
+            SheetTopLine()
             RowGroup {
                 choices.forEachIndexed { index, day ->
                     if (index > 0) RowDivider(48.dp)
@@ -427,8 +429,7 @@ internal fun managementLogRows(logs: List<ManagementLogEntry>): List<ManagementL
     return logs.filterNot(::isOutcome).map { ManagementLogRow(it, outcomes[it.eventId].orEmpty()) }
 }
 
-internal fun managementLogIcon(entry: ManagementLogEntry): OperationIcon? =
-    OperationIcon.entries.firstOrNull { it.name == entry.operation }
+internal fun managementLogIcon(entry: ManagementLogEntry): OperationIcon? = auditLogIcon(entry.operation, entry.title)
 
 private fun ManagementLogEntry.logTiles(): List<LogTile> =
     subjects.map { LogTile(it.names, LogTileKind.of(it.outcome)) }
@@ -462,8 +463,8 @@ internal fun managementLogDetailKind(entry: ManagementLogEntry): String = when {
 @Composable
 private fun ManagementLogsEmpty(title: String?, text: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 60.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (title != null) Text(title, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(text, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        if (title != null) Text(title, color = PrimaryText, fontSize = QueueTextSize.Body, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(text, color = SecondaryText, fontSize = QueueTextSize.Label, lineHeight = 16.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

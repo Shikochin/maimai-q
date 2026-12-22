@@ -113,8 +113,10 @@ class PanguSpacingTest {
         assertEquals(listOf(2, 7), dotSpans.map { it.start })
         assertEquals(listOf(3, 8), dotSpans.map { it.end })
         dotSpans.forEach {
-            assertEquals((APP_MIDDLE_DOT_SIDE_SPACE_EM * 2).em, it.item.letterSpacing)
+            assertEquals(APP_MIDDLE_DOT_LETTER_SPACING_EM.em, it.item.letterSpacing)
         }
+        // The dot and its room take one Chinese character.
+        assertEquals(0.86f, SYSTEM_MIDDLE_DOT_ADVANCE_EM + APP_MIDDLE_DOT_LETTER_SPACING_EM, 0.0001f)
         assertEquals(FontWeight.Bold, spaced.spanStyles.first().item.fontWeight)
         val plain = AnnotatedString("没有分隔号")
         assertSame(plain, withAppMiddleDotSideSpace(plain))

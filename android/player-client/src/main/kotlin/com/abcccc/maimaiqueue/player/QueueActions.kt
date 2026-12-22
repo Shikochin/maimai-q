@@ -136,7 +136,7 @@ object QueueActions {
     const val TRANSFER_FIXED_PAIR_NOTE =
         "仅能容纳一人游玩的机台不能接收固定组合；如需转至这类机台，请先更改游玩偏好，解除固定组合。"
     const val PREFERENCE_RECOMMENDED_BADGE = "推荐"
-    const val FRIEND_PAIR_SECTION_LABEL = "也可以"
+    const val FRIEND_PAIR_SECTION_LABEL = "其他方式"
     const val FRIEND_PAIR_ENTRY_TITLE = "与朋友共同游玩"
     const val FRIEND_PAIR_CONFIRM_TITLE = "组成固定组合？"
     const val FRIEND_PAIR_SELECT_TITLE = "选择朋友的登记"
@@ -151,7 +151,7 @@ object QueueActions {
     const val RENAME_ENTRY_LABEL = "编辑登记昵称"
     const val RENAME_MAX_LENGTH = 18
     const val RENAME_TITLE = "修改登记昵称"
-    const val RENAME_INTRO = "只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。"
+    const val RENAME_INTRO = "只修改这份登记显示的昵称，不会修改玩家资料。"
     const val RENAME_LABEL = "昵称"
     const val RENAME_PLACEHOLDER = "例如：Rin"
     const val RENAME_HINT = "请使用现场玩家能够认出的昵称。"
@@ -675,7 +675,7 @@ object QueueActions {
         registration != null && !registration.fixedPair && registration.machineCapacity > 1 &&
             queueOperations != null && "CREATE_FIXED_PAIR" in queueOperations
 
-    /** The row under 也可以: its description, or, greyed, why it cannot be used right now. */
+    /** The row under 其他方式: its description, or, greyed, why it cannot be used right now. */
     fun friendPairEntry(registration: AccountRegistration?, pageRegistrations: List<PageRegistration>?): FriendEntry {
         val reason = if (registration == null) {
             ""

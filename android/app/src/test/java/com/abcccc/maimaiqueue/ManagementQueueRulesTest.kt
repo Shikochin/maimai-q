@@ -138,7 +138,7 @@ class ManagementQueueRulesTest {
         assertEquals(MANAGEMENT_QUEUE_MACHINE_STOPPED_REASON, managementRemovalNoShowReason(stopped, stopped.playing))
         // The reminder above it is the terminal's one sentence.
         assertEquals("除非已确认这组玩家不会回来，或现场有明确要求，否则不应移除他人的登记。", removalReminder(group = true))
-        assertEquals("这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。", removalNoShowExplanation(group = false))
+        assertEquals("应记录这名玩家未到场，并选择如何处理这份登记。", removalNoShowExplanation(group = false))
     }
 
     @Test
@@ -505,11 +505,10 @@ class ManagementQueueRulesTest {
         val b = machine(playing = listOf(yuki)).copy(waitingPositions = listOf(waiting))
         assertEquals("Yuki", managementShownPositions(b, null, null).single().commonPlayPreview?.registrationId)
         assertEquals("预计与“Yuki”共同游玩", managementPartnerTag(overview(b), b, rin))
-        assertEquals(listOf("预计与“Yuki”共同游玩"), managementMenuTags(rin, emptyMap(), null, "预计与“Yuki”共同游玩"))
     }
 
     @Test
-    fun theMenuTagsWhoARegistrationPlaysWithAsTheTerminalDoes() {
+    fun theMenuSaysWhoARegistrationPlaysWithAsTheTerminalDoes() {
         val p1 = registration("p1", playing = true)
         val p2 = registration("p2", playing = true)
         val w1 = registration("w1")
@@ -523,18 +522,6 @@ class ManagementQueueRulesTest {
         assertEquals("将与“w2”共同游玩", managementPartnerTag(o, a, w1))
         assertEquals("与“f2”共同游玩", managementPartnerTag(o, a, f1))
         assertNull(managementPartnerTag(o, a, solo))
-        // In place of the preference or 固定组合; beside a state of its own.
-        assertEquals(listOf("与“f2”共同游玩"), managementMenuTags(f1, emptyMap(), null, "与“f2”共同游玩"))
-        assertEquals(listOf("单人游玩"), managementMenuTags(solo, emptyMap(), null, null))
-        val deferred = w1.copy(deferredOnce = true)
-        assertEquals(listOf("将暂缓一次", "将与“w2”共同游玩"), managementMenuTags(deferred, emptyMap(), null, "将与“w2”共同游玩"))
-        val noShow = w1.copy(noShowCount = 1)
-        // The menu says what the last no-show did, as the terminal's menu (2026-12-21).
-        assertEquals(listOf("未到场 1 次，上次为移至队尾", "将与“w2”共同游玩"), managementMenuTags(noShow, emptyMap(), null, "将与“w2”共同游玩"))
-        assertEquals(
-            listOf("未到场 1 次，上次为暂缓一次"),
-            managementMenuTags(noShow.copy(lastNoShowActionWasDefer = true), emptyMap(), null, null)
-        )
     }
 
     @Test
@@ -563,24 +550,6 @@ class ManagementQueueRulesTest {
         assertNull(managementPairedStatus(o, b, kai.copy(alsoQueuesAtPairedMachine = false), 0L))
         assertNull(managementPairedStatus(o, b, kai.copy(registrationType = "TEMPORARY"), 0L))
         assertNull(managementPairedStatus(o, b.copy(pairedMachineId = null), kai, 0L))
-    }
-
-    @Test
-    fun theLastRoundIsToldAsTheTerminalTellsIt() {
-        assertEquals("2 分钟前游玩过", managementLastPlayedFact(known = true, lastPlayedAtMillis = 0L, playing = false, nowMillis = 2 * 60_000L))
-        assertEquals("尚未游玩", managementLastPlayedFact(known = true, lastPlayedAtMillis = null, playing = false, nowMillis = 0L))
-        assertNull(managementLastPlayedFact(known = true, lastPlayedAtMillis = null, playing = true, nowMillis = 0L))
-        assertNull(managementLastPlayedFact(known = false, lastPlayedAtMillis = 0L, playing = false, nowMillis = 0L))
-    }
-
-    @Test
-    fun aWaitInTheLabelColumnBreaksBetweenWords() {
-        assertEquals("约 1\u00A0小时\n20\u00A0分钟", managementLabelColumnWait("约 1 小时 20 分钟"))
-        assertEquals("最快约 1\u00A0小时\n5\u00A0分钟", managementLabelColumnWait("最快约 1 小时 5 分钟"))
-        assertEquals("可能很快\n可以游玩", managementLabelColumnWait("可能很快可以游玩"))
-        assertEquals("约 45\u00A0分钟", managementLabelColumnWait("约 45 分钟"))
-        assertEquals("2\u00A0小时以上", managementLabelColumnWait("2 小时以上"))
-        assertEquals("很快可以游玩", managementLabelColumnWait("很快可以游玩"))
     }
 
     @Test

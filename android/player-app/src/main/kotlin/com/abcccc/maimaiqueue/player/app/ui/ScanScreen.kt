@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 
 import android.Manifest
 import android.content.Intent
@@ -30,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -63,7 +64,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.abcccc.maimaiqueue.SecondaryText
-import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.player.app.scan.CameraQrScanner
@@ -134,7 +134,7 @@ private fun ScanCamera(onBack: () -> Unit, onText: (String) -> Boolean, rescanKe
                 Text(
                     "请在系统设置中允许 maimai Q 使用相机。",
                     color = Color.White.copy(alpha = .75f),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     lineHeight = 19.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp)
@@ -184,8 +184,11 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
                 SheetTitle("这张二维码来自另一机厅")
                 val venue = sheet.venue.name.takeIf(String::isNotEmpty)?.let { "“$it”" } ?: "这个机厅"
                 SheetText("${venue}的现场终端显示了这张二维码。切换后，移动端将显示这个机厅的排队状态。")
-                SheetPrimary("切换到这个机厅", onClick = { callbacks.onSwitchVenue(sheet) })
-                SheetTextButton("取消") { callbacks.onClose(false) }
+                SheetActions(
+                    confirmText = "切换到这个机厅",
+                    onConfirm = { callbacks.onSwitchVenue(sheet) },
+                    onCancel = { callbacks.onClose(false) }
+                )
             }
             is ScanSheet.Ended -> {
                 SheetTitle("无法继续使用这张二维码")
@@ -221,8 +224,12 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
             is ScanSheet.Failed -> {
                 SheetTitle(sheet.title)
                 SheetText(sheet.text)
-                // The website's white card (.q-card) under the reason.
-                if (sheet.note.isNotEmpty()) NoticeBox(sheet.noteTitle, sheet.note, NoticeTone.INFO)
+                // The website's white card (.q-card) under the reason; without one the sheet is only a
+                // title, a sentence and buttons, and has no divider (docs/ui-guide.md).
+                if (sheet.note.isNotEmpty()) {
+                    SheetTopLine()
+                    NoticeBox(sheet.noteTitle, sheet.note, NoticeTone.INFO)
+                }
                 SheetPrimary("重新扫码", onClick = { callbacks.onClose(true) })
                 SheetTextButton("关闭") { callbacks.onClose(false) }
             }
@@ -230,13 +237,10 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
             is ScanSheet.AlreadyQueued -> {
                 SheetTitle("已在排队")
                 SheetText("这名玩家已经有一份有效登记，不能重复加入。")
-                Column(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(SoftBlue)
-                        .padding(horizontal = 13.dp, vertical = 10.dp)
-                ) {
-                    Text(sheet.status.title, color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
-                    Text(sheet.status.line, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 1.dp))
-                }
+                // The status as the registration's menu words it: coloured text, no card (2026-12-21).
+                Spacer(Modifier.height(16.dp))
+                com.abcccc.maimaiqueue.MenuHeadline(listOf(sheet.status.title to SystemBlue))
+                com.abcccc.maimaiqueue.MenuSecondLine(sheet.status.line)
                 SheetPrimary("查看我的排队", onClick = callbacks.onViewOwn)
                 SheetTextButton("关闭") { callbacks.onClose(false) }
             }
@@ -255,18 +259,23 @@ private fun OperationConfirmationContent(sheet: ScanSheet.OperationConfirmation,
     when (val step = sheet.step) {
         OperationConfirmationStep.Loading -> {
             SheetTitle(copy.TITLE)
+            SheetTopLine()
             PageNote("正在读取，请稍候。")
             SheetTextButton("取消", callbacks.onLeaveOperation)
         }
         OperationConfirmationStep.SignIn -> {
             SheetTitle(copy.TITLE)
             SheetText(copy.SIGN_IN_TEXT)
-            SheetPrimary("登录玩家账户", onClick = { callbacks.onOperationSignIn(sheet) })
-            SheetTextButton("取消", callbacks.onLeaveOperation)
+            SheetActions(
+                confirmText = "登录玩家账户",
+                onConfirm = { callbacks.onOperationSignIn(sheet) },
+                onCancel = callbacks.onLeaveOperation
+            )
         }
         is OperationConfirmationStep.Ready -> {
             val request = step.request
             SheetTitle(copy.TITLE)
+            SheetTopLine()
             RowGroup(top = 14.dp) {
                 OperationConfirmationRow(request.subjectRowName, request.displayName, danger = false)
                 RowDivider()
@@ -287,12 +296,7 @@ private fun OperationConfirmationContent(sheet: ScanSheet.OperationConfirmation,
         }
         OperationConfirmationStep.Done -> {
             Box(Modifier.padding(top = 18.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(com.abcccc.maimaiqueue.SuccessBackground),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Check, null, tint = com.abcccc.maimaiqueue.SuccessText, modifier = Modifier.size(30.dp))
-                }
+                Icon(ResultMark.DONE.icon, null, tint = com.abcccc.maimaiqueue.PrimaryText, modifier = Modifier.size(44.dp))
             }
             Text(
                 copy.CONFIRMED_TITLE,
@@ -302,7 +306,7 @@ private fun OperationConfirmationContent(sheet: ScanSheet.OperationConfirmation,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth()
             )
-            PageNote(copy.CONFIRMED_TEXT, centred = true, top = 8.dp)
+            PageNote(copy.CONFIRMED_TEXT, centred = true, top = ResultTextTop)
             SheetTextButton("返回队列", callbacks.onLeaveOperation)
         }
         is OperationConfirmationStep.Failed -> {
@@ -414,7 +418,7 @@ private fun CameraPage(onText: (String) -> Boolean, rescanKey: Int, aboveTabBar:
                 Text(
                     if (unreadable) SCAN_UNREADABLE else SCAN_HINT,
                     color = if (unreadable) Color(0xFFFF8A80) else Color.White.copy(alpha = .85f),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     lineHeight = 19.sp,
                     fontWeight = if (unreadable) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,

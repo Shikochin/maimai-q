@@ -20,7 +20,6 @@ object PlayerQueueCopy {
     const val BLOCKED_TEXT = "管理员已停用这个账户使用移动设备操作队列的功能。"
     const val TERMINAL_OFFLINE_TEXT = "现场终端离线，暂不能使用移动设备操作队列。"
     const val ROUND_JUST_STARTED_TEXT = "这一轮刚刚开始，请稍后再结束本轮。"
-    const val OWN_POSITION_TEXT = "不能推进至本人登记所在的位置；需要时，请由其他玩家或现场终端操作。"
     const val OWN_REMOVAL_TEXT = "移除本人的登记，请使用“退出排队”。"
     const val OWN_NO_SHOW_TEXT = "这个位置中有本人的登记，不能记录为未到场。"
     const val UNAVAILABLE_TEXT = "当前不能使用移动设备操作队列，请刷新后查看。"
@@ -65,9 +64,9 @@ object PlayerQueueCopy {
 
     /** The line beside the 未到场 button on a removal, when the button can be used. */
     fun removalNoShowExplanation(group: Boolean) = if (group) {
-        "这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。"
+        "应记录这组玩家未到场，并选择如何处理这组登记。"
     } else {
-        "这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。"
+        "应记录这名玩家未到场，并选择如何处理这份登记。"
     }
 
     internal fun noShowMoveToTailFits(players: String, repeated: Boolean) =
@@ -156,7 +155,12 @@ data class CorrectionPart(
     val action: String,
     val title: String,
     val description: String,
-    val enabled: Boolean
+    val enabled: Boolean,
+    /**
+     * Done on the terminal only: a grey title whose sentence says so, without a button
+     * (maintainer 2026-12-22). No gate holds it back and no scan opens it.
+     */
+    val onlyOnTerminal: Boolean = false
 )
 
 data class NoShowPart(val title: String, val description: String, val enabled: Boolean)
@@ -171,6 +175,13 @@ data class RegistrationActions(
     val remove: RemovePart,
     val correction: CorrectionPart?,
     val noShow: NoShowPart?
+)
+
+/** What the player's own registration offers beside its own operations (PlayerQueueActions.ownActions). */
+data class OwnRegistrationActions(
+    val gate: PlayerQueueGate?,
+    val endRound: EndRoundPart?,
+    val correction: CorrectionPart?
 )
 
 /**
@@ -510,18 +521,20 @@ object PlayerQueueActions {
                 },
                 enabled = open && !stopped
             )
-            canAdvanceTo(machine, ownPosition, registrations, extras, nowMillis) -> CorrectionPart(
-                action = ADVANCE_TO_WAITING_POSITION,
-                title = "推进至此位置",
-                description = "如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。",
-                enabled = open && !stopped && !own
-            )
+            canAdvanceTo(machine, ownPosition, registrations, extras, nowMillis) -> if (own) {
+                onlyOnTerminalPart(machine, ADVANCE_TO_WAITING_POSITION)
+            } else {
+                CorrectionPart(
+                    action = ADVANCE_TO_WAITING_POSITION,
+                    title = "推进至此位置",
+                    description = "如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。",
+                    enabled = open && !stopped
+                )
+            }
             else -> null
         }
         // The reason of this part alone replaces its description, as the no-show panel's does (P3, P4).
-        if (correction != null && open && !correction.enabled) {
-            correction = correction.copy(description = if (stopped) PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON else PlayerQueueCopy.OWN_POSITION_TEXT)
-        }
+        if (correction != null && open && stopped) correction = correction.copy(description = PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON)
 
         val noShow = if (registrations.none { it.onlineRegistrationPendingCheckIn }) {
             // A stopped machine says so first, as the correction's reason does.
@@ -626,6 +639,76 @@ object PlayerQueueActions {
         }
 
         return RegistrationActions(gate, remove, correction, noShow)
+    }
+
+    /**
+     * What the player's own [registration] offers beside its own operations (maintainer
+     * 2026-12-22: what the terminal's menu offers, except what concerns players who are not
+     * there), or null where there is nothing. 结束本轮 while it plays, and while its position enters
+     * next. The correction is 撤回至等待顺序 of this registration alone while it plays; while it
+     * waits, 补入至游玩位置 or 推进至此位置 where the terminal offers them, which say that they are
+     * done on the terminal only. The gate is left out where nothing waits for it.
+     */
+    fun ownActions(
+        access: PlayerQueueAccess?,
+        machine: QueueMachine?,
+        registration: QueueRegistration?,
+        isPlaying: Boolean,
+        extras: Map<String, RegistrationExtras>,
+        nowMillis: Long,
+        terminalOnline: Boolean,
+        busy: Boolean,
+        closingGrace: Boolean = false
+    ): OwnRegistrationActions? {
+        if (access == null || machine == null || registration == null || registration.onlineRegistrationPendingCheckIn) return null
+        val id = registration.registrationId
+        if (id.isNullOrEmpty() || id != access.registrationId) return null
+        val place = if (isPlaying) {
+            machine.playing
+        } else {
+            ownWaitingPositions(machine).firstOrNull { position -> position.registrations.any { it.registrationId == id } }?.registrations.orEmpty()
+        }
+        if (place.none { it.registrationId == id }) return null
+        val view = positionActions(access, machine, place, isPlaying, extras, nowMillis, terminalOnline, busy, closingGrace) ?: return null
+        val correction = when {
+            isPlaying -> view.correction?.copy(
+                description = if (view.gate == null && !machine.operational) {
+                    PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON
+                } else {
+                    withdrawRegistrationText(machine, registration)
+                }
+            )
+            canMoveIntoPlaying(machine, registration, extras) -> onlyOnTerminalPart(machine, MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND)
+            else -> view.correction
+        }
+        if (view.endRound == null && correction == null) return null
+        return OwnRegistrationActions(
+            gate = if (view.endRound != null || correction?.onlyOnTerminal != true) view.gate else null,
+            endRound = view.endRound,
+            correction = correction
+        )
+    }
+
+    /**
+     * 补入至游玩位置 or 推进至此位置 of the player's own registration, done on the terminal only: with
+     * 推进 a player could pass everybody ahead from a phone. It keeps its title, in grey, and says so
+     * without a button (maintainer 2026-12-22: “保留灰色标题，点开之后里面没有按钮，显示只能去终端操作”);
+     * left out, it would look as if it did not apply now. No scan on site opens it.
+     */
+    private fun onlyOnTerminalPart(machine: QueueMachine, action: String): CorrectionPart {
+        val label = PlayerQueueCopy.playingPositionName(machine)
+        val moves = action == MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND
+        return CorrectionPart(
+            action = action,
+            title = if (moves) "补入至游玩位置" else "推进至此位置",
+            description = when {
+                !machine.operational -> PlayerQueueCopy.QUEUE_MACHINE_STOPPED_REASON
+                moves -> "只能在现场终端上使用“补入至游玩位置”，将这份登记补入至$label，与${PlayerQueueCopy.quotedNames(machine.playing)}共同游玩。"
+                else -> "只能在现场终端上使用“推进至此位置”，将这个位置中的登记移入$label，补记之前已完成的游玩轮次。"
+            },
+            enabled = false,
+            onlyOnTerminal = true
+        )
     }
 
     /** What 撤回至等待顺序 does to [registration] alone of the playing position (the terminal's sentences). */

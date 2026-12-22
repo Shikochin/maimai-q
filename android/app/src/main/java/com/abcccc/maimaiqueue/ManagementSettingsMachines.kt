@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -248,6 +248,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
     when (sheet) {
         MachineSheet.GAME_TYPE -> AppSheet(onDismiss = { sheet = null }) {
             SheetTitle("游戏类型")
+            SheetTopLine()
             RowGroup(top = 14.dp) {
                 MachineGameType.entries.forEachIndexed { index, type ->
                     if (index > 0) RowDivider(48.dp)
@@ -277,6 +278,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
         }
         MachineSheet.SERVER -> AppSheet(onDismiss = { sheet = null }) {
             SheetTitle("游戏服务器")
+            SheetTopLine()
             RowGroup(top = 14.dp) {
                 MachineServer.entries.forEachIndexed { index, server ->
                     if (index > 0) RowDivider(48.dp)
@@ -298,6 +300,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
         }
         MachineSheet.VERSION -> AppSheet(onDismiss = { sheet = null }) {
             SheetTitle("游戏版本")
+            SheetTopLine()
             SectionLabel("游戏版本")
             InputField(
                 value = configuration.gameVersion,
@@ -322,16 +325,21 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
         MachineSheet.RESUME -> if (live != null) AppSheet(onDismiss = { sheet = null }) {
             SheetTitle("恢复正常使用 ${live.name}？")
             SheetText("恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。")
-            SheetPrimary("确认恢复正常使用", onClick = {
+            SheetActions(
+                confirmText = "确认",
+                onConfirm = {
                 sheet = null
                 state.sendMachineStatus(live, operational = true, reason = null, detail = null)
-            })
-            SheetTextButton("取消") { sheet = null }
+            },
+                onCancel = { sheet = null }
+            )
         }
         MachineSheet.DELETE -> if (live != null) AppSheet(onDismiss = { sheet = null }) {
             SheetTitle("删除 ${live.name}？")
             SheetText("这台机台将从当前配置中移除。")
-            SheetPrimary("删除机台", danger = true, onClick = {
+            SheetActions(
+                confirmText = "删除机台",
+                onConfirm = {
                 sheet = null
                 state.submitSettingsPart(
                     ManagementOperationLabel("删除机台", name, "已删除${name}。"),
@@ -339,8 +347,10 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
                     keys = setOf(live.id),
                     onDone = close
                 ) { draft -> draft.copy(machines = draft.machines.filterNot { it.id == live.id }) }
-            })
-            SheetTextButton("取消") { sheet = null }
+            },
+                onCancel = { sheet = null },
+                danger = true
+            )
         }
         null -> Unit
     }
@@ -435,13 +445,13 @@ private fun CapacityCells(selected: Int, enabled: Boolean, onSelect: (Int) -> Un
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (on) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = SystemBlue, modifier = Modifier.size(16.dp))
+                    Icon(TickIcon, contentDescription = null, tint = SystemBlue, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     "$capacity 人",
                     color = if (on) SystemBlue else PrimaryText,
-                    fontSize = 15.sp,
+                    fontSize = QueueTextSize.Control,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -456,12 +466,12 @@ private fun MinutesRow(label: String, minutes: Int, enabled: Boolean, onChange: 
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(label, color = PrimaryText, fontSize = QueueTextSize.Control, modifier = Modifier.weight(1f))
         StepButton("−", enabled && minutes > MIN_PLANNED_ROUND_MINUTES) { onChange(minutes - 1) }
         Text(
             "$minutes 分钟",
             color = if (enabled) PrimaryText else TertiaryText,
-            fontSize = 15.sp,
+            fontSize = QueueTextSize.Control,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         StepButton("+", enabled && minutes < MAX_PLANNED_ROUND_MINUTES) { onChange(minutes + 1) }
@@ -498,42 +508,11 @@ private fun stopReasonText(reason: String?, detail: String?): String = when (rea
 
 @Composable
 private fun StopMachineSheet(state: ManagementState, machine: ManagementMachine, onDismiss: () -> Unit) {
-    var reason by remember(machine.id) { mutableStateOf("MAINTENANCE") }
-    var detail by remember(machine.id) { mutableStateOf("") }
     AppSheet(onDismiss = onDismiss) {
-        SheetTitle("停止使用 ${machine.name}？")
-        SheetText(
-            if (machine.registrationCount > 0) {
-                "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，游玩计时从头开始。"
-            } else {
-                "恢复正常使用前，这台机台不能接收新的登记。"
-            }
-        )
-        SectionLabel("停止原因")
-        RowGroup {
-            STOP_REASONS.forEachIndexed { index, (value, label) ->
-                if (index > 0) RowDivider(48.dp)
-                RadioRow(reason == value, label, null) { reason = value }
-            }
+        ManagementStopMachineForm(machine, onCancel = onDismiss) { reason, detail ->
+            onDismiss()
+            state.sendMachineStatus(machine, operational = false, reason = reason, detail = detail)
         }
-        if (reason == "OTHER") {
-            SectionLabel("原因说明（选填）")
-            InputField(
-                value = detail,
-                onValueChange = { detail = limitSettingsCodePoints(it.filterNot(Char::isISOControl), MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS) },
-                placeholder = "例如：按钮失灵"
-            )
-        }
-        SheetPrimary(
-            "确认停止使用",
-            danger = true,
-            onClick = {
-                onDismiss()
-                // An empty note sends 其他原因 itself (see StopMachineContent of the queue tab).
-                state.sendMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim().ifEmpty { "其他原因" } else null)
-            }
-        )
-        SheetTextButton("取消", onDismiss)
     }
 }
 
@@ -682,6 +661,7 @@ internal fun ManagementGroupsPage(state: ManagementState, overview: ManagementOv
     choosingFor?.let { machine ->
         AppSheet(onDismiss = { choosingFor = null }) {
             SheetTitle(machine.name)
+            SheetTopLine()
             RowGroup(top = 14.dp) {
                 groups.forEachIndexed { index, group ->
                     if (index > 0) RowDivider(48.dp)
@@ -778,7 +758,7 @@ internal fun ManagementPairsPage(state: ManagementState, overview: ManagementOve
                     Text(
                         "${byStableId[pair.first]?.name.orEmpty()} 与 ${byStableId[pair.second]?.name.orEmpty()}",
                         color = PrimaryText,
-                        fontSize = 15.sp,
+                        fontSize = QueueTextSize.Control,
                         modifier = Modifier.weight(1f)
                     )
                     if (editable) {
@@ -786,7 +766,7 @@ internal fun ManagementPairsPage(state: ManagementState, overview: ManagementOve
                             Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
                                 .clickable { draft = draft.copy(pairs = draft.pairs - pair) }.padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
-                        ) { Text("移除", color = SystemBlue, fontSize = 15.sp) }
+                        ) { Text("移除", color = SystemBlue, fontSize = QueueTextSize.Control) }
                     }
                 }
                 RowDivider()
@@ -828,12 +808,16 @@ private fun AddPairSheet(machines: List<ManagementMachine>, onDismiss: () -> Uni
                     "${selected[1].name} 为 ${pairedMachineKindLabel(selected[1].configuration)}。确认后，登记可能自动转至另一机台。" +
                     "请仅在玩家可以在两台机台游玩时继续。"
             )
-            SheetPrimary("仍然添加", onClick = ::add)
-            SheetTextButton("取消", onDismiss)
+            SheetActions(
+                confirmText = "仍然添加",
+                onConfirm = ::add,
+                onCancel = onDismiss
+            )
             return@AppSheet
         }
         SheetTitle("添加一对机台")
         SheetText("选择两台游玩容量相同的机台。一台机台只能属于一对。")
+        SheetTopLine()
         RowGroup(top = 14.dp) {
             machines.forEachIndexed { index, machine ->
                 if (index > 0) RowDivider(48.dp)
@@ -842,7 +826,8 @@ private fun AddPairSheet(machines: List<ManagementMachine>, onDismiss: () -> Uni
                 TickRow(
                     on,
                     machine.name,
-                    "${pairedMachineKindLabel(machine.configuration)}·${machine.configuration.capacity} 人"
+                    "${pairedMachineKindLabel(machine.configuration)}·${machine.configuration.capacity} 人",
+                    named = true
                 ) {
                     selectedIds = when {
                         on -> selectedIds - id
@@ -853,9 +838,13 @@ private fun AddPairSheet(machines: List<ManagementMachine>, onDismiss: () -> Uni
             }
         }
         if (capacitiesDiffer) SheetNotice("两台机台的游玩容量不同，不能设为一对机台。", danger = true)
-        SheetPrimary("添加", enabled = selected.size == 2 && selected[0].stableId != selected[1].stableId && !capacitiesDiffer, onClick = {
+        SheetActions(
+            confirmText = "添加",
+            onConfirm = {
             if (kindsDiffer) confirmingDifference = true else add()
-        })
-        SheetTextButton("取消", onDismiss)
+        },
+            onCancel = onDismiss,
+            enabled = selected.size == 2 && selected[0].stableId != selected[1].stableId && !capacitiesDiffer
+        )
     }
 }

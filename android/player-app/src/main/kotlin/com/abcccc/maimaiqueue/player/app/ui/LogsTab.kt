@@ -1,6 +1,7 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetTopLine
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -125,7 +126,7 @@ class LogsState {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: Set<String>, onRetry: () -> Unit, onMore: () -> Unit) {
-    TabPageHeader("操作日志")
+    TabPageHeader("操作日志", OperationIcon.LOG)
     TestNoticeBox()
     Text(
         "操作日志记录加入排队、转至其他机台和结束本轮等操作，不显示联系方式或玩家资料。",
@@ -201,9 +202,54 @@ fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: 
     }
 }
 
-/** The icon of an entry's operation, when it has one (plan 二.3). */
+/**
+ * The icon of an entry's operation, when it has one (plan 二.3). An entry written before 1.4.0
+ * kept no operation (or one without an icon): its title says which it was, as on the terminal (AuditLogVisuals.kt
+ * auditLogIcon; maintainer 2026-12-22: “注意登记日志的icon”).
+ */
 internal fun logEntryIcon(event: LogEvent): OperationIcon? =
-    QueueSnapshot.logOperationIcon(event.operation)?.let { name -> OperationIcon.entries.firstOrNull { it.name == name } }
+    (QueueSnapshot.logOperationIcon(event.operation) ?: QueueSnapshot.logOperationIcon(logTitleOperation(event.title)))
+        ?.let { name -> OperationIcon.entries.firstOrNull { it.name == name } }
+
+/** The operation an old entry's title names (the terminal's AUDIT_LOG_TITLE_OPERATIONS and the like). */
+internal fun logTitleOperation(title: String): String? {
+    // Entries before 1.4.0 began with the machine: “左侧·机台 A：结束本轮”.
+    val bare = title.substringAfter('：').trim()
+    LOG_TITLE_OPERATIONS[bare]?.let { return it }
+    return when {
+        bare in LOG_POSTPONE_TITLES -> "POSTPONE"
+        bare.startsWith("转至 ") || bare.startsWith("自动转至 ") || bare.startsWith("回到 ") || bare.startsWith("可能自动转至 ") -> "TRANSFER"
+        bare.startsWith("记录未到场") -> "NO_SHOW"
+        else -> null
+    }
+}
+
+private val LOG_POSTPONE_TITLES = setOf(
+    "暂缓一次", "轮空一次", "暂时离开", "取消暂缓一次", "取消轮空一次", "取消暂时离开", "自动轮空一次", "自动解除暂缓一次", "更改延后游玩"
+)
+
+private val LOG_TITLE_OPERATIONS = mapOf(
+    "结束本轮" to "END_ROUND",
+    "仅结束本轮" to "END_ROUND",
+    "进入游玩位置" to "ENTER_PLAYING",
+    "签到" to "CHECK_IN",
+    "转至其他机台" to "TRANSFER",
+    "更改游玩偏好" to "CHANGE_PREFERENCE",
+    "更改两台机台之间的安排" to "CHANGE_PREFERENCE",
+    "组成固定组合" to "FORM_PAIR",
+    "更改固定组合" to "FORM_PAIR",
+    "解除固定组合" to "DISSOLVE_PAIR",
+    "退出排队" to "LEAVE_QUEUE",
+    "移除登记" to "REMOVE_REGISTRATION",
+    "移除本轮登记" to "REMOVE_REGISTRATION",
+    "自动移除登记" to "REMOVE_REGISTRATION",
+    "撤回至等待顺序" to "RETURN_TO_WAITING",
+    "补入至游玩位置" to "MOVE_INTO_PLAYING",
+    "推进至指定等待位置" to "ADVANCE_TO_POSITION",
+    "加入排队" to "REGISTRATION_ADDED",
+    "批量创建临时登记" to "REGISTRATION_ADDED",
+    "线上加入排队" to "ONLINE_REGISTRATION_ADDED"
+)
 
 /** The machine of a row: 机厅 for an entry of the venue (the filter's word). */
 private fun logRowMachine(machines: List<QueueMachine>, event: LogEvent): String =
@@ -285,6 +331,7 @@ fun LogEntryContent(entry: OpenedLogEntry, machines: List<QueueMachine>, closeLa
     LaunchedEffect(entry) { entry.load() }
     val now = remember(entry) { System.currentTimeMillis() }
     SheetTitle(event.title, logEntryIcon(event))
+    SheetTopLine()
     LogEntryFacts(
         QueueSnapshot.logEntryTimeText(event.occurredAt, now).ifEmpty { null },
         if (event.machineId.isNullOrEmpty()) null else QueueSnapshot.logMachineLabel(machines, event),
@@ -322,7 +369,7 @@ fun LogEntryContent(entry: OpenedLogEntry, machines: List<QueueMachine>, closeLa
 private fun EmptyLog(title: String?, text: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 60.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (title != null) Text(title, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(text, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        Text(text, color = SecondaryText, fontSize = 11.sp, lineHeight = 16.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
     }
 }
 

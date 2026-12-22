@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -72,7 +74,7 @@ internal fun ManagementPendingCommandsRow(state: ManagementState, overview: Mana
         Text(
             "$count 项操作等待现场终端执行",
             color = SystemBlue,
-            fontSize = 15.sp,
+            fontSize = QueueTextSize.Control,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 21.sp,
             modifier = Modifier.weight(1f)
@@ -168,18 +170,20 @@ internal fun ManagementCommandsPage(state: ManagementState) {
             Text(
                 joinDetail(command.subject, "${ago}由${command.sourceLabel}发出"),
                 color = SecondaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 lineHeight = 20.sp,
                 modifier = Modifier.padding(top = 3.dp)
             )
             Text(
                 "现场终端尚未取走这项操作。撤销后，这项操作将不会执行，当前的排队状态和设置保持不变。",
                 color = SecondaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 lineHeight = 21.sp,
                 modifier = Modifier.padding(top = 10.dp)
             )
-            SheetPrimary("撤销操作", onClick = {
+            SheetActions(
+                confirmText = "撤销操作",
+                onConfirm = {
                 cancelling = null
                 // A second tap (the sheet still closing) sends nothing.
                 if (guard.begin(command.commandId)) {
@@ -193,8 +197,9 @@ internal fun ManagementCommandsPage(state: ManagementState) {
                         }
                     )
                 }
-            })
-            SheetTextButton("取消") { cancelling = null }
+            },
+                onCancel = { cancelling = null }
+            )
         }
     }
 }
@@ -266,11 +271,11 @@ private fun ManagementCommandRow(command: ManagementQueuedCommand, nowMillis: Lo
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(command.title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+            Text(command.title, color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
             Text(
                 joinDetail(command.subject, command.sourceLabel, managementTimeAgo(command.createdAtMillis, nowMillis)),
                 color = SecondaryText,
-                fontSize = 12.8.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 17.5.sp,
                 modifier = Modifier.padding(top = 1.dp)
             )
@@ -283,7 +288,7 @@ private fun ManagementCommandRow(command: ManagementQueuedCommand, nowMillis: Lo
                         ManagementCommandTone.NOT_DONE -> NoShowStatusColor
                         ManagementCommandTone.CANCELLED -> TertiaryText
                     },
-                    fontSize = 12.8.sp,
+                    fontSize = QueueTextSize.Caption,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 17.5.sp,
                     modifier = Modifier.padding(top = 3.dp)
@@ -298,7 +303,7 @@ private fun ManagementCommandRow(command: ManagementQueuedCommand, nowMillis: Lo
                     .clickable(onClick = onCancel).padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("撤销", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("撤销", color = SystemBlue, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
             }
         }
     }

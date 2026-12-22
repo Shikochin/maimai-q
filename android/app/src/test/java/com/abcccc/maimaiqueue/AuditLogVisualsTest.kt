@@ -556,5 +556,10 @@ class AuditLogVisualsTest {
         assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "登记已创建", "")))
         assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "线上登记已创建", "")))
         assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(createAuditLogEntry(AuditLogCategory.MACHINE_A, "批量登记已创建", "")))
+        // An entry written before 1.4.0 kept no operation: its title gives the icon (2026-12-22).
+        assertEquals(OperationIcon.END_ROUND, auditLogIcon(old))
+        assertEquals(OperationIcon.JOIN_QUEUE, auditLogIcon(old.copy(title = "加入排队")))
+        assertEquals(OperationIcon.TRANSFER, auditLogIcon(old.copy(title = "转至 右侧·机台 B")))
+        assertNull(auditLogIcon(old.copy(title = "恢复上次队列")))
     }
 }

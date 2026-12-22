@@ -222,6 +222,30 @@ data class ProfileCreationSession(
     val fourNotificationKinds: Boolean = true
 )
 
+/**
+ * Why the button of a form is grey, or null when nothing is missing: the website's sentences
+ * (formProblem, qqNumberProblem), written above the button (2026-12-22).
+ */
+object FormProblems {
+    private val QQ_NUMBER = Regex("^\\d{5,12}$")
+
+    fun qqNumber(value: String): String? = when {
+        value.isBlank() -> "请输入 QQ 号。"
+        !QQ_NUMBER.matches(value.trim()) -> "QQ 号应为 5 至 12 位数字。"
+        else -> null
+    }
+
+    fun nickname(value: String): String? = if (value.isBlank()) "请填写昵称。" else null
+
+    /** Two different passwords are reported on tapping the button, under the field. */
+    fun newPassword(value: String, repeated: String, name: String = "账户密码"): String? = when {
+        value.isEmpty() -> "请输入$name。"
+        value.length < 8 -> "${name}至少 8 个字符。"
+        repeated.isEmpty() -> "请再次输入$name。"
+        else -> null
+    }
+}
+
 /** What the player fills in on 创建玩家账户 (S5), with the website's starting values. */
 data class ProfileCreationDraft(
     val nickname: String = "",

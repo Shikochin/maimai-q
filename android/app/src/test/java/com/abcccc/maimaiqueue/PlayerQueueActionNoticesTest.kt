@@ -253,8 +253,13 @@ class PlayerQueueActionNoticesTest {
         )
         // A temporary registration has no profile to open.
         assertEquals("由“临时玩家”操作。" to null, removalOperatorNote(RemovalOperator.OwnRegistration(2), listOf(kai, guest)))
-        // 玩家本人 of two registrations: which of the two is not known, so no profile to open.
-        assertEquals("由玩家本人操作。" to null, removalOperatorNote(RemovalOperator.OwnPlayers, listOf(kai, guest)))
+        // Two registrations are listed by nickname (maintainer, 2026-12-22), one is 玩家本人.
+        val choices = removalOperatorChoices(listOf(kai, guest), single = "单", other = null)
+        assertEquals(listOf("Kai", "临时玩家", "现场其他玩家"), choices.map { it.title })
+        assertEquals(listOf("由这名玩家本人操作。", "由这名玩家本人操作。"), choices.take(2).map { it.description })
+        assertEquals(RemovalOperator.OwnRegistration(2), removalOperatorOfChoice(choices[1].key, listOf(kai, guest)))
+        assertEquals(choices[1].key, removalOperatorChoiceKey(RemovalOperator.OwnRegistration(2)))
+        assertEquals(listOf("玩家本人", "现场其他玩家"), removalOperatorChoices(listOf(kai), single = "单", other = null).map { it.title })
 
         val entry = AuditLogEntry(
             id = "e2",

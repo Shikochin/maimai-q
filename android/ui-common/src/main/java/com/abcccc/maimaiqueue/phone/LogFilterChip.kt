@@ -13,7 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.abcccc.maimaiqueue.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +60,7 @@ fun LogFilterChip(
         Text(
             "$name：${choice.label}",
             color = if (filtering) SystemBlue else PrimaryText,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (filtering) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1
         )

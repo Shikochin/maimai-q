@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -377,7 +376,7 @@ private fun UpdateRowFrame(state: String, end: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("在线更新", color = SecondaryText, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.width(AppDetailNameWidth))
+        Text("在线更新", color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 20.sp, modifier = Modifier.width(AppDetailNameWidth))
         Text(state, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp, modifier = Modifier.weight(1f))
         end()
     }

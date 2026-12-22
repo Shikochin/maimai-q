@@ -1,6 +1,11 @@
 package com.abcccc.maimaiqueue
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import com.abcccc.maimaiqueue.phone.registrationLogTitle
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
+import com.abcccc.maimaiqueue.phone.SheetFullWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
@@ -10,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -80,10 +86,8 @@ internal fun ManagementQueueProfileChooser(scope: ManagementQueueSheetScope, onP
                 ) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(profile.nickname, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
-                            managementGenderMark(profile.gender)?.let { (symbol, color) ->
-                                Text(symbol, color = color, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
-                            }
+                            Text(profile.nickname, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.Medium, lineHeight = 21.sp, modifier = Modifier.alignByBaseline())
+                            GenderMark(profile.gender, QueueTextSize.Control)
                         }
                         Text(
                             joinDetail(
@@ -91,7 +95,7 @@ internal fun ManagementQueueProfileChooser(scope: ManagementQueueSheetScope, onP
                                 "默认游玩偏好：${managementPreferenceLabel(profile.defaultPreference)}"
                             ),
                             color = SecondaryText,
-                            fontSize = 12.sp,
+                            fontSize = QueueTextSize.Caption,
                             lineHeight = 17.sp
                         )
                     }
@@ -100,13 +104,6 @@ internal fun ManagementQueueProfileChooser(scope: ManagementQueueSheetScope, onP
             }
         }
     }
-}
-
-/** ♂ in blue, ♀ in pink; nothing for 不愿透露. */
-internal fun managementGenderMark(gender: String): Pair<String, Color>? = when (gender) {
-    "MALE" -> "♂" to Color(0xFF1479D1)
-    "FEMALE" -> "♀" to Color(0xFFD6457A)
-    else -> null
 }
 
 // 查看日志 -------------------------------------------------------------------------------------------
@@ -150,7 +147,8 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
         SheetTextButton("返回") { opened = null }
         return
     }
-    SheetTitle(registrationLogTitle(registration.displayId))
+    SheetTitle(registrationLogTitle(registration.displayId), OperationIcon.LOG)
+    SheetTopLine()
     when {
         loading && logs.isEmpty() -> PageNote("正在读取日志", centred = true, top = 18.dp)
         failed && logs.isEmpty() -> {
@@ -183,56 +181,124 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
 
 // 延后游玩 -------------------------------------------------------------------------------------------
 
-/** The three ways side by side as cards (player app A4). */
+/**
+ * 延后游玩 on one page, as the terminal's (QueueAbsenceDialog, in one column on a phone): the three
+ * ways as a single choice, what will happen as a result list, 取消 beside 确认.
+ */
 @Composable
 internal fun ManagementPostponeChoices(
     scope: ManagementQueueSheetScope,
+    machine: ManagementMachine,
     registration: ManagementRegistration,
-    onSelect: (ManagementQueueAction) -> Unit,
+    bannerSubject: String,
     onBack: () -> Unit
 ) {
     val policy = scope.overview.terminalPolicy
+    val partner = managementFixedPartner(registration, scope.allRegistrations)
+    val deferReason = when {
+        !policy.allowDeferOneRound -> "系统规则不允许暂缓一次。"
+        // As the engine: a fixed pair defers together, so either one's earlier deferral counts.
+        managementDeferOneRoundUsed(listOf(registration), scope.allRegistrations) -> DEFER_ONE_ROUND_USED_REASON
+        else -> null
+    }
+    val leaveReason = "系统规则不允许暂时离开。".takeUnless { policy.allowTemporaryLeave }
+    var choice by remember(registration.registrationId) { mutableStateOf<ManagementQueueAction?>(null) }
+    val subject = partner?.let { "“${registration.displayId}”和“${it.displayId}”" } ?: "“${registration.displayId}”"
+    val names = listOfNotNull(registration.displayId, partner?.displayId).joinToString("、")
+    val skipped = registration.temporaryAwaySkippedTurns
     SheetTitle("延后游玩", OperationIcon.POSTPONE)
-    SheetText(
-        if (registration.fixedPair) "这组登记是固定组合，所选方式会同时作用于两份登记。"
-        else "暂不能游玩时，请选择一种方式。三种方式的区别如下。"
+    SheetText((if (partner != null) "${subject}是固定组合，两份登记会一起处理。" else "") + "暂不能游玩时，请选择延后方式。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogChoiceList(
+        listOf(
+            DialogChoice(
+                ManagementQueueAction.DEFER_ONE_ROUND.name,
+                "暂缓一次",
+                deferReason ?: "仍在现场，只是这一次轮到时还没有准备好。",
+                enabled = deferReason == null,
+                disabledReason = deferReason
+            ),
+            DialogChoice(ManagementQueueAction.SKIP_ONE_TURN.name, "轮空一次", "需要延后游玩，预计能在再次轮到前返回。"),
+            DialogChoice(
+                ManagementQueueAction.TEMPORARILY_LEAVE.name,
+                "暂时离开",
+                leaveReason ?: "需要离开现场一段时间。",
+                enabled = leaveReason == null,
+                disabledReason = leaveReason
+            )
+        ),
+        choice?.name,
+        onSelect = { choice = ManagementQueueAction.valueOf(it.key) }
     )
-    ManagementQueueChoiceCard(
-        title = "暂缓一次",
-        summary = "跳过一次，等待顺序不变",
-        facts = listOf(
-            "适用" to "仍在现场，只是这一次轮到时还没有准备好。",
-            "轮到时" to "跳过这一次进入游玩位置的机会，这份登记的等待顺序不变。",
-            "结束" to "跳过一次后自动解除，不需要再操作。"
-        ),
-        reason = when {
-            !policy.allowDeferOneRound -> "系统规则不允许暂缓一次。"
-            // As the engine: a fixed pair defers together, so either one's earlier deferral counts.
-            managementDeferOneRoundUsed(listOf(registration), scope.allRegistrations) -> DEFER_ONE_ROUND_USED_REASON
-            else -> ""
+    val selected = choice
+    var note: String? = null
+    if (selected != null) {
+        val skippedOutcome = ResultOutcome("已轮空 $skipped 次", AbsenceStatusColor)
+            .takeIf { skipped > 0 && selected != ManagementQueueAction.DEFER_ONE_ROUND }
+        val outcomes = when (selected) {
+            ManagementQueueAction.DEFER_ONE_ROUND -> listOf("跳过这一次进入游玩位置的机会，等待顺序不变", "跳过一次后自动解除")
+            // Few skip three times in a row, so the limit is only stressed once it is near.
+            ManagementQueueAction.SKIP_ONE_TURN -> when {
+                skipped >= 3 -> listOf("下一次轮到时自动移除，不会移至队尾", "轮到之前可以取消")
+                skipped == 2 -> listOf("轮到时移至队尾，计第 3 次轮空", "移至队尾后自动解除；轮到之前可以取消")
+                else -> listOf("轮到时移至队尾，计一次轮空", "移至队尾后自动解除；轮到之前可以取消")
+            }
+            else -> listOf(
+                if (skipped >= 3) "下一次轮到时仍未取消，自动移除" else "每次轮到时移至队尾，计一次轮空",
+                "离开期间不参与游玩组合"
+            )
         }
-    ) { onSelect(ManagementQueueAction.DEFER_ONE_ROUND) }
-    ManagementQueueChoiceCard(
-        title = "轮空一次",
-        summary = "轮到时移至队尾",
-        facts = listOf(
-            "适用" to "需要延后游玩，预计能在再次轮到前返回。",
-            "轮到时" to "下一次轮到时移至队尾，计一次轮空。",
-            "结束" to "移至队尾后自动解除，不需要再操作；轮空次数与暂时离开合并计算。"
-        ),
-        reason = ""
-    ) { onSelect(ManagementQueueAction.SKIP_ONE_TURN) }
-    ManagementQueueChoiceCard(
-        title = "暂时离开",
-        summary = "离开期间轮空，返回后取消",
-        facts = listOf(
-            "适用" to "需要离开现场一段时间。",
-            "轮到时" to "每次轮到都移至队尾，计一次轮空；离开期间不参与游玩组合。",
-            "结束" to "返回后，请手动取消暂时离开。累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。"
-        ),
-        reason = if (policy.allowTemporaryLeave) "" else "系统规则不允许暂时离开。"
-    ) { onSelect(ManagementQueueAction.TEMPORARILY_LEAVE) }
-    SheetTextButton("返回", onBack)
+        note = when (selected) {
+            ManagementQueueAction.DEFER_ONE_ROUND -> null
+            ManagementQueueAction.SKIP_ONE_TURN ->
+                (if (skipped == 2) "此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。" else "") +
+                    "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
+            else -> "返回后，请手动取消暂时离开。" +
+                (if (skipped < 3) "累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。" else "") +
+                "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
+        }
+        val removedAtLimit = skipped >= 3 && selected != ManagementQueueAction.DEFER_ONE_ROUND
+        DialogHeading("确认后的变化")
+        DialogResultList(
+            listOf(
+                ResultRow(
+                    OperationIcon.POSTPONE,
+                    AbsenceStatusColor,
+                    names,
+                    listOfNotNull(skippedOutcome) + outcomes.mapIndexed { index, text ->
+                        ResultOutcome(text, if (index == 0 && removedAtLimit) Destructive else SecondaryText)
+                    }
+                )
+            )
+        )
+        note?.let { DialogNote(it) }
+    }
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            val action = selected ?: return@SheetActions
+            val (operation, reason) = when (action) {
+                ManagementQueueAction.DEFER_ONE_ROUND -> "暂缓一次" to "管理端暂缓一次"
+                ManagementQueueAction.SKIP_ONE_TURN -> "轮空一次" to "管理端设置轮空一次"
+                else -> "暂时离开" to "管理端设置暂时离开"
+            }
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = action,
+                    machine = machine,
+                    registrationIds = listOf(registration.registrationId),
+                    reason = reason
+                ),
+                operation,
+                bannerSubject
+            )
+        },
+        onCancel = onBack,
+        enabled = selected != null,
+        disabledReason = "请先选择延后方式。",
+        icon = OperationIcon.POSTPONE
+    )
 }
 
 /**
@@ -244,90 +310,15 @@ internal fun managementDeferOneRoundUsed(registrations: List<ManagementRegistrat
         registration.deferOneRoundUsed || managementFixedPartner(registration, all)?.deferOneRoundUsed == true
     }
 
-/** 暂缓一次？ and the like (player app A4-b). */
-@Composable
-internal fun ManagementPostponeConfirm(
-    scope: ManagementQueueSheetScope,
-    machine: ManagementMachine,
-    registration: ManagementRegistration,
-    action: ManagementQueueAction,
-    bannerSubject: String,
-    onBack: () -> Unit
-) {
-    val pair = registration.fixedPair
-    val subject = if (pair) "这组登记" else "“${registration.displayId}”"
-    val skipped = registration.temporaryAwaySkippedTurns
-    data class Copy(val title: String, val detail: String, val limit: String, val note: String, val confirm: String, val operation: String, val reason: String)
-    val copy = when (action) {
-        ManagementQueueAction.DEFER_ONE_ROUND -> Copy(
-            if (pair) "整组暂缓一次？" else "暂缓一次？",
-            if (pair) {
-                "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。两份登记的等待顺序不变。"
-            } else {
-                "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。"
-            },
-            "",
-            "跳过的这一轮，系统会根据其余在场登记的游玩偏好安排共同游玩。",
-            if (pair) "确认整组暂缓一次" else "确认暂缓一次",
-            "暂缓一次",
-            "管理端暂缓一次"
-        )
-        ManagementQueueAction.SKIP_ONE_TURN -> Copy(
-            if (pair) "整组轮空一次？" else "轮空一次？",
-            if (skipped >= 3) {
-                "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
-            } else if (pair) {
-                "下一次轮到${subject}时，两份登记将一起移至队尾，各计一次轮空，轮空一次随即自动解除。"
-            } else {
-                "下一次轮到${subject}时，这份登记将移至队尾，计一次轮空，轮空一次随即自动解除。"
-            },
-            when {
-                skipped >= 3 -> "${subject}已轮空 $skipped 次。下一次轮到时，登记会自动移除，而不会移至队尾。"
-                skipped == 2 -> "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。"
-                else -> ""
-            },
-            "轮到之前，可以取消轮空一次。轮空时，系统会根据其余在场登记的游玩偏好安排共同游玩。",
-            if (pair) "确认整组轮空一次" else "确认轮空一次",
-            "轮空一次",
-            "管理端设置轮空一次"
-        )
-        else -> Copy(
-            if (pair) "整组暂时离开？" else "暂时离开？",
-            if (skipped >= 3) "下一次轮到${subject}时，如果仍未取消暂时离开，登记会自动移除。"
-            else "下一次轮到${subject}时，登记将移至队尾，计一次轮空。暂时离开期间，轮空次数会继续累计。",
-            if (skipped > 0) "${subject}已轮空 $skipped 次。轮空一次和暂时离开期间的轮空次数合并计算。" else "",
-            "暂时离开期间，系统会根据其余在场登记的游玩偏好安排共同游玩。返回后，请手动取消暂时离开。" +
-                (if (skipped < 3) "累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。" else "") +
-                "游玩一轮后，轮空次数会清零。",
-            if (pair) "确认整组暂时离开" else "确认暂时离开",
-            "暂时离开",
-            "管理端设置暂时离开"
-        )
-    }
-    SheetTitle(copy.title)
-    SheetText(copy.detail)
-    if (copy.limit.isNotEmpty()) SheetNotice(copy.limit, danger = true)
-    SheetNotice(copy.note)
-    SheetPrimary(copy.confirm, onClick = {
-        scope.send(
-            ManagementTerminalActionRequest(
-                action = action,
-                machine = machine,
-                registrationIds = listOf(registration.registrationId),
-                reason = copy.reason
-            ),
-            copy.operation,
-            bannerSubject
-        )
-    })
-    SheetTextButton("返回", onBack)
-}
-
 // 更改游玩偏好 ---------------------------------------------------------------------------------------
 
 /**
- * The player app's 更改游玩偏好 with the tick box for the two machines inside. Confirming sends
- * CHANGE_PREFERENCE and then, once the terminal has done it, SET_PAIRED_MACHINE_QUEUEING.
+ * 更改游玩偏好 as the terminal's (RegistrationActionMode.PREFERENCE; plan doc: 点按即生效): the two
+ * play preferences as radio rows applied on tap, 单人游玩's tick box inside its row, the tick box
+ * for the two machines, then 与朋友共同游玩 under 其他方式. A tap sends at once: a new preference or
+ * the box for the two machines closes the sheet with the banner; the passing box stays and shows
+ * its new state once the terminal has it, as in the position menu. A member of a fixed pair is
+ * asked first, as on the terminal: the choice releases the pair.
  */
 @Composable
 internal fun ManagementPreferenceContent(
@@ -337,135 +328,213 @@ internal fun ManagementPreferenceContent(
     bannerSubject: String,
     onBack: () -> Unit
 ) {
-    var choice by remember(registration.registrationId) { mutableStateOf(if (registration.fixedPair) null else registration.preference) }
-    var paired by remember(registration.registrationId) { mutableStateOf(registration.alsoQueuesAtPairedMachine) }
-    // The two passing boxes start as the registration is (the player app's initialPassingChoices).
-    var passing by remember(registration.registrationId) { mutableStateOf(registration.allowsPassing && !registration.fixedPair) }
-    var pairPassing by remember(registration.registrationId) { mutableStateOf(registration.allowsPassing && registration.fixedPair) }
+    var sent by remember(registration.registrationId) { mutableStateOf(false) }
+    // The preference a member of a fixed pair chose: the pair is released only after the question
+    // the position menu asks (the terminal's fixedPairPreferenceChange).
+    var releasingFor by remember(registration.registrationId) { mutableStateOf<String?>(null) }
     val pairedName = scope.pairedMachineName(machine)
     val playing = registration.position == "PLAYING"
     val capabilities = scope.overview.capabilities
+    val partner = managementFixedPartner(registration, scope.allRegistrations)
+    val isPair = registration.fixedPair && partner != null
+    val pairMembers = listOfNotNull(registration, partner.takeIf { isPair })
+    val ids = pairMembers.map { it.registrationId }.toSet()
+    val waiting = scope.state.pending.any { operation -> operation.keys.any { it in ids } }
     // Offered where the terminal carries out SET_ALLOWS_PASSING, on a machine for two (the terminal
-    // refuses it on a machine for one): 单人游玩's own box, or the fixed pair's while it is kept.
-    val passingOffered = capabilities.allowsPassingEdit && machine.capacity == 2 && !registration.fixedPair
-    val pairPassingOffered = capabilities.fixedPairPassingEdit && machine.capacity == 2 && registration.fixedPair
-    val pairMembers = if (registration.fixedPair) {
-        (machine.playing + machine.waiting).filter { it.fixedPairId != null && it.fixedPairId == registration.fixedPairId }
-            .ifEmpty { listOf(registration) }
-    } else {
-        listOf(registration)
+    // refuses it on a machine for one): 单人游玩's own box, or the fixed pair's.
+    val passingOffered = capabilities.allowsPassingEdit && machine.capacity == 2 && !isPair
+    val pairPassingOffered = capabilities.fixedPairPassingEdit && machine.capacity == 2 && isPair
+    val solo = !isPair && registration.preference == "SOLO"
+    val open = !isPair && registration.preference == "OPEN_TO_JOIN"
+    val waitingReason = MANAGEMENT_QUEUE_WAITING_REASON.takeIf { waiting }
+
+    fun sendChain(steps: List<ManagementChainStep>) {
+        if (sent || steps.isEmpty()) return
+        sent = true
+        scope.close()
+        scope.state.sendManagementChain("更改游玩偏好", bannerSubject, ids + machine.id, steps, success = managementChainSuccess(steps))
     }
-    SheetTitle("更改游玩偏好", OperationIcon.CHANGE_PREFERENCE)
-    if (machine.capacity > 1) {
-        SheetText(
-            if (playing) "新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。"
-            else "新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
+
+    fun choose(preference: String) {
+        if (!isPair && registration.preference == preference) return
+        val id = registration.registrationId
+        sendChain(
+            listOf(
+                managementTerminalStep(
+                    ManagementTerminalActionRequest(
+                        action = ManagementQueueAction.CHANGE_PREFERENCE,
+                        machine = machine,
+                        registrationIds = listOf(id),
+                        preference = preference,
+                        reason = "管理端更改本次游玩偏好"
+                    ),
+                    change = "本次游玩偏好改为“${managementPreferenceLabel(preference)}”",
+                    shows = { _, now -> managementRegistrationShows(now, id) { it.preference == preference && !it.fixedPair } }
+                )
+            )
         )
-        if (registration.fixedPair) {
-            SheetNotice("当前属于固定组合。改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairRetention(registration)}")
+    }
+
+    /** The passing box of [members], as the position menu draws it. */
+    fun passingOption(members: List<ManagementRegistration>, fixedPair: Boolean): SoloPassingOption {
+        val actual = members.all { it.allowsPassing }
+        val requested = scope.state.requestedTicks
+        val first = members.first().registrationId
+        val checked = managementShownTick(actual, requested[first], requested.pending(first, scope.state.pending), scope.nowMillis)
+        return SoloPassingOption(
+            checked = checked,
+            onToggle = { scope.state.sendAllowsPassing(machine.id, members, !checked, bannerSubject) },
+            enabled = waitingReason == null,
+            disabledReason = waitingReason,
+            fixedPair = fixedPair,
+            onShowDetails = { scope.explain(PASSING_DETAILS_TITLE, passingDetails(fixedPair).joinToString("\n\n"), null) }
+        )
+    }
+
+    val releasing = releasingFor
+    if (releasing != null && isPair) {
+        ManagementReleaseFixedPairContent(
+            registrations = pairMembers,
+            chosenPreference = releasing,
+            playing = playing,
+            onConfirm = { choose(releasing) },
+            onCancel = { releasingFor = null },
+            disabledReason = waitingReason
+        )
+        return
+    }
+    val tapped = { preference: String -> if (isPair) releasingFor = preference else choose(preference) }
+
+    SheetTitle("更改游玩偏好", OperationIcon.CHANGE_PREFERENCE)
+    SheetText(
+        // In the playing position nothing changes this round, which can surprise the player.
+        when {
+            playing && registration.profileId != null -> "新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。"
+            playing -> "新的选择在本轮游玩结束后生效。"
+            registration.profileId != null -> "新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
+            else -> "新的选择会立即用于重新划分等待位置。"
         }
-        // A fixed pair's own box, while the pair is kept (no preference chosen), as the player app's.
-        if (pairPassingOffered && choice == null) {
-            RowGroup(top = 14.dp) {
-                ManagementPassingTick(scope, pairPassing, fixedPair = true, reason = "") { pairPassing = !pairPassing }
-            }
-        }
-        RowGroup(top = 14.dp) {
-            RadioRow(choice == "SOLO", "单人游玩", "这份登记将独自占用一个等待位置。") { choice = "SOLO" }
-            if (choice == "SOLO" && passingOffered) {
-                ManagementPassingTick(scope, passing, fixedPair = false, reason = "") { passing = !passing }
-            }
-            RowDivider(48.dp)
-            RadioRow(choice == "OPEN_TO_JOIN", "允许他人加入", "与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。") {
-                choice = "OPEN_TO_JOIN"
-            }
+    )
+    if (isPair) SheetText("改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairRetention(registration)}")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    if (machine.capacity > 1) {
+        FlowListGroup {
+            val passing = passingOption(listOf(registration), fixedPair = false).takeIf { solo && passingOffered }
+            FlowListRow(
+                title = "单人游玩",
+                description = "这份登记将独自占用一个等待位置。",
+                onClick = { tapped("SOLO") },
+                leading = { DialogRadio(solo) },
+                selected = solo,
+                enabled = waitingReason == null,
+                disabledReason = waitingReason,
+                continuesBelow = passing != null
+            )
+            passing?.let { SoloPassingChoice(it, nested = true) }
+            FlowListRow(
+                title = "允许他人加入",
+                description = "与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。",
+                onClick = { tapped("OPEN_TO_JOIN") },
+                leading = { DialogRadio(open) },
+                dividerInset = FlowTextDividerInset,
+                selected = open,
+                enabled = waitingReason == null,
+                disabledReason = waitingReason
+            )
         }
     } else {
         SheetText("当前机台仅能容纳一人游玩，这份登记使用“单人游玩”。")
     }
+    // The tick box belongs to the play preference of this one registration.
     if (pairedName != null) {
         val current = registration.alsoQueuesAtPairedMachine
         val reason = when {
-            current -> ""
-            registration.fixedPair && choice == null -> PAIRED_MACHINE_ARRANGEMENT_FIXED_PAIR_REASON
+            current -> null
+            isPair -> PAIRED_MACHINE_ARRANGEMENT_FIXED_PAIR_REASON
             registration.profileId == null -> "临时登记关联玩家资料后，才能选择这一项。"
-            else -> ""
-        }
-        RowGroup(top = 12.dp) {
-            TickRow(
-                checked = paired,
-                title = pairedMachineArrangementLabel(pairedName),
-                description = reason.ifEmpty {
-                    if (paired && !current && !playing) PAIRED_MACHINE_ARRANGEMENT_STARTS_LATER_HINT else PAIRED_MACHINE_ARRANGEMENT_HINT
-                },
-                enabled = reason.isEmpty()
-            ) { paired = !paired }
-        }
-    }
-    // As the player app's preferenceChangeCommands: the play preference, the passing box, the box
-    // for the two machines, in the order the terminal receives them.
-    val preferenceChanged = machine.capacity > 1 && choice != null && (choice != registration.preference || registration.fixedPair)
-    val passingChanged = passingOffered && choice == "SOLO" && passing != (registration.allowsPassing && !registration.fixedPair)
-    val pairPassingChanged = pairPassingOffered && choice == null && pairPassing != registration.allowsPassing
-    val pairedChanged = pairedName != null && paired != registration.alsoQueuesAtPairedMachine
-    SheetPrimary(
-        "确认更改游玩偏好",
-        enabled = preferenceChanged || passingChanged || pairPassingChanged || pairedChanged,
-        onClick = {
-            // The player app's preferenceChangeCommands, in the order the terminal receives them.
-            val id = registration.registrationId
-            // The choices as they are now: the lambdas below run after the sheet has closed.
-            val wantsPassing = passing
-            val wantsPairPassing = pairPassing
-            val wantsPaired = paired
-            val steps = buildList {
-                if (preferenceChanged) {
-                    val chosen = choice!!
-                    add(
-                        managementTerminalStep(
-                            ManagementTerminalActionRequest(
-                                action = ManagementQueueAction.CHANGE_PREFERENCE,
-                                machine = machine,
-                                registrationIds = listOf(id),
-                                preference = chosen,
-                                reason = "管理端更改本次游玩偏好"
-                            ),
-                            change = "本次游玩偏好改为“${managementPreferenceLabel(chosen)}”",
-                            shows = { _, now -> managementRegistrationShows(now, id) { it.preference == chosen && !it.fixedPair } }
-                        )
-                    )
-                }
-                if (passingChanged) managementPassingStep(listOf(registration), wantsPassing)?.let(::add)
-                if (pairPassingChanged) managementPassingStep(pairMembers, wantsPairPassing)?.let(::add)
-                if (pairedChanged) {
+            else -> null
+        } ?: waitingReason
+        Spacer(Modifier.height(QueueSpacing.M))
+        FlowPairedMachineChoice(
+            PairedMachineQueueJoinOption(
+                machineLabel = machine.name,
+                pairedMachineLabel = pairedName,
+                checked = current,
+                onToggle = {
+                    val id = registration.registrationId
+                    val wants = !current
                     // A machine name is set off by spaces (the player app's preferenceChangeText).
                     val machines = "当前机台和 $pairedName "
-                    add(
-                        managementTerminalStep(
-                            ManagementTerminalActionRequest(
-                                action = ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING,
-                                machine = machine,
-                                registrationIds = listOf(id),
-                                alsoQueuesAtPairedMachine = wantsPaired,
-                                reason = if (wantsPaired) "管理端允许系统在两台机台之间安排" else "管理端取消系统在两台机台之间安排"
-                            ),
-                            change = if (wantsPaired) "允许系统在${machines}之间安排登记" else "不再允许系统在${machines}之间安排登记",
-                            shows = { _, now -> managementRegistrationShows(now, id) { it.alsoQueuesAtPairedMachine == wantsPaired } }
+                    sendChain(
+                        listOf(
+                            managementTerminalStep(
+                                ManagementTerminalActionRequest(
+                                    action = ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING,
+                                    machine = machine,
+                                    registrationIds = listOf(id),
+                                    alsoQueuesAtPairedMachine = wants,
+                                    reason = if (wants) "管理端允许系统在两台机台之间安排" else "管理端取消系统在两台机台之间安排"
+                                ),
+                                change = if (wants) "允许系统在${machines}之间安排登记" else "不再允许系统在${machines}之间安排登记",
+                                shows = { _, now -> managementRegistrationShows(now, id) { it.alsoQueuesAtPairedMachine == wants } }
+                            )
                         )
                     )
-                }
-            }
-            scope.close()
-            scope.state.sendManagementChain(
-                "更改游玩偏好",
-                bannerSubject,
-                pairMembers.map { it.registrationId }.toSet() + machine.id,
-                steps,
-                // Several changes: the operation as a whole (the player app's title for it).
-                success = if (steps.size > 1) MANAGEMENT_PREFERENCE_CHANGED else managementChainSuccess(steps)
+                },
+                onShowDetails = {
+                    val paragraphs = pairedMachineArrangementDetails(pairedName)
+                    scope.explain(
+                        PAIRED_MACHINE_ARRANGEMENT_DETAILS_TITLE,
+                        paragraphs.joinToString("\n\n") { p -> (listOf(p.text) + p.items.map { "· $it" }).joinToString("\n") },
+                        null
+                    )
+                },
+                startsAfterNextRound = !current && !playing,
+                disabledReason = reason
             )
+        )
+    }
+    if (machine.capacity > 1) {
+        FlowSectionLabel("其他方式")
+        Spacer(Modifier.height(10.dp))
+        val position = machine.waitingPositions.firstOrNull { position ->
+            position.registrations.any { it.registrationId == registration.registrationId }
         }
-    )
+        val index = position?.index
+        // A new pair cannot be formed during the round or while this registration is postponed (the
+        // terminal's reasons), nor for what the position's own menu refuses it for.
+        val friendReason = if (isPair) null else if (playing) FRIEND_PAIR_WHILE_PLAYING_REASON else fixedPairPostponedReason(
+            when {
+                registration.temporarilyAway -> QueueAbsenceStatus.TEMPORARILY_AWAY
+                registration.skipsOneTurn -> QueueAbsenceStatus.SKIP_ONE_TURN
+                registration.deferredOnce -> QueueAbsenceStatus.DEFER_ONE_ROUND
+                else -> QueueAbsenceStatus.NONE
+            },
+            "与朋友共同游玩"
+        ) ?: position?.registrations?.singleOrNull()?.let {
+            positionRules(scope, machine, index, listOf(it)).pairReason?.ifEmpty { null }
+        }
+        val pairPassing = passingOption(pairMembers, fixedPair = true).takeIf { pairPassingOffered }
+        FlowListGroup {
+            FlowListRow(
+                title = "与朋友共同游玩",
+                description = if (isPair) "当前与“${partner!!.displayId}”组成固定组合。" else friendReason ?: "与朋友组成固定组合，其他玩家不会因此延后。",
+                // The pair is looked at, or formed, in its position's menu (the management app's flow).
+                onClick = { scope.go(ManagementQueueSheet.Position(machine.id, index, friend = !isPair)) },
+                leading = {
+                    FlowRowIcon(OperationIcon.FORM_PAIR, enabled = friendReason == null) // the fixed pair's link, as on the terminal (2026-12-22)
+                },
+                selected = isPair,
+                enabled = friendReason == null,
+                disabledReason = friendReason,
+                trailing = { FlowChevron() },
+                continuesBelow = pairPassing != null
+            )
+            pairPassing?.let { SoloPassingChoice(it, nested = true) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
     SheetTextButton("返回", onBack)
 }
 
@@ -916,113 +985,195 @@ private fun fixedPairRetention(registration: ManagementRegistration): String = w
     else -> ""
 }
 
-// 转至 -----------------------------------------------------------------------------------------------
+/** Why the playing registration cannot form a pair now (the player app's sentence). */
+private const val FRIEND_PAIR_WHILE_PLAYING_REASON =
+    "这份登记处于游玩位置。请在本轮结束、这份登记回到等待顺序后，再组成固定组合。"
 
-/** 选择要转至的机台: every other machine, grey with its reason where it cannot take them. */
+/**
+ * 解除固定组合？ as the terminal's ReleaseFixedPairConfirmation: what happens to the round in one
+ * sentence, then what changes for each registration. The first of [registrations] takes
+ * [chosenPreference], the other one 允许他人加入.
+ */
 @Composable
-internal fun ManagementTransferChoices(
-    scope: ManagementQueueSheetScope,
-    machine: ManagementMachine,
+internal fun ManagementReleaseFixedPairContent(
     registrations: List<ManagementRegistration>,
-    onSelect: (ManagementMachine) -> Unit,
-    onBack: () -> Unit
+    chosenPreference: String = "OPEN_TO_JOIN",
+    playing: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    disabledReason: String? = null
 ) {
-    SheetTitle("选择要转至的机台", OperationIcon.TRANSFER)
-    RowGroup(top = 14.dp) {
-        scope.otherMachines(machine).forEachIndexed { index, target ->
-            if (index > 0) RowDivider()
-            val reason = managementTransferTargetReason(target, registrations)
-            ManagementQueueChoiceRow(
-                target.name,
-                reason.ifEmpty { if (target.registrationCount == 0) "当前没有登记。" else managementMachineSummary(target) },
-                enabled = reason.isEmpty()
-            ) { onSelect(target) }
+    SheetTitle("解除固定组合？", OperationIcon.DISSOLVE_PAIR)
+    SheetText(
+        if (playing) "本轮游玩照常进行，解除在本轮游玩结束后生效。"
+        else "解除后，等待位置会重新划分，两份登记不一定再在同一轮游玩。"
+    )
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("确认后的变化", first = true)
+    DialogResultList(
+        registrations.mapIndexed { at, registration ->
+            val preference = managementPreferenceLabel(if (at == 0) chosenPreference else "OPEN_TO_JOIN")
+            ResultRow(name = registration.displayId, outcomes = listOf(ResultOutcome("本次游玩偏好改为“$preference”")))
         }
-    }
-    SheetTextButton("返回", onBack)
+    )
+    registrations.firstOrNull()?.let(::fixedPairRetention)?.takeIf(String::isNotEmpty)?.let { DialogNote(it) }
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = onConfirm,
+        onCancel = onCancel,
+        enabled = disabledReason == null,
+        disabledReason = disabledReason.orEmpty(),
+        icon = OperationIcon.DISSOLVE_PAIR
+    )
 }
 
-/** 转至 X？ for one registration (the player app's) or for a whole position (the old management app's). */
+// 转至 -----------------------------------------------------------------------------------------------
+
+/**
+ * 转至其他机台？ on one page, as the terminal's (MachineTransferDestinationChooser): the machines as a
+ * single choice with what is there and the wait after moving, then what else changes, 取消 beside
+ * 确认. The only other machine comes chosen.
+ */
 @Composable
-internal fun ManagementTransferConfirm(
+internal fun ManagementTransferSheet(
     scope: ManagementQueueSheetScope,
     machine: ManagementMachine,
     registrations: List<ManagementRegistration>,
-    target: ManagementMachine,
     bannerSubject: String,
-    onBack: () -> Unit
+    onCancel: () -> Unit
 ) {
-    val reason = managementTransferTargetReason(target, registrations)
-    val single = registrations.singleOrNull()
-    SheetTitle("转至 ${target.name}？", OperationIcon.TRANSFER)
-    if (single != null) {
-        SheetText("“${single.displayId}”的登记将从 ${machine.name} 转至 ${target.name} 的队尾。")
-        if (single.fixedPair) {
-            SheetText("这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记，本次游玩偏好都将改为“允许他人加入”。")
-        }
-        if (target.capacity == 1) {
-            SheetText("${target.name} 仅能容纳一人游玩。转入后，这份登记会使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这份登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
-        }
+    val destinations = scope.otherMachines(machine)
+    var selectedId by remember(machine.id) { mutableStateOf(destinations.singleOrNull()?.id) }
+    val target = destinations.firstOrNull { it.id == selectedId }
+    val names = registrations.joinToString("和") { "“${it.displayId}”" }
+    val index = machine.waitingPositions.firstOrNull { position ->
+        position.registrations.any { it.registrationId == registrations.first().registrationId }
+    }?.index
+    val where = index?.let { "${machine.name} 的${managementPositionName(scope.overview, machine, it)}" } ?: machine.name
+    SheetTitle("转至其他机台？", OperationIcon.TRANSFER)
+    SheetText("${names}当前在 $where。转至其他机台后会排在队尾，原来的位置不会保留。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("机台", first = true)
+    if (destinations.isEmpty()) {
+        DialogNote("当前没有其他已配置的机台。", Destructive, top = 0.dp)
     } else {
-        // A whole position, in the terminal's words (copy consistency 2026-12-21).
-        SheetText(
-            registrations.joinToString("、") { "“${it.displayId}”" } +
-                "的登记将一起从 ${machine.name} 转至 ${target.name} 的队尾。"
+        DialogChoiceList(
+            destinations.map { destination ->
+                val reason = managementTransferTargetReason(destination, registrations)
+                val here = if (destination.registrationCount == 0) {
+                    "当前没有登记"
+                } else {
+                    "${destination.waitingPositions.count { it.registrations.isNotEmpty() }} 个等待位置·${destination.registrationCount} 份登记"
+                }
+                val wait = managementNewRegistrationWait(destination)
+                // As the terminal's row, so the sentence has no second 后.
+                val after = when {
+                    wait.endsWith("可以游玩") -> "，转入后$wait"
+                    wait.startsWith("约") -> "，转入后预计等待$wait"
+                    else -> ""
+                }
+                DialogChoice(
+                    destination.id,
+                    destination.name,
+                    reason.ifEmpty { null }?.removePrefix("${destination.name} ")?.removePrefix("的") ?: "$here$after。",
+                    enabled = reason.isEmpty(),
+                    disabledReason = reason.ifEmpty { null }
+                )
+            },
+            selectedId,
+            onSelect = { selectedId = it.key }
         )
+    }
+    if (target != null) {
+        // What else moving there changes: partners left behind, a machine for one player, the
+        // paired machine's arrangement, a postponement that moving settles.
+        val moving = registrations.map { it.registrationId }.toSet()
+        val partners = registrations.mapNotNull { registration ->
+            managementFixedPartner(registration, scope.allRegistrations)
+                ?.takeIf { it.registrationId !in moving }
+                ?.let { registration to it }
+        }
+        if (partners.isNotEmpty()) {
+            DialogHeading("确认后的变化")
+            DialogResultList(
+                partners.map { (moved, partner) ->
+                    ResultRow(
+                        OperationIcon.DISSOLVE_PAIR,
+                        PrimaryText,
+                        partner.displayId,
+                        listOf(
+                            ResultOutcome("解除与“${moved.displayId}”的固定组合"),
+                            ResultOutcome("留在 ${machine.name}，本次游玩偏好改为“允许他人加入”")
+                        )
+                    )
+                }
+            )
+        }
         if (target.capacity == 1) {
-            SheetText("${target.name} 仅能容纳一人游玩。转入后，这些登记会分别使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这些登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
-        }
-        when {
-            registrations.any { it.temporarilyAway } -> SheetText(
-                "暂时离开状态和已轮空 ${registrations.filter { it.temporarilyAway }.maxOf { it.temporaryAwaySkippedTurns }} 次会保留；转入后仍需手动取消。"
-            )
-            registrations.any { it.skipsOneTurn } -> SheetText("这些登记转入后已在队尾，不再轮空。")
-            registrations.any { it.deferredOnce } -> SheetText("这些登记转入后不再暂缓。")
-        }
-    }
-    val pairedName = scope.pairedMachineName(machine)
-    if (pairedName != null) {
-        pairedMachineTransferNotice(
-            registrations.filter { it.alsoQueuesAtPairedMachine }.map { it.displayId },
-            machine.name,
-            pairedName,
-            target.id == machine.pairedMachineId,
-            target.name
-        )?.let { SheetText(it) }
-    }
-    if (single != null) {
-        val skipped = single.temporaryAwaySkippedTurns
-        when {
-            single.temporarilyAway -> SheetText(
-                if (single.fixedPair) "两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。"
-                else "暂时离开状态和已轮空 $skipped 次会保留；转入后仍需手动取消。"
-            )
-            single.skipsOneTurn -> SheetText(
-                if (single.fixedPair) "转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。" else "这份登记转入后已在队尾，不再轮空。"
-            )
-            single.deferredOnce -> SheetText(
-                if (single.fixedPair) "转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。" else "这份登记转入后不再暂缓。"
+            DialogNote(
+                "${target.name} 仅能容纳一人游玩，转入后使用“单人游玩”。玩家资料中的默认游玩偏好不会改变；" +
+                    "之后转回支持共同游玩的机台时，登记仍会保持“单人游玩”，需要时请手动更改本次游玩偏好。",
+                top = 10.dp
             )
         }
+        scope.pairedMachineName(machine)?.let { pairedName ->
+            pairedMachineTransferNotice(
+                registrations.filter { it.alsoQueuesAtPairedMachine }.map { it.displayId },
+                machine.name,
+                pairedName,
+                target.id == machine.pairedMachineId,
+                target.name
+            )
+        }?.let { DialogNote(it, top = 10.dp) }
+        managementTransferAbsenceNote(registrations, breaksFixedPair = partners.isNotEmpty())?.let { DialogNote(it, top = 10.dp) }
     }
-    SheetNotice(
-        "原来的排队位置不会保留。如果转回 ${machine.name}，登记将排在队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。"
+    val reason = target?.let { managementTransferTargetReason(it, registrations) }.orEmpty()
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            val chosen = target ?: return@SheetActions
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = ManagementQueueAction.TRANSFER_REGISTRATIONS,
+                    machine = machine,
+                    registrationIds = registrations.map { it.registrationId },
+                    targetMachine = chosen,
+                    reason = if (registrations.size == 1) "管理端将登记转至其他机台" else "管理端将等待位置转至其他机台"
+                ),
+                "转至 ${chosen.name}",
+                bannerSubject
+            )
+        },
+        onCancel = onCancel,
+        icon = OperationIcon.TRANSFER,
+        enabled = target != null && reason.isEmpty(),
+        disabledReason = reason.ifEmpty { "请先选择要转至的机台。" }
     )
-    if (reason.isNotEmpty()) SheetNotice(reason, danger = true)
-    SheetPrimary("确认转至 ${target.name}", enabled = reason.isEmpty(), icon = OperationIcon.TRANSFER, onClick = {
-        scope.send(
-            ManagementTerminalActionRequest(
-                action = ManagementQueueAction.TRANSFER_REGISTRATIONS,
-                machine = machine,
-                registrationIds = registrations.map { it.registrationId },
-                targetMachine = target,
-                reason = if (single != null) "管理端将登记转至其他机台" else "管理端将等待位置转至其他机台"
-            ),
-            "转至 ${target.name}",
-            bannerSubject
-        )
-    })
-    SheetTextButton("返回", onBack)
+}
+
+/** What moving does to a postponement, as the terminal's machineTransferAbsenceNotice says it. */
+internal fun managementTransferAbsenceNote(registrations: List<ManagementRegistration>, breaksFixedPair: Boolean): String? {
+    val away = registrations.filter { it.temporarilyAway }
+    return when {
+        away.isNotEmpty() -> if (breaksFixedPair) {
+            "两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。"
+        } else {
+            "暂时离开状态和已轮空 ${away.maxOf { it.temporaryAwaySkippedTurns }} 次会保留；转入后仍需手动取消。"
+        }
+        registrations.any { it.skipsOneTurn } -> when {
+            breaksFixedPair -> "转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。"
+            registrations.size == 1 -> "这份登记转入后已在队尾，不再轮空。"
+            else -> "这些登记转入后已在队尾，不再轮空。"
+        }
+        registrations.any { it.deferredOnce } -> when {
+            breaksFixedPair -> "转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。"
+            registrations.size == 1 -> "这份登记转入后不再暂缓。"
+            else -> "这些登记转入后不再暂缓。"
+        }
+        else -> null
+    }
 }
 
 // 未到场 ---------------------------------------------------------------------------------------------
@@ -1032,14 +1183,18 @@ private const val NO_SHOW_DEFER_GROUP = "DEFER_GROUP_ONE_ROUND"
 private const val NO_SHOW_MOVE_TO_TAIL = "MOVE_TO_TAIL"
 private const val NO_SHOW_REMOVE = "REMOVE"
 
-/** 这名玩家未到场 / 这组玩家未到场: the three ways as cards, as the terminal's. */
+/**
+ * 记录这名玩家未到场 / 记录这组玩家未到场 on one page, as the terminal's (NoShowChoiceDialog, in one
+ * column on a phone): the top tinted as a no-show, the three ways as a single choice with nothing
+ * chosen at first, what will happen as a result list, 取消 beside 确认.
+ */
 @Composable
 internal fun ManagementNoShowChoices(
     scope: ManagementQueueSheetScope,
     machine: ManagementMachine,
     registrations: List<ManagementRegistration>,
     playing: Boolean,
-    onSelect: (String) -> Unit,
+    bannerSubject: String,
     onCancel: () -> Unit
 ) {
     val group = registrations.size > 1
@@ -1049,127 +1204,117 @@ internal fun ManagementNoShowChoices(
     val allowDefer = scope.overview.terminalPolicy.allowDeferOneRound
     val label = managementPositionName(machine, null)
     val fixedPair = group && registrations.size == 2 && registrations.all { it.fixedPair }
-    // The terminal's titles: 记录这名玩家未到场 for one registration (the count opens the text), 记录这组玩家未到场 for a group.
-    val occurrence = (registrations.singleOrNull()?.noShowCount ?: 0) + 1
-    val anyPreviousNoShow = registrations.any { it.noShowCount > 0 }
-    SheetTitle(if (group) "记录这组玩家未到场" else "记录这名玩家未到场", OperationIcon.NO_SHOW)
-    if (playing) {
-        NoticeBox(
-            null,
-            if (group) {
-                "处理后，两份登记都将离开$label。该位置将保持空缺，请核对现场情况后手动开始下一轮。"
+    val repeated = registrations.any { it.noShowCount > 0 }
+    val players = if (group) "这组玩家" else "玩家"
+    val whole = if (group) "整组" else ""
+    var selected by remember(registrations.map { it.registrationId }) { mutableStateOf(if (removalOnly) NO_SHOW_REMOVE else null) }
+    val deferKey = if (group) NO_SHOW_DEFER_GROUP else NO_SHOW_DEFER
+    val deferReason = when {
+        removalOnly -> ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
+        deferUsed -> if (group) "组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。" else DEFER_ONE_ROUND_USED_REASON
+        !allowDefer -> "系统规则不允许暂缓一次。"
+        else -> null
+    }
+    val lead = if (group) {
+        val subject = registrations.joinToString("和") { "“${it.displayId}”" }
+        buildString {
+            append(if (fixedPair) "${subject}是固定组合，轮到时都不在现场。" else "${subject}轮到时都不在现场。")
+            append("两份登记会一起处理。")
+            if (removalOnly) {
+                append("组内有已完成签到、尚未游玩的线上登记。$ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY")
+                append(
+                    if (fixedPair) "需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。"
+                    else "需要保留另一份登记时，请分别对两份登记记录未到场。"
+                )
             } else {
-                "处理后，这份登记将离开$label。如果游玩位置空出，请核对现场情况后手动开始下一轮。"
-            },
-            NoticeTone.INFO,
-            top = 10.dp
+                append("请根据这组玩家是否仍会回来，选择处理方式。")
+            }
+        }
+    } else {
+        val registration = registrations.single()
+        "“${registration.displayId}”轮到时不在现场，这是第 ${registration.noShowCount + 1} 次未到场。" +
+            if (removalOnly) ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY else "请根据玩家是否仍会回来，选择处理方式。"
+    }
+    SheetFullWidth {
+        DialogTopArea(DialogToneRed) {
+            DialogTitle(if (group) "记录这组玩家未到场" else "记录这名玩家未到场", OperationIcon.NO_SHOW)
+            DialogLead(lead)
+            if (registrations.any { it.alsoQueuesAtPairedMachine }) DialogLead(PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE)
+        }
+    }
+    Spacer(Modifier.height(18.dp))
+    DialogChoiceList(
+        listOf(
+            DialogChoice(
+                deferKey,
+                "${whole}暂缓一次",
+                deferReason ?: "${players}暂时不在现场，预计很快回来。",
+                enabled = deferReason == null,
+                disabledReason = deferReason
+            ),
+            DialogChoice(
+                NO_SHOW_MOVE_TO_TAIL,
+                "${whole}移至队尾",
+                if (removalOnly) ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE else noShowMoveToTailFits(players, repeated),
+                enabled = !removalOnly,
+                disabledReason = ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
+            ),
+            DialogChoice(NO_SHOW_REMOVE, if (group) "移除整组登记" else "移除登记", noShowRemoveFits(players, repeated || removalOnly))
+        ),
+        selected,
+        onSelect = { selected = it.key }
+    )
+    val choice = selected
+    if (choice != null) {
+        DialogHeading("确认后的变化")
+        val rows = if (choice == NO_SHOW_REMOVE) {
+            listOf(
+                ResultRow(
+                    OperationIcon.REMOVE_REGISTRATION,
+                    Destructive,
+                    registrations.joinToString("、") { it.displayId },
+                    listOf(ResultOutcome("从队列中移除", Destructive))
+                )
+            )
+        } else {
+            val front = machine.waitingPositions.firstOrNull()?.index?.let { managementPositionName(scope.overview, machine, it) } ?: "等待顺序最前"
+            val moved = when {
+                choice == deferKey && playing -> "暂缓一次，离开$label，回到$front"
+                choice == deferKey -> "暂缓一次，等待顺序不变"
+                playing -> "离开$label，移至队尾"
+                else -> "移至队尾"
+            }
+            registrations.groupBy { it.noShowCount }.map { (count, same) ->
+                ResultRow(
+                    name = same.joinToString("、") { it.displayId },
+                    outcomes = listOf(
+                        ResultOutcome(moved, AbsenceStatusColor),
+                        ResultOutcome("未到场次数变为 ${count + 1} 次", Destructive)
+                    )
+                )
+            }
+        }
+        // Whoever else is in the playing position plays on; left empty, it stays so until someone
+        // starts the next round.
+        val stillPlaying = machine.playing.filter { one -> registrations.none { it.registrationId == one.registrationId } }
+        val place = when {
+            !playing -> emptyList()
+            stillPlaying.isNotEmpty() -> stillPlaying.map { ResultRow(name = it.displayId, outcomes = listOf(ResultOutcome("继续本轮游玩"))) }
+            else -> listOf(ResultRow(OperationIcon.ENTER_PLAYING, place = "$label 会空出，需要手动开始下一轮。"))
+        }
+        DialogResultList(rows + place)
+        DialogNote(
+            when (choice) {
+                deferKey -> "跳过一次后自动解除，游玩一轮之前不能再次暂缓。$NO_SHOW_CLEARS_NOTE"
+                NO_SHOW_MOVE_TO_TAIL -> "之后按正常轮换再次轮到，不需要再操作。$NO_SHOW_CLEARS_NOTE"
+                else -> "玩家如需继续游玩，须重新加入排队。"
+            }
         )
     }
-    SheetText(
-        (if (group) "" else "这是这名玩家第 $occurrence 次未到场。") + when {
-            group && removalOnly -> "组内有已完成签到、尚未游玩的线上登记。$ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY" +
-                if (fixedPair) "需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。"
-                else "需要保留另一份登记时，请分别对两份登记记录未到场。"
-            removalOnly -> "这份线上登记已完成签到，尚未游玩。$ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY"
-            group && deferUsed -> "组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择整组移至队尾或移除整组登记。"
-            deferUsed -> "这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择移至队尾或移除登记。"
-            group && !anyPreviousNoShow -> "以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。"
-            group && !allowDefer -> "这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。"
-            group -> "这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。"
-            occurrence == 1 -> "请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。"
-            !allowDefer -> "系统规则不允许暂缓一次，请选择移至队尾或移除登记。"
-            else -> "确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。"
-        }
-    )
-    if (registrations.any { it.alsoQueuesAtPairedMachine }) SheetNotice(PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE)
-    val players = if (group) "这组玩家" else "玩家"
-    val registrationWord = if (group) "这组登记" else "这份登记"
-    val whole = if (group) "整组" else ""
-    ManagementQueueChoiceCard(
-        title = if (group) "整组暂缓一次" else "暂缓一次",
-        summary = "${whole}跳过一次游玩机会",
-        facts = listOf(
-            "适用" to "${players}暂时不在现场，预计很快回来。",
-            "处理后" to if (playing) {
-                "${whole}离开$label 并回到队首，跳过本次机会。"
-            } else {
-                "${whole}跳过本次机会，${registrationWord}的等待顺序不变。"
-            },
-            "之后" to "跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。"
-        ),
-        reason = when {
-            removalOnly -> ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE
-            deferUsed -> if (group) "组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。" else DEFER_ONE_ROUND_USED_REASON
-            !allowDefer -> "系统规则不允许暂缓一次。"
-            else -> ""
-        }
-    ) { onSelect(if (group) NO_SHOW_DEFER_GROUP else NO_SHOW_DEFER) }
-    ManagementQueueChoiceCard(
-        title = if (group) "整组移至队尾" else "移至队尾",
-        summary = "保留登记，${whole}移至队尾",
-        facts = listOf(
-            // As the terminal (noShowMoveToTailFits): the first time, also a player not known to come back.
-            "适用" to noShowMoveToTailFits(players, repeated = anyPreviousNoShow),
-            "处理后" to if (playing) "${whole}离开$label 并移至队尾。" else "${registrationWord}移至队尾。",
-            "之后" to "按正常轮换再次轮到，不需要再操作。"
-        ),
-        reason = if (removalOnly) ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE else ""
-    ) { onSelect(NO_SHOW_MOVE_TO_TAIL) }
-    ManagementQueueChoiceCard(
-        title = if (group) "移除整组登记" else "移除登记",
-        summary = "${whole}从队列中移除",
-        facts = listOf(
-            // The first time only a player surely gone; later (or when removing is the only choice) also one not known to come back.
-            "适用" to noShowRemoveFits(players, broad = anyPreviousNoShow || removalOnly),
-            "处理后" to "从队列中移除${registrationWord}。",
-            "之后" to "玩家如需继续游玩，须重新加入排队。"
-        ),
-        reason = "",
-        destructive = true,
-        titleIcon = OperationIcon.REMOVE_REGISTRATION
-    ) { onSelect(NO_SHOW_REMOVE) }
-    SheetTextButton("取消", onCancel)
-}
-
-/** 暂缓一次？ / 移至队尾？ / 移除这份登记？ of a no-show (the terminal's sentences). */
-@Composable
-internal fun ManagementNoShowConfirm(
-    scope: ManagementQueueSheetScope,
-    machine: ManagementMachine,
-    registrations: List<ManagementRegistration>,
-    playing: Boolean,
-    resolution: String,
-    bannerSubject: String,
-    onBack: () -> Unit
-) {
-    val group = registrations.size > 1
-    val subject = managementQuotedNames(registrations)
-    val label = managementPositionName(machine, null)
-    val isDefer = resolution == NO_SHOW_DEFER || resolution == NO_SHOW_DEFER_GROUP
-    val remove = resolution == NO_SHOW_REMOVE
-    val actionLabel = when {
-        isDefer -> if (group) "整组暂缓一次" else "暂缓一次"
-        resolution == NO_SHOW_MOVE_TO_TAIL -> if (group) "整组移至队尾" else "移至队尾"
-        else -> if (group) "移除这组登记" else "移除这份登记"
-    }
-    SheetTitle("$actionLabel？", if (remove) OperationIcon.REMOVE_REGISTRATION else null)
-    SheetText(
-        when {
-            playing && isDefer ->
-                "${subject}的登记将离开$label，回到队首，未到场记录将增加一次。登记不会立即重新进入游玩位置，跳过这次游玩机会后会自动解除暂缓。"
-            playing && resolution == NO_SHOW_MOVE_TO_TAIL ->
-                "${subject}的登记将离开$label 并移至队尾，未到场记录将增加一次。如果游玩位置空出，需要手动开始下一轮。"
-            playing -> "${subject}的登记将从队列中移除，并记为未到场。如果游玩位置空出，需要手动开始下一轮。"
-            isDefer -> "${subject}的未到场记录将增加一次，登记的等待顺序不变。系统跳过这次游玩机会后会自动解除暂缓。"
-            resolution == NO_SHOW_MOVE_TO_TAIL -> "${subject}的登记将移至队尾，未到场记录将增加一次。"
-            else -> "${subject}的登记将从队列中移除，并记为未到场。"
-        }
-    )
-    SheetPrimary(
-        if (remove) "确认移除" else "确认$actionLabel",
-        danger = remove,
-        icon = if (remove) OperationIcon.REMOVE_REGISTRATION else null,
-        onClick = {
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            val resolution = choice ?: return@SheetActions
             scope.send(
                 ManagementTerminalActionRequest(
                     action = ManagementQueueAction.MARK_NO_SHOW,
@@ -1182,7 +1327,251 @@ internal fun ManagementNoShowConfirm(
                 "记录未到场",
                 bannerSubject
             )
+        },
+        onCancel = onCancel,
+        danger = choice == NO_SHOW_REMOVE,
+        enabled = choice != null,
+        disabledReason = "请先选择处理方式。",
+        icon = OperationIcon.REMOVE_REGISTRATION.takeIf { choice == NO_SHOW_REMOVE }
+    )
+}
+
+// 撤回 / 补入 / 推进 ----------------------------------------------------------------------------------
+
+/** 撤回至等待顺序？ as the terminal's (ReturnPlaying…Confirmation): one sentence, then what happens as a list. */
+@Composable
+internal fun ManagementWithdrawContent(
+    scope: ManagementQueueSheetScope,
+    machine: ManagementMachine,
+    registrations: List<ManagementRegistration>,
+    wholePosition: Boolean,
+    bannerSubject: String,
+    onCancel: () -> Unit
+) {
+    val label = managementPositionName(machine, null)
+    val openToJoin = "本次游玩偏好改为“允许他人加入”"
+    val registration = registrations.singleOrNull().takeIf { !wholePosition }
+    val remaining = registration?.let { one -> machine.playing.firstOrNull { it.registrationId != one.registrationId } }
+    SheetTitle("撤回至等待顺序？", OperationIcon.RETURN_TO_WAITING)
+    SheetText(
+        if (registration == null) "请确认$label 中的玩家都没有参加本轮游玩。"
+        else "请确认“${registration.displayId}”没有参加本轮游玩。"
+    )
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("确认后的变化", first = true)
+    DialogResultList(
+        buildList {
+            if (registration == null) {
+                add(
+                    ResultRow(
+                        OperationIcon.RETURN_TO_WAITING,
+                        SystemBlue,
+                        registrations.joinToString("、") { it.displayId },
+                        listOf(ResultOutcome("按原顺序回到队首，不记为已经游玩", SystemBlue))
+                    )
+                )
+                add(ResultRow(OperationIcon.ENTER_PLAYING, place = "$label 会空出，需要手动开始下一轮。"))
+            } else {
+                add(
+                    ResultRow(
+                        OperationIcon.RETURN_TO_WAITING,
+                        SystemBlue,
+                        registration.displayId,
+                        listOfNotNull(
+                            ResultOutcome("回到队首，不记为已经游玩", SystemBlue),
+                            ResultOutcome(openToJoin).takeIf { registration.fixedPair && remaining != null }
+                        )
+                    )
+                )
+                when {
+                    remaining == null -> add(ResultRow(OperationIcon.ENTER_PLAYING, place = "$label 会空出，需要手动开始下一轮。"))
+                    registration.fixedPair -> add(
+                        ResultRow(
+                            OperationIcon.DISSOLVE_PAIR,
+                            PrimaryText,
+                            remaining.displayId,
+                            listOf(ResultOutcome("解除与“${registration.displayId}”的固定组合"), ResultOutcome("继续本轮游玩，$openToJoin"))
+                        )
+                    )
+                    else -> add(ResultRow(name = remaining.displayId, outcomes = listOf(ResultOutcome("继续本轮游玩"))))
+                }
+            }
         }
     )
-    SheetTextButton("返回", onBack)
+    if (registration == null) DialogNote("如需调整等待顺序或更改本次游玩偏好，请在撤回后操作。")
+    scope.pairedMachineName(machine)?.let { pairedName ->
+        pairedMachinePlaceGivenUpNotice(
+            registrations.filter { it.alsoQueuesAtPairedMachine && !it.skipsPairedMachineThisRound }.map { it.displayId },
+            "撤回",
+            pairedName
+        )
+    }?.let { DialogNote(it) }
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT,
+                    machine = machine,
+                    registrationIds = registrations.map { it.registrationId },
+                    reason = "管理端将游玩登记退回队首"
+                ),
+                "撤回至等待顺序",
+                bannerSubject
+            )
+        },
+        onCancel = onCancel,
+        icon = OperationIcon.RETURN_TO_WAITING
+    )
+}
+
+/** 补入至游玩位置？ as the terminal's (MoveIntoPlayingConfirmation). */
+@Composable
+internal fun ManagementMoveIntoPlayingContent(
+    scope: ManagementQueueSheetScope,
+    machine: ManagementMachine,
+    registrations: List<ManagementRegistration>,
+    bannerSubject: String,
+    onCancel: () -> Unit
+) {
+    val label = managementPositionName(machine, null)
+    val openToJoin = "本次游玩偏好改为“允许他人加入”"
+    val joining = registrations.first()
+    val current = machine.playing.filter { it.registrationId != joining.registrationId }
+    val currentNames = managementQuotedNames(current)
+    val front = machine.waitingPositions.firstOrNull { position -> position.registrations.any { it.registrationId == joining.registrationId } }
+        ?.index?.let { managementPositionName(scope.overview, machine, it) }
+    val partner = managementFixedPartner(joining, machine.playing + machine.waiting)
+    SheetTitle("$MOVE_INTO_PLAYING_ACTION？", OperationIcon.MOVE_INTO_PLAYING)
+    SheetText(
+        if (current.isEmpty()) "请确认现场“${joining.displayId}”已开始游玩。"
+        else "请确认现场“${joining.displayId}”已与${currentNames}共同游玩。"
+    )
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("确认后的变化", first = true)
+    DialogResultList(
+        buildList {
+            val from = front?.let { "从$it " } ?: ""
+            add(
+                ResultRow(
+                    OperationIcon.MOVE_INTO_PLAYING,
+                    SystemBlue,
+                    joining.displayId,
+                    listOfNotNull(
+                        ResultOutcome(
+                            "${from}补入至$label" + if (current.isEmpty()) "" else "，与${currentNames}共同游玩",
+                            SystemBlue
+                        ),
+                        ResultOutcome(openToJoin).takeIf { joining.preference == "SOLO" && current.isNotEmpty() }
+                    )
+                )
+            )
+            current.filter { !it.fixedPair && it.preference == "SOLO" }.forEach {
+                add(ResultRow(name = it.displayId, outcomes = listOf(ResultOutcome(openToJoin))))
+            }
+            if (partner != null) {
+                add(
+                    ResultRow(
+                        OperationIcon.DISSOLVE_PAIR,
+                        PrimaryText,
+                        partner.displayId,
+                        listOf(ResultOutcome("解除与“${joining.displayId}”的固定组合"), ResultOutcome("仍在等待顺序中，$openToJoin"))
+                    )
+                )
+            }
+        }
+    )
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
+                    machine = machine,
+                    registrationIds = registrations.map { it.registrationId },
+                    reason = "管理端补入至游玩位置"
+                ),
+                MOVE_INTO_PLAYING_ACTION,
+                bannerSubject
+            )
+        },
+        onCancel = onCancel,
+        icon = OperationIcon.MOVE_INTO_PLAYING
+    )
+}
+
+/** 推进至此位置？ as the terminal's (AdvanceToPlayingConfirmation): row by row, who plays out and who enters. */
+@Composable
+internal fun ManagementAdvanceContent(
+    scope: ManagementQueueSheetScope,
+    machine: ManagementMachine,
+    index: Int,
+    registrations: List<ManagementRegistration>,
+    bannerSubject: String,
+    onCancel: () -> Unit
+) {
+    val label = managementPositionName(machine, null)
+    val name = managementPositionName(scope.overview, machine, index)
+    val names = registrations.joinToString("和") { "“${it.displayId}”" }
+    SheetTitle("推进至此位置？", OperationIcon.ADVANCE_TO_POSITION)
+    SheetText("请确认现场已轮到$name 中的${names}游玩。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("确认后的变化", first = true)
+    DialogResultList(
+        buildList {
+            if (machine.playing.isNotEmpty()) {
+                add(
+                    ResultRow(
+                        OperationIcon.END_ROUND,
+                        PrimaryText,
+                        machine.playing.joinToString("、") { it.displayId },
+                        listOf(ResultOutcome("结束本轮，回到队尾"))
+                    )
+                )
+            }
+            // Registrations held back are left to the note under the list, as the terminal's.
+            machine.waitingPositions.filter { it.index < index }.forEach { position ->
+                val available = position.registrations.filter(::managementCanEnterPlaying)
+                if (available.isNotEmpty()) {
+                    add(
+                        ResultRow(
+                            OperationIcon.END_ROUND,
+                            PrimaryText,
+                            available.joinToString("、") { it.displayId },
+                            listOf(ResultOutcome("补记一轮游玩，回到队尾"))
+                        )
+                    )
+                }
+            }
+            add(
+                ResultRow(
+                    OperationIcon.ADVANCE_TO_POSITION,
+                    SystemBlue,
+                    registrations.joinToString("、") { it.displayId },
+                    listOf(ResultOutcome("从$name 进入$label", SystemBlue))
+                )
+            )
+        }
+    )
+    DialogNote("暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，不记为已经游玩。")
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = ManagementQueueAction.ADVANCE_TO_WAITING_POSITION,
+                    machine = machine,
+                    registrationIds = registrations.map { it.registrationId },
+                    reason = "管理端推进至指定等待位置"
+                ),
+                "推进至指定等待位置",
+                bannerSubject
+            )
+        },
+        onCancel = onCancel,
+        icon = OperationIcon.ADVANCE_TO_POSITION
+    )
 }

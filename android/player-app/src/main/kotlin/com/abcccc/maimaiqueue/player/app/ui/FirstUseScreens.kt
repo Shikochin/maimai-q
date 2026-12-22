@@ -69,7 +69,7 @@ fun WelcomeScreen(onScan: () -> Unit, onEnterAddress: () -> Unit) {
             fontSize = 14.sp,
             lineHeight = 20.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp)
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = ResultTextTop)
         )
     }
 }
@@ -116,7 +116,7 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
             }
         ) {
             LoginHeader(venueName, "先输入 QQ 号，确认是否已经绑定玩家账户。")
-            LoginFieldLabel("QQ")
+            LoginFieldLabel("QQ 号")
             InputField(
                 value = login.qq,
                 onValueChange = { value ->
@@ -170,17 +170,17 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
             bottom = {
                 BarButton("扫描现场终端上的二维码", onClick = onScan)
                 Spacer(Modifier.height(10.dp))
-                BarButton("更换 QQ", onClick = { login.reset() }, secondary = true)
+                BarButton("更换 QQ 号", onClick = { login.reset() }, secondary = true)
             }
         ) {
             // The website's three cases (PlayerAccountDialog.vue, 2026-11-29), with 用移动端扫描 as on S3-c.
             val (title, text) = when (login.lookupState) {
                 "PROFILE" -> "这个 QQ 仅绑定了本地玩家资料" to
-                    "请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成后，再使用 QQ 和密码登录。"
+                    "请在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开这份资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成后，再使用 QQ 号和密码登录。"
                 "NONE" -> "这个 QQ 尚未绑定玩家资料" to
-                    "请在现场终端创建玩家资料时，用移动端扫描二维码创建玩家账户。完成后，再使用 QQ 和密码登录。"
+                    "请在现场终端创建玩家资料时，用移动端扫描二维码创建玩家账户。完成后，再使用 QQ 号和密码登录。"
                 else -> "这个 QQ 尚未绑定玩家账户" to
-                    "请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成绑定后，再使用 QQ 和密码登录。"
+                    "请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，打开对应的玩家资料后点按“绑定玩家账户”，再用移动端扫描显示的二维码设置密码。完成绑定后，再使用 QQ 号和密码登录。"
             }
             LoginHeader(venueName)
             LoginAccountRow(login.qq, onChange = null)
@@ -228,7 +228,7 @@ private fun KeepProfilePage(state: AppState, venueName: String, onScan: () -> Un
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(card.nickname, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
                         card.publicPlayerId?.let {
-                            Text("玩家编号 $it", color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
+                            Text("玩家编号 $it", color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                 }
@@ -271,16 +271,22 @@ private fun LoginHeader(venueName: String, text: String? = null) {
         )
         // On a short screen only where the field leaves room for it.
         if (venueName.isNotEmpty() && (showsLogo || text != null)) {
-            Text(venueName, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+            Text(venueName, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = if (showsLogo) ResultTextTop else 4.dp))
         }
         if (text != null) {
             Text(
                 text,
                 color = SecondaryText,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 lineHeight = 19.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = if (showsLogo) 10.dp else 6.dp)
+                modifier = Modifier.padding(
+                    top = when {
+                        !showsLogo -> 6.dp
+                        venueName.isNotEmpty() -> ResultNoteTop
+                        else -> ResultTextTop
+                    }
+                )
             )
         }
     }
@@ -323,12 +329,12 @@ private fun LoginAccountRow(qq: String, onChange: (() -> Unit)?) {
             .border(1.dp, Separator, RoundedCornerShape(12.dp)).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("登录 QQ", color = SecondaryText, fontSize = 14.sp)
+        Text("QQ 号", color = SecondaryText, fontSize = 14.sp)
         Spacer(Modifier.width(12.dp))
         Text(qq, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         if (onChange != null) {
             Text(
-                "更换 QQ",
+                "更换 QQ 号",
                 color = SystemBlue,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -113,7 +111,7 @@ fun VenueSystemScreen(
                         Text(venue.name.ifEmpty { venue.origin.substringAfter("://") }, color = PrimaryText, fontSize = 15.sp)
                         if (venue.name.isNotEmpty()) Text(venue.origin.substringAfter("://"), color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp)
                     }
-                    if (here) Icon(Icons.Filled.Check, null, tint = SystemBlue, modifier = Modifier.size(20.dp)) else RowChevron(18.dp)
+                    if (here) Icon(com.abcccc.maimaiqueue.TickIcon, null, tint = SystemBlue, modifier = Modifier.size(20.dp)) else RowChevron(18.dp)
                 }
                 RowDivider()
             }
@@ -159,7 +157,7 @@ fun VenueSystemScreen(
                             }
                             lines.forEach { (label, value) -> KeyValueRow(label, value) }
                             component.notice?.let {
-                                Text(it, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
+                                Text(it, color = SecondaryText, fontSize = 11.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
                             }
                         }
                     }

@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +43,7 @@ import com.abcccc.maimaiqueue.AbsenceStatusColor
 import com.abcccc.maimaiqueue.CardBackground
 import com.abcccc.maimaiqueue.Destructive
 import com.abcccc.maimaiqueue.DisabledBackground
+import com.abcccc.maimaiqueue.LogClockWidth
 import com.abcccc.maimaiqueue.NoShowStatusBackground
 import com.abcccc.maimaiqueue.NoShowStatusColor
 import com.abcccc.maimaiqueue.OnlineRegistrationStatusBackground
@@ -123,7 +125,7 @@ data class LogDiagramMachine(val name: String, val positions: List<LogDiagramPos
  */
 class LogPartSizes(
     val rowTop: Dp, val rowBottom: Dp, val rowStart: Dp, val rowEnd: Dp, val rowGap: Dp,
-    val clockWidth: Dp, val clockSize: TextUnit, val clockLine: TextUnit,
+    val clockWidth: TextUnit, val clockSize: TextUnit, val clockLine: TextUnit,
     val iconWidth: Dp, val iconHeight: Dp, val iconSize: Dp,
     val titleSize: TextUnit, val titleLine: TextUnit,
     /** The terminal is wide enough for machine and source at the end of the title line. */
@@ -132,7 +134,6 @@ class LogPartSizes(
     val tilesTop: Dp, val tilesGap: Dp,
     val tileSize: TextUnit, val tileLine: TextUnit, val tileHorizontal: Dp,
     val subTop: Dp, val subStart: Dp, val subTitleSize: TextUnit, val subTitleLine: TextUnit, val subTilesTop: Dp,
-    val dividerStart: Dp,
     val machineSize: TextUnit, val machineLine: TextUnit, val machineTop: Dp,
     val positionTop: Dp, val positionMinHeight: Dp,
     val labelWidth: Dp, val labelStart: Dp, val labelSize: TextUnit, val labelLine: TextUnit,
@@ -145,16 +146,15 @@ class LogPartSizes(
 
         /** .ev, .mt, .dq, .t2 of the mockup (player app and management app). */
         val Phone = LogPartSizes(
-            rowTop = 11.dp, rowBottom = 11.dp, rowStart = 12.dp, rowEnd = 10.dp, rowGap = 6.dp,
-            clockWidth = 34.dp, clockSize = 11.sp, clockLine = phoneLine(17f),
-            iconWidth = 18.dp, iconHeight = 17.dp, iconSize = 15.dp,
+            rowTop = 11.dp, rowBottom = 11.dp, rowStart = 12.dp, rowEnd = 10.dp, rowGap = 10.dp,
+            clockWidth = LogClockWidth, clockSize = 11.sp, clockLine = phoneLine(17f),
+            iconWidth = 16.dp, iconHeight = 17.dp, iconSize = 15.dp,
             titleSize = 14.sp, titleLine = phoneLine(17f),
             metaInline = false, metaSize = 11.sp, metaLine = phoneLine(14f), metaTop = 5.dp,
             sentenceSize = 12.sp, sentenceLine = phoneLine(15f), sentenceTop = 3.dp,
             tilesTop = 6.dp, tilesGap = 5.dp,
             tileSize = 13.sp, tileLine = phoneLine(15f), tileHorizontal = 7.dp,
             subTop = 8.dp, subStart = 9.dp, subTitleSize = 13.sp, subTitleLine = phoneLine(16f), subTilesTop = 4.dp,
-            dividerStart = 68.dp,
             machineSize = 15.sp, machineLine = phoneLine(18f), machineTop = 10.dp,
             positionTop = 6.dp, positionMinHeight = 46.dp,
             labelWidth = 80.dp, labelStart = 7.dp, labelSize = 12.sp, labelLine = phoneLine(14f),
@@ -165,16 +165,15 @@ class LogPartSizes(
 
         /** .T .ev, .T .mt, .T .rp of the mockup (1280 × 720). */
         val Terminal = LogPartSizes(
-            rowTop = 10.dp, rowBottom = 10.dp, rowStart = 14.dp, rowEnd = 14.dp, rowGap = 8.dp,
-            clockWidth = 42.dp, clockSize = 11.sp, clockLine = 20.sp,
-            iconWidth = 22.dp, iconHeight = 20.dp, iconSize = 18.dp,
+            rowTop = 10.dp, rowBottom = 10.dp, rowStart = 14.dp, rowEnd = 14.dp, rowGap = 12.dp,
+            clockWidth = LogClockWidth, clockSize = 11.sp, clockLine = 20.sp,
+            iconWidth = 20.dp, iconHeight = 20.dp, iconSize = 18.dp,
             titleSize = 15.sp, titleLine = 20.sp,
             metaInline = true, metaSize = 12.sp, metaLine = 16.sp, metaTop = 6.dp,
             sentenceSize = 12.sp, sentenceLine = 18.sp, sentenceTop = 2.dp,
             tilesTop = 7.dp, tilesGap = 6.dp,
             tileSize = 13.sp, tileLine = 18.sp, tileHorizontal = 9.dp,
             subTop = 9.dp, subStart = 10.dp, subTitleSize = 13.sp, subTitleLine = 18.sp, subTilesTop = 5.dp,
-            dividerStart = 84.dp,
             machineSize = 15.sp, machineLine = 20.sp, machineTop = 4.dp,
             positionTop = 4.dp, positionMinHeight = 40.dp,
             labelWidth = 92.dp, labelStart = 10.dp, labelSize = 12.sp, labelLine = 16.sp,
@@ -216,6 +215,7 @@ fun LogListRow(
     chevron: Boolean = true,
     onClick: (() -> Unit)?
 ) {
+    val clockWidth = with(LocalDensity.current) { sizes.clockWidth.toDp() }
     Box(
         Modifier.fillMaxWidth()
             .then(if (selected) Modifier.background(SelectedRowBackground) else Modifier)
@@ -229,10 +229,11 @@ fun LogListRow(
                 fontWeight = FontWeight.Medium,
                 lineHeight = sizes.clockLine,
                 maxLines = 1,
-                modifier = Modifier.width(sizes.clockWidth)
+                softWrap = false,
+                modifier = Modifier.width(clockWidth)
             )
             Spacer(Modifier.width(sizes.rowGap))
-            Box(Modifier.width(sizes.iconWidth).height(sizes.iconHeight), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.width(sizes.iconWidth).height(sizes.iconHeight), contentAlignment = Alignment.Center) {
                 // Title colour, never red: the list has no buttons (plan 二.3).
                 if (row.icon != null) OperationIconImage(row.icon, PrimaryText, sizes.iconSize)
             }
@@ -288,7 +289,8 @@ fun LogListRow(
             }
         }
         if (divider) {
-            Box(Modifier.padding(start = sizes.dividerStart).fillMaxWidth().height(1.dp).background(Hairline))
+            // From the title on.
+            Box(Modifier.padding(start = sizes.rowStart + clockWidth + sizes.iconWidth + sizes.rowGap * 2).fillMaxWidth().height(1.dp).background(Hairline))
         }
     }
 }
@@ -324,16 +326,16 @@ fun LogEntryFacts(
 private fun LogRowMeta(row: LogRowContent, sizes: LogPartSizes, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(row.meta, color = TertiaryText, fontSize = sizes.metaSize, lineHeight = sizes.metaLine, maxLines = 1)
+        // In blue words beside the facts, not a tinted tag (2026-12-22: tags read “AI 味”).
         if (row.mine) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 "与我有关",
                 color = SystemBlue,
                 fontSize = sizes.metaSize,
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = if (sizes.metaInline) sizes.metaLine else (15f / 0.86f).sp,
-                maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(SoftBlue).padding(horizontal = 5.dp)
+                lineHeight = sizes.metaLine,
+                maxLines = 1
             )
         }
     }

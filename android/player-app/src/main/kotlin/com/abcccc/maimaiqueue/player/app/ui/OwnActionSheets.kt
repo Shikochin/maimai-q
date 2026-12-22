@@ -1,6 +1,18 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.player.EstimateState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import com.abcccc.maimaiqueue.phone.SheetSideMargin
+import com.abcccc.maimaiqueue.phone.SheetFullWidth
+import com.abcccc.maimaiqueue.dashedUnderline
+import com.abcccc.maimaiqueue.MenuLogBox
+import com.abcccc.maimaiqueue.MenuNote
+import com.abcccc.maimaiqueue.MenuSecondLine
+import com.abcccc.maimaiqueue.MenuHeadline
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.CardBackground
 import com.abcccc.maimaiqueue.FaintMarkColor
+import com.abcccc.maimaiqueue.GenderMark
 import com.abcccc.maimaiqueue.MenuAction
 import com.abcccc.maimaiqueue.NeutralBadgeBackground
 import androidx.compose.material3.HorizontalDivider
@@ -148,7 +161,6 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
 
     // 与朋友共同游玩
     var friendConsent by mutableStateOf(false)
-    var friendReason by mutableStateOf("")
     var friendPairPassing by mutableStateOf(false)
 
     /** 查看日志 of the menu (A7). */
@@ -174,7 +186,6 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
 
     fun openFriendPair(selectedId: String?) {
         friendConsent = false
-        friendReason = ""
         sheet = OwnSheet.FriendPair(selectedId)
     }
     /** The explanation of a tick box over 更改游玩偏好; [explained] keeps each first-time opening to once. */
@@ -381,7 +392,15 @@ fun transferCommandExtra(target: RemoteMachine): Map<String, Any?> = buildMap {
 
 /** Every sheet of one's own registration, over 排队状态. */
 @Composable
-fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
+fun OwnActionSheets(
+    actions: OwnActions,
+    view: QueueView,
+    onLog: () -> Unit,
+    /** 玩家资料, which the heading of the menu opens (›), as on the terminal and the website. */
+    onProfile: () -> Unit,
+    /** 玩家操作现场队列, for what the menu offers while the registration plays; null offers none. */
+    operations: QueueOperations? = null
+) {
     val sheet = actions.sheet ?: return
     val registration = view.ownRegistration
     val close = { actions.sheet = null }
@@ -395,12 +414,12 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
             }
         }
         when (sheet) {
-            OwnSheet.Menu -> MenuContent(actions, view, onLog, close)
+            OwnSheet.Menu -> MenuContent(actions, view, operations, onLog, onProfile, close)
             OwnSheet.Preference -> PreferenceContent(actions, view, registration, close)
             OwnSheet.ReleasePair -> ReleasePairContent(actions, view, registration)
             is OwnSheet.Transfer -> TransferContent(actions, view, registration, sheet.targetId, close)
-            OwnSheet.PostponeChoices -> PostponeChoicesContent(actions, view, registration, close)
-            is OwnSheet.PostponeConfirm -> PostponeConfirmContent(actions, view, registration, sheet.mode)
+            OwnSheet.PostponeChoices -> PostponeChoicesContent(actions, view, registration, null, close)
+            is OwnSheet.PostponeConfirm -> PostponeChoicesContent(actions, view, registration, sheet.mode, close)
             OwnSheet.Leave -> LeaveContent(actions, view, registration, close)
             is OwnSheet.Explain -> {
                 SheetTitle(sheet.title, sheet.icon)
@@ -410,6 +429,7 @@ fun OwnActionSheets(actions: OwnActions, view: QueueView, onLog: () -> Unit) {
             is OwnSheet.Waiting -> {
                 SheetTitle(sheet.title)
                 if (sheet.detail.isNotEmpty()) SheetText(sheet.detail)
+                SheetTopLine()
                 WaitingContent(onBackground = close, confirming = actions.confirming)
             }
             OwnSheet.Log -> RegistrationLogContent(
@@ -439,79 +459,139 @@ private fun RefusalLine(actions: OwnActions) {
     if (actions.refusal.isNotEmpty()) FieldHelp(actions.refusal, error = true)
 }
 
-/** Q5: the registration as the terminal's menu shows it, and its round buttons with names. */
+/**
+ * Q5: the registration as the terminal's registration menu shows it (step 2 of
+ * docs/plans/ui-review-implementation-2026-12.md): a left-aligned top with the avatar and the
+ * nickname (dashed when it can be renamed), a bold line of its state and counts in their colours,
+ * who it plays with, its notes and the last few log entries; then the round buttons and 取消.
+ */
 @Composable
-private fun MenuContent(actions: OwnActions, view: QueueView, onLog: () -> Unit, close: () -> Unit) {
+private fun MenuContent(
+    actions: OwnActions,
+    view: QueueView,
+    operations: QueueOperations?,
+    onLog: () -> Unit,
+    onProfile: () -> Unit,
+    close: () -> Unit
+) {
     val location = view.resolution.location ?: return
     val registration = location.registration
     val name = registration.displayId
-    // As the terminal's registration menu (maintainer 2026-11-30: “和终端一样，如果没有设置头像，不显示
-    // 这个首个字的大头像。如果有头像，头像和昵称和终端一样排布（居中）”): with an avatar picture, the
-    // picture and the nickname in the middle and the pencil of 修改登记昵称 at the top right; without
-    // one, no letter avatar — the nickname on the left with the pencil beside it.
-    val avatarUrl = view.data.account?.profile?.avatarUrl
+    val playing = location.kind == com.abcccc.maimaiqueue.player.RegistrationPlace.PLAYING
+    val pending = registration.onlineRegistrationPendingCheckIn
+    val profile = view.data.account?.profile
+    val avatarUrl = profile?.avatarUrl
     val renameOffered = QueueActions.registrationRenameOffered(view.ownRegistration, view.snapshot?.fields?.capabilities?.queueOperations)
-    val pencil: @Composable () -> Unit = {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !actions.running) { actions.openRename(view) },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(AppIcons.Pencil, contentDescription = QueueActions.RENAME_ENTRY_LABEL, tint = SystemBlue, modifier = Modifier.size(21.dp))
-        }
-    }
-    if (avatarUrl != null) {
-        Box(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                PlayerAvatarPicture(avatarUrl, 60)
-                Text(
-                    name,
-                    color = PrimaryText,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 28.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp)
+
+    // The last few entries of its log, read when the menu opens; any row opens the whole log.
+    LaunchedEffect(registration.registrationId) { actions.loadLog(view, reset = true) }
+    val logs = actions.log.logs
+    val logRows = remember(logs) { registrationMenuLogRows(logs) }
+    // The state first, in its colour, then the wait under it; skips and no-shows in their colours.
+    val head = registrationHead(view, location)
+
+    SheetFullWidth {
+        com.abcccc.maimaiqueue.DialogTopArea(head.tone) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "玩家资料", onClick = onProfile),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (avatarUrl != null) {
+                    PlayerAvatarPicture(avatarUrl, 56)
+                    Spacer(Modifier.width(14.dp))
+                }
+                // The dashed nickname changes the registration's nickname, as on the terminal.
+                // The sign beside it is the player's own: the queue tells nobody the gender of others.
+                Column(Modifier.weight(1f)) {
+                    Row {
+                        Text(
+                            name,
+                            color = PrimaryText,
+                            fontSize = com.abcccc.maimaiqueue.QueueTextSize.DialogTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 28.sp,
+                            modifier = Modifier.weight(1f, fill = false).then(
+                                if (renameOffered) {
+                                    Modifier.clickable(enabled = !actions.running) { actions.openRename(view) }.dashedUnderline()
+                                } else {
+                                    Modifier
+                                }
+                            ).alignByBaseline()
+                        )
+                        GenderMark(
+                            profile?.gender?.takeIf { registration.registrationType != "TEMPORARY" },
+                            com.abcccc.maimaiqueue.QueueTextSize.DialogTitle
+                        )
+                    }
+                    RegistrationIdentityLine(registration)
+                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = com.abcccc.maimaiqueue.TertiaryText.copy(alpha = .6f),
+                    modifier = Modifier.size(24.dp)
                 )
             }
-            if (renameOffered) Box(Modifier.align(Alignment.TopEnd)) { pencil() }
+            Spacer(Modifier.height(18.dp))
+            if (head.headline.isNotEmpty()) MenuHeadline(head.headline)
+            head.second?.let { MenuSecondLine(it) }
+            MenuSecondLine(
+                QueueSnapshot.registrationPartnerText(registration, location.registrations, location.commonPlayPreview, playing)
+                    ?: QueueSnapshot.preferencePillLabel(registration)
+            )
+            if (registration.noShowCount > 0) MenuNote(NO_SHOW_CLEARS_NOTE)
+            if (pending) {
+                val rule = view.snapshot?.fields?.onlineCheckIn ?: com.abcccc.maimaiqueue.player.OnlineCheckInRule.BEFORE_1_1_0
+                MenuNote(
+                    com.abcccc.maimaiqueue.player.OnlineCheckInCopy.turnNotice(rule, registration.temporaryAwaySkippedTurns),
+                    com.abcccc.maimaiqueue.OnlineRegistrationStatusColor
+                )
+            }
+            PairedArrangementNote(view, registration)
+            PassingSentence(view, registration, tellsHowToCancel = true)
+            RegistrationEstimateNotes(view, location)
+            MenuLogBox(logRows, view.nowMillis, onLog)
         }
-    } else {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, modifier = Modifier.weight(1f))
-            if (renameOffered) pencil()
+        Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 18.dp)) {
+            MenuCircleRow(ownMenuActions(actions, view)) { action ->
+                action.icon?.let { actions.explain(action.title, action.description, it) }
+            }
+            // While a command on this registration runs, the website's progress line under the operations.
+            actions.runNotice.takeIf(String::isNotEmpty)?.let { PageNote(it, centred = true, top = 10.dp) }
+        }
+        if (operations != null) OwnBand(view, registration, operations)
+        Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 13.dp)) {
+            com.abcccc.maimaiqueue.CancelAction("取消", close)
         }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        horizontalArrangement = if (avatarUrl != null) Arrangement.Center else Arrangement.Start
-    ) {
-        Pill(QueueSnapshot.preferencePillLabel(registration))
-        Spacer(Modifier.width(6.dp))
-        Pill(QueueSnapshot.registrationTypeLabel(registration))
-    }
-    val times = listOf(
-        QueueSnapshot.registrationTimeText(registration.createdAt, "尚无记录", view.nowMillis).let { "${it}创建" },
-        QueueSnapshot.registrationTimeText(registration.lastPlayedAt, "", view.nowMillis).let { if (it.isEmpty()) "尚未游玩" else "${it}游玩过" },
-    ).joinToString("·")
-    val facts = listOfNotNull(times, view.selfState?.let { QueueSnapshot.selfStatusTitle(it) }).joinToString("\n")
-    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(facts, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLog).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(OperationIcon.LOG.imageVector, null, tint = SystemBlue, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("查看日志", color = SystemBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+}
+
+/**
+ * What the system may do with the player's own registration between the two machines of a pair, and
+ * where to turn it off (the website's accountPairedQueueStatusParts, the terminal's
+ * PairedMachineArrangementStatusText), with what happens now in blue.
+ */
+@Composable
+private fun PairedArrangementNote(view: QueueView, registration: com.abcccc.maimaiqueue.player.QueueRegistration) {
+    val own = view.ownRegistration?.takeIf { it.registrationId == registration.registrationId && it.alsoQueuesAtPairedMachine } ?: return
+    val pairedName = view.data.accountQueue?.queue?.machines?.firstOrNull { it.id == own.pairedMachineId }?.name ?: return
+    val parts = PairedQueueCopy.statusParts(
+        pairedMachineName = pairedName,
+        skipsThisRound = own.skipsPairedMachineThisRound,
+        announced = own.pairedArrangementAnnounced,
+        notBeforeMillis = own.pairedArrangementNotBefore,
+        nowMillis = view.nowMillis,
+        previewPosition = QueueSnapshot.pairedPreviewPosition(view.machines, own.registrationId)
+    )
+    MenuNote(
+        androidx.compose.ui.text.buildAnnotatedString {
+            append(parts.before)
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = com.abcccc.maimaiqueue.SystemBlue, fontWeight = FontWeight.SemiBold))
+            append(parts.highlighted)
+            pop()
+            append(parts.after)
         }
-    }
-    PassingSentence(view, registration, tellsHowToCancel = true)
-    HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 16.dp), thickness = 1.dp, color = Hairline)
-    MenuCircleRow(ownMenuActions(actions, view)) { action ->
-        action.icon?.let { actions.explain(action.title, action.description, it) }
-    }
-    // While a command on this registration runs, the website's progress line under the operations.
-    actions.runNotice.takeIf(String::isNotEmpty)?.let { PageNote(it, centred = true, top = 10.dp) }
-    Spacer(Modifier.height(4.dp))
-    SheetTextButton("关闭", close)
+    )
 }
 
 /** The round buttons of the menu, with the same rules as the card's (design 2.3). */
@@ -562,18 +642,6 @@ fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
     }
 }
 
-@Composable
-internal fun Pill(text: String) {
-    Text(
-        text,
-        color = SecondaryText,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = 16.sp,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(NeutralBadgeBackground).padding(horizontal = 9.dp, vertical = 4.dp)
-    )
-}
-
 /** A player's avatar as the terminal draws it without a picture: the first character on one of six colours. */
 @Composable
 fun PlayerAvatarCircle(seed: String, nickname: String, size: Int) {
@@ -595,30 +663,14 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
     val text = QueueActions.preferenceChooserText(registration)
     SheetTitle(text.title, OperationIcon.CHANGE_PREFERENCE)
     SheetText(text.intro)
-    if (text.fixedPairNote.isNotEmpty()) SheetNotice(text.fixedPairNote)
-    if (text.singleMachineNote.isNotEmpty()) SheetNotice(text.singleMachineNote)
+    // Explanations are grey words, as the terminal's DialogNote; the amber box is kept for reminders (2026-12-22).
+    if (text.fixedPairNote.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(text.fixedPairNote, top = 10.dp)
+    if (text.singleMachineNote.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(text.singleMachineNote, top = 10.dp)
+    SheetTopLine()
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
     val offers = preferenceOffers(view, registration)
     val passingOffered = offers.passing
     val pairPassingOffered = offers.pairPassing
-    if (pairPassingOffered && actions.preference == null) {
-        val pairExplanation = { countdown: Int ->
-            Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks(fixedPair = true).map { com.abcccc.maimaiqueue.player.DetailBlock(it) }, countdown)
-        }
-        RowGroup(top = 14.dp) {
-            TickRow(
-                actions.pairPassing,
-                SoloPassCopy.FIXED_PAIR_TICK_BOX_LABEL,
-                SoloPassCopy.FIXED_PAIR_TICK_BOX_NOTE,
-                onHelp = { actions.explanation = pairExplanation(0) }
-            ) {
-                actions.pairPassing = !actions.pairPassing
-                if (actions.pairPassing && view.data.account?.profile?.passingIntroduced != true && actions.explained.add("pair-passing")) {
-                    actions.explanation = pairExplanation(5)
-                }
-            }
-        }
-    }
     if (registration.machineCapacity > 1) {
         RowGroup(top = 14.dp) {
             RadioRow(actions.preference == PlayPreference.SOLO, PlayPreference.SOLO.label, QueueActions.preferenceDescription(PlayPreference.SOLO)) {
@@ -632,6 +684,7 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
                     actions.passing,
                     SoloPassCopy.SOLO_TICK_BOX_LABEL,
                     SoloPassCopy.SOLO_TICK_BOX_NOTE,
+                    nested = true,
                     onHelp = { actions.explanation = passingExplanation(0) }
                 ) {
                     actions.passing = !actions.passing
@@ -641,7 +694,7 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
                     }
                 }
             }
-            RowDivider(48.dp)
+            RowDivider(0.dp)
             RadioRow(actions.preference == PlayPreference.OPEN_TO_JOIN, PlayPreference.OPEN_TO_JOIN.label, QueueActions.preferenceDescription(PlayPreference.OPEN_TO_JOIN)) {
                 actions.preference = PlayPreference.OPEN_TO_JOIN
             }
@@ -676,34 +729,65 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
             }
         }
     }
-    // 也可以 → 与朋友共同游玩, apart from the choices above (as on the terminal).
+    // A member of a fixed pair has its pair under 其他方式, marked, with the pair's passing choice
+    // inside the row, as on the terminal; a tap keeps the pair after a preference was chosen above.
+    val pairPartner = QueueSnapshot.fixedPartnerName(view.locations, view.resolution.location?.registration)
+    if (registration.fixedPair && pairPartner != null) {
+        val kept = actions.preference == null
+        com.abcccc.maimaiqueue.DialogHeading(QueueActions.FRIEND_PAIR_SECTION_LABEL)
+        com.abcccc.maimaiqueue.DialogListBox {
+            com.abcccc.maimaiqueue.FlowListRow(
+                title = "与朋友共同游玩",
+                description = "当前与“$pairPartner”组成固定组合。",
+                onClick = { actions.preference = null },
+                leading = {
+                    com.abcccc.maimaiqueue.FlowRowIcon(OperationIcon.FORM_PAIR)
+                },
+                selected = kept,
+                continuesBelow = pairPassingOffered && kept
+            )
+            if (pairPassingOffered && kept) {
+                val pairExplanation = { countdown: Int ->
+                    Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks(fixedPair = true).map { com.abcccc.maimaiqueue.player.DetailBlock(it) }, countdown)
+                }
+                TickRow(
+                    actions.pairPassing,
+                    SoloPassCopy.FIXED_PAIR_TICK_BOX_LABEL,
+                    SoloPassCopy.FIXED_PAIR_TICK_BOX_NOTE,
+                    nested = true,
+                    onHelp = { actions.explanation = pairExplanation(0) }
+                ) {
+                    actions.pairPassing = !actions.pairPassing
+                    if (actions.pairPassing && view.data.account?.profile?.passingIntroduced != true && actions.explained.add("pair-passing")) {
+                        actions.explanation = pairExplanation(5)
+                    }
+                }
+            }
+        }
+    }
+    // 其他方式 → 与朋友共同游玩, apart from the choices above (as on the terminal).
     if (QueueActions.friendPairOffered(registration, operations)) {
         val entry = QueueActions.friendPairEntry(registration, QueueSnapshot.pageRegistrationsOf(view.locations))
-        SectionLabel(QueueActions.FRIEND_PAIR_SECTION_LABEL)
-        RowGroup {
-            Row(
-                Modifier.fillMaxWidth().clickable(enabled = entry.reason.isEmpty()) { actions.openFriendPair(null) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    OperationIcon.FORM_PAIR.imageVector,
-                    null,
-                    tint = if (entry.reason.isEmpty()) SystemBlue else TertiaryText,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(entry.title, color = if (entry.reason.isEmpty()) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(entry.description, color = if (entry.reason.isEmpty()) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp)
-                }
-                if (entry.reason.isEmpty()) RowChevron(20.dp)
-            }
+        com.abcccc.maimaiqueue.DialogHeading(QueueActions.FRIEND_PAIR_SECTION_LABEL)
+        com.abcccc.maimaiqueue.DialogListBox {
+            com.abcccc.maimaiqueue.FlowListRow(
+                title = entry.title,
+                description = entry.description,
+                onClick = { actions.openFriendPair(null) },
+                leading = {
+                    com.abcccc.maimaiqueue.FlowRowIcon(OperationIcon.FORM_PAIR, enabled = entry.reason.isEmpty()) // the fixed pair's link, as on the terminal
+                },
+                enabled = entry.reason.isEmpty(),
+                disabledReason = entry.reason.ifEmpty { null },
+                trailing = { RowChevron(20.dp) }
+            )
         }
     }
     val commands = preferenceCommands(actions, view, registration)
     RefusalLine(actions)
-    SheetPrimary("确认更改游玩偏好", enabled = commands.isNotEmpty() && !actions.running, onClick = {
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
         // A member of a fixed pair that has chosen a preference releases the pair: as on the
         // terminal and the website, a second question first (confirmDetailPreferenceChange).
         if (QueueActions.preferenceChangeReleasesFixedPair(registration, actions.preference)) {
@@ -711,8 +795,11 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
         } else {
             actions.submit(view, commands, text.title, "")
         }
-    })
-    SheetTextButton("取消", close)
+    },
+        icon = OperationIcon.CHANGE_PREFERENCE,
+        onCancel = close,
+        enabled = commands.isNotEmpty() && !actions.running
+    )
 }
 
 /** What 更改游玩偏好 offers besides the two preferences: the passing boxes and the paired machine's box ([pairedName] null where not offered). */
@@ -752,146 +839,242 @@ private fun ReleasePairContent(actions: OwnActions, view: QueueView, registratio
         actions.preference,
         QueueSnapshot.fixedPartnerName(view.locations, view.resolution.location?.registration)
     ) ?: return
+    val location = view.resolution.location
+    val partner = location?.let { fixedPartnerOf(it.machine, it.registration) }
     SheetTitle(prompt.title, OperationIcon.DISSOLVE_PAIR)
-    SheetText(prompt.detail)
+    if (partner == null) {
+        SheetText(prompt.detail)
+    } else {
+        // As the terminal's 解除固定组合？: the sentence, then what each of the two becomes.
+        SheetText(
+            if (location.kind == com.abcccc.maimaiqueue.player.RegistrationPlace.PLAYING) {
+                "本轮游玩照常进行，解除在本轮游玩结束后生效。"
+            } else {
+                "解除后，等待位置会重新划分，两份登记不一定再在同一轮游玩。"
+            }
+        )
+        SheetTopLine()
+        Spacer(Modifier.height(12.dp))
+        com.abcccc.maimaiqueue.DialogHeading("确认后的变化", first = true)
+        com.abcccc.maimaiqueue.DialogResultList(
+            listOf(
+                com.abcccc.maimaiqueue.ResultRow(
+                    name = registration.displayId,
+                    outcomes = listOf(com.abcccc.maimaiqueue.ResultOutcome("本次游玩偏好改为“${(actions.preference ?: PlayPreference.OPEN_TO_JOIN).label}”"))
+                ),
+                com.abcccc.maimaiqueue.ResultRow(
+                    name = partner.displayId,
+                    outcomes = listOf(com.abcccc.maimaiqueue.ResultOutcome(OPEN_TO_JOIN_OUTCOME))
+                )
+            )
+        )
+        releasedPairNote(registration)?.let { com.abcccc.maimaiqueue.DialogNote(it) }
+    }
     RefusalLine(actions)
-    SheetPrimary(prompt.confirm, icon = OperationIcon.DISSOLVE_PAIR, enabled = !actions.running, onClick = {
+    SheetActions(
+        // Every operation's confirmation says 确认 beside its icon, as on the terminal (2026-12-22).
+        confirmText = "确认",
+        onConfirm = {
         actions.submit(view, preferenceCommands(actions, view, registration), QueueActions.preferenceChooserText(registration).title, "")
-    })
-    SheetTextButton("取消") { actions.sheet = OwnSheet.Preference }
+    },
+        onCancel = { actions.sheet = OwnSheet.Preference },
+        icon = OperationIcon.DISSOLVE_PAIR,
+        enabled = !actions.running
+    )
 }
 
-/** A3 转至: 选择要转至的机台, then 转至 机台 B？ */
+/**
+ * A3 转至, as the terminal's 转至其他机台？ (2026-12-22): choosing and confirming in one sheet, the
+ * machines as the terminal's radio list, what else moving changes under it, then 取消／确认.
+ */
 @Composable
 private fun TransferContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, targetId: String?, close: () -> Unit) {
     registration ?: return
     val others = actions.otherMachines(view)
-    if (targetId == null) {
-        SheetTitle("选择要转至的机台", OperationIcon.TRANSFER)
-        RowGroup(top = 14.dp) {
-            QueueActions.transferChooserRows(registration, others, QueueSnapshot.waitingPositionCounts(view.machines)).forEachIndexed { index, row ->
-                if (index > 0) RowDivider()
-                MachineChoiceRow(row.name, row.reason.ifEmpty { row.description }, row.wait, enabled = row.reason.isEmpty()) {
-                    actions.sheet = OwnSheet.Transfer(row.id)
+    val rows = QueueActions.transferChooserRows(registration, others, QueueSnapshot.waitingPositionCounts(view.machines))
+    SheetTitle("转至其他机台？", OperationIcon.TRANSFER)
+    SheetText("“${registration.displayId}”当前在 ${registration.machineName}。转至其他机台后会排在队尾，原来的位置不会保留。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    com.abcccc.maimaiqueue.DialogHeading("机台", first = true)
+    if (rows.isEmpty()) {
+        com.abcccc.maimaiqueue.DialogNote("当前没有其他已配置的机台。", com.abcccc.maimaiqueue.Destructive, top = 0.dp)
+    } else {
+        com.abcccc.maimaiqueue.DialogChoiceList(
+            rows.map { row ->
+                // As the terminal's row: what is there, then the wait after moving, without a second 后.
+                val after = when {
+                    row.wait.endsWith("可以游玩") -> "，转入后${row.wait}"
+                    row.wait.startsWith("约") || row.wait.firstOrNull()?.isDigit() == true -> "，转入后预计等待${row.wait}"
+                    else -> ""
                 }
-            }
-        }
-        SheetTextButton("取消", close)
-        return
-    }
-    val target = others.firstOrNull { it.id == targetId } ?: return
-    // A registration that lets the system arrange it between two machines is told what a transfer by hand means for that.
-    val confirmation = QueueActions.transferConfirmation(
-        registration,
-        target,
-        transferPairedNotice(registration, view.data.accountQueue?.queue?.machines, target)
-    ) ?: return
-    // Why the machine can no longer take the registration, should that have changed since (the website's detailTransferTargetReason).
-    val targetReason = QueueActions.transferTargetUnavailableReason(registration, target)
-    SheetTitle(confirmation.title, OperationIcon.TRANSFER)
-    confirmation.details.forEach { SheetText(it) }
-    SheetNotice(confirmation.warning, danger = true)
-    RowGroup(top = 12.dp) {
-        MachineChoiceRow(
-            target.name,
-            com.abcccc.maimaiqueue.player.WaitEstimateCopy.machineQueueSummary(
-                target.registrationCount,
-                QueueSnapshot.waitingPositionCounts(view.machines)[target.id],
-                "当前没有登记。"
-            ),
-            com.abcccc.maimaiqueue.player.WaitEstimateCopy.newRegistrationWaitText(target.estimatedWaitMinutes),
-            enabled = true,
-            waitLabel = "转入后预计等待",
-            onClick = null
+                com.abcccc.maimaiqueue.DialogChoice(
+                    row.id,
+                    row.name,
+                    if (row.reason.isNotEmpty()) row.reason.removePrefix("${row.name} ").removePrefix("的") else "${row.description.removeSuffix("。")}$after。",
+                    enabled = row.reason.isEmpty(),
+                    disabledReason = row.reason.ifEmpty { null }
+                )
+            },
+            selected = targetId,
+            onSelect = { actions.sheet = OwnSheet.Transfer(it.key) }
         )
     }
-    if (targetReason.isNotEmpty()) FieldHelp(targetReason, error = true)
-    RefusalLine(actions)
-    SheetPrimary(confirmation.confirm, icon = OperationIcon.TRANSFER, enabled = targetReason.isEmpty() && !actions.running, onClick = {
-        actions.submit(view, listOf(QueueCommand(QueueOperation.TRANSFER_MACHINE, transferCommandExtra(target))), confirmation.title, "")
-    })
-    SheetTextButton("取消", close)
-}
-
-@Composable
-private fun MachineChoiceRow(name: String, description: String, wait: String, enabled: Boolean, waitLabel: String = "新登记预计等待", onClick: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(name, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-            Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
-        }
-        if (enabled && wait.isNotEmpty()) {
-            Column(horizontalAlignment = Alignment.End) {
-                Text(waitLabel, color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
-                Text(wait, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-            }
-        }
-        if (onClick != null) RowChevron(20.dp)
+    val target = others.firstOrNull { it.id == targetId }
+    // What else moving there changes (a fixed pair, a machine for one player, the arrangement
+    // between two machines, a postponement); the first sentence is the lead's.
+    // The partner left behind is a row of 确认后的变化, as the terminal's MachineTransferDetails.
+    val partner = view.resolution.location?.takeIf { target != null }?.let { fixedPartnerOf(it.machine, it.registration) }
+    if (partner != null) {
+        com.abcccc.maimaiqueue.DialogHeading("确认后的变化")
+        com.abcccc.maimaiqueue.DialogResultList(
+            listOf(pairDissolvedRow(partner, registration.displayId, "留在 ${registration.machineName}，$OPEN_TO_JOIN_OUTCOME", withPostponement = false))
+        )
     }
+    val pairSentences = if (partner != null && registration.fixedPair) 2 else 1
+    QueueActions.transferConfirmation(
+        registration,
+        target,
+        target?.let { transferPairedNotice(registration, view.data.accountQueue?.queue?.machines, it) }.orEmpty()
+    )?.details?.drop(pairSentences)?.forEach { com.abcccc.maimaiqueue.DialogNote(it, top = 10.dp) }
+    // Why the machine can no longer take the registration, should that have changed since (the website's detailTransferTargetReason).
+    val targetReason = target?.let { QueueActions.transferTargetUnavailableReason(registration, it) }.orEmpty()
+    RefusalLine(actions)
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            val chosen = target ?: return@SheetActions
+            actions.submit(view, listOf(QueueCommand(QueueOperation.TRANSFER_MACHINE, transferCommandExtra(chosen))), "转至 ${chosen.name}", "")
+        },
+        onCancel = close,
+        icon = OperationIcon.TRANSFER,
+        enabled = target != null && targetReason.isEmpty() && !actions.running,
+        disabledReason = targetReason.ifEmpty { if (target == null) "请先选择要转至的机台。" else null }
+    )
 }
 
-/** A4 延后游玩: the three cards one above the other (design 2.3). */
+/**
+ * A4 延后游玩, as the terminal's dialog (2026-12-22): the three ways as one radio list, each with the
+ * case it is for (or why it is grey); the chosen way's outcome under it, and 取消／确认. [selected]
+ * is the chosen way, kept in [OwnSheet.PostponeConfirm].
+ */
 @Composable
-private fun PostponeChoicesContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, close: () -> Unit) {
+private fun PostponeChoicesContent(
+    actions: OwnActions,
+    view: QueueView,
+    registration: AccountRegistration?,
+    selected: QueueActionMode?,
+    close: () -> Unit
+) {
     registration ?: return
     val heading = QueueActions.postponeChooserHeading(registration)
     SheetTitle(heading.title, OperationIcon.POSTPONE)
-    SheetText(heading.intro)
+    SheetText(
+        (if (registration.fixedPair) "这组登记是固定组合，两份登记会一起处理。" else "") + "暂不能游玩时，请选择延后方式。"
+    )
+    SheetTopLine()
     val context = view.data.accountQueue?.queue
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
     val terminalOnline = view.state?.terminalOnline == true && (context?.terminalOnline ?: true)
-    QueueActions.postponeChoiceCards(context?.rules) { mode ->
+    val cards = QueueActions.postponeChoiceCards(context?.rules) { mode ->
         QueueActions.unavailableReason(terminalOnline, context?.remoteActions ?: false, registration, mode, operations)
-    }.forEach { card ->
-        val enabled = card.reason.isEmpty()
-        Column(
-            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(if (enabled) CardBackground else PageBackground)
-                .border(1.dp, Separator, RoundedCornerShape(14.dp))
-                .clickable(enabled = enabled) { actions.sheet = OwnSheet.PostponeConfirm(card.mode) }
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(card.title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, modifier = Modifier.weight(1f))
-                if (enabled) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = FaintMarkColor, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                if (enabled) card.summary else card.reason,
-                color = if (enabled) com.abcccc.maimaiqueue.AbsenceStatusColor else TertiaryText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-            card.facts.forEach { (label, fact) ->
-                Row(Modifier.padding(top = 3.dp)) {
-                    Text(label, color = TertiaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.width(48.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(fact, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.weight(1f))
-                }
-            }
-        }
     }
-    SheetTextButton("取消", close)
+    Spacer(Modifier.height(10.dp))
+    com.abcccc.maimaiqueue.DialogChoiceList(
+        cards.map { card ->
+            com.abcccc.maimaiqueue.DialogChoice(
+                card.mode.name,
+                card.title,
+                card.reason.ifEmpty { card.facts.firstOrNull()?.second.orEmpty() },
+                enabled = card.reason.isEmpty(),
+                disabledReason = card.reason.ifEmpty { null }
+            )
+        },
+        selected?.name,
+        onSelect = { actions.sheet = OwnSheet.PostponeConfirm(QueueActionMode.valueOf(it.key)) }
+    )
+    val confirmation = selected?.let { QueueActions.postponeConfirmation(registration, it) }
+    if (confirmation != null) {
+        PostponeOutcome(
+            listOfNotNull(
+                registration.displayId,
+                view.resolution.location?.let { fixedPartnerOf(it.machine, it.registration) }?.displayId
+            ),
+            registration.temporaryAwaySkippedTurns,
+            selected
+        )
+    }
+    RefusalLine(actions)
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            if (confirmation != null) {
+                actions.submit(view, listOf(QueueCommand(confirmation.operation)), confirmation.title, confirmation.detail)
+            }
+        },
+        onCancel = close,
+        icon = OperationIcon.POSTPONE,
+        enabled = confirmation != null && !actions.running,
+        disabledReason = if (confirmation == null) "请先选择延后方式。" else null
+    )
 }
 
-/** A4-b: 暂缓一次？ and the like; 返回 goes back to the cards. */
+/**
+ * What a way of postponing does, as the terminal's row of 确认后的变化 (QueueAbsenceDialog): the
+ * skipped turns so far, what happens at the turn and when it ends, then the rule under the list.
+ */
 @Composable
-private fun PostponeConfirmContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, mode: QueueActionMode) {
-    val confirmation = QueueActions.postponeConfirmation(registration, mode) ?: return
-    SheetTitle(confirmation.title)
-    SheetText(confirmation.detail)
-    if (confirmation.limitNotice.isNotEmpty()) SheetNotice(confirmation.limitNotice, danger = true)
-    SheetNotice(confirmation.note)
-    RefusalLine(actions)
-    SheetPrimary(confirmation.confirm, enabled = !actions.running, onClick = {
-        actions.submit(view, listOf(QueueCommand(confirmation.operation)), confirmation.title, confirmation.detail)
-    })
-    SheetTextButton("返回") { actions.sheet = OwnSheet.PostponeChoices }
+private fun PostponeOutcome(names: List<String>, skipped: Int, mode: QueueActionMode) {
+    val outcomes = when (mode) {
+        QueueActionMode.DEFER -> listOf("跳过这一次进入游玩位置的机会，等待顺序不变", "跳过一次后自动解除")
+        // Few skip three times in a row, so the limit is only stressed once it is near.
+        QueueActionMode.SKIP_ONE_TURN -> when {
+            skipped >= 3 -> listOf("下一次轮到时自动移除，不会移至队尾", "轮到之前可以取消")
+            skipped == 2 -> listOf("轮到时移至队尾，计第 3 次轮空", "移至队尾后自动解除；轮到之前可以取消")
+            else -> listOf("轮到时移至队尾，计一次轮空", "移至队尾后自动解除；轮到之前可以取消")
+        }
+        else -> listOf(
+            if (skipped >= 3) "下一次轮到时仍未取消，自动移除" else "每次轮到时移至队尾，计一次轮空",
+            "离开期间不参与游玩组合"
+        )
+    }
+    val defers = mode == QueueActionMode.DEFER
+    val note = when {
+        defers -> null
+        mode == QueueActionMode.SKIP_ONE_TURN ->
+            (if (skipped == 2) "此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。" else "") + SKIPPED_TURNS_RULE
+        else -> "返回后，请手动取消暂时离开。" +
+            (if (skipped < 3) "累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。" else "") + SKIPPED_TURNS_RULE
+    }
+    com.abcccc.maimaiqueue.DialogHeading("确认后的变化")
+    com.abcccc.maimaiqueue.DialogResultList(
+        listOf(
+            com.abcccc.maimaiqueue.ResultRow(
+                OperationIcon.POSTPONE,
+                com.abcccc.maimaiqueue.AbsenceStatusColor,
+                names.joinToString("、"),
+                listOfNotNull(
+                    com.abcccc.maimaiqueue.ResultOutcome("已轮空 $skipped 次", com.abcccc.maimaiqueue.AbsenceStatusColor).takeIf { skipped > 0 && !defers }
+                ) + outcomes.mapIndexed { index, text ->
+                    com.abcccc.maimaiqueue.ResultOutcome(
+                        text,
+                        if (index == 0 && skipped >= 3 && !defers) com.abcccc.maimaiqueue.Destructive else SecondaryText
+                    )
+                }
+            )
+        )
+    )
+    note?.let { com.abcccc.maimaiqueue.DialogNote(it) }
+}
+
+private const val SKIPPED_TURNS_RULE = "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
+
+/** What a postponement of the two becomes when their pair ends (the terminal's fixedPairAbsenceRetentionNotice). */
+private fun releasedPairNote(registration: AccountRegistration): String? = when {
+    registration.temporarilyAway -> "两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。"
+    registration.skipsOneTurn -> "两份登记的轮空一次不会因解除固定组合而取消。"
+    registration.deferredOnce -> "两份登记的暂缓一次不会因解除固定组合而取消。"
+    else -> null
 }
 
 /** A5 退出排队？ */
@@ -899,13 +1082,40 @@ private fun PostponeConfirmContent(actions: OwnActions, view: QueueView, registr
 private fun LeaveContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, close: () -> Unit) {
     val confirmation = QueueActions.leaveConfirmation(registration) ?: return
     SheetTitle(confirmation.title, OperationIcon.LEAVE_QUEUE)
-    SheetText(confirmation.detail)
-    if (confirmation.note.isNotEmpty()) SheetNotice(confirmation.note)
+    val partner = view.resolution.location?.let { fixedPartnerOf(it.machine, it.registration) }
+    if (partner == null || registration == null) {
+        SheetText(confirmation.detail)
+        if (confirmation.note.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(confirmation.note, top = 10.dp)
+    } else {
+        // What becomes of the fixed partner is a row, as on the terminal (LeaveQueueConfirmation).
+        SheetText("“${registration.displayId}”退出排队后，这份登记将立即失效。仍需游玩时，请重新加入排队。")
+        SheetTopLine()
+        Spacer(Modifier.height(12.dp))
+        com.abcccc.maimaiqueue.DialogHeading("确认后的变化", first = true)
+        com.abcccc.maimaiqueue.DialogResultList(
+            listOf(
+                com.abcccc.maimaiqueue.ResultRow(
+                    OperationIcon.LEAVE_QUEUE,
+                    com.abcccc.maimaiqueue.Destructive,
+                    registration.displayId,
+                    listOf(com.abcccc.maimaiqueue.ResultOutcome("退出排队", com.abcccc.maimaiqueue.Destructive))
+                ),
+                pairDissolvedRow(partner, registration.displayId, "留在原位置，$OPEN_TO_JOIN_OUTCOME")
+            )
+        )
+        if (confirmation.note.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(confirmation.note)
+    }
     RefusalLine(actions)
-    SheetPrimary(confirmation.confirm, danger = true, icon = OperationIcon.LEAVE_QUEUE, enabled = !actions.running, onClick = {
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
         actions.submit(view, listOf(QueueCommand(confirmation.operation)), confirmation.title, "")
-    })
-    SheetTextButton("取消", close)
+    },
+        onCancel = close,
+        danger = true,
+        icon = OperationIcon.LEAVE_QUEUE,
+        enabled = !actions.running
+    )
 }
 
 /** A6 修改登记昵称 (the website's RegistrationRenameForm). */
@@ -916,6 +1126,7 @@ private fun RenameContent(actions: OwnActions, view: QueueView, registration: Ac
     val taken = QueueActions.registrationNameTaken(actions.renameText, registration, pageRegistrations)
     SheetTitle(QueueActions.RENAME_TITLE)
     SheetText(QueueActions.RENAME_INTRO)
+    SheetTopLine()
     SectionLabel(QueueActions.RENAME_LABEL)
     InputField(
         value = actions.renameText,
@@ -932,7 +1143,9 @@ private fun RenameContent(actions: OwnActions, view: QueueView, registration: Ac
         error = actions.renameError.isNotEmpty() || taken
     )
     RefusalLine(actions)
-    SheetPrimary(QueueActions.RENAME_SAVE, enabled = !actions.running, onClick = {
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
         val name = actions.renameText.trim()
         when {
             name.isEmpty() -> actions.renameError = QueueActions.RENAME_MISSING
@@ -945,89 +1158,100 @@ private fun RenameContent(actions: OwnActions, view: QueueView, registration: Ac
                 ""
             )
         }
-    })
-    SheetTextButton("取消") { actions.sheet = OwnSheet.Menu }
+    },
+        onCancel = { actions.sheet = OwnSheet.Menu },
+        enabled = !actions.running
+    )
 }
 
-/** A2 与朋友共同游玩: 选择朋友的登记, then the confirmation (the website's FriendPairFlow.vue). */
+/**
+ * A2 与朋友共同游玩, as the terminal's 选择现有登记 (FriendPairStep.SELECT_EXISTING): the friends'
+ * registrations as one choice, each with its place and preference or why it cannot be chosen; then,
+ * for the chosen one, what happens and that both have agreed; 取消 beside 确认. All on one page.
+ */
 @Composable
 private fun FriendPairContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, selectedId: String?) {
     registration ?: return
     val rows = QueueActions.friendPairCandidateRows(registration, QueueSnapshot.pageRegistrationsOf(view.locations))
-    if (selectedId == null) {
-        SheetTitle(QueueActions.FRIEND_PAIR_SELECT_TITLE, OperationIcon.FORM_PAIR)
-        SheetText(QueueActions.FRIEND_PAIR_SELECT_INTRO)
-        RowGroup(top = 12.dp) {
-            rows.forEachIndexed { index, row ->
-                if (index > 0) RowDivider(74.dp)
-                FriendRegistrationRow(row.id, row.name, row.description, enabled = row.reason.isEmpty()) { actions.openFriendPair(row.id) }
-            }
-        }
-        SheetTextButton("返回") { actions.sheet = OwnSheet.Preference }
-        return
-    }
-    val row = rows.firstOrNull { it.id == selectedId }
-    val changed = row == null || row.reason.isNotEmpty()
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
     // A new pair is asked whether it lets others pass, where the terminal lets a fixed pair allow it.
     val passingOffered = SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_ALLOWS_PASSING") &&
         view.data.accountQueue?.queue?.fixedPairPassingSupported == true
-    SheetTitle(QueueActions.FRIEND_PAIR_CONFIRM_TITLE, OperationIcon.FORM_PAIR)
-    if (changed) {
-        SheetNotice(QueueActions.FRIEND_PAIR_CHANGED, danger = true)
-        SheetTextButton("返回") { actions.openFriendPair(null) }
-        return
+    // A friend who becomes unavailable while the sheet is open is no longer chosen.
+    val friend = rows.firstOrNull { it.id == selectedId && it.reason.isEmpty() }
+    SheetTitle(QueueActions.FRIEND_PAIR_SELECT_TITLE, OperationIcon.FORM_PAIR)
+    SheetText("选择朋友在 ${registration.machineName} 的登记，与“${registration.displayId}”组成固定组合。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    com.abcccc.maimaiqueue.DialogHeading("朋友的登记", first = true)
+    if (rows.isEmpty()) {
+        com.abcccc.maimaiqueue.DialogNote("当前没有可用于组成固定组合的其他等待登记。", top = 0.dp)
+    } else {
+        com.abcccc.maimaiqueue.DialogChoiceList(
+            rows.map { row ->
+                com.abcccc.maimaiqueue.DialogChoice(
+                    row.id,
+                    row.name,
+                    row.description.removeSuffix("。").takeIf { row.reason.isEmpty() } ?: row.description,
+                    enabled = row.reason.isEmpty(),
+                    disabledReason = row.reason.ifEmpty { null }
+                )
+            },
+            selected = friend?.id,
+            onSelect = { actions.openFriendPair(it.key) }
+        )
     }
-    SheetText(QueueActions.FRIEND_PAIR_RULE)
-    RowGroup(top = 12.dp) { FriendRegistrationRow(row!!.id, row.name, row.description, enabled = true, onClick = null) }
-    PageNote(QueueActions.FRIEND_PAIR_NOTE)
-    if (passingOffered) {
-        RowGroup {
-            TickRow(actions.friendPairPassing, SoloPassCopy.FIXED_PAIR_TICK_BOX_LABEL, SoloPassCopy.FIXED_PAIR_TICK_BOX_NOTE) {
-                actions.friendPairPassing = !actions.friendPairPassing
+    if (friend != null) {
+        if (passingOffered) {
+            RowGroup(top = 14.dp) {
+                // The terminal's short wording on this page (FIXED_PAIR_PASSING_CHOICE_SHORT).
+                TickRow(
+                    actions.friendPairPassing,
+                    "允许后方的登记越过这组固定组合，与前方的登记共同游玩。",
+                    "越过不会推迟这组固定组合的游玩轮次。"
+                ) {
+                    actions.friendPairPassing = !actions.friendPairPassing
+                }
             }
         }
-    }
-    RowGroup {
-        TickRow(actions.friendConsent, QueueActions.FRIEND_PAIR_CONSENT, null, plainTitle = true) {
-            actions.friendConsent = !actions.friendConsent
-            actions.friendReason = ""
+        com.abcccc.maimaiqueue.DialogHeading("确认后的变化")
+        // The earlier of the two goes back to the later one's round; nobody else plays later for it.
+        val positions = view.resolution.location?.machine?.let(com.abcccc.maimaiqueue.player.PlayerQueueActions::ownWaitingPositions).orEmpty()
+        fun placeOf(id: String) = positions.indexOfFirst { position -> position.registrations.any { it.registrationId == id } }
+        val ownPlace = placeOf(registration.registrationId)
+        val friendPlace = placeOf(friend.id)
+        if (ownPlace == friendPlace) {
+            com.abcccc.maimaiqueue.DialogNote("两份登记的游玩轮次不变。其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。", top = 0.dp)
+        } else {
+            val (earlier, later) = if (ownPlace < friendPlace) registration.displayId to friend.name else friend.name to registration.displayId
+            val from = minOf(ownPlace, friendPlace).takeIf { it >= 0 }?.let { "从位置 ${registration.machineId}${it + 1} 后移，" } ?: "后移，"
+            com.abcccc.maimaiqueue.DialogResultList(
+                listOf(
+                    com.abcccc.maimaiqueue.ResultRow(
+                        name = earlier,
+                        outcomes = listOf(com.abcccc.maimaiqueue.ResultOutcome("${from}与“$later”在同一轮游玩", com.abcccc.maimaiqueue.WarningText))
+                    )
+                )
+            )
+            com.abcccc.maimaiqueue.DialogNote("其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。", top = 10.dp)
         }
+        com.abcccc.maimaiqueue.DialogConsent(actions.friendConsent, QueueActions.FRIEND_PAIR_CONSENT, { actions.friendConsent = !actions.friendConsent })
     }
-    if (actions.friendReason.isNotEmpty()) FieldHelp(actions.friendReason, error = true)
     RefusalLine(actions)
-    // Grey until both have agreed; a tap then says why (mockup A2).
-    Box(Modifier.fillMaxWidth()) {
-        SheetPrimary(QueueActions.FRIEND_PAIR_CONFIRM, enabled = actions.friendConsent && !actions.running, icon = OperationIcon.FORM_PAIR, onClick = {
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            val chosen = friend ?: return@SheetActions
             val extra = buildMap<String, Any?> {
-                put("partner_registration_id", row!!.id)
+                put("partner_registration_id", chosen.id)
                 // Sent, ticked or not, wherever the box was offered.
                 if (passingOffered) put("allows_passing", actions.friendPairPassing)
             }
             actions.submit(view, listOf(QueueCommand(QueueOperation.CREATE_FIXED_PAIR, extra = extra)), QueueActions.FRIEND_PAIR_ENTRY_TITLE, "")
-        })
-        // While grey, a layer over the button takes the tap and says why (the disabled button would swallow it).
-        if (!actions.friendConsent) {
-            Box(Modifier.matchParentSize().clickable { actions.friendReason = QueueActions.FRIEND_PAIR_CONSENT_MISSING })
-        }
-    }
-    SheetTextButton("返回") { actions.openFriendPair(null) }
-}
-
-/** A friend's registration: avatar, name and its line (mockup A2). */
-@Composable
-private fun FriendRegistrationRow(id: String, name: String, description: String, enabled: Boolean, onClick: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PlayerAvatarCircle(id, name, 48)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp)
-        }
-        if (onClick != null && enabled) RowChevron(20.dp)
-    }
+        },
+        onCancel = { actions.sheet = OwnSheet.Preference },
+        icon = OperationIcon.FORM_PAIR,
+        enabled = friend != null && actions.friendConsent && !actions.running,
+        disabledReason = if (friend == null) "请先选择朋友的登记。" else "请先确认双方都同意组成固定组合。"
+    )
 }

@@ -1,6 +1,7 @@
 package com.abcccc.maimaiqueue.player.app
 
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetActions
 
 import android.content.Intent
 import android.net.Uri
@@ -517,7 +518,7 @@ private fun MainTabs(state: AppState) {
     LaunchedEffect(repository, lifecycle) {
         repository ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // A newer app shows as a blue dot on 应用详情 and opens 发现新版本 (design 4.8).
+            // A newer app shows as 发现新版本 in blue on 应用详情 and opens 发现新版本 (design 4.8).
             state.venue?.origin?.let(AppUpdater::bind)
             state.api()?.let(AppUpdater::checkQuietly)
             launch {
@@ -600,8 +601,12 @@ private fun MainTabs(state: AppState) {
         AppSheet(onDismiss = { state.signOutVisible = false }) {
             SheetTitle("退出登录？")
             SheetText("退出后，此设备不再显示本人的登记，也不再接收排队通知。玩家资料和登记不受影响。")
-            SheetPrimary("退出登录", danger = true, onClick = state::signOut)
-            SheetTextButton("取消") { state.signOutVisible = false }
+            SheetActions(
+                confirmText = "退出登录",
+                onConfirm = state::signOut,
+                onCancel = { state.signOutVisible = false },
+                danger = true
+            )
         }
     }
     val keptNickname = data.keptProfile?.profile?.nickname.orEmpty()
@@ -722,19 +727,33 @@ private fun MainTabs(state: AppState) {
                                 },
                                 ownRunNotice = own.runNotice
                             )
-                            OwnActionSheets(own, view, onLog = { own.openLog(view) })
+                            // The confirmation of an operation chosen in the player's own menu stands in its place too.
+                            if (operations.sheet == null) OwnActionSheets(
+                                own,
+                                view,
+                                onLog = { own.openLog(view) },
+                                onProfile = {
+                                    own.sheet = null
+                                    state.tab = AppTab.PROFILE
+                                },
+                                operations = operations
+                            )
                             // A confirmation of 玩家操作现场队列 stands in place of the position's sheet,
                             // which comes back on 取消 (P5–P9).
                             if (operations.sheet != null) {
                                 QueueOperationSheets(
                                     operations,
                                     view,
-                                    closeDetail = { detailSheet = null },
+                                    closeDetail = {
+                                        detailSheet = null
+                                        if (own.sheet == OwnSheet.Menu) own.sheet = null
+                                    },
                                     // 扫码 of 在现场扫码后可以操作 (1.4.1): back to the sheet under the dialog afterwards.
                                     onScan = {
                                         operations.close()
                                         state.scanToConfirmOnSite(detailSheet)
                                         detailSheet = null
+                                        if (own.sheet == OwnSheet.Menu) own.sheet = null
                                     }
                                 )
                             } else detailSheet?.let { sheet ->

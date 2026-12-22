@@ -51,7 +51,6 @@ private const val NAMES_KEY = "terminal-names"
 private const val SIZE_KEY = "terminal-size"
 
 /** The orange of an offline terminal and of its offline time (.stat .d.o, .bars i.off). */
-private val ManagementOfflineOrange = Color(0xFFF0A03C)
 
 /** The size level as the terminal's 应用详情 names it: 100%, 104% … */
 internal fun managementSizeLevelLabel(level: Int?): String =
@@ -74,26 +73,26 @@ internal fun ManagementTerminalSettingsGroup(state: ManagementState, overview: M
             ManagementStatusDetailRow(
                 "终端状态",
                 joinDetail(if (status.online) "在线" else "离线", status.batteryPercent?.let { "电量 $it%" }.orEmpty()),
-                dot = if (status.online) OnlineRegistrationStatusColor else ManagementOfflineOrange
+                valueColor = if (status.online) null else Destructive
             ) { state.open(ManagementPage.Settings("terminalStatus")) }
         } else {
             ManagementStatusDetailRow(
                 "终端状态",
                 if (overview.terminalOnline) "在线" else "离线",
-                dot = if (overview.terminalOnline) OnlineRegistrationStatusColor else ManagementOfflineOrange,
+                valueColor = if (overview.terminalOnline) null else Destructive,
                 enabled = false
             ) { state.fail(MANAGEMENT_TERMINAL_NOT_UPDATED, "暂不能查看终端状态") }
         }
         RowDivider()
         // A terminal that does not carry these out yet: grey, and a tap says why.
         val namesReason = managementAdditionReason(overview.capabilities.venueNamesEdit)
-        ManagementStatusDetailRow("机厅与终端名称", status?.venueName ?: overview.venueName, dot = null, enabled = namesReason == null) {
+        ManagementStatusDetailRow("机厅与终端名称", status?.venueName ?: overview.venueName, enabled = namesReason == null) {
             if (namesReason == null) state.open(ManagementPage.Settings("terminalNames"))
             else state.fail(namesReason, "暂不能修改机厅与终端名称")
         }
         RowDivider()
         val sizeReason = managementAdditionReason(overview.capabilities.terminalSizeEdit)
-        ManagementStatusDetailRow("界面大小", managementSizeLevelLabel(status?.sizeLevel), dot = null, enabled = sizeReason == null) {
+        ManagementStatusDetailRow("界面大小", managementSizeLevelLabel(status?.sizeLevel), enabled = sizeReason == null) {
             if (sizeReason == null) state.open(ManagementPage.Settings("terminalSize"))
             else state.fail(sizeReason, "暂不能修改界面大小")
         }
@@ -101,20 +100,22 @@ internal fun ManagementTerminalSettingsGroup(state: ManagementState, overview: M
 }
 
 /**
- * A row of a group as DetailRow, with the coloured dot of the terminal's connection (.stat); grey
- * where it cannot be used ([enabled] false), still tappable so that it can say why.
+ * A row of a group as DetailRow; an offline terminal's value in red, with no dot (maintainer
+ * 2026-12-22: “这圆点是什么，不要滥用”). Grey where it cannot be used ([enabled] false), still
+ * tappable so that it can say why.
  */
 @Composable
-internal fun ManagementStatusDetailRow(label: String, value: String, dot: Color?, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ManagementStatusDetailRow(label: String, value: String, valueColor: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp)
+        Text(label, color = if (enabled) PrimaryText else TertiaryText, fontSize = QueueTextSize.Control)
         Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (dot != null) Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(dot))
-                if (value.isNotEmpty()) Text(value, color = if (enabled) SecondaryText else TertiaryText, fontSize = 15.sp, textAlign = TextAlign.End)
+                if (value.isNotEmpty()) {
+                    Text(value, color = if (enabled) valueColor ?: SecondaryText else TertiaryText, fontSize = QueueTextSize.Control, textAlign = TextAlign.End)
+                }
             }
         }
         RowChevron(18.dp)
@@ -138,23 +139,22 @@ internal fun ManagementExplainingActionRow(text: String, enabled: Boolean, busy:
                 danger -> Destructive
                 else -> SystemBlue
             },
-            fontSize = 15.sp
+            fontSize = QueueTextSize.Control
         )
     }
 }
 
 /** A row of the status page: its name and the value in the text colour (.dr .v.dark). */
 @Composable
-private fun ManagementStatusValueRow(label: String, value: String, dot: Color? = null) {
+private fun ManagementStatusValueRow(label: String, value: String, valueColor: Color? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = PrimaryText, fontSize = 15.sp)
+        Text(label, color = PrimaryText, fontSize = QueueTextSize.Control)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            if (dot != null) Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(dot))
-            Text(value, color = PrimaryText, fontSize = 15.sp, textAlign = TextAlign.End)
+            Text(value, color = valueColor ?: PrimaryText, fontSize = QueueTextSize.Control, textAlign = TextAlign.End)
         }
     }
 }
@@ -174,7 +174,7 @@ internal fun ManagementTerminalStatusPage(state: ManagementState, overview: Mana
             ManagementStatusValueRow(
                 "连接",
                 if (status.online) "在线" else "离线",
-                dot = if (status.online) OnlineRegistrationStatusColor else ManagementOfflineOrange
+                valueColor = if (status.online) null else Destructive
             )
             status.lastSuccessfulSyncAtMillis?.let {
                 RowDivider()
@@ -202,7 +202,7 @@ internal fun ManagementTerminalStatusPage(state: ManagementState, overview: Mana
                 Text(
                     "离线 ${status.todayOfflineCount} 次，共 ${status.todayOfflineMinutes} 分钟",
                     color = PrimaryText,
-                    fontSize = 15.sp,
+                    fontSize = QueueTextSize.Control,
                     lineHeight = 21.sp
                 )
                 val now = System.currentTimeMillis()
@@ -220,7 +220,7 @@ internal fun ManagementTerminalStatusPage(state: ManagementState, overview: Mana
                                 .background(
                                     when (slot) {
                                         ManagementConnectionSlot.ONLINE -> OnlineRegistrationStatusColor
-                                        ManagementConnectionSlot.OFFLINE -> ManagementOfflineOrange
+                                        ManagementConnectionSlot.OFFLINE -> Destructive
                                         ManagementConnectionSlot.LATER -> DisabledBackground
                                     }
                                 )
@@ -229,7 +229,7 @@ internal fun ManagementTerminalStatusPage(state: ManagementState, overview: Mana
                 }
                 Row(Modifier.padding(top = 3.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     managementConnectionAxis(start, end).forEach {
-                        Text(it, color = TertiaryText, fontSize = 11.sp, lineHeight = 14.sp)
+                        Text(it, color = TertiaryText, fontSize = QueueTextSize.Label, lineHeight = 14.sp)
                     }
                 }
             }
@@ -414,7 +414,7 @@ internal fun ManagementTerminalSizePage(state: ManagementState, overview: Manage
                     Text(
                         managementSizeLevelLabel(index),
                         color = if (selected) PrimaryText else SecondaryText,
-                        fontSize = 14.sp,
+                        fontSize = QueueTextSize.Body,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1
                     )

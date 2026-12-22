@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
+import com.abcccc.maimaiqueue.ButtonIconAndText
 import com.abcccc.maimaiqueue.phone.*
+import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.CardBackground
 import com.abcccc.maimaiqueue.InputBorder
+import com.abcccc.maimaiqueue.OperationIcon
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.SelectedRowBackground
@@ -247,19 +250,21 @@ private fun CheckInNotice(
     top: Dp = 12.dp,
     end: String = "",
     // The player's own profile is only kept on this phone (1.4.0): the check-in binds first.
-    kept: Boolean = false
+    kept: Boolean = false,
+    centred: Boolean = false
 ) {
     val turn = OnlineCheckInCopy.turnNotice(rule)
-    NoticeBox(
+    ColouredNote(
         OnlineCheckInCopy.noticeTitle(rule),
         // The website's sentences in the website's order: the limit, the turn, then how (copy consistency 2026-12-21).
         (if (created) "" else "创建后，这份登记会显示为“线上登记·待签到”。") +
             OnlineCheckInCopy.limitText(restarted = false, tellsHowToCheckIn = false, rule = rule) +
             OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept) +
             "已签到的线上登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。" + end,
-        NoticeTone.ONLINE,
+        com.abcccc.maimaiqueue.OnlineRegistrationStatusColor,
         top = top,
-        emphasized = turn
+        emphasized = turn,
+        centred = centred
     )
 }
 
@@ -278,7 +283,8 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
             title = "暂时无法确认本人资料",
             text = state.error,
             primary = "重新读取本人资料" to callbacks.onRetry,
-            secondary = "为他人线上加入排队" to callbacks.onOther
+            secondary = "为他人线上加入排队" to callbacks.onOther,
+            secondaryIcon = OperationIcon.JOIN_QUEUE
         )
         OnlineJoinStep.LOOKUP -> LookupPage(join, callbacks)
         OnlineJoinStep.CONFIRM -> ConfirmOnlinePage(join, view, callbacks)
@@ -294,14 +300,15 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
                     ""
                 }
             ResultPage(
-                mark = ResultMark.INFO,
-                top = 150.dp,
+                mark = null,
+                top = 180.dp,
                 title = "已在排队",
                 text = "这名玩家已经有一份有效登记，不能重复加入。",
                 note = text + if (pending && state.lookup?.profile?.setupComplete == false) "这份玩家资料尚未补全。到场后须先在现场终端补全资料，才能签到。" else "",
                 primary = (if (self) "查看我的排队" else "查看这份登记") to callbacks.onLeave,
                 // U34 (maintainer 2026-11-29): a player already in the queue can still register a friend.
-                secondary = if (self) "为他人线上加入排队" to callbacks.onOther else null
+                secondary = if (self) "为他人线上加入排队" to callbacks.onOther else null,
+                secondaryIcon = OperationIcon.JOIN_QUEUE
             )
         }
         OnlineJoinStep.PENDING -> WaitingLayout(
@@ -339,12 +346,13 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
                 self = self,
                 top = 18.dp,
                 kept = view?.profileKept == true,
+                centred = true,
                 end = if (state.lookup?.profile?.setupComplete == false) "到场后须先在现场终端补全玩家资料，才能签到。" else ""
             )
             val tick = join.reminderTick
             if (tick != null) {
                 RowGroup(top = 16.dp) {
-                    TickRow(tick, "排队期间在这台手机上提醒", "通知栏常驻显示位置和预计时间，并按“排队通知”中的选择提醒。") {
+                    TickRow(tick, "排队期间在这台手机上提醒", "通知栏常驻显示位置和预计时间，并按“排队通知”中的选择提醒。", named = true) {
                         join.reminderTick = !tick
                         join.reminderError = ""
                     }
@@ -361,8 +369,12 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
             AppSheet(onDismiss = { join.closingWarning = null }) {
                 SheetTitle(WaitEstimateCopy.CLOSING_WARNING_TITLE)
                 SheetText(OnlineJoinRules.closingWarningText(machine, join.options(), context, System.currentTimeMillis(), submitting = submitting))
-                SheetPrimary(if (submitting) WaitEstimateCopy.CLOSING_WARNING_CONFIRM else "选择 ${machine.name}", onClick = join::confirmClosing)
-                SheetTextButton("取消") { join.closingWarning = null }
+                SheetActions(
+                    confirmText = if (submitting) WaitEstimateCopy.CLOSING_WARNING_CONFIRM else "选择 ${machine.name}",
+                    icon = OperationIcon.JOIN_QUEUE.takeIf { submitting },
+                    onConfirm = join::confirmClosing,
+                    onCancel = { join.closingWarning = null }
+                )
             }
         }
     }
@@ -374,6 +386,7 @@ private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallback
     val context = join.context()
     FullPage(
         title = "加入排队",
+        icon = OperationIcon.JOIN_QUEUE,
         subtitle = "使用已在现场终端创建的玩家资料",
         onBack = callbacks.onBack,
         bottom = { BarButton(if (join.busy) "正在查询" else "查询玩家资料", onClick = join::lookUp, enabled = !join.busy) }
@@ -393,8 +406,8 @@ private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallback
             keyboardType = KeyboardType.Number,
             autoFocus = true
         )
-        FieldHelp(join.state.error.ifEmpty { "没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ。" }, error = join.state.error.isNotEmpty())
-        if (context != null) MachineChoices(join, context, "选择机台")
+        FieldHelp(join.state.error.ifEmpty { "没有找到资料时，请先在现场终端依次点按右上角的 ⋮ 和“玩家资料库”，创建玩家资料并填写 QQ 号。" }, error = join.state.error.isNotEmpty())
+        if (context != null) MachineChoices(join, context, "机台")
     }
 }
 
@@ -410,18 +423,21 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
     val choices = join.choices
     val self = join.audience == OnlineJoinAudience.SELF
     FullPage(
-        title = "确认加入排队",
+        title = "加入排队",
+        icon = OperationIcon.JOIN_QUEUE,
         subtitle = OnlineJoinRules.confirmSubtitle(machine),
         onBack = callbacks.onBack,
         bottom = {
+            BarReason(OnlineJoinRules.blockedReason(machine, profile, choices))
             BarButton(
                 if (join.busy) "正在提交" else "完成并加入排队",
                 onClick = join::submit,
+                icon = OperationIcon.JOIN_QUEUE.imageVector.takeIf { !join.busy },
                 enabled = !join.busy && OnlineJoinRules.canSubmit(machine, profile, choices)
             )
             // J4: the text button under the bar; for someone else, back to the lookup (website: 返回查询).
             Box(Modifier.fillMaxWidth().height(40.dp).clickable(onClick = if (self) callbacks.onOther else callbacks.onBack), contentAlignment = Alignment.Center) {
-                Text(if (self) "为他人线上加入排队" else "返回查询", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                ButtonIconAndText(if (self) "为他人线上加入排队" else "返回查询", OperationIcon.JOIN_QUEUE.takeIf { self }, SystemBlue, 15.sp)
             }
         }
     ) {
@@ -433,16 +449,12 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
             profile.qqNumber,
             view.ownAvatarUrl(profile.profileId, profile.publicPlayerId)
         )
-        MachineChoices(join, context, "排队机台")
-        CheckInNotice(context.state.onlineCheckIn, created = false, self = self, kept = view?.profileKept == true)
-        if (!profile.setupComplete) {
-            PageNote("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在现场终端补全资料，才能签到。")
-        }
+        MachineChoices(join, context, "机台")
         val operations = context.queueOperations
         val passingAvailable = OnlineJoinRules.passingAvailable(machine, profile, operations)
-        val passingTick: @Composable () -> Unit = {
+        val passingTick: @Composable (Boolean) -> Unit = { nested ->
             val ticked = OnlineJoinRules.passingTicked(machine, profile, choices, operations)
-            TickRow(ticked, SoloPassCopy.SOLO_TICK_BOX_LABEL, SoloPassCopy.SOLO_TICK_BOX_NOTE, onHelp = {
+            TickRow(ticked, SoloPassCopy.SOLO_TICK_BOX_LABEL, SoloPassCopy.SOLO_TICK_BOX_NOTE, nested = nested, onHelp = {
                 join.explanation = Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks().map { DetailBlock(it) }, 0)
             }) {
                 join.setPassing(!ticked)
@@ -457,8 +469,8 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
                 RadioRow(choices.preference == "SOLO", PlayPreference.SOLO.label, QueueActions.preferenceDescription(PlayPreference.SOLO)) {
                     join.selectPreference("SOLO")
                 }
-                if (passingAvailable && choices.preference == "SOLO") passingTick()
-                RowDivider(48.dp)
+                if (passingAvailable && choices.preference == "SOLO") passingTick(true)
+                RowDivider(0.dp)
                 RadioRow(
                     choices.preference == "OPEN_TO_JOIN",
                     PlayPreference.OPEN_TO_JOIN.label,
@@ -474,9 +486,9 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
                     color = PrimaryText,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
                 )
-                passingTick()
+                passingTick(false)
             }
         }
         val paired = OnlineJoinRules.pairedMachine(machine, options)
@@ -499,6 +511,12 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
         if (OnlineJoinRules.singlePlayerMachine(machine) && machine != null) {
             NoticeBox("本次将使用“单人游玩”", "${machine.name} 仅能容纳一人游玩。玩家资料中的默认游玩偏好不会改变。", NoticeTone.INFO)
         }
+        // As on the website: last, as words under their own heading, not on a green card (2026-12-22).
+        SectionLabel("签到")
+        CheckInNotice(context.state.onlineCheckIn, created = false, self = self, top = 8.dp, kept = view?.profileKept == true)
+        if (!profile.setupComplete) {
+            PageNote("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在现场终端补全资料，才能签到。")
+        }
         if (!self) {
             NoticeBox(
                 "请确认已取得这名玩家的同意",
@@ -517,11 +535,11 @@ private fun MachineChoices(join: OnlineJoinController, context: OnlineJoinContex
     SectionLabel(label)
     groups.forEach { group ->
         if (groups.size > 1) {
-            Text(group.name, color = SecondaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+            Text(group.name, color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
         }
         RowGroup {
             group.machines.forEachIndexed { index, machine ->
-                if (index > 0) RowDivider(48.dp)
+                if (index > 0) RowDivider(0.dp)
                 val row = OnlineJoinRules.machineRow(machine, context)
                 // The wait follows the tick box for the two machines, as the website's summary.
                 val wait = if (machine.id == join.choices.machineId && join.state.step == OnlineJoinStep.CONFIRM) {
@@ -537,7 +555,10 @@ private fun MachineChoices(join: OnlineJoinController, context: OnlineJoinContex
     }
 }
 
-/** A machine row with a round mark (.lr.ind): name, its line, and 新登记预计等待 or a badge on the right. */
+/**
+ * A machine row with a round mark, as the terminal's radio list (2026-12-22): name and its line,
+ * then 新登记预计等待 on the right, or why it cannot be chosen in grey words (no tag).
+ */
 @Composable
 internal fun MachineRadioRow(
     selected: Boolean,
@@ -548,35 +569,33 @@ internal fun MachineRadioRow(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(if (selected) SelectedRowBackground else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick).heightIn(min = 58.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable { if (enabled) onClick() else com.abcccc.maimaiqueue.showDisabledActionReason(context, name, description.ifEmpty { badge }.ifEmpty { null }) }
+            .heightIn(min = com.abcccc.maimaiqueue.MinTouchTarget)
+            .padding(horizontal = com.abcccc.maimaiqueue.QueueSpacing.L, vertical = com.abcccc.maimaiqueue.QueueSpacing.M),
+        verticalAlignment = if (description.isEmpty()) Alignment.CenterVertically else Alignment.Top
     ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(CardBackground)
-                .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else InputBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-        }
-        Spacer(Modifier.width(12.dp))
+        com.abcccc.maimaiqueue.DialogRadio(selected, enabled, Modifier.padding(top = if (description.isEmpty()) 0.dp else 1.dp))
+        Spacer(Modifier.width(com.abcccc.maimaiqueue.QueueSpacing.L))
         Column(Modifier.weight(1f)) {
-            Text(name, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-            if (description.isNotEmpty()) Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(name, color = if (enabled) PrimaryText else TertiaryText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Control, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
+            if (description.isNotEmpty()) {
+                Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+            }
         }
         when {
             badge.isNotEmpty() -> Text(
                 badge,
-                color = SecondaryText,
-                fontSize = 12.sp,
+                color = TertiaryText,
+                fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(6.dp)).background(com.abcccc.maimaiqueue.DisabledBackground)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                modifier = Modifier.padding(start = 8.dp).align(Alignment.CenterVertically)
             )
-            wait.isNotEmpty() -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 10.dp)) {
-                Text(WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL, color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
-                Text(wait, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+            wait.isNotEmpty() -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 10.dp).align(Alignment.CenterVertically)) {
+                Text(WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL, color = TertiaryText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption, lineHeight = 16.sp)
+                Text(wait, color = PrimaryText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Control, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
             }
         }
     }

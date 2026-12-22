@@ -805,10 +805,22 @@ internal fun auditLogEntryTimeText(millis: Long, nowMillis: Long, zone: ZoneId =
     "${auditLogDayLabel(millis, nowMillis, zone).replace(Regex(" 周[一二三四五六日]$"), "")} ${auditLogClockText(millis, zone)}"
 
 /** The icon of an entry's operation, when it has one (plan 二.3). */
-internal fun auditLogIcon(entry: AuditLogEntry): OperationIcon? = when (entry.operation) {
-    // Every way of joining shows the plus of 加入排队 (batch creation and online joins included).
-    AuditLogOperation.REGISTRATION_ADDED, AuditLogOperation.ONLINE_REGISTRATION_ADDED -> OperationIcon.JOIN_QUEUE
-    else -> OperationIcon.entries.firstOrNull { it.name == entry.operation }
+internal fun auditLogIcon(entry: AuditLogEntry): OperationIcon? = auditLogIcon(entry.operation, entry.title)
+
+/**
+ * The icon of a log entry from its operation, or from its title when it kept none: the terminal's
+ * own log and the management app's (the server's) use the same.
+ */
+internal fun auditLogIcon(operation: String?, title: String): OperationIcon? {
+    // An entry written before 1.4.0 kept no operation: its title says which it was, so that a
+    // 结束本轮 of last month has the same icon as today's (maintainer, 2026-12-22: “注意登记日志的icon”).
+    return when (val shown = operation ?: auditLogOperation(title)) {
+        // Every way of joining shows the plus of 加入排队 (batch creation and online joins included).
+        AuditLogOperation.REGISTRATION_ADDED, AuditLogOperation.ONLINE_REGISTRATION_ADDED -> OperationIcon.JOIN_QUEUE
+        // The one title of old entries for both 组成 and 解除固定组合: the fixed pair's link.
+        AuditLogOperation.OTHER -> OperationIcon.FORM_PAIR.takeIf { shownAuditLogTitle(title) == "更改固定组合" }
+        else -> OperationIcon.entries.firstOrNull { it.name == shown }
+    }
 }
 
 internal fun AuditLogEntry.logTiles(): List<LogTile> = subjects.map { subject ->
@@ -851,3 +863,11 @@ internal fun AuditLogLayout.diagramMachines(): List<LogDiagramMachine> = machine
         }
     )
 }
+
+/** A line of a registration's log as a menu row shows it (MenuParts.kt in ui-common). */
+internal fun RegistrationLogLine.menuLogItem(): MenuLogItem = MenuLogItem(
+    title = shownAuditLogTitle(title),
+    clock = entry?.let { auditLogClockText(it.timestampMillis) } ?: time,
+    icon = entry?.let(::auditLogIcon),
+    timestampMillis = entry?.timestampMillis
+)

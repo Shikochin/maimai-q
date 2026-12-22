@@ -21,7 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.PlayingPositionBorderColor
@@ -40,6 +44,16 @@ import androidx.compose.ui.unit.TextUnit
 
 // The queue's rows and blocks of the phone apps (player app design 4.2), shared with the
 // management app since 2026-12-13 so both draw the same machine cards.
+
+/** A machine's name as the terminal's home heads it: its remark (左侧·) in grey, 机台 A in black. */
+fun machineHeadingText(name: String): AnnotatedString {
+    val dot = name.lastIndexOf('·')
+    if (dot <= 0) return AnnotatedString(name)
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = SecondaryText, fontWeight = FontWeight.Medium)) { append(name.substring(0, dot + 1)) }
+        append(name.substring(dot + 1))
+    }
+}
 
 /** The orange border of a playing position past its planned time. */
 val OvertimeBorder = Color(0xFFF0B35B)

@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue
 
 import android.app.TimePickerDialog
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import android.content.DialogInterface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -368,12 +370,16 @@ internal fun ManagementSettingsTab(state: ManagementState) {
                 if (hasRegistrations) "现场终端将移除所有机台的登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。"
                 else "当前没有登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。"
             )
-            SheetPrimary(if (hasRegistrations) "清空并关闭登记排队" else "关闭登记排队", danger = true, onClick = {
+            SheetActions(
+                confirmText = if (hasRegistrations) "清空并关闭登记排队" else "关闭登记排队",
+                onConfirm = {
                 confirmingClose = false
                 registrationTarget = false
                 state.sendRegistrationOpen(false)
-            })
-            SheetTextButton("取消") { confirmingClose = false }
+            },
+                onCancel = { confirmingClose = false },
+                danger = true
+            )
         }
     }
 }
@@ -463,7 +469,7 @@ internal fun SettingsPlainSwitchRow(title: String, checked: Boolean, enabled: Bo
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = QueueTextSize.Control, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(10.dp))
         AppSwitch(checked, enabled)
     }
@@ -483,7 +489,7 @@ internal fun SettingsActionRow(text: String, enabled: Boolean = true, danger: Bo
                 danger -> Destructive
                 else -> SystemBlue
             },
-            fontSize = 15.sp
+            fontSize = QueueTextSize.Control
         )
     }
 }
@@ -495,9 +501,9 @@ internal fun SettingsKeyValueRow(label: String, value: String, valueColor: Color
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = SecondaryText, fontSize = 14.sp, lineHeight = 19.sp)
+        Text(label, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 19.sp)
         Spacer(Modifier.width(12.dp))
-        Text(value, color = valueColor, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(value, color = valueColor, fontSize = QueueTextSize.Body, lineHeight = 19.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -642,7 +648,7 @@ private fun BusinessHoursPage(state: ManagementState, overview: ManagementOvervi
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(weekdayName(day), color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text(weekdayName(day), color = PrimaryText, fontSize = QueueTextSize.Control, modifier = Modifier.weight(1f))
                         TimeChip("开店 ${formatBusinessTime(dayHours.openingMinutes)}", editable) {
                             pick(dayHours.openingMinutes) { update(dayHours.copy(openingMinutes = it)) }
                         }
@@ -663,7 +669,7 @@ private fun TimeChip(text: String, enabled: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (enabled) SystemBlue else TertiaryText, fontSize = 15.sp)
+        Text(text, color = if (enabled) SystemBlue else TertiaryText, fontSize = QueueTextSize.Control)
     }
 }
 
@@ -838,11 +844,11 @@ private fun CapabilityGroup(title: String, entries: List<Pair<String, Boolean>>)
                 Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(label, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(label, color = PrimaryText, fontSize = QueueTextSize.Control, modifier = Modifier.weight(1f))
                 Text(
                     if (on) "已开启" else "已关闭",
                     color = if (on) OnlineRegistrationStatusColor else TertiaryText,
-                    fontSize = 15.sp
+                    fontSize = QueueTextSize.Control
                 )
             }
         }
@@ -875,11 +881,11 @@ private fun VersionsPage(state: ManagementState) {
                                 .padding(start = 14.dp, end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(row.name, color = PrimaryText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Text(row.name, color = PrimaryText, fontSize = QueueTextSize.Control, modifier = Modifier.weight(1f))
                             Text(
                                 row.summary(),
                                 color = if (row.tone == VersionTone.ATTENTION) WarningText else SecondaryText,
-                                fontSize = 14.sp,
+                                fontSize = QueueTextSize.Body,
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.padding(start = 10.dp)
                             )
@@ -896,7 +902,7 @@ private fun VersionsPage(state: ManagementState) {
                                 Text(
                                     it,
                                     color = SecondaryText,
-                                    fontSize = 11.5.sp,
+                                    fontSize = QueueTextSize.Label,
                                     lineHeight = 16.5.sp,
                                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
                                 )
@@ -939,16 +945,16 @@ internal fun ManagementConnectPage(state: ManagementState, firstTime: Boolean) {
             Text(
                 title,
                 color = PrimaryText,
-                fontSize = 26.sp,
+                fontSize = QueueTextSize.PageTitle,
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = 34.sp,
+                lineHeight = 38.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
                 subtitle,
                 color = SecondaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 lineHeight = 20.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp).fillMaxWidth()

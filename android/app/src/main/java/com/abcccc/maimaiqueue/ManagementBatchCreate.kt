@@ -5,14 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -29,14 +27,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.phone.BarButton
+import com.abcccc.maimaiqueue.phone.BarReason
 import com.abcccc.maimaiqueue.phone.FullPage
 import com.abcccc.maimaiqueue.phone.PageNote
-import com.abcccc.maimaiqueue.phone.RowDivider
-import com.abcccc.maimaiqueue.phone.RowGroup
 import com.abcccc.maimaiqueue.phone.SectionLabel
 
 // 批量创建临时登记 (docs/plans/management-additions-2026-12.md, 三 甲组; mockup frame C6), from
-// 创建登记's 也可以: the terminal's 批量创建登记 — a machine, a count from 1 to what the machine can
+// 创建登记's 其他方式: the terminal's 批量创建登记 — a machine, a count from 1 to what the machine can
 // still take, created at once and numbered by the terminal (never only some of them).
 
 /** 当前空闲, or 当前 N 份登记，还可以创建 M 份; why it cannot take any where it cannot. */
@@ -67,9 +64,10 @@ internal fun ManagementBatchCreatePage(state: ManagementState) {
     FullPage(
         title = "批量创建临时登记",
         subtitle = "这些登记将使用“${if (machine?.capacity == 1) "单人游玩" else "允许他人加入"}”，并按创建先后排列在队尾。" +
-            "创建后，玩家可以在各自登记的菜单中点按“认领”。",
+            "创建后，玩家可以在各自的登记详情中点按“认领”。",
         onBack = { state.back() },
         bottom = {
+            BarReason(blocked)
             BarButton(
                 "创建 $count 份临时登记",
                 enabled = overview != null && blocked.isEmpty() && machine != null && !pending && !sent &&
@@ -94,48 +92,27 @@ internal fun ManagementBatchCreatePage(state: ManagementState) {
             PageNote("正在读取", centred = true, top = 40.dp)
             return@FullPage
         }
-        if (blocked.isNotEmpty()) PageNote(blocked, color = WarningText)
         SectionLabel("机台")
-        RowGroup {
+        Spacer(Modifier.height(10.dp))
+        FlowListGroup {
             machines.forEachIndexed { index, item ->
-                if (index > 0) RowDivider()
-                val available = managementCreateMachineReason(item) == null
+                val reason = managementCreateMachineReason(item)
                 val selected = item.id == machine?.id
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                        .background(if (selected) SelectedRowBackground else CardBackground)
-                        .clickable(enabled = available && !selected) {
+                FlowListRow(
+                    title = item.name,
+                    description = managementBatchMachineLine(item),
+                    onClick = {
+                        if (!selected) {
                             machineId = item.id
                             chosen = managementBatchDefaultCount(item)
                         }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(22.dp).clip(CircleShape).background(CardBackground)
-                            .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else InputBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.name,
-                            color = if (available) PrimaryText else TertiaryText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 20.sp
-                        )
-                        Text(
-                            managementBatchMachineLine(item),
-                            color = if (available) SecondaryText else TertiaryText,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
+                    },
+                    leading = { DialogRadio(selected, enabled = reason == null) },
+                    dividerInset = if (index > 0) 0.dp else null,
+                    selected = selected,
+                    enabled = reason == null,
+                    disabledReason = reason
+                )
             }
         }
         SectionLabel("数量")

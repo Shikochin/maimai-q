@@ -1,12 +1,12 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,17 +92,20 @@ internal fun ManagementMachineSheet(scope: ManagementQueueSheetScope, machineId:
             MachineStep.RESUME -> {
                 SheetTitle("恢复正常使用 ${machine.name}？")
                 SheetText("恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。")
-                SheetPrimary("确认恢复正常使用", onClick = {
+                SheetActions(
+                    confirmText = "确认",
+                    onConfirm = {
                     scope.close()
                     scope.state.sendQueueMachineStatus(machine, operational = true, reason = null, detail = null)
-                })
-                SheetTextButton("返回", toMenu)
+                },
+                    onCancel = toMenu,
+                    cancelText = "返回"
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMachine, onStep: (MachineStep) -> Unit) {
     val capabilities = scope.overview.capabilities
@@ -110,7 +113,7 @@ private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMac
         Text(
             machine.name,
             color = PrimaryText,
-            fontSize = 22.sp,
+            fontSize = QueueTextSize.DialogTitle,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 28.sp,
             maxLines = 1,
@@ -127,20 +130,29 @@ private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMac
     Text(
         joinDetail("机台 ${machine.id}", groupName.orEmpty()),
         color = SecondaryText,
-        fontSize = 14.sp,
+        fontSize = QueueTextSize.Body,
         lineHeight = 20.sp,
         modifier = Modifier.padding(top = 2.dp)
     )
-    FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        machineGameTypeDisplayName(machine.configuration).takeIf { it.isNotBlank() }?.let { ManagementQueuePill(it) }
+    // As the terminal's 机台详情: the state in one sentence, amber when stopped; no tinted tags
+    // (maintainer 2026-12-21: pills read “AI 味”).
+    Text(
         if (machine.operational) {
-            ManagementQueuePill("正常使用", OnlineRegistrationStatusBackground, OnlineRegistrationStatusColor)
+            "当前正常使用。"
         } else {
-            ManagementQueuePill("已停止使用", WarningBackground, WarningText)
-        }
-    }
+            "已停止使用：${managementStopReasonLabel(machine.stopReason, machine.stopReasonDetail)}。"
+        },
+        color = if (machine.operational) SecondaryText else WarningText,
+        fontSize = QueueTextSize.Body,
+        lineHeight = 20.sp,
+        modifier = Modifier.padding(top = 2.dp)
+    )
     val configuration = machine.configuration
     RowGroup(top = 12.dp) {
+        machineGameTypeDisplayName(configuration).takeIf { it.isNotBlank() }?.let {
+            MachineFact("游戏类型", it)
+            RowDivider()
+        }
         MachineFact("游玩容量", "${machine.capacity} 人")
         RowDivider()
         // The terminal's 新登记预计等待 (newRegistrationEstimateLabel); a stopped machine has none.
@@ -156,10 +168,6 @@ private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMac
                 "单人游玩 ${configuration.soloRoundMinutes} 分钟；共同游玩 ${configuration.sharedRoundMinutes} 分钟"
             }
         )
-        if (!machine.operational) {
-            RowDivider()
-            MachineFact("停止原因", managementStopReasonLabel(machine.stopReason, machine.stopReasonDetail))
-        }
     }
     SectionLabel("机台操作")
     val edit = if (scope.canEdit) "" else MANAGEMENT_QUEUE_NO_EDIT_REASON
@@ -242,7 +250,7 @@ private fun MachineGridButton(button: MachineButton, modifier: Modifier, onDisab
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(button.title, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+        Text(button.title, color = color, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
@@ -253,9 +261,9 @@ private fun MachineFact(label: String, value: String) {
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(label, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 18.sp)
         Spacer(Modifier.width(12.dp))
-        Text(value, color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        Text(value, color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 20.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 
@@ -275,7 +283,9 @@ private fun MachineConfirm(
 ) {
     SheetTitle(title, if (danger) OperationIcon.REMOVE_REGISTRATION else null)
     SheetText(text)
-    SheetPrimary(confirm, danger = danger, icon = if (danger) OperationIcon.REMOVE_REGISTRATION else null, onClick = {
+    SheetActions(
+        confirmText = confirm,
+        onConfirm = {
         scope.send(
             ManagementTerminalActionRequest(
                 action = action,
@@ -286,8 +296,12 @@ private fun MachineConfirm(
             operation,
             machine.name
         )
-    })
-    SheetTextButton("返回", onBack)
+    },
+        onCancel = onBack,
+        danger = danger,
+        icon = if (danger) OperationIcon.REMOVE_REGISTRATION else null,
+        cancelText = "返回"
+    )
 }
 
 private val QUEUE_STOP_REASONS = listOf(
@@ -297,42 +311,64 @@ private val QUEUE_STOP_REASONS = listOf(
     "OTHER" to "其他原因"
 )
 
-/** 停止使用 with its reason, as on the settings page of the machine. */
+/** 停止使用 from the machine's sheet of 排队登记. */
 @Composable
 private fun StopMachineContent(scope: ManagementQueueSheetScope, machine: ManagementMachine, onBack: () -> Unit) {
-    var reason by remember(machine.id) { mutableStateOf("MAINTENANCE") }
+    ManagementStopMachineForm(machine, onCancel = onBack) { reason, detail ->
+        scope.close()
+        scope.state.sendQueueMachineStatus(machine, operational = false, reason = reason, detail = detail)
+    }
+}
+
+/**
+ * 停止使用 X？ as the terminal's 报告机台停止使用 for one machine (StopMachineChooser): what stopping
+ * keeps, the reason as a grid with nothing chosen at first, the note of 其他原因, 取消 beside the red
+ * 确认停止使用. Shared by 排队登记 and the machine's settings page.
+ */
+@Composable
+internal fun ManagementStopMachineForm(
+    machine: ManagementMachine,
+    onCancel: () -> Unit,
+    onConfirm: (reason: String, detail: String?) -> Unit
+) {
+    var reason by remember(machine.id) { mutableStateOf<String?>(null) }
     var detail by remember(machine.id) { mutableStateOf("") }
     SheetTitle("停止使用 ${machine.name}？")
-    SheetText(
-        if (machine.registrationCount > 0) {
-            "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，游玩计时从头开始。"
-        } else {
-            "恢复正常使用前，这台机台不能接收新的登记。"
-        }
+    SheetText("停止使用期间，不能在这台机台加入排队。现有登记和等待顺序会保留，恢复正常使用后按原顺序继续，游玩计时从头开始。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogHeading("原因", first = true)
+    DialogChoiceGrid(
+        // The terminal's order: 机台断网, 机台维护, 机台未开机, 其他原因.
+        listOf("NETWORK_DISCONNECTED", "MAINTENANCE", "NOT_POWERED_ON", "OTHER").map { key ->
+            DialogChoice(key, QUEUE_STOP_REASONS.first { it.first == key }.second)
+        },
+        selected = reason,
+        onSelect = { reason = it.key }
     )
-    SectionLabel("停止原因")
-    RowGroup {
-        QUEUE_STOP_REASONS.forEachIndexed { index, (value, label) ->
-            if (index > 0) RowDivider(48.dp)
-            RadioRow(reason == value, label, null) { reason = value }
-        }
-    }
     if (reason == "OTHER") {
-        SectionLabel("原因说明（选填）")
-        InputField(
+        DialogTextField(
+            label = "原因说明（选填）",
             value = detail,
             onValueChange = { detail = managementLimitCodePoints(it.filterNot(Char::isISOControl), MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS) },
-            placeholder = "例如：按钮失灵"
+            placeholder = "例如：按钮失灵",
+            hint = "停止原因会显示填写的内容；留空时显示“其他原因”。最多 $MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS 个字。"
         )
     }
     // The note of 其他原因 may be left empty, as on the terminal (maintainer 2026-12-21); then 其他原因
     // itself is sent, which every client shows as it shows no note, and terminals up to 1.4.3,
     // which refuse 其他原因 without a note, still carry it out.
-    SheetPrimary("确认停止使用", danger = true, onClick = {
-        scope.close()
-        scope.state.sendQueueMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim().ifEmpty { "其他原因" } else null)
-    })
-    SheetTextButton("返回", onBack)
+    val chosen = reason
+    SheetActions(
+        confirmText = "确认停止使用",
+        onConfirm = {
+            if (chosen != null) onConfirm(chosen, if (chosen == "OTHER") detail.trim().ifEmpty { "其他原因" } else null)
+        },
+        onCancel = onCancel,
+        danger = true,
+        enabled = chosen != null,
+        disabledReason = "请先选择原因。"
+    )
 }
 
 /** Stops or resumes [machine] through the terminal (updateMachineStatus), with the banners. */
@@ -371,18 +407,20 @@ internal fun ManagementEndRoundSheet(scope: ManagementQueueSheetScope, machineId
         ManagementQueueSheetChanged(scope)
         return
     }
-    if (ManagementRoundRefusal(scope, machine, "结束本轮游玩", OperationIcon.END_ROUND)) return
-    var step by remember(machineId) { mutableStateOf(0) }
+    if (ManagementRoundRefusal(scope, machine, "结束本轮", OperationIcon.END_ROUND)) return
+    // One page as the terminal's (RoundEndConfirmation): the three ways as a single choice, what
+    // will happen as a result list, 取消 beside 确认. The management app names no operator.
+    var chosen by remember(machineId) { mutableStateOf("next") }
     val label = managementPositionName(machine, null)
     val grace = evaluateBusinessHours(scope.overview.terminalSettings.businessHours, scope.nowMillis).closingGracePeriod
+    // The closing period can begin while the sheet is open: from then on only removal is allowed.
+    val selected = if (grace) "remove" else chosen
     // The group that goes in next, as the terminal would let it in.
     val next = managementNextWaitingGroup(machine).takeIf { it.isNotEmpty() }
-    // The position its first registration stands at, named as the terminal names it in this
-    // sentence: the group may also take one of the round's players back, so it is not listed by name.
     val nextIndex = next?.first()?.let { first ->
         machine.waitingPositions.firstOrNull { position -> position.registrations.any { it.registrationId == first.registrationId } }?.index
     }
-    val playingNames = managementQuotedNames(machine.playing)
+    val players = machine.playing.joinToString("、") { it.displayId }
     // Machine-level actions name no registration: the server refuses registration IDs for them.
     // `machine` equals the pin here, so its expected_playing_registration_ids are the pinned
     // players and the terminal refuses if the round changed meanwhile.
@@ -392,67 +430,71 @@ internal fun ManagementEndRoundSheet(scope: ManagementQueueSheetScope, machineId
         reason = reason
     )
     AppSheet(onDismiss = scope::close) {
-        when (step) {
-            1 -> {
-                // 仅结束本轮 has no icon: the arrow would not tell it from 结束本轮并开始下一轮.
-                SheetTitle("仅结束本轮？")
-                SheetText("确认后，${machine.name} 本轮玩家的登记会回到队尾，$label 会保持空缺，需要手动开始下一轮。")
-                SheetPrimary("确认仅结束本轮", onClick = {
-                    scope.send(request(ManagementQueueAction.END_ROUND_ONLY, "管理端仅结束本轮"), "仅结束本轮", machine.name)
-                })
-                SheetTextButton("返回") { step = 0 }
+        SheetTitle("结束本轮", OperationIcon.END_ROUND)
+        val minutes = managementPlayedMinutes(machine, scope.nowMillis)
+        val played = if (minutes == null || minutes <= 0L) "$label 本轮刚刚开始。" else "$label 本轮已游玩 $minutes 分钟。"
+        SheetText(if (grace) played else played + "请选择结束方式。")
+        if (grace) SheetNotice("闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。")
+        SheetTopLine()
+        Spacer(Modifier.height(12.dp))
+        if (!grace) {
+            DialogChoiceList(
+                listOf(
+                    DialogChoice("next", "结束本轮并开始下一轮"),
+                    DialogChoice("remove", "移除本轮玩家的登记并开始下一轮"),
+                    DialogChoice("only", "仅结束本轮")
+                ),
+                selected,
+                onSelect = { chosen = it.key }
+            )
+        }
+        val removing = selected == "remove"
+        DialogHeading("确认后的变化", first = grace)
+        val keepsPlayers = selected == "next" && next == null
+        val rows = buildList {
+            when {
+                removing -> add(ResultRow(OperationIcon.REMOVE_REGISTRATION, Destructive, players, listOf(ResultOutcome("从队列中移除", Destructive))))
+                keepsPlayers -> add(ResultRow(OperationIcon.END_ROUND, PrimaryText, players, listOf(ResultOutcome("继续游玩，游玩计时重新开始"))))
+                else -> add(ResultRow(OperationIcon.END_ROUND, PrimaryText, players, listOf(ResultOutcome("回到队尾"))))
             }
-            2 -> {
-                // 开始下一轮？ kept together: wrapped, it left 轮？ alone on a line (end-to-end run).
-                SheetTitle("移除本轮玩家的登记并${managementKeptTogether("开始下一轮？")}", OperationIcon.REMOVE_REGISTRATION)
-                SheetText(
-                    buildString {
-                        append("${playingNames}的登记会从 ${machine.name} 队列中移除，不会回到队尾。")
-                        if (next != null) {
-                            append("随后，${managementQuotedNames(next)}的登记将立即进入$label。")
-                        } else {
-                            append("当前没有可以进入下一轮的登记，$label 将保持空缺。")
-                        }
-                        append("本轮玩家如需继续游玩，须重新加入排队。")
-                    }
-                )
-                SheetPrimary("确认移除并开始下一轮", danger = true, icon = OperationIcon.REMOVE_REGISTRATION, onClick = {
-                    scope.send(
+            val group = next.takeIf { selected != "only" }
+            when {
+                keepsPlayers -> Unit
+                group == null -> add(ResultRow(OperationIcon.ENTER_PLAYING, place = "$label 会空出，需要手动开始下一轮。"))
+                else -> {
+                    // The group with its home position card, as the terminal's (乙).
+                    val positionName = nextIndex?.let { managementPositionName(scope.overview, machine, it) }
+                    val pair = group.size == 2 && group.all { it.fixedPair }
+                    add(
+                        ResultRow(
+                            OperationIcon.ENTER_PLAYING,
+                            SystemBlue,
+                            group.joinToString("、") { it.displayId }.takeIf { positionName == null },
+                            listOf(ResultOutcome(if (positionName != null) "从$positionName 进入$label" else "进入$label", SystemBlue)),
+                            card = positionName?.let { ResultPositionCard(it + if (pair) "·固定组合" else "", group.map { r -> r.displayId }) }
+                        )
+                    )
+                }
+            }
+        }
+        DialogResultList(rows)
+        SheetActions(
+            confirmText = "确认",
+            onConfirm = {
+                when (selected) {
+                    "next" -> scope.send(request(ManagementQueueAction.FINISH_ROUND, "管理端结束本轮并开始下一轮"), "结束本轮", machine.name)
+                    "only" -> scope.send(request(ManagementQueueAction.END_ROUND_ONLY, "管理端仅结束本轮"), "仅结束本轮", machine.name)
+                    else -> scope.send(
                         request(ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT, "管理端移除本轮登记并开始下一轮"),
                         "移除本轮玩家的登记并开始下一轮",
                         machine.name
                     )
-                })
-                SheetTextButton("返回") { step = 0 }
-            }
-            else -> {
-                SheetTitle("结束本轮游玩", OperationIcon.END_ROUND)
-                SheetText(
-                    when {
-                        grace -> "结束本轮后，本轮玩家的登记不会回到队尾。"
-                        // Nobody else can enter: this round's players go to the end and come straight
-                        // back (RoundPlanner.create), as the terminal says it (copy consistency 2026-12-21).
-                        next == null ->
-                            (if (machine.waitingPositions.isNotEmpty()) "当前没有可以进入游玩位置的其他登记。" else "当前没有其他登记在等待。") +
-                                "如果结束本轮并开始下一轮，游玩位置中的登记将保持不变，系统将重新开始计时。如需空出游玩位置，请选择“仅结束本轮”。"
-                        else ->
-                            "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，${managementPositionName(scope.overview, machine, nextIndex)} 中的登记将立即进入游玩位置。如需空出游玩位置，请选择“仅结束本轮”。"
-                    }
-                )
-                if (grace) {
-                    SheetNotice("闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。")
-                    SheetPrimary("移除本轮玩家的登记并开始下一轮", danger = true, icon = OperationIcon.REMOVE_REGISTRATION, onClick = { step = 2 })
-                } else {
-                    // Neither way of ending the round carries the icon (maintainer, 2026-11-28); removing keeps its own.
-                    SheetPrimary("确认结束本轮并开始下一轮", onClick = {
-                        scope.send(request(ManagementQueueAction.FINISH_ROUND, "管理端结束本轮并开始下一轮"), "结束本轮", machine.name)
-                    })
-                    RoundOutlineButton("移除本轮玩家的登记并开始下一轮", OperationIcon.REMOVE_REGISTRATION, danger = true) { step = 2 }
-                    RoundOutlineButton("仅结束本轮", null, danger = false) { step = 1 }
                 }
-                SheetTextButton("取消", scope::close)
-            }
-        }
+            },
+            onCancel = scope::close,
+            danger = removing,
+            icon = if (removing) OperationIcon.REMOVE_REGISTRATION else OperationIcon.END_ROUND
+        )
     }
 }
 
@@ -469,7 +511,9 @@ internal fun ManagementEnterPlayingSheet(scope: ManagementQueueSheetScope, machi
     AppSheet(onDismiss = scope::close) {
         SheetTitle("进入游玩位置？", OperationIcon.ENTER_PLAYING)
         SheetText(managementEnterPlayingText(machine))
-        SheetPrimary("确认", icon = OperationIcon.ENTER_PLAYING, onClick = {
+        SheetActions(
+            confirmText = "确认",
+            onConfirm = {
             scope.send(
                 ManagementTerminalActionRequest(
                     action = ManagementQueueAction.ENTER_PLAYING_POSITION,
@@ -479,8 +523,10 @@ internal fun ManagementEnterPlayingSheet(scope: ManagementQueueSheetScope, machi
                 "进入游玩位置",
                 machine.name
             )
-        })
-        SheetTextButton("取消", scope::close)
+        },
+            onCancel = scope::close,
+            icon = OperationIcon.ENTER_PLAYING
+        )
     }
 }
 
@@ -503,11 +549,6 @@ private fun ManagementRoundRefusal(scope: ManagementQueueSheetScope, machine: Ma
     }
     return true
 }
-
-/** A white outline button under the main one of a sheet, 48 high (ui-common's, shared with the player app). */
-@Composable
-private fun RoundOutlineButton(text: String, icon: OperationIcon?, danger: Boolean, onClick: () -> Unit) =
-    com.abcccc.maimaiqueue.phone.OutlineSheetButton(text, icon, danger, onClick = onClick)
 
 /** 登记已满, or the terminal's formatJoinWaitEstimate: 暂时无法估算, 很快可以游玩 or 约 N 分钟. */
 internal fun managementNewRegistrationWait(machine: ManagementMachine): String =

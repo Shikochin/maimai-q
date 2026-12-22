@@ -35,9 +35,9 @@ import com.abcccc.maimaiqueue.Text
 
 // Rows of a settings-like group (.dr, .sw), shared with the management app since 2026-12-13.
 
-/** A row of a group (.dr): its name, the value in grey and “›”. */
+/** A row of a group (.dr): its name, the value in grey (in blue when it asks for attention, [notice]) and “›”. */
 @Composable
-fun DetailRow(label: String, value: String, dot: Boolean = false, onClick: () -> Unit) {
+fun DetailRow(label: String, value: String, notice: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick).padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -45,9 +45,8 @@ fun DetailRow(label: String, value: String, dot: Boolean = false, onClick: () ->
         Text(label, color = PrimaryText, fontSize = 15.sp)
         // The value takes the room left and wraps there, so a long one never pushes “›” off the row.
         Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (dot) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(SystemBlue))
-                if (value.isNotEmpty()) Text(value, color = SecondaryText, fontSize = 15.sp, textAlign = TextAlign.End)
+            if (value.isNotEmpty()) {
+                Text(value, color = if (notice) SystemBlue else SecondaryText, fontSize = 15.sp, textAlign = TextAlign.End)
             }
         }
         RowChevron(18.dp)
@@ -92,7 +91,7 @@ fun SwitchRow(
         Text(
             description,
             color = if (errorText) NoShowStatusColor else SecondaryText,
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
             lineHeight = 16.5.sp,
             modifier = Modifier.padding(top = 3.dp, end = 56.dp)
         )

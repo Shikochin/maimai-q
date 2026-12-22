@@ -99,10 +99,16 @@ const val HOME_OPERATION_FEEDBACK_MILLIS = 6_000L
 const val HOME_WARNING_FEEDBACK_MILLIS = 10_000L
 const val HOME_UNDO_FEEDBACK_MILLIS = 10_000L
 
-/** The only text sizes the terminal uses (docs/ui-guide.md, 字号). */
+/**
+ * The only text sizes the terminal uses (docs/ui-guide.md, 字号; maintainer, 2026-12-22: “字体大小也
+ * 记得统一，整个终端的UI样式不要多变，保持一个样子”). A text takes the size of its role; symbols
+ * drawn as text (›, ≡, +) are sized as icons.
+ */
 object QueueTextSize {
     val PageTitle = 30.sp
     val DialogTitle = 22.sp
+    /** A machine's heading on the home page, a player's name on a profile card, the home clock. */
+    val SectionTitle = 20.sp
     val CardTitle = 17.sp
     val Control = 15.sp
     val Body = 14.sp
@@ -119,6 +125,17 @@ object QueueSpacing {
     val XL = 24.dp
     val XXL = 32.dp
 }
+
+/**
+ * A row that starts with a mark (radio, tick box, operation icon): the mark stands in a 20 dp
+ * column 14 dp from the edge, and the text follows 12 dp after it, at 46. A mark's own drawing and
+ * a character's side margin make the two gaps look the same width this way, measured on screen
+ * (maintainer 2026-12-22: “文字都太靠右了，icon两侧间距视觉上很不等距”).
+ */
+val RowMarkStart = 14.dp
+val RowMarkGap = 12.dp
+/** Where the text of such a row starts, and a tick box nested under it. */
+val RowTextStart = RowMarkStart + 20.dp + RowMarkGap
 
 /** Every tappable control is at least this tall (docs/ui-guide.md, 屏幕尺寸与放大). */
 val MinTouchTarget = 48.dp

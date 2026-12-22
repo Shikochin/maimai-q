@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,64 +66,66 @@ fun FlowListRow(
     descriptionColor: Color? = null
 ) {
     val context = LocalContext.current
+    // The same row as a dialog's choice list (DialogChoiceList, the one of 延后游玩): maintainer,
+    // 2026-12-22, “请把他们统一。我喜欢延后游玩里那个样式的”.
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (continuesBelow) 78.dp else 80.dp)
+            Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
                 .background(if (selected) SelectedRowBackground else Color.Transparent)
                 .clickable {
                     if (enabled) onClick() else showDisabledActionReason(context, disabledActionTitle, disabledReason)
                 }
                 .padding(
-                    start = QueueSpacing.L,
+                    start = if (leading != null) RowMarkStart else QueueSpacing.L,
                     end = QueueSpacing.L,
                     top = QueueSpacing.M,
                     bottom = if (continuesBelow) 10.dp else QueueSpacing.M
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(RowMarkGap)
         ) {
-            leading?.invoke()
+            leading?.let { mark ->
+                Box(Modifier.padding(top = 1.dp)) { mark() }
+            }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         title,
                         color = if (enabled) PrimaryText else TertiaryText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = QueueTextSize.Control,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Medium
                     )
                     titleBadge?.let { badge ->
                         Spacer(Modifier.width(QueueSpacing.S))
                         FlowBadge(badge)
                     }
                 }
-                Spacer(Modifier.height(QueueSpacing.XS))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     description,
                     color = descriptionColor ?: if (enabled) SecondaryText else TertiaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    fontSize = QueueTextSize.Caption,
+                    lineHeight = 17.sp
                 )
             }
-            trailing?.invoke()
+            trailing?.let { end -> Box(Modifier.align(Alignment.CenterVertically)) { end() } }
         }
         if (dividerInset != null) {
-            HorizontalDivider(
-                Modifier.align(Alignment.TopStart).padding(start = dividerInset),
-                color = Separator.copy(alpha = .6f)
-            )
+            // Across the whole row, as between the rows of a dialog's choice list.
+            HorizontalDivider(Modifier.align(Alignment.TopStart), color = Color(0xFFE5E5EA), thickness = 1.dp)
         }
     }
 }
 
-/** A 42 dp tile in front of a row; its mark takes the colour it is given. */
+/**
+ * An operation's icon in front of a row: plain, in the title's colour, in the column of the radio
+ * dots. Never on a tinted tile (maintainer 2026-12-22: “改成黑色和文字一个颜色去掉低衬”).
+ */
 @Composable
-fun FlowIconTile(enabled: Boolean = true, content: @Composable (Color) -> Unit) {
-    Box(
-        Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) SoftBlue else NeutralBadgeBackground),
-        contentAlignment = Alignment.Center
-    ) {
-        content(if (enabled) SystemBlue else TertiaryText)
+fun FlowRowIcon(icon: OperationIcon, enabled: Boolean = true) {
+    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+        OperationIconImage(icon, if (enabled) PrimaryText else TertiaryText, 20.dp)
     }
 }
 
@@ -224,7 +227,7 @@ fun FlowDetailRow(label: String, first: Boolean = false, value: @Composable () -
             Text(
                 label,
                 color = SecondaryText,
-                fontSize = 13.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 21.sp,
                 modifier = Modifier.width(128.dp)
             )
@@ -249,7 +252,7 @@ fun FlowNoteCard(title: String, text: String) {
     ) {
         Text(title, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(QueueSpacing.XS))
-        Text(text, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp)
+        Text(text, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
     }
 }
 
@@ -270,10 +273,21 @@ fun StepperButton(increase: Boolean, onClick: () -> Unit, enabled: Boolean) {
     }
 }
 
-/** The tick box of a step page, at the size of the mockup (14 sp). */
+/**
+ * The tick box of a step page, under a choice list: the tick box and the sentence start where the
+ * list's radio and text do (FlowListRow).
+ */
 @Composable
 fun FlowCheckRow(checked: Boolean, text: String, onToggle: () -> Unit) {
-    FriendConsentConfirmation(checked, text, onToggle, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PageBackground)
+            .clickable(onClick = onToggle).padding(start = RowMarkStart, end = QueueSpacing.L, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TickBox(checked)
+        Spacer(Modifier.width(RowMarkGap))
+        Text(text, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
+    }
 }
 
 /**
@@ -328,8 +342,57 @@ fun DetailPill(
     Text(
         text,
         color = color,
-        fontSize = 11.sp,
+        fontSize = QueueTextSize.Label,
         modifier = Modifier.clip(RoundedCornerShape(100.dp)).background(backgroundColor)
             .padding(horizontal = 9.dp, vertical = 5.dp)
+    )
+}
+
+/** A heading such as 其他方式 that separates a second group of choices. */
+@Composable
+fun FlowSectionLabel(
+    text: String,
+    /** A few words after the heading, such as 按推荐排序. */
+    caption: String? = null,
+    top: Dp = QueueSpacing.L
+) {
+    // The one heading of a page's sections (maintainer, 2026-12-22: one look): a noun, 12 grey,
+    // and a line to the edge (review item 10).
+    Row(Modifier.fillMaxWidth().padding(top = top), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = SecondaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
+        if (caption != null) {
+            Spacer(Modifier.width(QueueSpacing.S))
+            Text(caption, color = TertiaryText, fontSize = QueueTextSize.Caption)
+        }
+        Spacer(Modifier.width(10.dp))
+        HorizontalDivider(Modifier.weight(1f), color = Separator.copy(alpha = .72f))
+    }
+}
+
+/**
+ * Why the main button of a step's buttons is grey, to its left: orange, as on the join pages
+ * (docs/ui-guide.md: a grey control says why).
+ */
+@Composable
+fun RowScope.FlowBlockedReason(text: String) {
+    Text(
+        text,
+        color = WarningText,
+        fontSize = QueueTextSize.Body,
+        lineHeight = 20.sp,
+        modifier = Modifier.weight(1f)
+    )
+    Spacer(Modifier.width(QueueSpacing.L))
+}
+
+/** An explanation under a step's content: grey, or orange when it warns, or red when it blocks. */
+@Composable
+fun FlowNote(text: String, color: Color = SecondaryText) {
+    Text(
+        text,
+        color = color,
+        fontSize = QueueTextSize.Caption,
+        lineHeight = 17.sp,
+        modifier = Modifier.fillMaxWidth().padding(top = QueueSpacing.M)
     )
 }

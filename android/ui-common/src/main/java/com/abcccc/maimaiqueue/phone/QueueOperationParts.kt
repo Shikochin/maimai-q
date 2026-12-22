@@ -130,119 +130,10 @@ fun QueuePanelButton(
     }
 }
 
-/** A card of a choice (延后游玩, 未到场): title, a coloured summary or why it is grey, the facts. */
-@Composable
-fun QueueChoiceCard(
-    title: String,
-    summary: String,
-    facts: List<Pair<String, String>>,
-    reason: String,
-    destructive: Boolean = false,
-    titleIcon: OperationIcon? = null,
-    onClick: () -> Unit
-) {
-    val enabled = reason.isEmpty()
-    Column(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) CardBackground else PageBackground)
-            .border(1.dp, Separator, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val titleColor = when {
-                !enabled -> TertiaryText
-                destructive -> Destructive
-                else -> PrimaryText
-            }
-            titleIcon?.let {
-                OperationIconImage(it, titleColor, 18.dp)
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(title, color = titleColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, modifier = Modifier.weight(1f))
-            if (enabled) RowChevron(20.dp)
-        }
-        Text(
-            if (enabled) summary else reason,
-            color = when {
-                !enabled -> TertiaryText
-                destructive -> Destructive
-                else -> AbsenceStatusColor
-            },
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 18.sp,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-        facts.forEach { (label, fact) ->
-            Row(Modifier.padding(top = 3.dp)) {
-                Text(label, color = TertiaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.width(48.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(fact, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-/**
- * A white outline button under the main one of a sheet, 48 high (结束本轮游玩's other two ways);
- * the management mockup spaces it 9 with an 18 icon, the player app's (.outline-btn) 10 with 16.
- */
-@Composable
-fun OutlineSheetButton(
-    text: String,
-    icon: OperationIcon?,
-    danger: Boolean,
-    top: Dp = 9.dp,
-    iconSize: Dp = 18.dp,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    val color = if (danger) Destructive else SystemBlue
-    Row(
-        Modifier.padding(top = top).fillMaxWidth().height(48.dp).clip(shape).background(CardBackground)
-            .border(1.dp, if (danger) Color(0xFFFFC9C5) else Color(0xFFB8D7FF), shape)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        icon?.let {
-            OperationIconImage(it, color, iconSize)
-            Spacer(Modifier.width(if (iconSize < 18.dp) 6.dp else 8.dp))
-        }
-        Text(text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-/**
- * Who enters the playing position next, in 结束本轮游玩 (mockup .nextrow): the position's name in a
- * 78 column on the left, its registrations' tiles on the right.
- */
-@Composable
-fun NextGroupRow(label: String, tiles: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 58.dp).clip(shape).background(PositionBackground)
-            .border(1.dp, Separator, shape).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            color = PrimaryText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 18.sp,
-            modifier = Modifier.width(78.dp).padding(start = 8.dp)
-        )
-        Spacer(Modifier.width(6.dp))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), content = tiles)
-    }
-}
-
 /** The line that names who operates, above a confirmation's button (mockup .opnote). */
 @Composable
 fun OperatorNote(text: String) {
-    Text(text, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 12.dp).fillMaxWidth())
+    Text(text, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp).fillMaxWidth())
 }
 
 /**
@@ -265,8 +156,8 @@ fun OperationGate(title: String?, text: String, onScan: (() -> Unit)?) {
             Text(
                 text,
                 color = SecondaryText,
-                fontSize = if (title != null) 13.sp else 14.sp,
-                lineHeight = if (title != null) 19.sp else 20.sp,
+                fontSize = if (title != null) 12.sp else 14.sp,
+                lineHeight = if (title != null) 17.sp else 20.sp,
                 modifier = Modifier.padding(top = if (title != null) 1.dp else 0.dp)
             )
         }
@@ -278,33 +169,6 @@ fun OperationGate(title: String?, text: String, onScan: (() -> Unit)?) {
                 contentAlignment = Alignment.Center
             ) {
                 Text("扫码", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-        }
-    }
-}
-
-/**
- * 此位置中的登记, its line, and on the right [action] in red with its icon (移除登记, 移除这组登记),
- * grey when [enabled] is false; a grey one stays tappable so that it can say why.
- */
-@Composable
-fun PositionRegistrationsHeading(top: Dp, action: String?, icon: OperationIcon?, enabled: Boolean, onAction: () -> Unit) {
-    Row(Modifier.padding(top = top).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("此位置中的登记", color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).height(1.dp).background(SectionLine))
-        if (action != null) {
-            Spacer(Modifier.width(8.dp))
-            val color = if (enabled) Destructive else TertiaryText
-            Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(vertical = 4.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                icon?.let {
-                    OperationIconImage(it, color, 12.dp)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(action, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -83,11 +83,7 @@ class ManagementFollowTest {
     }
 
     @Test
-    fun factsWrapOnlyAfterTheirDots() {
-        assertEquals(
-            listOf("09:05创建·", "位置 A2·", "约 12 分钟后游玩"),
-            managementFactPieces(listOf("09:05创建", "", "位置 A2", "约 12 分钟后游玩"))
-        )
+    fun aTitleKeepsItsWordsTogether() {
         // The title helper keeps Chinese text together and reads as before.
         val title = managementKeptTogether("开始下一轮？")
         assertEquals("开始下一轮？", title.replace("\u2060", ""))

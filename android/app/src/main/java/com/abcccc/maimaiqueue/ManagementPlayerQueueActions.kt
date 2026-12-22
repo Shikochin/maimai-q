@@ -1,9 +1,10 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.Image
+import com.abcccc.maimaiqueue.phone.SheetTopLine
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -344,7 +344,7 @@ internal fun ManagementPlayerQueueActionsPage(state: ManagementState) {
                 SectionLabel(PLAYER_QUEUE_ACTIONS_VALIDITY_LABEL)
                 RowGroup {
                     PLAYER_QUEUE_ACTION_VALIDITIES.forEachIndexed { index, (value, title, description) ->
-                        if (index > 0) RowDivider()
+                        if (index > 0) RowDivider(0.dp)
                         ValidityRow(title, description, selected = shown.second == value, enabled = editable) {
                             state.editPlayerQueueActions(shown.first, value)
                         }
@@ -405,10 +405,10 @@ internal fun ManagementPlayerQueueActionsBlockedPage(state: ManagementState) {
                         BlockedPlayerAvatar(row.id, row.nickname, row.avatarUrl, state.endpoint, 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(row.nickname, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+                            Text(row.nickname, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
                             val detail = managementBlockedPlayerDetail(row)
                             if (detail.isNotEmpty()) {
-                                Text(detail, color = SecondaryText, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp))
+                                Text(detail, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                         }
                         val removable = operable && row.id !in busy
@@ -418,7 +418,7 @@ internal fun ManagementPlayerQueueActionsBlockedPage(state: ManagementState) {
                                 .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("移除", color = if (removable) Destructive else TertiaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("移除", color = if (removable) Destructive else TertiaryText, fontSize = QueueTextSize.Body, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -454,6 +454,7 @@ private fun AddBlockedPlayerSheet(
     }
     AppSheet(onDismiss = onDismiss) {
         SheetTitle(ADD_TITLE)
+        SheetTopLine()
         Spacer(Modifier.padding(top = 6.dp))
         InputField(value = query, onValueChange = { query = it }, placeholder = "搜索昵称、QQ 号或玩家编号")
         when {
@@ -474,9 +475,9 @@ private fun AddBlockedPlayerSheet(
                         BlockedPlayerAvatar(profile.id, profile.nickname, profile.avatarUrl, state.endpoint, 36.dp)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(profile.nickname, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
+                            Text(profile.nickname, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
                             profile.publicPlayerId?.let {
-                                Text("玩家编号 $it", color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp)
+                                Text("玩家编号 $it", color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
                             }
                         }
                     }
@@ -514,21 +515,17 @@ private fun BlockedPlayerAvatar(id: String, nickname: String, avatarUrl: String?
 private fun ValidityRow(title: String, description: String?, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(if (selected) SelectedRowBackground else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(enabled = enabled, onClick = onClick).heightIn(min = MinTouchTarget)
+            .padding(horizontal = QueueSpacing.L, vertical = QueueSpacing.M),
+        horizontalArrangement = Arrangement.spacedBy(QueueSpacing.L),
+        verticalAlignment = if (description == null) Alignment.CenterVertically else Alignment.Top
     ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(CardBackground)
-                .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else InputBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-        }
-        Spacer(Modifier.width(12.dp))
+        // The same row as DialogChoiceList: the mark at the title, not at the middle of two lines.
+        DialogRadio(selected, enabled, Modifier.padding(top = if (description == null) 0.dp else 1.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+            Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
             if (description != null) {
-                Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }

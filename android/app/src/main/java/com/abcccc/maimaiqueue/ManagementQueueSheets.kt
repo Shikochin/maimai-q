@@ -1,6 +1,8 @@
 package com.abcccc.maimaiqueue
 
 import androidx.compose.foundation.background
+import com.abcccc.maimaiqueue.phone.SheetTopLine
+import com.abcccc.maimaiqueue.phone.SheetActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.platform.LocalContext
+import com.abcccc.maimaiqueue.phone.SheetFullWidth
+import com.abcccc.maimaiqueue.phone.SheetSideMargin
 import com.abcccc.maimaiqueue.phone.AppSheet
 import com.abcccc.maimaiqueue.phone.FieldHelp
 import com.abcccc.maimaiqueue.phone.InputField
@@ -66,7 +75,12 @@ internal sealed interface ManagementQueueSheet {
     data class Registration(val machineId: String, val registrationId: String) : ManagementQueueSheet
 
     /** [index] the waiting position (from 1), null the playing position. */
-    data class Position(val machineId: String, val index: Int?) : ManagementQueueSheet
+    data class Position(
+        val machineId: String,
+        val index: Int?,
+        /** Opens at 与朋友共同游玩 (from 更改游玩偏好) where the position holds one registration. */
+        val friend: Boolean = false
+    ) : ManagementQueueSheet
     data class Machine(val machineId: String) : ManagementQueueSheet
     data class EndRound(val machineId: String) : ManagementQueueSheet
     data class EnterPlaying(val machineId: String) : ManagementQueueSheet
@@ -203,31 +217,19 @@ internal fun managementFixedPartner(registration: ManagementRegistration, regist
     return registrations.firstOrNull { it.registrationId != registration.registrationId && it.fixedPair && it.fixedPairId == pairId }
 }
 
-/** What stays with the other registration once a fixed pair is dissolved (remainingPartnerAbsenceNotice). */
-private fun managementRemainingPartnerNotice(partner: ManagementRegistration): String = when {
-    partner.deferredOnce -> "另一份登记仍将暂缓一次，并会在下一次轮到后自动解除。"
-    partner.skipsOneTurn -> "另一份登记仍将轮空一次，并会在下一次轮到时移至队尾。"
-    partner.temporarilyAway -> "另一份登记仍为暂时离开，并保留此前的轮空次数和共同轮空的次数，返回后需要手动取消。"
-    else -> ""
-}
-
 // The registration sheet ---------------------------------------------------------------------------
 
 private sealed interface RegistrationStep {
     data object Menu : RegistrationStep
-    data object PencilChoice : RegistrationStep
     data object Rename : RegistrationStep
     data object Claim : RegistrationStep
     data class ClaimConfirm(val profileId: String) : RegistrationStep
     data object Log : RegistrationStep
     data object Postpone : RegistrationStep
-    data class PostponeConfirm(val action: ManagementQueueAction) : RegistrationStep
     data object Preference : RegistrationStep
     data object TransferChoose : RegistrationStep
-    data class TransferConfirm(val machineId: String) : RegistrationStep
     data object Remove : RegistrationStep
     data object NoShow : RegistrationStep
-    data class NoShowConfirm(val resolution: String) : RegistrationStep
     data object Withdraw : RegistrationStep
     data object MoveIntoPlaying : RegistrationStep
 }
@@ -249,6 +251,8 @@ private fun ManagementRegistrationSheet(scope: ManagementQueueSheetScope, sheet:
         return
     }
     var chosen by remember(sheet) { mutableStateOf<RegistrationStep>(RegistrationStep.Menu) }
+    // The folded band stays open when the operator comes back from one of its operations.
+    val bandOpen = remember(sheet) { mutableStateOf<String?>(null) }
     val playing = registration.position == "PLAYING"
     val index = if (playing) null else machine.waitingPositions.firstOrNull { position ->
         position.registrations.any { it.registrationId == registration.registrationId }
@@ -282,29 +286,15 @@ private fun ManagementRegistrationSheet(scope: ManagementQueueSheetScope, sheet:
     val toMenu = { chosen = RegistrationStep.Menu }
     AppSheet(onDismiss = scope::close) {
         when (val current = step) {
-            RegistrationStep.Menu -> RegistrationMenu(scope, machine, registration, index, rules) {
+            RegistrationStep.Menu -> RegistrationMenu(scope, machine, registration, index, rules, bandOpen) {
                 chosenAt = place
                 chosen = it
-            }
-            RegistrationStep.PencilChoice -> {
-                SheetTitle(registration.displayId)
-                RowGroup(top = 14.dp) {
-                    ManagementQueueChoiceRow(
-                        "修改这份登记的昵称",
-                        "只修改这份登记显示的昵称，不会修改玩家资料。"
-                    ) { chosen = RegistrationStep.Rename }
-                    RowDivider()
-                    ManagementQueueChoiceRow("编辑玩家资料", null) {
-                        scope.close()
-                        registration.profileId?.let { scope.state.open(ManagementPage.Profile(it)) }
-                    }
-                }
-                SheetTextButton("返回", toMenu)
             }
             RegistrationStep.Rename -> RenameContent(scope, machine, registration, positionName, onBack = toMenu)
             RegistrationStep.Claim -> {
                 SheetTitle("认领临时登记")
-                SheetText("选择用于认领这份临时登记的玩家资料。")
+                SheetText("选择用于认领“${registration.displayId}”的玩家资料。")
+                SheetTopLine()
                 ManagementQueueProfileChooser(scope) { chosen = RegistrationStep.ClaimConfirm(it.id) }
                 SheetTextButton("返回", toMenu)
             }
@@ -336,121 +326,57 @@ private fun ManagementRegistrationSheet(scope: ManagementQueueSheetScope, sheet:
                             registration,
                             decision.profilePreference,
                             managementFixedPartner(registration, machine.playing + machine.waiting),
+                            onBack = { chosen = RegistrationStep.Claim },
                             onKeep = { claim(null) },
                             onUseDefault = { claim(decision.profilePreference) }
                         )
+                        // As the terminal's confirmation (ClaimConfirmScreen), in one column.
                         else -> {
-                            SheetTitle("关联“${profile.nickname}”的玩家资料？")
-                            SheetText("临时登记“${registration.displayId}”将改用这份玩家资料中的昵称和其他信息。")
-                            SheetPrimary("确认关联", onClick = {
-                                claim(if (decision == ManagementClaimPreference.Solo) "SOLO" else null)
-                            })
+                            SheetTitle("认领临时登记")
+                            SheetText("认领后，登记昵称会更新为“${profile.nickname}”；当前位置和等待顺序不会改变。")
+                            SheetTopLine()
+                            Spacer(Modifier.height(12.dp))
+                            DialogHeading("认领的登记", first = true)
+                            FlowListGroup {
+                                FlowDetailRow("当前登记", registration.displayId, first = true)
+                                FlowDetailRow("认领后昵称", profile.nickname)
+                                FlowDetailRow(
+                                    "本次游玩偏好",
+                                    if (registration.fixedPair) "与朋友共同游玩" else managementPreferenceLabel(registration.preference)
+                                )
+                            }
+                            FlowNote(
+                                if (profile.defaultPreference == "ASK_EVERY_TIME") "这份资料设为每次询问。认领后，本次将保留当前登记的游玩偏好。"
+                                else "资料默认游玩偏好与当前登记一致。"
+                            )
+                            SheetActions(
+                                confirmText = "确认",
+                                onConfirm = { claim(if (decision == ManagementClaimPreference.Solo) "SOLO" else null) },
+                                onCancel = { chosen = RegistrationStep.Claim },
+                                cancelText = "返回"
+                            )
                         }
                     }
-                    SheetTextButton("返回") { chosen = RegistrationStep.Claim }
                 }
             }
             RegistrationStep.Log -> ManagementRegistrationLog(scope, registration, onBack = toMenu)
-            RegistrationStep.Postpone -> ManagementPostponeChoices(scope, registration, onSelect = { chosen = RegistrationStep.PostponeConfirm(it) }, onBack = toMenu)
-            is RegistrationStep.PostponeConfirm -> ManagementPostponeConfirm(scope, machine, registration, current.action, subject) {
-                chosen = RegistrationStep.Postpone
-            }
+            RegistrationStep.Postpone -> ManagementPostponeChoices(scope, machine, registration, subject, onBack = toMenu)
             RegistrationStep.Preference -> ManagementPreferenceContent(scope, machine, registration, subject, onBack = toMenu)
-            RegistrationStep.TransferChoose -> ManagementTransferChoices(
+            RegistrationStep.TransferChoose -> ManagementTransferSheet(scope, machine, listOf(registration), subject, onCancel = toMenu)
+            RegistrationStep.Remove -> ManagementRemoveContent(
                 scope,
                 machine,
-                listOf(registration),
-                onSelect = { chosen = RegistrationStep.TransferConfirm(it.id) },
-                onBack = toMenu
-            )
-            is RegistrationStep.TransferConfirm -> {
-                val target = scope.machine(current.machineId)
-                if (target == null) {
-                    LaunchedEffect(Unit) { changed = true }
-                } else {
-                    ManagementTransferConfirm(scope, machine, listOf(registration), target, subject) {
-                        chosen = if (scope.otherMachines(machine).size > 1) RegistrationStep.TransferChoose else RegistrationStep.Menu
-                    }
-                }
-            }
-            RegistrationStep.Remove -> {
-                SheetTitle("移除这份登记？", OperationIcon.REMOVE_REGISTRATION)
-                SheetText("确认后将移除“${registration.displayId}”的登记。玩家如需继续游玩，须重新加入排队。")
-                if (registration.fixedPair) SheetNotice("固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。")
-                SheetNotice(removalReminder(group = noShowRegistrations.size > 1))
-                ManagementRemovalNoShowPanel(scope, machine, noShowRegistrations) { chosen = RegistrationStep.NoShow }
-                SheetPrimary("确认移除", danger = true, icon = OperationIcon.REMOVE_REGISTRATION, onClick = {
-                    scope.send(
-                        ManagementTerminalActionRequest(
-                            action = ManagementQueueAction.REMOVE_REGISTRATIONS,
-                            machine = machine,
-                            registrationIds = listOf(registration.registrationId),
-                            reason = "管理端移除登记"
-                        ),
-                        "移除登记",
-                        subject
-                    )
-                })
-                SheetTextButton("取消", toMenu)
-            }
-            RegistrationStep.NoShow -> ManagementNoShowChoices(
-                scope,
-                machine,
-                noShowRegistrations,
-                playing,
-                onSelect = { chosen = RegistrationStep.NoShowConfirm(it) },
+                registrations = listOf(registration),
+                group = false,
+                fixedPartner = managementFixedPartner(registration, scope.allRegistrations),
+                noShowRegistrations = noShowRegistrations,
+                bannerSubject = subject,
+                onNoShow = { chosen = RegistrationStep.NoShow },
                 onCancel = toMenu
             )
-            is RegistrationStep.NoShowConfirm -> ManagementNoShowConfirm(
-                scope,
-                machine,
-                noShowRegistrations,
-                playing,
-                current.resolution,
-                noShowSubject,
-                onBack = { chosen = RegistrationStep.NoShow }
-            )
-            RegistrationStep.Withdraw -> {
-                SheetTitle("撤回至等待顺序？", OperationIcon.RETURN_TO_WAITING)
-                SheetText(managementWithdrawConfirmText(machine, listOf(registration), wholePosition = false))
-                scope.pairedMachineName(machine)?.let { pairedName ->
-                    pairedMachinePlaceGivenUpNotice(
-                        listOf(registration).filter { it.alsoQueuesAtPairedMachine && !it.skipsPairedMachineThisRound }.map { it.displayId },
-                        "撤回",
-                        pairedName
-                    )
-                }?.let { SheetNotice(it) }
-                SheetPrimary("确认撤回", icon = OperationIcon.RETURN_TO_WAITING, onClick = {
-                    scope.send(
-                        ManagementTerminalActionRequest(
-                            action = ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT,
-                            machine = machine,
-                            registrationIds = listOf(registration.registrationId),
-                            reason = "管理端将游玩登记退回队首"
-                        ),
-                        "撤回至等待顺序",
-                        subject
-                    )
-                })
-                SheetTextButton("取消", toMenu)
-            }
-            RegistrationStep.MoveIntoPlaying -> {
-                SheetTitle("补入至游玩位置？", OperationIcon.MOVE_INTO_PLAYING)
-                SheetText(managementMoveIntoPlayingText(machine, registration, machine.playing + machine.waiting))
-                SheetPrimary("确认补入", icon = OperationIcon.MOVE_INTO_PLAYING, onClick = {
-                    scope.send(
-                        ManagementTerminalActionRequest(
-                            action = ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
-                            machine = machine,
-                            registrationIds = listOf(registration.registrationId),
-                            reason = "管理端补入至游玩位置"
-                        ),
-                        MOVE_INTO_PLAYING_ACTION,
-                        subject
-                    )
-                })
-                SheetTextButton("取消", toMenu)
-            }
+            RegistrationStep.NoShow -> ManagementNoShowChoices(scope, machine, noShowRegistrations, playing, noShowSubject, onCancel = toMenu)
+            RegistrationStep.Withdraw -> ManagementWithdrawContent(scope, machine, listOf(registration), wholePosition = false, subject, onCancel = toMenu)
+            RegistrationStep.MoveIntoPlaying -> ManagementMoveIntoPlayingContent(scope, machine, listOf(registration), subject, onCancel = toMenu)
         }
     }
 }
@@ -462,31 +388,46 @@ private fun ClaimPreferenceChoice(
     registration: ManagementRegistration,
     profilePreference: String,
     partner: ManagementRegistration?,
+    onBack: () -> Unit,
     onKeep: () -> Unit,
     onUseDefault: () -> Unit
 ) {
+    // As the terminal's (ClaimPreferenceMismatchDialog): keeping the current preference is chosen
+    // first, so it takes one tap of 确认, as many as before.
+    var keep by remember(registration.registrationId, profile.id) { mutableStateOf(true) }
     val current = if (registration.fixedPair) "与朋友共同游玩" else managementPreferenceLabel(registration.preference)
     val wanted = managementPreferenceLabel(profilePreference)
     SheetTitle("选择本次游玩偏好")
-    SheetText(
-        "“${profile.nickname}”的资料默认游玩偏好为“$wanted”，这份临时登记的本次游玩偏好为“$current”。请选择认领后使用的本次游玩偏好；这项选择不会修改玩家资料中的默认游玩偏好。"
+    SheetText("“${profile.nickname}”的玩家资料默认为“$wanted”，这份临时登记本次为“$current”。")
+    SheetTopLine()
+    Spacer(Modifier.height(12.dp))
+    DialogChoiceList(
+        listOf(
+            DialogChoice("keep", "保留当前游玩偏好", "本次为“$current”。"),
+            DialogChoice("default", "使用资料默认游玩偏好", "本次改为“$wanted”。")
+        ),
+        selected = if (keep) "keep" else "default",
+        onSelect = { keep = it.key == "keep" }
     )
-    if (partner != null) {
-        SheetNotice(
-            "使用资料默认游玩偏好会解除与“${partner.displayId}”的固定组合；另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。" +
-                managementRemainingPartnerNotice(partner),
-            danger = true
+    if (!keep && partner != null) {
+        DialogHeading("确认后的变化")
+        DialogResultList(
+            listOf(
+                ResultRow(
+                    OperationIcon.DISSOLVE_PAIR,
+                    PrimaryText,
+                    partner.displayId,
+                    listOfNotNull(
+                        ResultOutcome("解除与“${profile.nickname}”的固定组合"),
+                        ResultOutcome("留在原位置，本次游玩偏好改为“允许他人加入”"),
+                        managementRemainingPartnerOutcome(partner)?.let { ResultOutcome(it, AbsenceStatusColor) }
+                    )
+                )
+            )
         )
     }
-    RowGroup(top = 14.dp) {
-        ManagementQueueChoiceRow("保留当前游玩偏好", "继续使用“$current”，队列组合保持不变。", onClick = onKeep)
-        RowDivider()
-        ManagementQueueChoiceRow(
-            "使用资料默认游玩偏好",
-            if (partner != null) "解除固定组合，本次将使用“$wanted”；等待位置会重新划分。" else "本次将使用“$wanted”；等待位置可能重新划分。",
-            onClick = onUseDefault
-        )
-    }
+    DialogNote("这项选择不会修改玩家资料中的默认游玩偏好。", top = 10.dp)
+    SheetActions(confirmText = "确认", onConfirm = { if (keep) onKeep() else onUseDefault() }, onCancel = onBack, cancelText = "返回")
 }
 
 /**
@@ -508,14 +449,14 @@ private class RegistrationRules(
         return when (step) {
             RegistrationStep.Menu, RegistrationStep.Log -> true
             RegistrationStep.Remove -> scope.canEdit
-            RegistrationStep.TransferChoose, is RegistrationStep.TransferConfirm -> scope.canEdit && !playing && !pending
-            RegistrationStep.PencilChoice, RegistrationStep.Rename, RegistrationStep.Preference -> running && !pending
+            RegistrationStep.TransferChoose -> scope.canEdit && !playing && !pending
+            RegistrationStep.Rename, RegistrationStep.Preference -> running && !pending
             RegistrationStep.Claim, is RegistrationStep.ClaimConfirm -> running && !pending && registration.registrationType == "TEMPORARY"
-            RegistrationStep.Postpone, is RegistrationStep.PostponeConfirm ->
+            RegistrationStep.Postpone ->
                 running && !playing && !pending && !managementPostponed(registration) && !registration.onlineRegistrationNotPlayed
             RegistrationStep.Withdraw -> running && playing
             RegistrationStep.MoveIntoPlaying -> running && canMoveIn
-            RegistrationStep.NoShow, is RegistrationStep.NoShowConfirm -> noShowReason == ""
+            RegistrationStep.NoShow -> noShowReason == ""
         }
     }
 }
@@ -544,54 +485,6 @@ private fun registrationRules(
     return RegistrationRules(stopped, canMoveIn, noShowReason)
 }
 
-/**
- * The sentences of 撤回至等待顺序？ for [registrations] of the playing position, the terminal's
- * (ReturnPlayingToWaitingConfirmation and ReturnPlayingRegistrationConfirmation): what happens to
- * the round, the fixed pair and the preferences (copy consistency 2026-12-21).
- */
-internal fun managementWithdrawConfirmText(
-    machine: ManagementMachine,
-    registrations: List<ManagementRegistration>,
-    wholePosition: Boolean
-): String {
-    val label = managementPositionName(machine, null)
-    val registration = registrations.singleOrNull()
-    val remaining = registration?.let { one -> machine.playing.firstOrNull { it.registrationId != one.registrationId } }
-    return when {
-        wholePosition || registration == null ->
-            "如果这些登记对应的玩家均未参加本轮游玩，可撤回$label 中的全部登记。撤回后，这些登记将按原有顺序回到队首，系统不会记录本轮游玩。" +
-                "$label 会保持空缺，系统不会自动开始下一轮。如需调整等待顺序或更改本次游玩偏好，请在撤回后操作。"
-        remaining == null ->
-            "确认后，“${registration.displayId}”的登记将回到队首，$label 会保持空缺，系统不会自动开始下一轮。这份登记的游玩偏好不会改变。"
-        registration.fixedPair ->
-            "“${registration.displayId}”和“${remaining.displayId}”当前为固定组合。确认后，固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”。" +
-                "“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在$label。"
-        else ->
-            "确认后，“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在$label。两份登记的本次游玩偏好仍为“允许他人加入”。"
-    }
-}
-
-/**
- * The sentences of 补入至游玩位置？ for [registration], the terminal's (MoveIntoPlayingConfirmation):
- * whose preference changes, and the fixed pair it leaves (copy consistency 2026-12-21).
- */
-internal fun managementMoveIntoPlayingText(
-    machine: ManagementMachine,
-    registration: ManagementRegistration,
-    registrations: List<ManagementRegistration>
-): String = buildString {
-    val label = managementPositionName(machine, null)
-    val current = machine.playing.filter { it.registrationId != registration.registrationId }
-    append("确认后，“${registration.displayId}”的登记将进入$label")
-    append(if (current.isEmpty()) "。" else "，与${managementQuotedNames(current)}共同游玩。")
-    val solo = (current + registration).filter { !it.fixedPair && it.preference == "SOLO" }
-    if (solo.isNotEmpty()) append("${managementQuotedNames(solo)}的本次游玩偏好将改为“允许他人加入”。")
-    managementFixedPartner(registration, registrations)?.let { partner ->
-        append("“${registration.displayId}”当前与“${partner.displayId}”组成固定组合。补入后，这组固定组合将解除。")
-        append("“${partner.displayId}”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。")
-    }
-}
-
 /** What 撤回至等待顺序 does to one registration of the playing position (the terminal's sentences). */
 private fun withdrawDescription(machine: ManagementMachine, registration: ManagementRegistration): String {
     val label = managementPositionName(machine, null)
@@ -602,7 +495,12 @@ private fun withdrawDescription(machine: ManagementMachine, registration: Manage
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * A registration's menu, drawn as the terminal's (RegistrationMenuMain; maintainer 2026-12-22: the
+ * management app follows the terminal, slight differences allowed): the top with the nickname, a
+ * bold line of its state and counts, who it plays with, its notes and the last few log entries;
+ * the round buttons; what other players present do in the grey band; 取消.
+ */
 @Composable
 private fun RegistrationMenu(
     scope: ManagementQueueSheetScope,
@@ -610,183 +508,291 @@ private fun RegistrationMenu(
     registration: ManagementRegistration,
     index: Int?,
     rules: RegistrationRules,
+    bandOpen: androidx.compose.runtime.MutableState<String?>,
     onStep: (RegistrationStep) -> Unit
 ) {
+    val context = LocalContext.current
     val playing = index == null
     val positionName = managementRegistrationPositionName(scope.overview, machine, registration)
     val subject = joinDetail(registration.displayId, positionName)
-    // On a stopped machine only 移除登记 and 转至 stay (and 编辑 of the profile, the log), as in
-    // the terminal's registration menu.
+    // On a stopped machine only 移除登记 and 转至 stay (and the profile, the log), as in the
+    // terminal's registration menu.
     val stopped = rules.stoppedReason
-    // Name with the pencil at the top right.
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            registration.displayId,
-            color = PrimaryText,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 28.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        if (scope.canEdit) {
-            ManagementQueuePencil {
-                when {
-                    stopped.isNotEmpty() -> scope.explain("修改登记昵称", stopped, null)
-                    registration.pendingCheckIn -> scope.explain(
-                        "修改登记昵称",
-                        "这份线上登记尚未完成现场签到，签到后才能修改昵称。",
-                        null
-                    )
-                    registration.profileId != null -> onStep(RegistrationStep.PencilChoice)
-                    else -> onStep(RegistrationStep.Rename)
-                }
-            }
+    val pendingCheckIn = registration.pendingCheckIn
+    val profile = registration.profileId?.let { id -> scope.overview.profiles.firstOrNull { it.id == id } }
+    val partner = managementFixedPartner(registration, machine.playing + machine.waiting)
+    val group = partner != null
+
+    // The last few entries of its log, read when the menu opens (the terminal has its log at hand).
+    var logRows by remember(registration.registrationId) { mutableStateOf<List<MenuLogRow>>(emptyList()) }
+    LaunchedEffect(registration.registrationId) {
+        runCatching {
+            scope.state.api().fetchLogs(scope.overview.queueId, before = null, limit = 50, registrationId = registration.registrationId)
+        }.onSuccess { page ->
+            // The rows its log page lists (an outcome goes with its entry), with the same titles.
+            logRows = menuLogRows(managementLogRows(page.logs).map { it.entry.menuLogItem() })
         }
     }
-    // 玩家资料 编辑 or 临时登记 认领, QQ, the state.
-    FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // As the terminal's: the kind from registration_type, 已认领登记 for one without a profile.
-        when {
-            registration.registrationType == "TEMPORARY" ->
-                ManagementQueuePill(
-                    "临时登记",
-                    action = "认领".takeIf { scope.canEdit && !registration.pendingCheckIn },
-                    actionEnabled = stopped.isEmpty()
-                ) {
-                    if (stopped.isNotEmpty()) scope.explain("认领临时登记", stopped, null) else onStep(RegistrationStep.Claim)
-                }
-            registration.profileId != null -> {
-                val profileExists = scope.overview.profiles.any { it.id == registration.profileId }
-                // 查看, as on the terminal (maintainer 2026-12-16): the profile's page, where 编辑 is.
-                ManagementQueuePill("玩家资料", action = "查看".takeIf { profileExists }) {
-                    scope.close()
-                    scope.state.open(ManagementPage.Profile(registration.profileId))
-                }
-            }
-            else -> ManagementQueuePill("已认领登记")
-        }
-        registration.qqNumber?.takeIf { it.isNotBlank() }?.let { ManagementQueuePill("QQ $it") }
-        // 可能转至 B3 as on its tile, in blue.
-        val arrangement = managementArrangementNotice(scope.overview, machine, registration)
-        val (background, color) = when {
-            registration.pendingCheckIn -> OnlineRegistrationStatusBackground to OnlineRegistrationStatusColor
-            managementPostponed(registration) -> AbsenceStatusBackground to AbsenceStatusColor
-            registration.noShowCount > 0 -> NeutralBadgeBackground to NoShowStatusColor
-            arrangement != null -> NeutralBadgeBackground to SystemBlue
-            else -> NeutralBadgeBackground to SecondaryText
-        }
-        // Its state as on its tile; who it plays with (预计与“Yuki”共同游玩) as the terminal's menu
-        // says it, in place of the play preference.
-        managementMenuTags(
-            registration,
-            managementRegistrationNames(scope.overview),
-            arrangement,
-            managementPartnerTag(scope.overview, machine, registration)
-        ).forEachIndexed { tagIndex, tag ->
-            if (tagIndex == 0) ManagementQueuePill(tag, background, color) else ManagementQueuePill(tag)
-        }
+
+    // The state first, in its colour, then the wait under it; skips and no-shows in their colours.
+    val head = when {
+        pendingCheckIn -> "待签到" to OnlineRegistrationStatusColor
+        registration.deferredOnce -> "将暂缓一次" to AbsenceStatusColor
+        registration.skipsOneTurn -> "将轮空一次" to AbsenceStatusColor
+        registration.temporarilyAway -> "暂时离开" to AbsenceStatusColor
+        else -> null
     }
-    // The terminal's line while the system may arrange the registration between the two machines:
-    // what holds it back, or the move a preview announces (in blue), and where it is cancelled.
-    managementPairedStatus(scope.overview, machine, registration, scope.nowMillis)?.let { status ->
-        ManagementMenuStatusLine(status)
-    }
-    // The terminal's line while the registration lets others pass (soloPassingStatusText): who
-    // passes it, now or next, with that part in blue, or only that it is turned on.
-    if (registration.allowsPassing && machine.capacity > 1 && (registration.fixedPair || registration.preference == "SOLO")) {
-        ManagementMenuStatusLine(
-            soloPassingStatusText(
-                managementPassingState(scope.overview, registration.registrationId),
-                fixedPair = registration.fixedPair
-            )
-        )
-    }
-    // As the mockup: when it was created, where it stands, then its wait, or the check-in time
-    // left of a pending online registration (the terminal's 45 minutes, which pause while the
-    // machine is stopped, so then the time left is not shown).
-    val facts = buildList {
-        registration.createdAtMillis?.let { add("${managementRegistrationTime(it, scope.nowMillis)}创建") }
-        managementLastPlayedFact(registration, playing, scope.nowMillis)?.let(::add)
-        add(positionName)
-        val checkInLeft = managementCheckInMinutesLeft(registration, scope.nowMillis)
-            ?.takeIf { machine.operational }
-        if (playing) {
-            managementPlayingTime(machine, scope.nowMillis)?.let(::add)
-        } else if (registration.pendingCheckIn) {
-            checkInLeft?.let { add("签到剩余 $it 分钟") }
-        } else if (machine.operational && !registration.temporarilyAway) {
+    val stateLine = when {
+        playing -> managementPlayedMinutes(machine, scope.nowMillis)?.takeIf { it > 0 }?.let { "已游玩 $it 分钟" } ?: "本轮刚刚开始"
+        !machine.operational -> "机台恢复正常使用后重新估算"
+        registration.temporarilyAway -> null
+        else -> {
             // The wait of its position as the tab shows it (with the previews of a pair).
             val position = managementShownPositions(scope.overview, machine).firstOrNull { shown ->
                 shown.registrations.any { it.registrationId == registration.registrationId }
             }
-            add(formatPositionWaitEstimate(position?.estimatedWaitMinutes?.toLong(), position?.estimatedWaitUncertain == true))
+            formatPositionWaitEstimate(position?.estimatedWaitMinutes?.toLong(), position?.estimatedWaitUncertain == true)
         }
-        if (registration.temporaryAwaySkippedTurns > 0) add("已轮空 ${registration.temporaryAwaySkippedTurns} 次")
     }
-    // 12 above and nothing around 查看日志, so the line sits where the mockup has it
-    // (compared 2026-12-13).
-    Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        // Piece by piece, so a line wraps only after a dot and never inside a fact; read as one.
-        FlowRow(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-            managementFactPieces(facts).forEach { piece ->
-                Text(piece, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, softWrap = false)
+    val counts = listOfNotNull(
+        registration.temporaryAwaySkippedTurns.takeIf { it > 0 && !pendingCheckIn }?.let { "已轮空 $it 次" to AbsenceStatusColor },
+        registration.noShowCount.takeIf { it > 0 }?.let { "未到场 $it 次" to NoShowStatusColor }
+    )
+    val headline = listOfNotNull(head ?: stateLine?.let { it to PrimaryText }) + counts
+    val tone = when {
+        pendingCheckIn -> DialogToneTeal
+        registration.noShowCount > 0 && !managementPostponed(registration) -> DialogToneRed
+        else -> null
+    }
+
+    SheetFullWidth {
+        DialogTopArea(tone) {
+            // The whole heading opens the player profile (›); the dashed nickname alone edits the
+            // registration's nickname, as on the terminal (maintainer 2026-12-21).
+            Row(
+                // Not clipped to rounded corners, which would cut the first letter of the QQ line.
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (profile != null) {
+                            Modifier.clickable {
+                                scope.close()
+                                scope.state.open(ManagementPage.Profile(profile.id))
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                profile?.takeIf { !it.avatarUrl.isNullOrBlank() }?.let {
+                    ManagementProfileAvatar(it, scope.state.endpoint, 56.dp, grey = false)
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val editable = scope.canEdit && !pendingCheckIn
+                        Text(
+                            registration.displayId,
+                            color = PrimaryText,
+                            fontSize = QueueTextSize.DialogTitle,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.weight(1f, fill = false).then(
+                                if (editable) {
+                                    Modifier.clickable {
+                                        if (stopped.isEmpty()) onStep(RegistrationStep.Rename)
+                                        else showDisabledActionReason(context, "修改登记昵称", stopped)
+                                    }.dashedUnderline()
+                                } else {
+                                    Modifier
+                                }
+                            ).alignByBaseline()
+                        )
+                        GenderMark(profile?.gender, QueueTextSize.DialogTitle)
+                    }
+                    registration.qqNumber?.takeIf { it.isNotBlank() && registration.profileId != null }?.let { qq ->
+                        Text("QQ：$qq", color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+                if (profile != null) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "查看玩家资料",
+                        tint = TertiaryText.copy(alpha = .6f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (headline.isNotEmpty()) MenuHeadline(headline)
+            stateLine?.takeIf { head != null }?.let { MenuSecondLine(it) }
+            MenuSecondLine(
+                managementPartnerTag(scope.overview, machine, registration)
+                    ?: managementPreferenceLabel(registration.preference)
+            )
+            if (registration.noShowCount > 0) MenuNote(NO_SHOW_CLEARS_NOTE)
+            // While the system may arrange it between the two machines: what holds it back, or the
+            // move a preview announces (in blue), and where it is cancelled.
+            managementPairedStatus(scope.overview, machine, registration, scope.nowMillis)?.let { MenuNote(it.annotated()) }
+            // While it lets others pass: who passes it, now or next, or only that it is turned on.
+            if (registration.allowsPassing && machine.capacity > 1 && (registration.fixedPair || registration.preference == "SOLO")) {
+                MenuNote(
+                    soloPassingStatusText(
+                        managementPassingState(scope.overview, registration.registrationId),
+                        fixedPair = registration.fixedPair
+                    ).annotated()
+                )
+            }
+            if (pendingCheckIn) {
+                MenuNote(
+                    buildAnnotatedString {
+                        append(OnlineCheckInCopy.LIMIT)
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append(if (registration.temporaryAwaySkippedTurns > 0) OnlineCheckInCopy.TURN_AFTER_SKIP else OnlineCheckInCopy.TURN)
+                        }
+                    },
+                    OnlineRegistrationStatusColor
+                )
+            }
+            MenuLogBox(logRows, remember(logRows) { System.currentTimeMillis() }) { onStep(RegistrationStep.Log) }
+            if (registration.registrationType == "TEMPORARY") {
+                // What a temporary registration cannot do, and claiming it, as on the terminal.
+                val claimReason = when {
+                    !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
+                    pendingCheckIn -> "这份线上登记尚未完成现场签到，签到后才能认领。"
+                    else -> stopped
+                }
+                val shape = RoundedCornerShape(ControlRadius)
+                Column(
+                    Modifier.padding(top = 16.dp).fillMaxWidth().clip(shape).background(CardBackground)
+                        .border(1.dp, Color(0xFFE1E1E6), shape)
+                        .padding(start = 16.dp, end = 14.dp, top = 13.dp, bottom = 13.dp)
+                ) {
+                    Text("临时登记", color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        TEMPORARY_REGISTRATION_LIMITS,
+                        color = SecondaryText,
+                        fontSize = QueueTextSize.Caption,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                    // On a phone the button goes under the sentence, not beside it.
+                    SecondaryButton(
+                        "认领临时登记",
+                        { onStep(RegistrationStep.Claim) },
+                        Modifier.padding(top = 12.dp).fillMaxWidth().height(48.dp),
+                        enabled = claimReason.isEmpty(),
+                        disabledReason = claimReason
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable { onStep(RegistrationStep.Log) },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OperationIconImage(OperationIcon.LOG, SystemBlue, 15.dp)
-            Spacer(Modifier.width(4.dp))
-            Text(REGISTRATION_LOG_ACTION, color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp)
-        }
-    }
-    // 立即签到 first for a pending online registration.
-    if (registration.pendingCheckIn) {
-        val checkInReason = when {
-            !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-            else -> stopped
-        }
-        val enabled = checkInReason.isEmpty()
-        Row(
-            Modifier.padding(top = 16.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) OnlineRegistrationStatusColor else DisabledBackground)
-                .clickable {
-                    if (!enabled) {
-                        scope.explain("立即签到", checkInReason, OperationIcon.CHECK_IN)
-                    } else {
-                        scope.send(
-                            ManagementTerminalActionRequest(
-                                action = ManagementQueueAction.CHECK_IN,
-                                machine = machine,
-                                registrationIds = listOf(registration.registrationId),
-                                reason = "管理端立即签到"
-                            ),
+        Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 18.dp)) {
+            if (pendingCheckIn) {
+                // 立即签到 first, twice as wide as 移除登记 (the terminal's 扫码签到 and 退出排队).
+                val checkInReason = if (!scope.canEdit) MANAGEMENT_QUEUE_NO_EDIT_REASON else stopped
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S)) {
+                    MenuActionButton(
+                        MenuAction(
                             "立即签到",
-                            subject
-                        )
-                    }
+                            checkInReason,
+                            {
+                                scope.send(
+                                    ManagementTerminalActionRequest(
+                                        action = ManagementQueueAction.CHECK_IN,
+                                        machine = machine,
+                                        registrationIds = listOf(registration.registrationId),
+                                        reason = "管理端立即签到"
+                                    ),
+                                    "立即签到",
+                                    subject
+                                )
+                            },
+                            enabled = checkInReason.isEmpty(),
+                            accented = true,
+                            accentColor = OnlineRegistrationStatusColor,
+                            accentBackgroundColor = OnlineRegistrationStatusBackground,
+                            icon = OperationIcon.CHECK_IN
+                        ),
+                        Modifier.weight(2f).fillMaxHeight()
+                    )
+                    MenuActionButton(
+                        MenuAction(
+                            "移除登记",
+                            if (scope.canEdit) "" else MANAGEMENT_QUEUE_NO_EDIT_REASON,
+                            { onStep(RegistrationStep.Remove) },
+                            enabled = scope.canEdit,
+                            destructive = true,
+                            icon = OperationIcon.REMOVE_REGISTRATION
+                        ),
+                        Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            } else {
+                MenuCircleRow(registrationMenuActions(scope, machine, registration, playing, positionName, subject, stopped, onStep)) { action ->
+                    showDisabledActionReason(context, action.title, action.description)
+                }
+            }
+        }
+        // What other players present do: one cell to a row on a phone.
+        val editReason = when {
+            !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
+            else -> stopped.ifEmpty { null }
+        }
+        val playingLabel = managementPositionName(machine, null)
+        val correction = when {
+            pendingCheckIn -> null
+            rules.canMoveIn -> MenuBandCell(
+                CORRECTION_SECTION_TITLE,
+                "将这份登记补入至$playingLabel" +
+                    (machine.playing.firstOrNull()?.let { "，与“${it.displayId}”共同游玩。" } ?: "。"),
+                menuBandButton(MOVE_INTO_PLAYING_ACTION, OperationIcon.MOVE_INTO_PLAYING, { onStep(RegistrationStep.MoveIntoPlaying) }, editReason)
+            )
+            playing -> MenuBandCell(
+                CORRECTION_SECTION_TITLE,
+                withdrawDescription(machine, registration),
+                menuBandButton("撤回至等待顺序", OperationIcon.RETURN_TO_WAITING, { onStep(RegistrationStep.Withdraw) }, editReason)
+            )
+            else -> null
+        }
+        val noShow = rules.noShowReason?.let { reason ->
+            val who = if (group) "这组玩家" else "这名玩家"
+            MenuBandCell(
+                NO_SHOW_SECTION_TITLE,
+                reason.ifEmpty {
+                    "由现场其他玩家记录未到场，再选择处理方式。" +
+                        (partner?.let { "这份登记与“${it.displayId}”是固定组合，两份登记会一起处理。" } ?: "")
                 },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val color = if (enabled) Color.White else TertiaryText
-            OperationIconImage(OperationIcon.CHECK_IN, color, 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("立即签到", color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                menuBandButton("${who}未到场", OperationIcon.NO_SHOW, { onStep(RegistrationStep.NoShow) }, reason.ifEmpty { null })
+            )
+        }
+        // On a phone every cell folds to its title (maintainer 2026-12-22).
+        MenuBand(listOfNotNull(correction, noShow).map { listOf(it) }, foldable = true, openState = bandOpen)
+        Column(Modifier.padding(start = SheetSideMargin, end = SheetSideMargin, top = 13.dp)) {
+            CancelAction("取消", scope::close)
         }
     }
-    // The round buttons: only what applies; grey ones say why.
+}
+
+/** The round buttons of a registration's menu: only what applies; grey ones say why. */
+private fun registrationMenuActions(
+    scope: ManagementQueueSheetScope,
+    machine: ManagementMachine,
+    registration: ManagementRegistration,
+    playing: Boolean,
+    positionName: String,
+    subject: String,
+    stopped: String,
+    onStep: (RegistrationStep) -> Unit
+): List<MenuAction> {
     val others = scope.otherMachines(machine)
-    val actions = buildList {
+    return buildList {
         if (machine.capacity > 1 || machine.pairedMachineId != null) {
             val reason = when {
                 !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
                 stopped.isNotEmpty() -> stopped
-                registration.pendingCheckIn -> "这份线上登记尚未完成现场签到，签到后才能更改游玩偏好。"
                 // Its boxes start from the overview, which does not show a change still with
                 // the terminal (such as 允许后方的登记越过 from the position menu).
                 scope.state.isPending(registration.registrationId) -> MANAGEMENT_QUEUE_WAITING_REASON
@@ -802,11 +808,9 @@ private fun RegistrationMenu(
                 )
             )
         }
-        if (others.isNotEmpty()) {
+        if (others.isNotEmpty() && !playing) {
             val reason = when {
                 !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-                playing -> "处于${positionName}的登记不能转至其他机台。"
-                registration.pendingCheckIn -> "这份线上登记尚未完成现场签到，签到后才能转至其他机台。"
                 others.size == 1 -> managementTransferTargetReason(others[0], listOf(registration))
                 others.none { managementTransferTargetReason(it, listOf(registration)).isEmpty() } -> "其他机台当前都不能接收这份登记。"
                 else -> ""
@@ -816,14 +820,14 @@ private fun RegistrationMenu(
                     title = managementTransferLabel(others),
                     description = reason,
                     onClick = {
-                        onStep(if (others.size == 1) RegistrationStep.TransferConfirm(others[0].id) else RegistrationStep.TransferChoose)
+                        onStep(RegistrationStep.TransferChoose)
                     },
                     enabled = reason.isEmpty(),
                     icon = OperationIcon.TRANSFER
                 )
             )
         }
-        if (!playing && !registration.pendingCheckIn) {
+        if (!playing) {
             val cancel = when {
                 registration.deferredOnce -> Triple("取消暂缓一次", ManagementQueueAction.CANCEL_DEFER_ONE_ROUND, "管理端取消暂缓一次")
                 registration.skipsOneTurn -> Triple("取消轮空一次", ManagementQueueAction.CANCEL_SKIP_ONE_TURN, "管理端取消轮空一次")
@@ -832,10 +836,7 @@ private fun RegistrationMenu(
             }
             if (cancel != null) {
                 val (title, action, reasonText) = cancel
-                val reason = when {
-                    !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-                    else -> stopped
-                }
+                val reason = if (!scope.canEdit) MANAGEMENT_QUEUE_NO_EDIT_REASON else stopped
                 add(
                     MenuAction(
                         title = title,
@@ -885,49 +886,15 @@ private fun RegistrationMenu(
             )
         )
     }
-    // The mockup's 18 above the circles: their row keeps 4 of its own.
-    Spacer(Modifier.height(14.dp))
-    MenuCircleRow(actions) { action -> scope.explain(action.title, action.description, action.icon) }
-    // 屏幕记录与现场不一致时: 撤回至等待顺序 from the playing position, 补入至游玩位置 from the first waiting one.
-    if (playing || rules.canMoveIn) {
-        val reason = when {
-            !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-            else -> stopped
-        }
-        ManagementQueuePanel(
-            CORRECTION_SECTION_TITLE,
-            top = 8.dp,
-            description = if (playing) {
-                withdrawDescription(machine, registration)
-            } else {
-                "如果现场已有两名玩家共同游玩，但屏幕上的${managementPositionName(machine, null)} 中只有一份登记，可将这份登记补入其中。"
-            }
-        ) {
-            val title = if (playing) "撤回至等待顺序" else MOVE_INTO_PLAYING_ACTION
-            val icon = if (playing) OperationIcon.RETURN_TO_WAITING else OperationIcon.MOVE_INTO_PLAYING
-            ManagementQueuePanelButton(title, icon, danger = true, enabled = reason.isEmpty()) {
-                if (reason.isNotEmpty()) {
-                    scope.explain(title, reason, icon)
-                } else {
-                    onStep(if (playing) RegistrationStep.Withdraw else RegistrationStep.MoveIntoPlaying)
-                }
-            }
-        }
-    }
-    // 玩家不在现场时: while it plays or is in the group that enters next (the terminal's canMarkNoShow).
-    rules.noShowReason?.let { reason ->
-        // A fixed pair is recorded together, as on the terminal, so it is named as a group.
-        val group = managementFixedPartner(registration, machine.playing + machine.waiting) != null
-        val who = if (group) "这组玩家" else "这名玩家"
-        ManagementQueuePanel(NO_SHOW_SECTION_TITLE, "${who}轮到时不在现场，可在此记录未到场。", top = if (playing || rules.canMoveIn) 12.dp else 8.dp) {
-            ManagementQueuePanelButton("${who}未到场", OperationIcon.NO_SHOW, danger = true, enabled = reason.isEmpty()) {
-                if (reason.isNotEmpty()) scope.explain("${who}未到场", reason, OperationIcon.NO_SHOW) else onStep(RegistrationStep.NoShow)
-            }
-        }
-    }
-    Spacer(Modifier.height(4.dp))
-    SheetTextButton("关闭", scope::close)
 }
+
+/** An entry of the server's log as a menu row shows it (MenuParts.kt in ui-common), titled as its log page. */
+internal fun ManagementLogEntry.menuLogItem(): MenuLogItem = MenuLogItem(
+    title = title,
+    clock = if (occurredAtMillis > 0L) auditLogClockText(occurredAtMillis, MANAGEMENT_VENUE_ZONE) else "",
+    icon = managementLogIcon(this),
+    timestampMillis = occurredAtMillis.takeIf { it > 0L }
+)
 
 /** 修改登记昵称, as the player app's (A6), sent as RENAME_REGISTRATION. */
 @Composable
@@ -941,8 +908,10 @@ private fun RenameContent(
     var text by remember(registration.registrationId) { mutableStateOf(registration.displayId) }
     var error by remember(registration.registrationId) { mutableStateOf("") }
     val taken = scope.nameTaken(text, registration.registrationId)
+    // As the terminal's: the lead only says what is not obvious; the field says what a good name is.
     SheetTitle("修改登记昵称")
-    SheetText("只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。")
+    if (registration.profileId != null) SheetText("只修改这份登记显示的昵称，不会修改玩家资料。")
+    SheetTopLine()
     SectionLabel("昵称")
     InputField(
         value = text,
@@ -955,28 +924,32 @@ private fun RenameContent(
         autoFocus = true
     )
     FieldHelp(error.ifEmpty { if (taken) "这个昵称已有一份有效登记。" else "请使用现场玩家能够认出的昵称。" }, error = error.isNotEmpty() || taken)
-    // Grey until the name differs from the one it has, as the profile pages' 保存.
-    SheetPrimary("保存昵称", enabled = text.trim() != registration.displayId, onClick = {
-        val name = text.trim()
-        when {
-            name.isEmpty() -> error = "请先填写新的登记昵称。"
-            taken -> error = "这个昵称已有一份有效登记。"
-            name == registration.displayId -> Unit
-            else -> scope.send(
-                ManagementTerminalActionRequest(
-                    action = ManagementQueueAction.RENAME_REGISTRATION,
-                    machine = machine,
-                    registrationIds = listOf(registration.registrationId),
-                    displayId = name,
-                    reason = "管理端修改登记昵称"
-                ),
-                "修改登记昵称",
-                // The banners name the registration as it is called once renamed.
-                joinDetail(name, positionName)
-            )
-        }
-    })
-    SheetTextButton("取消", onBack)
+    val name = text.trim()
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            if (name == registration.displayId) {
+                scope.close()
+            } else if (name.isNotEmpty() && !taken) {
+                scope.send(
+                    ManagementTerminalActionRequest(
+                        action = ManagementQueueAction.RENAME_REGISTRATION,
+                        machine = machine,
+                        registrationIds = listOf(registration.registrationId),
+                        displayId = name,
+                        reason = "管理端修改登记昵称"
+                    ),
+                    "修改登记昵称",
+                    // The banners name the registration as it is called once renamed.
+                    joinDetail(name, positionName)
+                )
+            }
+        },
+        onCancel = onBack,
+        // As the terminal's: grey while empty or taken, with the reason when tapped.
+        enabled = name.isNotEmpty() && !taken,
+        disabledReason = if (name.isEmpty()) "请先填写新的登记昵称。" else "这个昵称已有一份有效登记。"
+    )
 }
 
 /** A registration's name: at most 18 characters, as on the terminal and the player app. */
@@ -1012,33 +985,6 @@ internal fun ManagementQueuePencil(onClick: () -> Unit) {
     }
 }
 
-/**
- * A pill (.pill), with a blue word after it that acts ([action], such as 编辑); grey while
- * [actionEnabled] is false, when a tap says why.
- */
-@Composable
-internal fun ManagementQueuePill(
-    text: String,
-    background: Color = NeutralBadgeBackground,
-    color: Color = SecondaryText,
-    action: String? = null,
-    actionEnabled: Boolean = true,
-    onAction: () -> Unit = {}
-) {
-    Row(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(background)
-            .then(if (action != null) Modifier.clickable(onClick = onAction) else Modifier)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp)
-        if (action != null) {
-            Spacer(Modifier.width(6.dp))
-            Text(action, color = if (actionEnabled) SystemBlue else TertiaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-        }
-    }
-}
-
 /** A grey panel with its one button (ui-common's [com.abcccc.maimaiqueue.phone.QueuePanel], shared with the player app). */
 @Composable
 internal fun ManagementQueuePanel(
@@ -1059,25 +1005,92 @@ internal fun ManagementQueuePanelButton(
 ) = com.abcccc.maimaiqueue.phone.QueuePanelButton(text, icon, danger, enabled, onClick)
 
 /**
- * 这名玩家未到场 on removing others' registrations (maintainer 2026-12-14, as the terminal's), so that
- * a player who is only absent is recorded so instead: the menus' 未到场 button in its panel, here
- * without the heading; grey with the reason in place of the explanation when it does not apply.
+ * 移除这份登记？ / 移除这组登记？ as the terminal's (RemoveWithOperatorConfirmation with another
+ * player chosen: the management app names no operator): the reminder, the way to record a no-show
+ * right under it, and what happens to a fixed partner, which stays.
  */
 @Composable
-internal fun ManagementRemovalNoShowPanel(
+internal fun ManagementRemoveContent(
     scope: ManagementQueueSheetScope,
     machine: ManagementMachine,
     registrations: List<ManagementRegistration>,
-    onNoShow: () -> Unit
+    group: Boolean,
+    fixedPartner: ManagementRegistration?,
+    noShowRegistrations: List<ManagementRegistration>,
+    bannerSubject: String,
+    onNoShow: () -> Unit,
+    onCancel: () -> Unit
 ) {
-    val group = registrations.size > 1
-    val title = if (group) "这组玩家未到场" else "这名玩家未到场"
-    val reason = managementRemovalNoShowReason(machine, registrations)
-    ManagementQueuePanel(null, reason.ifEmpty { removalNoShowExplanation(group) }) {
-        ManagementQueuePanelButton(title, OperationIcon.NO_SHOW, danger = true, enabled = reason.isEmpty()) {
-            if (reason.isNotEmpty()) scope.explain(title, reason, OperationIcon.NO_SHOW) else onNoShow()
-        }
+    val single = registrations.singleOrNull().takeIf { !group }
+    SheetTitle(if (group) "移除这组登记？" else "移除这份登记？", OperationIcon.REMOVE_REGISTRATION)
+    SheetText(
+        if (single != null) "确认后将移除“${single.displayId}”的登记。玩家如需继续游玩，须重新加入排队。"
+        else "确认后将同时移除这个位置中的 ${registrations.size} 份登记。玩家如需继续游玩，须重新加入排队。"
+    )
+    SheetTopLine()
+    val noShowGroup = noShowRegistrations.size > 1
+    DialogWarning(removalReminder(group = noShowGroup))
+    val noShowTitle = if (noShowGroup) "这组玩家未到场" else "这名玩家未到场"
+    val reason = managementRemovalNoShowReason(machine, noShowRegistrations)
+    SheetFullWidth {
+        MenuBand(
+            listOf(
+                listOf(
+                    MenuBandCell(
+                        NO_SHOW_SECTION_TITLE,
+                        reason.ifEmpty { removalNoShowExplanation(noShowGroup) },
+                        menuBandButton(noShowTitle, OperationIcon.NO_SHOW, onNoShow, reason.ifEmpty { null })
+                    )
+                )
+            ),
+            top = 12.dp,
+            foldable = true
+        )
     }
+    if (single != null && fixedPartner != null) {
+        DialogHeading("确认后的变化")
+        DialogResultList(
+            listOf(
+                ResultRow(OperationIcon.REMOVE_REGISTRATION, Destructive, single.displayId, listOf(ResultOutcome("从队列中移除", Destructive))),
+                ResultRow(
+                    OperationIcon.DISSOLVE_PAIR,
+                    PrimaryText,
+                    fixedPartner.displayId,
+                    listOfNotNull(
+                        ResultOutcome("解除与“${single.displayId}”的固定组合"),
+                        ResultOutcome("留在原位置，本次游玩偏好改为“允许他人加入”"),
+                        managementRemainingPartnerOutcome(fixedPartner)?.let { ResultOutcome(it, AbsenceStatusColor) }
+                    )
+                )
+            )
+        )
+    }
+    SheetActions(
+        confirmText = "确认",
+        onConfirm = {
+            scope.send(
+                ManagementTerminalActionRequest(
+                    action = ManagementQueueAction.REMOVE_REGISTRATIONS,
+                    machine = machine,
+                    registrationIds = registrations.map { it.registrationId },
+                    reason = if (group) "管理端移除队列位置" else "管理端移除登记"
+                ),
+                if (group) "移除这组登记" else "移除登记",
+                bannerSubject
+            )
+        },
+        onCancel = onCancel,
+        danger = true,
+        icon = OperationIcon.REMOVE_REGISTRATION
+    )
+}
+
+/** What stays with a fixed partner once the pair is dissolved, as the terminal's result row says it. */
+internal fun managementRemainingPartnerOutcome(partner: ManagementRegistration): String? = when {
+    partner.deferredOnce -> "仍将暂缓一次，下一次轮到后自动解除"
+    partner.skipsOneTurn -> "仍将轮空一次，下一次轮到时移至队尾"
+    partner.temporarilyAway -> "仍为暂时离开，保留此前的轮空次数和共同轮空的次数，返回后需要手动取消"
+    else -> null
 }
 
 /** A row of a choice in a sheet: name, a line under it, the chevron; a grey one is not tappable. */
@@ -1096,12 +1109,12 @@ internal fun ManagementQueueChoiceRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+            Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
             if (!description.isNullOrEmpty()) {
                 Text(
                     description,
                     color = if (enabled) SecondaryText else TertiaryText,
-                    fontSize = 13.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 18.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -1109,75 +1122,4 @@ internal fun ManagementQueueChoiceRow(
         }
         if (enabled) RowChevron(18.dp)
     }
-}
-
-/** A card of a choice (延后游玩, 未到场); ui-common's, shared with the player app. */
-@Composable
-internal fun ManagementQueueChoiceCard(
-    title: String,
-    summary: String,
-    facts: List<Pair<String, String>>,
-    reason: String,
-    destructive: Boolean = false,
-    titleIcon: OperationIcon? = null,
-    onClick: () -> Unit
-) = com.abcccc.maimaiqueue.phone.QueueChoiceCard(title, summary, facts, reason, destructive, titleIcon, onClick)
-
-/** 刚刚, “5 分钟前” up to half an hour, then the clock time (the terminal's formatRegistrationTime). */
-private fun managementRegistrationTime(timeMillis: Long, nowMillis: Long): String {
-    val difference = (nowMillis - timeMillis).coerceAtLeast(0L)
-    if (difference < 60_000L) return "刚刚"
-    if (difference <= 30 * 60_000L) return "${difference / 60_000L} 分钟前"
-    val pattern = if (difference < 24 * 60 * 60_000L) "HH:mm" else "M 月 d 日 HH:mm"
-    return java.text.SimpleDateFormat(pattern, java.util.Locale.CHINA).format(java.util.Date(timeMillis))
-}
-
-/**
- * 2 分钟前游玩过 or 尚未游玩, as the terminal's registration menu says it after the time it was
- * created; null in the playing position (尚未游玩 would contradict the screen) and while the
- * overview does not say when registrations last played ([known]).
- */
-internal fun managementLastPlayedFact(known: Boolean, lastPlayedAtMillis: Long?, playing: Boolean, nowMillis: Long): String? = when {
-    !known || playing -> null
-    lastPlayedAtMillis == null -> "尚未游玩"
-    else -> "${managementRegistrationTime(lastPlayedAtMillis, nowMillis)}游玩过"
-}
-
-/** 游玩过 or 尚未游玩, as the terminal's menu says; nothing from a server that does not forward last_played_at. */
-private fun managementLastPlayedFact(registration: ManagementRegistration, playing: Boolean, nowMillis: Long): String? =
-    managementLastPlayedFact(
-        known = registration.lastPlayedKnown,
-        lastPlayedAtMillis = registration.lastPlayedAtMillis,
-        playing = playing,
-        nowMillis = nowMillis
-    )
-
-/** A line of the registration menu with its blue part (the terminal's RegistrationMenuStatusLine). */
-@Composable
-private fun ManagementMenuStatusLine(status: PairedMachineArrangementStatusText) {
-    Text(
-        buildAnnotatedString {
-            append(status.before)
-            status.highlighted?.let { highlighted ->
-                withStyle(SpanStyle(color = PairedArrangementNoticeColor, fontWeight = FontWeight.Medium)) { append(highlighted) }
-            }
-            append(status.after)
-        },
-        color = SecondaryText,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        modifier = Modifier.padding(top = 10.dp)
-    )
-}
-
-/**
- * Whole minutes, rounded up, until a pending online registration must have checked in: the
- * terminal's ONLINE_REGISTRATION_CHECK_IN_MINUTES from the start of its check-in time (as the
- * player app's Reminders.checkInDeadline). Null when nothing is left or the time is unknown.
- */
-private fun managementCheckInMinutesLeft(registration: ManagementRegistration, nowMillis: Long): Long? {
-    if (!registration.pendingCheckIn) return null
-    val startedAt = registration.onlineCheckInStartedAtMillis ?: registration.createdAtMillis ?: return null
-    val left = startedAt + ONLINE_REGISTRATION_CHECK_IN_MINUTES * 60_000L - nowMillis
-    return if (left <= 0L) null else (left + 59_999L) / 60_000L
 }

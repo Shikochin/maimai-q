@@ -35,11 +35,11 @@ class NoShowAndRemovalCopyTest {
             removalReminder(group = true)
         )
         assertEquals(
-            "这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。",
+            "应记录这名玩家未到场，并选择如何处理这份登记。",
             removalNoShowExplanation(group = false)
         )
         assertEquals(
-            "这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。",
+            "应记录这组玩家未到场，并选择如何处理这组登记。",
             removalNoShowExplanation(group = true)
         )
     }

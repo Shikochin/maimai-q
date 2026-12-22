@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,6 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +75,8 @@ import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.MoreIconText
+import com.abcccc.maimaiqueue.OperationDialogTitle
+import com.abcccc.maimaiqueue.OperationIcon
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.WarningBackground
 import com.abcccc.maimaiqueue.WarningText
@@ -89,14 +97,28 @@ val SectionLine = Color(0xFFE1E1E6)
 
 val PageGutter = 16.dp
 
-/** The heading of a tab page: its 30 title and, on the right, one button. */
+/** The title of every page: 24 at the phone's text scale, as on the website (2026-12-22). */
+val PageTitleSize = 28.sp
+val PageTitleLine = 36.sp
+
+/** The heading of a tab page: its title (with the icon of 操作日志) and, on the right, one button. */
 @Composable
-fun TabPageHeader(title: String, action: (@Composable () -> Unit)? = null) {
+fun TabPageHeader(title: String, icon: OperationIcon? = null, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = PrimaryText, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, lineHeight = 38.sp)
+        if (icon != null) {
+            PageOperationTitle(title, icon)
+        } else {
+            Text(title, color = PrimaryText, fontSize = PageTitleSize, fontWeight = FontWeight.SemiBold, lineHeight = PageTitleLine)
+        }
         Spacer(Modifier.weight(1f))
         action?.invoke()
     }
+}
+
+/** The title of a page with its operation's icon. */
+@Composable
+private fun PageOperationTitle(title: String, icon: OperationIcon, modifier: Modifier = Modifier) {
+    OperationDialogTitle(title, icon, modifier, fontSize = PageTitleSize, lineHeight = PageTitleLine)
 }
 
 /** The small button of a tab page's heading (加入排队), 44 high. */
@@ -140,7 +162,9 @@ fun HeaderButton(
 @Composable
 fun BackLink(text: String = "返回", onClick: () -> Unit) {
     Row(
-        Modifier.height(44.dp).padding(start = 0.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+        // The arrow itself, not the empty room left of it in its icon, starts just inside the page's
+        // left line, as the icon of the title under it does.
+        Modifier.offset(x = (-2).dp).height(44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
             .padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -159,27 +183,34 @@ fun FullPage(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)?,
+    /** The operation's icon before the title, as a dialog's title has it (加入排队). */
+    icon: OperationIcon? = null,
     stepLabel: String? = null,
     titleCentred: Boolean = false,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // The end of the page stands clear of the bar, however many lines and buttons the bar has.
+    var barHeight by remember { mutableStateOf(134.dp) }
+    val density = LocalDensity.current
     Box(Modifier.fillMaxSize().background(PageBackground).statusBarsPadding().imePadding()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PageGutter)
-                .padding(bottom = if (bottom != null) 150.dp else 24.dp)
+                .padding(bottom = if (bottom != null) barHeight + 8.dp else 24.dp)
         ) {
             if (onBack != null) Box(Modifier.padding(start = 0.dp)) { BackLink(onClick = onBack) }
             if (stepLabel != null) {
                 Text(stepLabel, color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
             }
-            if (title.isNotEmpty()) {
+            if (title.isNotEmpty() && icon != null) {
+                PageOperationTitle(title, icon, Modifier.padding(top = 2.dp).fillMaxWidth())
+            } else if (title.isNotEmpty()) {
                 Text(
                     title,
                     color = PrimaryText,
-                    fontSize = 26.sp,
+                    fontSize = PageTitleSize,
                     fontWeight = FontWeight.SemiBold,
-                    lineHeight = 34.sp,
+                    lineHeight = PageTitleLine,
                     modifier = Modifier.padding(top = 2.dp).fillMaxWidth(),
                     textAlign = if (titleCentred) androidx.compose.ui.text.style.TextAlign.Center else null
                 )
@@ -203,13 +234,24 @@ fun FullPage(
         if (bottom != null) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Brush.verticalGradient(0f to PageBackground.copy(alpha = 0f), 0.15f to PageBackground))
+                    .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
+                    // The page fades out over the first 14 and is hidden behind the reason and the button.
+                    .drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(PageBackground.copy(alpha = 0f), PageBackground), endY = 14.dp.toPx()))
+                    }
                     .navigationBarsPadding()
-                    .padding(start = PageGutter, end = PageGutter, top = 10.dp, bottom = 12.dp),
+                    .padding(start = PageGutter, end = PageGutter, top = 16.dp, bottom = 12.dp),
                 content = bottom
             )
         }
     }
+}
+
+/** Why the button below it is grey, above the button (website: .q-sum.is-warn); nothing when [text] is null. */
+@Composable
+fun BarReason(text: String?) {
+    if (text.isNullOrEmpty()) return
+    Text(text, color = WarningText, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(bottom = 8.dp))
 }
 
 /** A full-width button of a page's bottom bar, 52 high; [icon] (18, 8 before the text) where the operation has one. */
@@ -381,7 +423,7 @@ fun FieldHelp(text: String, error: Boolean = false) {
     MoreIconText(
         text,
         color = if (error) NoShowStatusColor else SecondaryText,
-        fontSize = 11.5.sp,
+        fontSize = 11.sp,
         lineHeight = 16.5.sp,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp)
             .bringIntoViewRequester(requester)
@@ -401,8 +443,8 @@ fun PageNote(text: String, color: Color = SecondaryText, centred: Boolean = fals
     )
 }
 
-/** ONLINE: the teal of 待签到 (J4); ABSENCE: the orange of 暂缓 and 为他人创建线上登记 (J4-a). */
-enum class NoticeTone { WARNING, DANGER, INFO, ONLINE, ABSENCE }
+/** ABSENCE: the orange of 暂缓 and 为他人创建线上登记 (J4-a). */
+enum class NoticeTone { WARNING, DANGER, INFO, ABSENCE }
 
 /** Whether the app shows a test sync of the terminal. */
 val LocalTesting = compositionLocalOf { false }
@@ -418,7 +460,6 @@ fun NoticeBox(title: String?, text: String, tone: NoticeTone, top: Dp = 12.dp, e
         NoticeTone.WARNING -> WarningBackground to WarningText
         NoticeTone.DANGER -> NoShowStatusBackground to NoShowStatusColor
         NoticeTone.INFO -> CardBackground to SecondaryText
-        NoticeTone.ONLINE -> com.abcccc.maimaiqueue.OnlineRegistrationStatusBackground to com.abcccc.maimaiqueue.OnlineRegistrationStatusColor
         NoticeTone.ABSENCE -> com.abcccc.maimaiqueue.AbsenceStatusBackground to com.abcccc.maimaiqueue.AbsenceStatusColor
     }
     Column(
@@ -434,13 +475,30 @@ fun NoticeBox(title: String?, text: String, tone: NoticeTone, top: Dp = 12.dp, e
     }
 }
 
+/** A state told in words: the title in its colour, the explanation grey, no tinted card (website: .q-status). */
+@Composable
+fun ColouredNote(title: String, text: String, color: Color, top: Dp = 12.dp, emphasized: String = "", centred: Boolean = false) {
+    val align = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null
+    Column(Modifier.padding(top = top).fillMaxWidth()) {
+        Text(title, color = color, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp, textAlign = align, modifier = Modifier.fillMaxWidth())
+        Text(
+            emphasize(text, emphasized, PrimaryText),
+            color = SecondaryText,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            textAlign = align,
+            modifier = Modifier.padding(top = 3.dp).fillMaxWidth()
+        )
+    }
+}
+
 /** [text] with [part] of it in bold; all of it plain where it does not contain [part]. */
-fun emphasize(text: String, part: String): AnnotatedString {
+fun emphasize(text: String, part: String, partColor: Color = Color.Unspecified): AnnotatedString {
     val start = if (part.isEmpty()) -1 else text.indexOf(part)
     if (start < 0) return AnnotatedString(text)
     return AnnotatedString(
         text,
-        listOf(AnnotatedString.Range(SpanStyle(fontWeight = FontWeight.SemiBold), start, start + part.length))
+        listOf(AnnotatedString.Range(SpanStyle(fontWeight = FontWeight.SemiBold, color = partColor), start, start + part.length))
     )
 }
 

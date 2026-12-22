@@ -1,5 +1,10 @@
 package com.abcccc.maimaiqueue
 
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.runtime.remember
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -40,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -376,38 +382,66 @@ fun operationCircleLabel(label: String): String {
     return label.substring(0, firstSpace + 1) + rest.toList().joinToString("\u2060")
 }
 
+/** The icon of a title is as high as the title's characters, on a dialog and on a page alike. */
+internal const val TITLE_ICON_SIZE_EM = 1f
+
+/**
+ * How far the drawing of a title's icon starts inside the line of the text under it. Exactly on that
+ * line it looked well outside it (maintainer 2026-12-22: “icon左边界都超出说明文字很多了”): its left side
+ * is one tall heavy stroke, while a small character begins with thin strokes.
+ */
+internal const val TITLE_ICON_INSET_EM = 0.08f
+
+/** From the drawing of the icon to the title. */
+internal const val TITLE_ICON_GAP_EM = 0.42f
+
+/** Leaves a title's icon its drawing alone, without the empty room around it, [inset] inside the line. */
+internal fun Modifier.titleIconInk(icon: OperationIcon, iconSize: Dp, inset: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val start = (iconSize * (icon.inkStart / 24f) - inset).roundToPx()
+    val end = (iconSize * (icon.inkEnd / 24f)).roundToPx()
+    layout(placeable.width - start - end, placeable.height) { placeable.place(-start, 0) }
+}
+
 /**
  * The title of a dialog that an operation with an icon opens: the icon left of the title in the
  * title's own colour, as a button carries its icon (maintainer, 2026-11-28, 乙 of
  * dialog-title-icons.html: “标题左边的logo不要再用蓝色圈形式……像按钮在文字左边添加logo一样”).
+ * Its size and the room around it follow the title's own size (2026-12-22); the website has the
+ * same shares (ui.css, manage.css).
  */
 @Composable
 fun OperationDialogTitle(
     title: String,
     icon: OperationIcon,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** A page's title is larger than a dialog's. */
+    fontSize: TextUnit = QueueTextSize.DialogTitle,
+    lineHeight: TextUnit = 28.sp
 ) {
+    val em = with(LocalDensity.current) { fontSize.toDp() }
+    val iconSize = em * TITLE_ICON_SIZE_EM
     // The icon shares the centre line of the Chinese characters (maintainer, 2026-11-28:
     // “logo中心线和文字对齐”). A fixed nudge from the centre of the line fitted the emulator but
     // sat low on the maintainer's device, whose font has other line metrics; so the icon is
     // placed from the baseline instead, which every font shares (operationIconCentreAboveBaseline).
     val baselineToIconTop = with(LocalDensity.current) {
-        12.dp.toPx() + QueueTextSize.DialogTitle.toPx() * CJK_CENTRE_ABOVE_BASELINE
+        iconSize.toPx() / 2 + fontSize.toPx() * CJK_CENTRE_ABOVE_BASELINE
     }
     Row(modifier) {
         OperationIconImage(
             icon,
             PrimaryText,
-            24.dp,
-            Modifier.alignBy { baselineToIconTop.roundToInt() }
+            iconSize,
+            Modifier.alignBy { baselineToIconTop.roundToInt() }.titleIconInk(icon, iconSize, em * TITLE_ICON_INSET_EM)
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(em * TITLE_ICON_GAP_EM))
         Text(
             title,
             color = PrimaryText,
-            fontSize = QueueTextSize.DialogTitle,
+            fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
-            lineHeight = 28.sp,
+            lineHeight = lineHeight,
             modifier = Modifier.alignBy(FirstBaseline)
         )
     }
@@ -457,7 +491,7 @@ fun AppBackButton(onClick: () -> Unit, text: String = "返回") {
             modifier = Modifier.size(26.dp)
         )
         Spacer(Modifier.width(4.dp))
-        Text(text, color = SystemBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = SystemBlue, fontSize = QueueTextSize.Body, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -674,20 +708,16 @@ fun StraightCheckMark(
     modifier: Modifier = Modifier,
     color: Color = Color.White
 ) {
+    // The tick is half as high as its 24 grid; here it fills the box as before.
+    val tick = remember { PathParser().parsePathString(TICK_PATH).toPath() }
     Canvas(modifier) {
-        drawLine(
-            color = color,
-            start = androidx.compose.ui.geometry.Offset(size.width * .12f, size.height * .52f),
-            end = androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .80f),
-            strokeWidth = 1.7.dp.toPx(),
-            cap = StrokeCap.Butt
-        )
-        drawLine(
-            color = color,
-            start = androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .80f),
-            end = androidx.compose.ui.geometry.Offset(size.width * .90f, size.height * .18f),
-            strokeWidth = 1.7.dp.toPx(),
-            cap = StrokeCap.Butt
-        )
+        val unit = size.minDimension * 1.25f / 24f
+        withTransform({
+            translate(size.width / 2, size.height / 2)
+            scale(unit, unit, Offset.Zero)
+            translate(-12f, -12f)
+        }) {
+            drawPath(tick, color, style = Stroke(1.7.dp.toPx() / unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }

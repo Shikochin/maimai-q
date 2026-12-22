@@ -42,7 +42,7 @@ private const val MANAGEMENT_TEXT_SCALE = 0.86f
 /** The four tabs (docs/plans/management-redesign-2026-12.md, decision 1 and 2). */
 private val MANAGEMENT_TABS = listOf(
     PhoneTab("排队状态", PhoneIcons.QueueTab),
-    PhoneTab("玩家资料库", PhoneIcons.ProfileLibraryTab),
+    PhoneTab("玩家资料库", OperationIcon.PROFILE_LIBRARY.imageVector),
     PhoneTab("操作日志", OperationIcon.LOG.imageVector),
     PhoneTab("设置", PhoneIcons.SettingsTab)
 )
@@ -143,7 +143,7 @@ private fun ManagementTestViewLine(state: ManagementState) {
         Text(
             MANAGEMENT_TEST_VIEW_LINE,
             color = WarningText,
-            fontSize = 13.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.Medium,
             lineHeight = 18.sp,
             modifier = Modifier.weight(1f).padding(vertical = 8.dp)
@@ -151,7 +151,7 @@ private fun ManagementTestViewLine(state: ManagementState) {
         Text(
             MANAGEMENT_TEST_VIEW_LEAVE,
             color = SystemBlue,
-            fontSize = 13.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { state.leaveTest() }

@@ -116,7 +116,7 @@ class PlayerApiTest {
             api(
                 401,
                 JSONObject().put("ok", false).put("code", "PROFILE_MEMORY_ENDED").put("reason", "BOUND")
-                    .put("error", "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。"),
+                    .put("error", "这份玩家资料已绑定玩家账户。请使用 QQ 号和密码登录。"),
                 token = "memory-1"
             ).readKeptProfile()
             fail("an ended memory is refused")

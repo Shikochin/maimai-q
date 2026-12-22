@@ -35,7 +35,7 @@ const val CJK_CENTRE_ABOVE_BASELINE = 0.38f
 class OperationIconPath(val pathData: String, val alpha: Float = 1f)
 
 /** An icon of lines 2 wide on a 24 grid, as every operation icon (also for the player app's tab icons). */
-fun strokeIcon(name: String, vararg paths: OperationIconPath): ImageVector {
+fun strokeIcon(name: String, vararg paths: OperationIconPath, lineWidth: Float = 2f): ImageVector {
     val builder = ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
@@ -49,7 +49,7 @@ fun strokeIcon(name: String, vararg paths: OperationIconPath): ImageVector {
             fill = null,
             stroke = SolidColor(Color.Black),
             strokeAlpha = path.alpha,
-            strokeLineWidth = 2f,
+            strokeLineWidth = lineWidth,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round
         )
@@ -125,6 +125,18 @@ enum class OperationIcon(val paths: List<OperationIconPath>, val red: Boolean = 
                 "M7 3 h8 l4 4 v12 a2 2 0 0 1 -2 2 H7 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z"
             ),
             OperationIconPath("M15 3 v4 h4 M9 12 h6 M9 16 h4")
+        )
+    ),
+
+    /**
+     * 玩家资料库: two people, everybody's profiles, where the player app's own 玩家资料 is one person
+     * (maintainer, 2026-12-22: “玩家资料库改用两个人头的图标”). The front one is 签到's person.
+     */
+    PROFILE_LIBRARY(
+        listOf(
+            OperationIconPath(circlePath(9f, 8f, 3.4f)),
+            OperationIconPath("M2.8 20 v-0.8 a5.2 5.2 0 0 1 5.2 -5.2 h2 a5.2 5.2 0 0 1 5.2 5.2 v0.8"),
+            OperationIconPath("M15.6 4.75 a3.4 3.4 0 0 1 0 6.5 M18.2 14.5 a5.2 5.2 0 0 1 3.4 4.7 v0.8")
         )
     ),
 
@@ -221,4 +233,41 @@ enum class OperationIcon(val paths: List<OperationIconPath>, val red: Boolean = 
     );
 
     val imageVector: ImageVector by lazy { strokeIcon(name, *paths.toTypedArray()) }
+
+    /**
+     * The empty room left of the drawing on the 24 grid. A title takes it off and the room on the
+     * right ([inkEnd]), so that every title has its icon at the same place and at the same distance
+     * (OperationDialogTitle). The website has the same numbers (operationIconInk.js).
+     */
+    val inkStart: Float
+        get() = when (this) {
+            JOIN_QUEUE, LOG -> 4f
+            FORM_PAIR -> 3.2f
+            LEAVE_QUEUE -> 3f
+            CHANGE_PREFERENCE, POSTPONE -> 2.5f
+            END_ROUND -> 2.4f
+            CHECK_IN, REMOVE_REGISTRATION, NO_SHOW, PROFILE_LIBRARY -> 1.8f
+            RETURN_TO_WAITING, MOVE_INTO_PLAYING -> 1.5f
+            DISSOLVE_PAIR -> 1.3f
+            TRANSFER -> .5f
+            ENTER_PLAYING -> 6.5f
+            ADVANCE_TO_POSITION -> 4.5f
+        }
+
+    /** The empty room right of the drawing on the 24 grid. */
+    val inkEnd: Float
+        get() = when (this) {
+            JOIN_QUEUE, LOG, LEAVE_QUEUE -> 4f
+            FORM_PAIR -> 3.2f
+            END_ROUND -> 2.8f
+            CHANGE_PREFERENCE, POSTPONE -> 2.5f
+            ENTER_PLAYING -> 2.3f
+            RETURN_TO_WAITING, MOVE_INTO_PLAYING -> 2.1f
+            PROFILE_LIBRARY -> 1.4f
+            DISSOLVE_PAIR -> 1.3f
+            REMOVE_REGISTRATION, NO_SHOW -> 1f
+            CHECK_IN -> .8f
+            TRANSFER -> .5f
+            ADVANCE_TO_POSITION -> 4.5f
+        }
 }

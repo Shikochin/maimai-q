@@ -159,6 +159,19 @@ class PlayerQueueActionParityTest {
                 args.getBoolean("busy"),
                 args.optBoolean("closingGrace", false)
             )?.let(::registrationActionsJson)
+            "ownActions" -> PlayerQueueActions.ownActions(
+                access(args.getString("access")),
+                machine,
+                single,
+                isPlaying,
+                extras,
+                now + args.getLong("now"),
+                args.getBoolean("terminalOnline"),
+                args.getBoolean("busy"),
+                args.optBoolean("closingGrace", false)
+            )?.let {
+                JSONObject().put("gate", gateJson(it.gate)).put("endRound", endRoundJson(it.endRound)).put("correction", correctionJson(it.correction))
+            }
             "withdrawRegistrationText" -> PlayerQueueActions.withdrawRegistrationText(machine, checkNotNull(single))
             "withdrawConfirmationText" -> PlayerQueueActions.withdrawConfirmationText(machine, registrations)
             "moveIntoPlayingText" -> PlayerQueueActions.moveIntoPlayingText(machine, checkNotNull(single))
@@ -222,6 +235,11 @@ class PlayerQueueActionParityTest {
 
     private fun correctionJson(part: CorrectionPart?): Any = part?.let {
         JSONObject().put("action", it.action).put("title", it.title).put("description", it.description).put("enabled", it.enabled)
+            .put("onlyOnTerminal", it.onlyOnTerminal)
+    } ?: JSONObject.NULL
+
+    private fun endRoundJson(part: EndRoundPart?): Any = part?.let {
+        JSONObject().put("enabled", it.enabled).put("reason", it.reason).put("removeCurrent", it.removeCurrent).put("description", it.description)
     } ?: JSONObject.NULL
 
     private fun noShowJson(part: NoShowPart?): Any = part?.let {
@@ -242,19 +260,9 @@ class PlayerQueueActionParityTest {
         .put("gate", gateJson(actions.gate))
         .put("group", actions.group)
         .put("own", actions.own)
-        .put(
-            "endRound",
-            actions.endRound?.let {
-                JSONObject().put("enabled", it.enabled).put("reason", it.reason).put("removeCurrent", it.removeCurrent).put("description", it.description)
-            } ?: JSONObject.NULL
-        )
+        .put("endRound", endRoundJson(actions.endRound))
         .put("remove", JSONObject().put("title", actions.remove.title).put("enabled", actions.remove.enabled).put("reason", actions.remove.reason))
-        .put(
-            "correction",
-            actions.correction?.let {
-                JSONObject().put("action", it.action).put("title", it.title).put("description", it.description).put("enabled", it.enabled)
-            } ?: JSONObject.NULL
-        )
+        .put("correction", correctionJson(actions.correction))
         .put(
             "noShow",
             actions.noShow?.let { JSONObject().put("title", it.title).put("description", it.description).put("enabled", it.enabled) } ?: JSONObject.NULL

@@ -22,17 +22,6 @@ object PhoneIcons {
         )
     }
 
-    /** 玩家资料库: a profile card with another one behind it (faint). */
-    val ProfileLibraryTab: ImageVector by lazy {
-        strokeIcon(
-            "ProfileLibraryTab",
-            OperationIconPath("M7.5 3.5 h11 a2.5 2.5 0 0 1 2.5 2.5 v10", .45f),
-            OperationIconPath(roundedRectPath(3f, 7f, 14.5f, 13.5f, 2.5f)),
-            OperationIconPath(circlePath(10.25f, 12f, 2.1f)),
-            OperationIconPath("M6.9 17.6 a3.35 3.35 0 0 1 6.7 0")
-        )
-    }
-
     /** 设置: a gear of eight teeth. */
     val SettingsTab: ImageVector by lazy {
         strokeIcon(

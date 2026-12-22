@@ -7,8 +7,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.abcccc.maimaiqueue.phone.BarButton
+import com.abcccc.maimaiqueue.phone.BarReason
 import com.abcccc.maimaiqueue.phone.FullPage
 import com.abcccc.maimaiqueue.phone.NoticeBox
 import com.abcccc.maimaiqueue.phone.NoticeTone
@@ -100,7 +99,9 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
     }
     val positions = machine.waitingPositions.filter { it.registrations.isNotEmpty() }
     val units = managementReorderUnits(positions)
-    var mode by remember { mutableStateOf(ManagementReorderMode.POSITIONS) }
+    // 单份登记 first: registrations have their own order, positions are made from it (maintainer
+    // 2026-12-22: “登记有固有顺序，位置是登记顺序基础上按实际状态和游玩偏好的一个组合”).
+    var mode by remember { mutableStateOf(ManagementReorderMode.REGISTRATIONS) }
     val itemCount = if (mode == ManagementReorderMode.POSITIONS) positions.size else units.size
     // Starts again when the terminal's order changes underneath, or the way changes.
     val signature = positions.map { position -> position.registrations.map { it.registrationId } }
@@ -126,9 +127,7 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
         },
         onBack = state::back,
         bottom = {
-            if (reason.isNotEmpty()) {
-                Text(reason, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
-            }
+            BarReason(reason)
             BarButton("确认调整等待顺序", enabled = changed && reason.isEmpty() && !busy, onClick = {
                 state.queueAction(
                     if (mode == ManagementReorderMode.POSITIONS) {
@@ -218,8 +217,8 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
                     if (mode == ManagementReorderMode.POSITIONS) {
                         val position = positions[original]
                         ReorderRow(
-                            name = managementPositionName(machine, positions[slot].index),
-                            former = "原 ${machine.id}${position.index}",
+                            label = managementPositionName(machine, positions[slot].index),
+                            former = "原为${managementPositionName(machine, position.index)}",
                             moved = moved,
                             lifted = lifted,
                             registrations = position.registrations,
@@ -228,8 +227,8 @@ internal fun ManagementReorderPage(state: ManagementState, machineId: String) {
                     } else {
                         val unit = units[original]
                         ReorderRow(
-                            name = managementReorderUnitLabel(units, order, slot),
-                            former = "原 ${machine.id}${unit.formerPosition}",
+                            label = "顺序 ${managementReorderUnitLabel(units, order, slot)}",
+                            former = "原为顺序 ${managementReorderUnitLabel(units, units.indices.toList(), original)}",
                             moved = moved,
                             lifted = lifted,
                             registrations = unit.registrations,
@@ -251,8 +250,8 @@ private fun ReorderModeSwitch(
 ) {
     Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DisabledBackground).padding(3.dp)) {
         listOf(
-            ManagementReorderMode.POSITIONS to "整个位置",
-            ManagementReorderMode.REGISTRATIONS to "单份登记"
+            ManagementReorderMode.REGISTRATIONS to "单份登记",
+            ManagementReorderMode.POSITIONS to "整个位置"
         ).forEach { (value, label) ->
             val on = value == mode
             Box(
@@ -265,7 +264,7 @@ private fun ReorderModeSwitch(
                 Text(
                     label,
                     color = if (!on && locked) TertiaryText else PrimaryText,
-                    fontSize = 15.sp,
+                    fontSize = QueueTextSize.Control,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 20.sp,
                     maxLines = 1
@@ -275,49 +274,65 @@ private fun ReorderModeSwitch(
     }
 }
 
-/** One position (.ord): its new name over 原 A3, the names in chips, the handle. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One row, as the terminal's 调整等待顺序 row (ReorderRegistrationRow): the order or the position
+ * on the left, with what it was under it once moved; the nicknames and their play preference; the
+ * handle. No name chips (maintainer 2026-12-21: no pills).
+ */
 @Composable
 private fun ReorderRow(
-    name: String,
+    label: String,
     former: String,
     moved: Boolean,
     lifted: Boolean,
     registrations: List<ManagementRegistration>,
     handle: Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(CardRadius)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp)
-            .then(if (lifted) Modifier.shadow(8.dp, shape) else Modifier)
-            .clip(shape).background(CardBackground)
-            .border(if (lifted) 1.5.dp else 1.dp, if (lifted) SystemBlue else Separator, shape)
-            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 68.dp)
+            .then(if (lifted) Modifier.shadow(12.dp, shape) else Modifier)
+            .clip(shape).background(if (lifted) SoftBlue else CardBackground)
+            .border(1.dp, if (lifted) SystemBlue.copy(alpha = .35f) else Separator, shape)
+            .padding(start = 17.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.width(58.dp)) {
-            Text(name, color = if (moved) SystemBlue else SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
-            Text(former, color = TertiaryText, fontSize = 11.sp, lineHeight = 15.sp)
+        Column(Modifier.width(68.dp)) {
+            Text(
+                label,
+                color = if (moved) SystemBlue else TertiaryText,
+                fontSize = QueueTextSize.Caption,
+                fontWeight = if (moved) FontWeight.Medium else FontWeight.Normal,
+                lineHeight = 17.sp
+            )
+            if (moved) Text(former, color = TertiaryText, fontSize = QueueTextSize.Label, lineHeight = 15.sp)
         }
-        Spacer(Modifier.width(8.dp))
-        FlowRow(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            registrations.forEach { registration ->
-                Text(
-                    registration.displayId,
-                    color = PrimaryText,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(PageBackground).padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
+        Column(Modifier.weight(1f)) {
+            Text(
+                registrations.joinToString("、") { it.displayId },
+                color = PrimaryText,
+                fontSize = QueueTextSize.Control,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 21.sp
+            )
+            Text(
+                managementReorderLine(registrations),
+                color = SecondaryText,
+                fontSize = QueueTextSize.Caption,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
         }
         Box(handle.size(44.dp), contentAlignment = Alignment.Center) {
             Icon(ManagementQueueDragIcon, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(22.dp))
         }
     }
 }
+
+/** The small line of a row, as a tile on the home says it: 固定组合, or the play preference. */
+internal fun managementReorderLine(registrations: List<ManagementRegistration>): String =
+    if (registrations.isNotEmpty() && registrations.all { it.fixedPair }) {
+        "固定组合"
+    } else {
+        registrations.map { if (it.fixedPair) "固定组合" else managementPreferenceLabel(it.preference) }.distinct().joinToString("、")
+    }

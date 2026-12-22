@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,8 +92,6 @@ private val JoinFactDivider = Color(0xFFEEEEF0)
 /** How many recommended profiles the first page shows before the library is needed. */
 internal const val JOIN_RECOMMENDED_PROFILE_COUNT = 30
 
-internal val JOIN_PROFILE_STEPS = listOf("选择玩家资料", "确认")
-internal val JOIN_TEMPORARY_STEPS = listOf("选择玩家资料", "创建临时登记")
 
 /** A machine as a tile of the confirm page, with what the tile says about it. */
 internal data class JoinMachineChoice(
@@ -123,58 +120,25 @@ internal data class JoinMachineTiles(
     val totalCount: Int
 )
 
-@Composable
-private fun JoinTopBar(steps: List<String>, current: Int, onBack: () -> Unit, title: String = "加入排队") {
-    val nowMillis = rememberCurrentMinuteMillis()
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        AppBackButton(onBack)
-        Spacer(Modifier.width(14.dp))
-        Text(title, color = PrimaryText, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(20.dp))
-        steps.forEachIndexed { index, step ->
-            if (index > 0) {
-                Text("›", color = TertiaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
-            }
-            Text(
-                step,
-                color = if (index == current) SystemBlue else TertiaryText,
-                fontSize = 13.sp,
-                fontWeight = if (index == current) FontWeight.SemiBold else FontWeight.Normal
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        Text(
-            SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(nowMillis)),
-            color = PrimaryText,
-            fontSize = QueueTextSize.Control,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
 /** A join page: the top line, then the left column and the rest side by side, both from the top. */
 @Composable
 private fun JoinPage(
-    steps: List<String>,
-    current: Int,
     onBack: () -> Unit,
     /** The page's name, 加入排队 unless another flow borrows the page (认领临时登记). */
     title: String = "加入排队",
+    /** The plus of 加入排队, on its title as on its buttons; null for a page of another name. */
+    icon: OperationIcon? = OperationIcon.JOIN_QUEUE,
     /** One line under the top line, where the page has to say what it is for. */
     subtitle: String? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     BackHandler(onBack = onBack)
-    Column(
-        Modifier.fillMaxSize().imePadding()
-            .padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = QueueSpacing.XL)
-    ) {
-        JoinTopBar(steps, current, onBack, title)
-        subtitle?.let { line ->
-            Spacer(Modifier.height(6.dp))
-            Text(line, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp)
-        }
-        Spacer(Modifier.height(16.dp))
+    Column(Modifier.fillMaxSize().imePadding().padding(TerminalPagePadding)) {
+        // No steps beside the title: both flows have two pages, the second has 返回, and the
+        // title and the line under it say what the page is for (maintainer, 2026-12-22: “我也不
+        // 喜欢在标题右侧写这个进度，这个位置摆放得很奇怪”; chose to remove it).
+        TerminalPageHeader(title = title, onBack = onBack, subtitle = subtitle, icon = icon)
+        TerminalPageHeaderGap()
         Row(Modifier.fillMaxWidth().weight(1f), content = content)
     }
 }
@@ -198,13 +162,13 @@ internal fun JoinProfilesScreen(
     onProfileClick: (PlayerProfile) -> Unit,
     onOpenLibrary: () -> Unit,
     onNewProfile: () -> Unit,
-    /** With [onBatch]: the “也可以” cards of 加入排队; null where another flow borrows the page. */
+    /** With [onBatch]: the 其他方式 rows of 加入排队; null where another flow borrows the page. */
     onTemporaryRegistration: (() -> Unit)?,
     onBatch: (() -> Unit)?,
     onBack: () -> Unit,
-    /** 认领临时登记 borrows the page (plan step 7): its own name, steps and line under the top. */
+    /** 认领临时登记 borrows the page (plan step 7): its own name and line under the top. */
     title: String = "加入排队",
-    steps: List<String> = JOIN_PROFILE_STEPS,
+    icon: OperationIcon? = OperationIcon.JOIN_QUEUE,
     subtitle: String? = null,
     /** Why a profile that is queueing cannot be chosen. */
     queuedReason: String = "这名玩家已经有一份有效登记，不能重复加入。",
@@ -235,7 +199,7 @@ internal fun JoinProfilesScreen(
         ordered
     }
     val freeShown = shown.count { queuedLines[it.id] == null }
-    JoinPage(steps, current = 0, onBack = onBack, title = title, subtitle = subtitle) {
+    JoinPage(onBack = onBack, title = title, icon = icon, subtitle = subtitle) {
         if (onSiteCodes != null) {
             JoinScanPanel(onSiteCodes, codeMachineId, codeMachineName, onEnlargeCode)
             Spacer(Modifier.width(JoinColumnGap))
@@ -256,16 +220,7 @@ internal fun JoinProfilesScreen(
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Row(
-                    Modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(CardBackground)
-                        .border(1.dp, Separator, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenLibrary)
-                        .padding(start = 16.dp, end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("玩家资料库", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    FlowChevron(tint = SystemBlue, size = 20.dp)
-                }
+                // 玩家资料库 is the last card of the profiles, not a second button here (review item 10).
                 Row(
                     Modifier.height(48.dp).clip(RoundedCornerShape(14.dp)).background(SoftBlue)
                         .clickable(onClick = onNewProfile)
@@ -274,7 +229,7 @@ internal fun JoinProfilesScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, tint = SystemBlue, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("创建玩家资料", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("创建玩家资料", color = SystemBlue, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -286,12 +241,7 @@ internal fun JoinProfilesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        if (query.isEmpty()) "按推荐排序" else "搜索结果",
-                        color = SecondaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    FlowSectionLabel("玩家资料", caption = if (query.isEmpty()) "按推荐排序" else "符合搜索条件", top = 0.dp)
                 }
                 if (shown.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -333,7 +283,7 @@ internal fun JoinProfilesScreen(
                             else -> "以上是全部 ${profiles.size} 份玩家资料。玩家资料库中可以按首字母排序。"
                         },
                         color = SecondaryText,
-                        fontSize = 12.sp,
+                        fontSize = QueueTextSize.Caption,
                         lineHeight = 17.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
@@ -341,20 +291,22 @@ internal fun JoinProfilesScreen(
                 }
                 if (onTemporaryRegistration != null && onBatch != null) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth()) {
-                        FlowSectionLabel("也可以")
+                        FlowSectionLabel("其他方式", top = 0.dp)
                         Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JoinOtherWayCard(
+                        // The rows of every other list (one look, 2026-12-22), not cards of their own.
+                        FlowListGroup {
+                            FlowListRow(
                                 title = "创建临时登记",
                                 description = "不保存玩家资料，只输入本次排队使用的昵称。",
                                 onClick = onTemporaryRegistration,
-                                modifier = Modifier.weight(1f)
+                                trailing = { FlowChevron() }
                             )
-                            JoinOtherWayCard(
+                            FlowListRow(
                                 title = "批量创建临时登记",
                                 description = "现场已有多名玩家等待时，可以先按人数创建临时登记，再由玩家按到场先后分别认领。",
                                 onClick = onBatch,
-                                modifier = Modifier.weight(1f)
+                                dividerInset = 0.dp,
+                                trailing = { FlowChevron() }
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -391,7 +343,7 @@ private fun JoinScanPanel(
             .clickable(onClick = onEnlarge)
             .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 20.dp)
     ) {
-        Text("使用移动设备扫码", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
+        Text("使用移动设备扫码", color = PrimaryText, fontSize = QueueTextSize.SectionTitle, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
         Spacer(Modifier.height(20.dp))
         Box(Modifier.align(Alignment.CenterHorizontally)) {
             OnSiteQrImage(codes, machineId, size = 224.dp, padding = 8.dp)
@@ -399,11 +351,11 @@ private fun JoinScanPanel(
         Spacer(Modifier.height(20.dp))
         lines.forEachIndexed { index, line ->
             if (index > 0) Spacer(Modifier.height(10.dp))
-            Text(line, color = JoinBodyText, fontSize = 14.sp, lineHeight = 22.sp)
+            Text(line, color = JoinBodyText, fontSize = QueueTextSize.Body, lineHeight = 22.sp)
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("放大二维码", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("放大二维码", color = SystemBlue, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
             FlowChevron(tint = SystemBlue, size = 18.dp)
         }
     }
@@ -416,92 +368,37 @@ private fun JoinScanPanel(
  */
 @Composable
 private fun JoinProfileCard(profile: PlayerProfile, queuedLine: String?, onClick: () -> Unit) {
-    val grey = queuedLine != null
-    val needsCompletion = profile.needsCompletionBeforeUse()
-    Row(
-        Modifier.fillMaxWidth().height(76.dp).clip(JoinCardShape)
-            .background(if (grey) JoinGreyCard else CardBackground)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.alpha(if (grey) .45f else 1f)) { PlayerAvatar(profile, 46.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            JoinNameLine(profile.nickname, profile.gender, grey, fontSize = 17)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                when {
-                    queuedLine != null -> queuedLine
-                    needsCompletion -> "需要补全玩家资料"
-                    else -> profilePreferenceLabel(profile.defaultPreference)
-                },
-                color = when {
-                    grey -> TertiaryText
-                    needsCompletion -> WarningText
-                    else -> SecondaryText
-                },
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-/** A nickname and, where it fits beside it, the gender mark. */
-@Composable
-private fun JoinNameLine(nickname: String, gender: PlayerGender, grey: Boolean, fontSize: Int) {
-    val measurer = rememberTextMeasurer()
-    val nameStyle = TextStyle(fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold, lineHeight = (fontSize + 5).sp)
-    val genderStyle = TextStyle(fontSize = (fontSize - 3).sp, fontWeight = FontWeight.SemiBold)
-    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val showsGender = gender != PlayerGender.UNDISCLOSED && run {
-            val nameWidth = measurer.measure(nickname, nameStyle, maxLines = 1, softWrap = false).size.width
-            val genderWidth = measurer.measure(playerGenderSymbol(gender), genderStyle).size.width
-            nameWidth + gap + genderWidth <= constraints.maxWidth
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                nickname,
-                style = nameStyle,
-                color = if (grey) TertiaryText else PrimaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (showsGender) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    playerGenderSymbol(gender),
-                    style = genderStyle,
-                    color = if (grey) TertiaryText else playerGenderColor(gender),
-                    maxLines = 1
-                )
-            }
-        }
-    }
+    // The library's card (one look, 2026-12-22).
+    PlayerProfileCard(
+        profile = profile,
+        needsCompletion = profile.needsCompletionBeforeUse(),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        queuedLine = queuedLine
+    )
 }
 
 /** The last cell of the profiles: the whole library (icon 甲, chosen 2026-12-03). */
 @Composable
 private fun JoinLibraryCell(total: Int, onClick: () -> Unit) {
+    // The same card as the profiles beside it.
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().height(76.dp).clip(JoinCardShape).background(CardBackground)
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(shape).background(CardBackground)
+            .border(1.dp, Separator, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PlayerLibraryStackIcon()
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(QueueSpacing.M))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("玩家资料库", color = SystemBlue, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("玩家资料库", color = SystemBlue, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 FlowChevron(tint = SystemBlue, size = 18.dp)
             }
             Spacer(Modifier.height(3.dp))
-            Text("全部 $total 份", color = SecondaryText, fontSize = 12.sp, maxLines = 1)
+            Text("全部 $total 份", color = SecondaryText, fontSize = QueueTextSize.Caption, maxLines = 1)
         }
     }
 }
@@ -541,22 +438,6 @@ private fun DrawScope.drawStackAvatar(centre: Offset, radius: Float, ring: Float
     }
 }
 
-@Composable
-private fun JoinOtherWayCard(title: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.clip(JoinCardShape).background(CardBackground).clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(description, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp)
-        }
-        FlowChevron()
-    }
-}
-
 // ---- The confirm page ------------------------------------------------------------------------
 
 @Composable
@@ -593,7 +474,7 @@ internal fun JoinConfirmScreen(
         asksEveryTime && selectedPreference == null -> "请先选择本次游玩偏好。"
         else -> null
     }
-    JoinPage(JOIN_PROFILE_STEPS, current = 1, onBack = onBack) {
+    JoinPage(onBack = onBack) {
         Column(Modifier.width(JoinPanelWidth).fillMaxHeight().verticalScroll(rememberScrollState())) {
             JoinPlayerCard(
                 profile = profile,
@@ -607,14 +488,15 @@ internal fun JoinConfirmScreen(
             JoinFacts(
                 listOf(
                     "默认游玩偏好" to profilePreferenceLabel(profile.defaultPreference),
-                    "上次加入" to lastJoined
+                    "QQ 号" to (profile.normalizedQqNumber() ?: "未填写"),
+                    "上次加入排队" to lastJoined
                 )
             )
             if (profile.requiresEditingConfirmation) {
                 Text(
                     "这份资料已绑定玩家账户。在现场终端编辑前，须由玩家本人扫码认证。",
                     color = SecondaryText,
-                    fontSize = 12.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 17.sp,
                     modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 10.dp)
                 )
@@ -623,17 +505,14 @@ internal fun JoinConfirmScreen(
         Spacer(Modifier.width(JoinColumnGap))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                JoinSectionTitle("机台", machineCaption)
-                JoinMachineTileGrid(tiles, selectedMachineId, onMachineClick, onAll = { allMachinesOpen = true })
+                FlowSectionLabel("机台", machineCaption, top = 0.dp)
+                Spacer(Modifier.height(10.dp))
+                JoinMachineChoiceList(tiles, selectedMachineId, onMachineClick, onAll = { allMachinesOpen = true })
                 if (pairedQueueOption != null) {
                     Spacer(Modifier.height(12.dp))
                     FlowPairedMachineChoice(pairedQueueOption)
                 }
-                Spacer(Modifier.height(22.dp))
-                JoinSectionTitle(
-                    "本次游玩偏好",
-                    "这份资料设为每次询问".takeIf { asksEveryTime }
-                )
+                FlowSectionLabel("本次游玩偏好", "这份资料设为每次询问".takeIf { asksEveryTime }, top = 22.dp)
                 Spacer(Modifier.height(10.dp))
                 when {
                     singlePlayerMachine -> JoinNote(
@@ -659,7 +538,7 @@ internal fun JoinConfirmScreen(
                     else -> {
                         JoinNote(
                             "本次将使用“${profilePreferenceLabel(profile.defaultPreference)}”。",
-                            "这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记菜单中更改游玩偏好。"
+                            "这是玩家资料中的默认游玩偏好；加入排队以后，可以在登记详情中更改游玩偏好。"
                         )
                         // A profile that always plays alone gets the same choice, on its own.
                         if (profile.defaultPreference == ProfilePlayPreference.SOLO && soloPassingOption != null) {
@@ -674,6 +553,7 @@ internal fun JoinConfirmScreen(
                 summary = selected?.let { joinSummary(profile.nickname, it) },
                 blockedReason = disabledReason,
                 button = "完成并加入排队",
+                icon = OperationIcon.JOIN_QUEUE,
                 onComplete = onComplete
             )
         }
@@ -698,7 +578,8 @@ private fun JoinPlayerCard(
     webAccountBindingLoading: Boolean,
     webAccountBindingDisabledReason: String,
     onEditProfile: () -> Unit,
-    onBindWebAccount: () -> Unit
+    /** Null where the page offers no binding (认领临时登记). */
+    onBindWebAccount: (() -> Unit)?
 ) {
     Column(
         Modifier.fillMaxWidth().clip(JoinPanelShape).background(CardBackground)
@@ -711,34 +592,30 @@ private fun JoinPlayerCard(
             Text(
                 profile.nickname,
                 color = PrimaryText,
-                fontSize = 24.sp,
+                fontSize = QueueTextSize.DialogTitle,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline()
             )
-            if (profile.gender != PlayerGender.UNDISCLOSED) {
-                Spacer(Modifier.width(6.dp))
-                PlayerGenderMark(profile.gender, hideUndisclosed = true, fontSize = 18.sp)
-            }
+            GenderMark(profile.gender.name, QueueTextSize.DialogTitle)
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            listOfNotNull(
-                profile.publicPlayerId?.let { "玩家编号 $it" },
-                profile.normalizedQqNumber()?.let { "QQ $it" },
-                // U6 (approved mockup bound-profile-mockup.html, 2026-11-28).
-                BOUND_PROFILE_FACT.takeIf { profile.webAccountBound }
-            ).joinToString("·"),
-            color = SecondaryText,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            textAlign = TextAlign.Center
-        )
+        // The nickname and the player number only; the rest is in the list under the card
+        // (review item 13).
+        profile.publicPlayerId?.let { number ->
+            Text(
+                "玩家编号 $number",
+                color = SecondaryText,
+                fontSize = QueueTextSize.Body,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FlowProfileEditButton(profile, onEditProfile)
-            if (!profile.webAccountBound) {
+            if (!profile.webAccountBound && onBindWebAccount != null) {
                 WebAccountBindingButton(
                     enabled = webAccountBindingEnabled,
                     loading = webAccountBindingLoading,
@@ -752,35 +629,11 @@ private fun JoinPlayerCard(
 
 @Composable
 private fun JoinFacts(rows: List<Pair<String, String>>) {
-    Column(
-        Modifier.fillMaxWidth().clip(JoinPanelShape).background(CardBackground)
-            .padding(horizontal = 18.dp, vertical = 6.dp)
-    ) {
+    // The same rows as the profile page: name, then the value to its left, regular weight
+    // (review item 11).
+    FlowListGroup {
         rows.forEachIndexed { index, (label, value) ->
-            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(JoinFactDivider))
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = SecondaryText, fontSize = 14.sp)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    value,
-                    color = PrimaryText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun JoinSectionTitle(title: String, caption: String?) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-        if (caption != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(caption, color = TertiaryText, fontSize = 13.sp, lineHeight = 20.sp)
+            FlowDetailRow(label, value, first = index == 0)
         }
     }
 }
@@ -793,134 +646,70 @@ private fun JoinNote(text: String, small: String? = null) {
             .border(1.dp, JoinTileBorder, JoinCardShape)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text(text, color = PrimaryText, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(text, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
         if (small != null) {
             Spacer(Modifier.height(2.dp))
-            Text(small, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(small, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
         }
     }
 }
 
+/**
+ * The machines of the confirm page: the same single-choice list as 本次游玩偏好 (review item 11;
+ * maintainer, 2026-12-22: one radio everywhere, the one of 延后游玩), then 全部机台 where there are
+ * more.
+ */
 @Composable
-private fun JoinMachineTileGrid(
+private fun JoinMachineChoiceList(
     tiles: JoinMachineTiles,
     selectedMachineId: MachineId?,
     onMachineClick: (MachineId) -> Unit,
     onAll: () -> Unit
 ) {
-    val cells = tiles.shown.size + if (tiles.showsAll) 1 else 0
-    val columns = when {
-        cells <= 2 -> 2
-        cells == 3 -> 3
-        else -> 4
-    }
-    val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val entries: List<JoinMachineChoice?> = tiles.shown + if (tiles.showsAll) listOf(null) else emptyList()
-        entries.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { choice ->
-                    if (choice == null) {
-                        JoinAllMachinesTile(tiles.totalCount, tiles.allGroups.size > 1, onAll, Modifier.weight(1f))
-                    } else {
-                        JoinMachineTile(
-                            choice = choice,
-                            selected = choice.machineId == selectedMachineId,
-                            onClick = {
-                                if (choice.available) onMachineClick(choice.machineId)
-                                else showDisabledActionReason(context, choice.name, choice.unavailableReason)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
+    FlowListGroup {
+        tiles.shown.forEachIndexed { index, choice ->
+            val selected = choice.machineId == selectedMachineId
+            FlowListRow(
+                title = choice.name,
+                description = joinMachineDescription(choice),
+                onClick = { onMachineClick(choice.machineId) },
+                leading = { DialogRadio(selected, enabled = choice.available) },
+                dividerInset = if (index > 0) 0.dp else null,
+                selected = selected,
+                enabled = choice.available,
+                disabledReason = choice.unavailableReason,
+                descriptionColor = WarningText.takeIf { choice.available && choice.lateNote != null }
+            )
+        }
+        if (tiles.showsAll) {
+            FlowListRow(
+                title = "全部机台",
+                description = if (tiles.allGroups.size > 1) {
+                    "共 ${tiles.totalCount} 台，含其他分组。"
+                } else {
+                    "共 ${tiles.totalCount} 台。"
+                },
+                onClick = onAll,
+                dividerInset = 0.dp,
+                trailing = { FlowChevron() }
+            )
         }
     }
 }
 
-@Composable
-private fun JoinMachineTile(choice: JoinMachineChoice, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val off = !choice.available
-    Box(
-        modifier.heightIn(min = 84.dp).clip(JoinCardShape)
-            .background(
-                when {
-                    off -> JoinGreyCard
-                    selected -> SelectedRowBackground
-                    else -> CardBackground
-                }
-            )
-            .border(if (selected) 2.dp else 1.dp, if (selected) SystemBlue else JoinTileBorder, JoinCardShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                choice.name,
-                color = if (off) TertiaryText else PrimaryText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 21.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 28.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            if (off) {
-                Text(choice.unavailableBadge.orEmpty(), color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("不能选择", color = TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
-            } else {
-                Text("新登记预计等待", color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
-                Text(
-                    choice.waitLabel,
-                    color = if (choice.waitLabel == "很快可以游玩") SuccessText else PrimaryText,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 25.sp,
-                    maxLines = 1
-                )
-                if (choice.lateNote != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(choice.lateNote, color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
-                }
+/** The small text of a machine on the confirm page: its wait, or why it cannot be chosen. */
+private fun joinMachineDescription(choice: JoinMachineChoice): String = when {
+    !choice.available -> choice.unavailableBadge.orEmpty() + "。"
+    else -> buildString {
+        append(
+            when (choice.waitLabel) {
+                "很快可以游玩" -> "新登记很快可以游玩。"
+                "正在估算" -> "新登记预计等待时间正在估算。"
+                "暂时无法估算" -> "新登记预计等待时间暂时无法估算。"
+                else -> "新登记预计等待${choice.waitLabel}。"
             }
-        }
-        if (!off) {
-            Box(
-                Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape)
-                    .background(if (selected) SystemBlue else CardBackground)
-                    .let { if (selected) it else it.border(1.5.dp, Color(0xFFC7C7CC), CircleShape) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun JoinAllMachinesTile(total: Int, otherGroups: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    Column(
-        modifier.heightIn(min = 84.dp).clip(JoinCardShape).background(CardBackground)
-            .border(1.dp, JoinTileBorder, JoinCardShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("全部机台", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            FlowChevron(tint = SystemBlue, size = 18.dp)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (otherGroups) "共 $total 台，含其他分组" else "共 $total 台",
-            color = TertiaryText,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
         )
+        choice.lateNote?.let { append(it.trimEnd('。')).append('。') }
     }
 }
 
@@ -933,7 +722,7 @@ private fun JoinAllMachinesDialog(
     onDismiss: () -> Unit
 ) {
     ModalSurface(onDismiss, width = 560.dp) {
-        Text("选择机台", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text("选择机台", color = PrimaryText, fontSize = QueueTextSize.DialogTitle, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(QueueSpacing.L))
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             groups.forEachIndexed { groupIndex, group ->
@@ -977,33 +766,87 @@ private fun joinSummary(nickname: String, machine: JoinMachineChoice): Annotated
 }
 
 @Composable
-private fun JoinFooter(summary: AnnotatedString?, blockedReason: String?, button: String, onComplete: () -> Unit) {
-    val context = LocalContext.current
+private fun JoinFooter(
+    summary: AnnotatedString?,
+    blockedReason: String?,
+    button: String,
+    icon: OperationIcon? = null,
+    onComplete: () -> Unit
+) {
+    // The same main button as every step page (maintainer, 2026-12-22: one look).
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             if (blockedReason != null) {
-                Text(blockedReason, color = WarningText, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(blockedReason, color = WarningText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
             } else if (summary != null) {
-                Text(summary, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(summary, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
             }
         }
-        Spacer(Modifier.width(16.dp))
-        Box(
-            Modifier.height(56.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (blockedReason == null) SystemBlue else DisabledBackground)
-                .clickable {
-                    if (blockedReason == null) onComplete()
-                    else showDisabledActionReason(context, button, blockedReason)
-                }
-                .padding(horizontal = 40.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                button,
-                color = if (blockedReason == null) Color.White else TertiaryText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
+        Spacer(Modifier.width(QueueSpacing.L))
+        FlowPrimaryButton(button, onComplete, enabled = blockedReason == null, disabledReason = blockedReason, icon = icon)
+    }
+}
+
+// ---- The confirm page of 认领临时登记 -------------------------------------------------------------
+
+/** The steps of 认领临时登记, as its first page names them. */
+
+/**
+ * The second page of 认领临时登记, laid out as the join confirm page (review item 11): the profile
+ * on the left, the registration and what changes on the right, the button at the bottom right.
+ * That the position stays is said once, under the title.
+ */
+@Composable
+internal fun ClaimConfirmScreen(
+    profile: PlayerProfile,
+    registrationName: String,
+    /** The registration's play preference now, such as 允许他人加入. */
+    preferenceLabel: String,
+    lastJoined: String,
+    note: String,
+    noteWarns: Boolean,
+    blockedReason: String?,
+    onEditProfile: () -> Unit,
+    onComplete: () -> Unit,
+    onBack: () -> Unit
+) {
+    JoinPage(
+        onBack = onBack,
+        title = "认领临时登记",
+        icon = null,
+        subtitle = "认领后，登记昵称会更新为“${profile.nickname}”；当前位置和等待顺序不会改变。"
+    ) {
+        Column(Modifier.width(JoinPanelWidth).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            JoinPlayerCard(
+                profile = profile,
+                webAccountBindingEnabled = false,
+                webAccountBindingLoading = false,
+                webAccountBindingDisabledReason = "",
+                onEditProfile = onEditProfile,
+                onBindWebAccount = null
             )
+            Spacer(Modifier.height(14.dp))
+            JoinFacts(
+                listOf(
+                    "默认游玩偏好" to profilePreferenceLabel(profile.defaultPreference),
+                    "QQ 号" to (profile.normalizedQqNumber() ?: "未填写"),
+                    "上次加入排队" to lastJoined
+                )
+            )
+        }
+        Spacer(Modifier.width(JoinColumnGap))
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                FlowSectionLabel("认领的登记", top = 0.dp)
+                Spacer(Modifier.height(10.dp))
+                FlowListGroup {
+                    FlowDetailRow("当前登记", registrationName, first = true)
+                    FlowDetailRow("认领后昵称", profile.nickname)
+                    FlowDetailRow("本次游玩偏好", preferenceLabel)
+                }
+                FlowNote(note, if (noteWarns) WarningText else SecondaryText)
+            }
+            JoinFooter(summary = null, blockedReason = blockedReason, button = "使用这份资料认领登记", onComplete = onComplete)
         }
     }
 }
@@ -1030,33 +873,32 @@ internal fun JoinTemporaryScreen(
     onComplete: () -> Unit,
     onBack: () -> Unit
 ) {
-    // Checked when the button is pressed, not while typing (docs/ui-guide.md, 分步填写).
-    var checked by remember { mutableStateOf(false) }
     val suggestions = remember { onSuggestNicknames(5) }
     val focusManager = LocalFocusManager.current
     var allMachinesOpen by remember { mutableStateOf(false) }
     val selected = tiles.allGroups.flatMap { it.machines }.firstOrNull { it.machineId == selectedMachineId }
     val message = when {
         idAlreadyRegistered -> "这个昵称已有一份有效登记。"
-        checked && draftId.isBlank() -> "请先输入或生成本次排队使用的昵称。"
         else -> null
     }
+    // As with a player profile: the button is grey and says why beside it (review item 14).
     val disabledReason = blockedReason ?: when {
+        draftId.isBlank() -> "请先输入或选择本次排队使用的昵称。"
+        idAlreadyRegistered -> "这个昵称已有一份有效登记。"
         selected == null -> "请先选择机台。"
         else -> null
     }
     fun completeIfValid() {
-        checked = true
         if (draftId.isBlank() || idAlreadyRegistered) return
         focusManager.clearFocus()
         onComplete()
     }
-    JoinPage(JOIN_TEMPORARY_STEPS, current = 1, onBack = onBack) {
+    JoinPage(onBack = onBack, title = "创建临时登记", icon = null) {
         Column(
             Modifier.width(JoinPanelWidth).clip(JoinPanelShape).background(CardBackground)
                 .padding(horizontal = 18.dp, vertical = 18.dp)
         ) {
-            Text("本次排队使用的昵称", color = SecondaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("本次排队使用的昵称", color = SecondaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             FlowTextField(
                 value = draftId,
@@ -1064,7 +906,7 @@ internal fun JoinTemporaryScreen(
                 placeholder = "例如：Rin",
                 isError = message != null,
                 height = 56.dp,
-                fontSize = 17.sp,
+                fontSize = QueueTextSize.CardTitle,
                 onDone = ::completeIfValid,
                 trailing = {
                     Box(
@@ -1073,7 +915,7 @@ internal fun JoinTemporaryScreen(
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("换一个随机昵称", color = SystemBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("换一个随机昵称", color = SystemBlue, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
                     }
                 }
             )
@@ -1081,13 +923,13 @@ internal fun JoinTemporaryScreen(
                 // The label above already says 昵称, and the sentence then fits one line of the column.
                 message ?: "最多 18 个字符，不能与其他登记的昵称重复。",
                 color = if (message != null) Destructive else SecondaryText,
-                fontSize = 12.sp,
+                fontSize = QueueTextSize.Caption,
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp)
             )
             if (suggestions.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("也可以直接选择一个随机昵称", color = TertiaryText, fontSize = 13.sp)
+                Text("也可以直接选择一个随机昵称", color = TertiaryText, fontSize = QueueTextSize.Caption)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S),
@@ -1115,10 +957,10 @@ internal fun JoinTemporaryScreen(
         Spacer(Modifier.width(JoinColumnGap))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                JoinSectionTitle("机台", machineCaption)
-                JoinMachineTileGrid(tiles, selectedMachineId, onMachineClick, onAll = { allMachinesOpen = true })
-                Spacer(Modifier.height(22.dp))
-                JoinSectionTitle("本次游玩偏好", null)
+                FlowSectionLabel("机台", machineCaption, top = 0.dp)
+                Spacer(Modifier.height(10.dp))
+                JoinMachineChoiceList(tiles, selectedMachineId, onMachineClick, onAll = { allMachinesOpen = true })
+                FlowSectionLabel("本次游玩偏好", top = 22.dp)
                 Spacer(Modifier.height(10.dp))
                 if (singlePlayerMachine) {
                     JoinNote("${selected?.name ?: "所选机台"} 仅能容纳一人游玩，本次将使用“单人游玩”。")
@@ -1128,21 +970,18 @@ internal fun JoinTemporaryScreen(
                         onSelect = onPreferenceChange,
                         passing = soloPassingOption
                     )
-                    Spacer(Modifier.height(18.dp))
-                    JoinSectionTitle("也可以", null)
+                    FlowSectionLabel("其他方式", top = 18.dp)
                     Spacer(Modifier.height(10.dp))
                     FlowListGroup {
                         FlowListRow(
                             title = "与朋友共同游玩",
                             description = "与朋友组成固定组合，其他玩家不会因此延后。",
-                            onClick = {
-                                checked = true
-                                if (draftId.isNotBlank() && !idAlreadyRegistered && selected != null) onFriendPair()
-                            },
+                            onClick = onFriendPair,
+                            // Tapped without a nickname or machine, it says why (no silent ignoring).
+                            enabled = disabledReason == null,
+                            disabledReason = disabledReason,
                             leading = {
-                                FlowIconTile { color ->
-                                    Icon(PeopleRoundIcon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-                                }
+                                FlowRowIcon(OperationIcon.FORM_PAIR, enabled = disabledReason == null) // the fixed pair's link (2026-12-22)
                             },
                             trailing = { FlowChevron() }
                         )
@@ -1154,6 +993,7 @@ internal fun JoinTemporaryScreen(
                 summary = selected?.takeIf { draftId.isNotBlank() }?.let { joinSummary(draftId.trim(), it) },
                 blockedReason = disabledReason,
                 button = "完成并加入排队",
+                icon = OperationIcon.JOIN_QUEUE,
                 onComplete = ::completeIfValid
             )
         }

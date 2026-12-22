@@ -131,12 +131,12 @@ class WebsiteParityRulesTest {
     fun theNoticeNamesItsCause() {
         assertEquals("队列数据已过期", staleNoticeTitle(loadError = false))
         assertEquals("连接已中断", staleNoticeTitle(loadError = true))
-        assertEquals("队列状态更新于今天 20:10:05，暂不显示预计等待时间。",
-            staleNoticeText("今天 20:10:05", stale = true, loadError = false))
+        assertEquals("队列状态更新于今天 20:10，暂不显示预计等待时间。",
+            staleNoticeText("今天 20:10", stale = true, loadError = false))
         assertEquals("队列状态更新于 20:30，恢复连接后会自动刷新。",
             staleNoticeText("20:30", stale = false, loadError = true))
-        assertEquals("队列状态更新于 12 月 1 日 10:00:00，暂不显示预计等待时间。恢复连接后会自动刷新。",
-            staleNoticeText("12 月 1 日 10:00:00", stale = true, loadError = true))
+        assertEquals("队列状态更新于 12 月 1 日 10:00，暂不显示预计等待时间。恢复连接后会自动刷新。",
+            staleNoticeText("12 月 1 日 10:00", stale = true, loadError = true))
         assertEquals("暂不显示预计等待时间。", staleNoticeText("", stale = true, loadError = false))
     }
 
@@ -145,11 +145,11 @@ class WebsiteParityRulesTest {
         fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) =
             ZonedDateTime.of(year, month, day, hour, minute, second, 0, zone).toInstant().toEpochMilli()
         assertEquals("20:29", capturedTimeText(at(2026, 12, 15, 20, 29, 50), stale = false, nowMillis = now, zone = zone))
-        assertEquals("今天 08:05:09", capturedTimeText(at(2026, 12, 15, 8, 5, 9), stale = true, nowMillis = now, zone = zone))
-        assertEquals("昨天 23:59:59", capturedTimeText(at(2026, 12, 14, 23, 59, 59), stale = true, nowMillis = now, zone = zone))
-        assertEquals("前天 00:00:00", capturedTimeText(at(2026, 12, 13, 0, 0, 0), stale = true, nowMillis = now, zone = zone))
-        assertEquals("12 月 1 日 10:00:00", capturedTimeText(at(2026, 12, 1, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
-        assertEquals("2025 年 12 月 31 日 10:00:00", capturedTimeText(at(2025, 12, 31, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("今天 08:05", capturedTimeText(at(2026, 12, 15, 8, 5, 9), stale = true, nowMillis = now, zone = zone))
+        assertEquals("昨天 23:59", capturedTimeText(at(2026, 12, 14, 23, 59, 59), stale = true, nowMillis = now, zone = zone))
+        assertEquals("前天 00:00", capturedTimeText(at(2026, 12, 13, 0, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("12 月 1 日 10:00", capturedTimeText(at(2026, 12, 1, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("2025 年 12 月 31 日 10:00", capturedTimeText(at(2025, 12, 31, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
         assertEquals("", capturedTimeText(null, stale = true, nowMillis = now, zone = zone))
     }
 

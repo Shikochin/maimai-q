@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -24,8 +25,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
+ * Shared by the terminal, the management app and the player app (one look, maintainer 2026-12-22:
+ * “整个终端的UI样式不要多变，保持一个样子”; moved from the app module for step 2 of
+ * docs/plans/ui-review-implementation-2026-12.md).
+ *
  * The parts of the redesigned dialogs (docs/plans/terminal-ui-implementation-2026-12.md, mockups in
  * docs/reviews/personal-menu-independent-2026-12-21/). A dialog is: the top area with the title and
  * one sentence, tinted where the registration's card is tinted, over a line across the whole
@@ -47,35 +59,58 @@ import androidx.compose.ui.unit.sp
  */
 
 /** The line under a dialog's top area, across the whole dialog. */
-internal val DialogZoneLine = Color(0xFFE5E5EA)
+val DialogZoneLine = Color(0xFFE5E5EA)
 
 /** The tints of a top area, as the registration's card on the home screen is tinted. */
-internal val DialogToneRed = NoShowStatusBackground
-internal val DialogToneTeal = OnlineRegistrationStatusBackground
-internal val DialogToneAmber = AbsenceStatusBackground
+val DialogToneRed = NoShowStatusBackground
+val DialogToneTeal = OnlineRegistrationStatusBackground
+val DialogToneAmber = AbsenceStatusBackground
+
+/** The strip with the handle at the top of a phone's sheet, coloured as the [DialogTopArea] under it. */
+class DialogSheetTop {
+    var tone by mutableStateOf<Color?>(null)
+}
+
+/** Set by a phone's sheet (AppSheet); null in the terminal's dialogs, which have no handle. */
+val LocalDialogSheetTop = compositionLocalOf<DialogSheetTop?> { null }
+
+/**
+ * The left and right margin of the parts that pad themselves (top area, body, bands): 24 in the
+ * terminal's dialogs; a phone sheet provides its own narrower margin.
+ */
+val LocalDialogSidePadding = compositionLocalOf { 24.dp }
 
 /** The padding of a dialog drawn with these parts: none, the parts pad themselves. */
-internal val SheetDialogPadding = PaddingValues(0.dp)
+val SheetDialogPadding = PaddingValues(0.dp)
 
 /** The top area: title and one sentence; [tone] tints it. A line follows it. */
 @Composable
-internal fun DialogTopArea(
+fun DialogTopArea(
     tone: Color? = null,
     /** A dialog that is only a title and a few sentences has no line under its top. */
     line: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val side = LocalDialogSidePadding.current
+    // A phone sheet's handle stands above, with its own space, and takes the tint too.
+    val sheet = LocalDialogSheetTop.current
+    if (sheet != null) {
+        DisposableEffect(tone) {
+            sheet.tone = tone
+            onDispose { sheet.tone = null }
+        }
+    }
     Column(
         Modifier.fillMaxWidth()
             .then(if (tone != null) Modifier.background(tone) else Modifier)
-            .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 20.dp),
+            .padding(start = side, end = side, top = if (sheet != null) 0.dp else 22.dp, bottom = 20.dp),
         content = content
     )
     // Under a tinted top the line is the colour's edge and runs edge to edge; under a white top it
     // stops at the margins (maintainer 2026-12-22: “第一个分割线还是改成不通首尾吧”).
     if (line) {
         HorizontalDivider(
-            Modifier.then(if (tone == null) Modifier.padding(horizontal = 24.dp) else Modifier),
+            Modifier.then(if (tone == null) Modifier.padding(horizontal = side) else Modifier),
             color = DialogZoneLine,
             thickness = 1.dp
         )
@@ -84,15 +119,17 @@ internal fun DialogTopArea(
 
 /** A dialog's title, with the operation's icon left of it where the operation has one. */
 @Composable
-internal fun DialogTitle(title: String, icon: OperationIcon? = null, side: String? = null) {
+fun DialogTitle(title: String, icon: OperationIcon? = null, side: String? = null) {
     if (icon != null && side == null) {
         OperationDialogTitle(title, icon)
     } else {
         // A grey label beside the title says where it applies, such as 左侧·机台 A.
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             icon?.let {
-                OperationIconImage(it, PrimaryText, 22.dp)
-                Spacer(Modifier.width(10.dp))
+                // The same size and room as OperationDialogTitle gives it.
+                val em = with(LocalDensity.current) { QueueTextSize.DialogTitle.toDp() }
+                OperationIconImage(it, PrimaryText, em * TITLE_ICON_SIZE_EM, Modifier.titleIconInk(it, em * TITLE_ICON_SIZE_EM, em * TITLE_ICON_INSET_EM))
+                Spacer(Modifier.width(em * TITLE_ICON_GAP_EM))
             }
             Text(
                 title,
@@ -104,7 +141,7 @@ internal fun DialogTitle(title: String, icon: OperationIcon? = null, side: Strin
             )
             side?.let {
                 Spacer(Modifier.width(12.dp))
-                Text(it, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 1)
+                Text(it, color = SecondaryText, fontSize = QueueTextSize.Control, lineHeight = 20.sp, maxLines = 1)
             }
         }
     }
@@ -112,7 +149,7 @@ internal fun DialogTitle(title: String, icon: OperationIcon? = null, side: Strin
 
 /** The sentence under the title. */
 @Composable
-internal fun DialogLead(
+fun DialogLead(
     text: String,
     color: Color = SecondaryText,
     fontWeight: FontWeight = FontWeight.Normal
@@ -123,7 +160,7 @@ internal fun DialogLead(
 
 /** A reminder in the top area, such as the closing grace period's. */
 @Composable
-internal fun DialogWarning(text: String) {
+fun DialogWarning(text: String) {
     Spacer(Modifier.height(QueueSpacing.M))
     Text(
         text,
@@ -138,14 +175,19 @@ internal fun DialogWarning(text: String) {
 
 /** Everything under the top area, padded as the dialog was before. */
 @Composable
-internal fun DialogBody(
+fun DialogBody(
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 22.dp,
     top: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = top, bottom = bottomPadding),
+        modifier.fillMaxWidth().padding(
+            start = LocalDialogSidePadding.current,
+            end = LocalDialogSidePadding.current,
+            top = top,
+            bottom = bottomPadding
+        ),
         content = content
     )
 }
@@ -155,7 +197,7 @@ internal fun DialogBody(
  * area or in a column, so no space above it.
  */
 @Composable
-internal fun DialogHeading(text: String, first: Boolean = false) {
+fun DialogHeading(text: String, first: Boolean = false) {
     if (!first) Spacer(Modifier.height(18.dp))
     Text(
         text,
@@ -169,14 +211,14 @@ internal fun DialogHeading(text: String, first: Boolean = false) {
 
 /** A note under a list or a button (12, grey). */
 @Composable
-internal fun DialogNote(text: String, color: Color = SecondaryText, top: Dp = 6.dp) {
+fun DialogNote(text: String, color: Color = SecondaryText, top: Dp = 6.dp) {
     Spacer(Modifier.height(top))
     Text(text, color = color, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
 }
 
 /** The rounded list every list of these dialogs sits in. */
 @Composable
-internal fun DialogListBox(content: @Composable ColumnScope.() -> Unit) {
+fun DialogListBox(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(CardRadius)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(CardBackground)
@@ -187,12 +229,12 @@ internal fun DialogListBox(content: @Composable ColumnScope.() -> Unit) {
 
 /** The line between two rows of a [DialogListBox]. */
 @Composable
-internal fun DialogListDivider() {
+fun DialogListDivider() {
     HorizontalDivider(color = DialogZoneLine, thickness = 1.dp)
 }
 
 /** One option of a single choice. */
-internal data class DialogChoice(
+data class DialogChoice(
     val key: String,
     val title: String,
     val description: String? = null,
@@ -205,7 +247,7 @@ internal data class DialogChoice(
 
 /** A single choice: radio rows, each a name and at most one sentence. */
 @Composable
-internal fun DialogChoiceList(
+fun DialogChoiceList(
     choices: List<DialogChoice>,
     selected: String?,
     onSelect: (DialogChoice) -> Unit
@@ -223,8 +265,8 @@ internal fun DialogChoiceList(
                         if (choice.enabled) onSelect(choice)
                         else showDisabledActionReason(context, choice.title, choice.disabledReason)
                     }
-                    .padding(horizontal = QueueSpacing.L, vertical = QueueSpacing.M),
-                horizontalArrangement = Arrangement.spacedBy(QueueSpacing.L),
+                    .padding(start = RowMarkStart, end = QueueSpacing.L, top = QueueSpacing.M, bottom = QueueSpacing.M),
+                horizontalArrangement = Arrangement.spacedBy(RowMarkGap),
                 verticalAlignment = if (choice.description == null) Alignment.CenterVertically else Alignment.Top
             ) {
                 DialogRadio(on, choice.enabled, Modifier.padding(top = if (choice.description == null) 0.dp else 1.dp))
@@ -261,7 +303,7 @@ internal fun DialogChoiceList(
 
 /** The radio of a [DialogChoiceList]: a grey ring, or a thick blue ring when chosen. */
 @Composable
-internal fun DialogRadio(selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier) {
+fun DialogRadio(selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier) {
     Box(
         modifier.size(20.dp).clip(CircleShape)
             .background(if (enabled) CardBackground else DisabledBackground)
@@ -270,24 +312,24 @@ internal fun DialogRadio(selected: Boolean, enabled: Boolean = true, modifier: M
 }
 
 /** A line under a result row's nickname, in its colour (grey unless the outcome needs one). */
-internal data class ResultOutcome(val text: String, val color: Color = SecondaryText)
+data class ResultOutcome(val text: String, val color: Color = SecondaryText)
 
 /** The small button at the end of a result row, such as 扫码签到 of an online registration. */
-internal data class ResultRowAction(
+data class ResultRowAction(
     val text: String,
     val icon: OperationIcon,
     val onClick: () -> Unit
 )
 
 /** A home position card drawn inside a result row: its label and the nicknames only (乙). */
-internal data class ResultPositionCard(val label: String, val nicknames: List<String>)
+data class ResultPositionCard(val label: String, val nicknames: List<String>)
 
 /**
  * One row of what will happen. A registration's nickname heads its row with its outcomes under
  * it, one a line; a change of a place (not of a registration) is [place], a plain sentence, so
  * that it never reads as a nickname.
  */
-internal data class ResultRow(
+data class ResultRow(
     val icon: OperationIcon? = null,
     val iconColor: Color = PrimaryText,
     val name: String? = null,
@@ -303,18 +345,22 @@ internal data class ResultRow(
  * (mockup: 调整等待顺序).
  */
 @Composable
-internal fun DialogResultList(rows: List<ResultRow>) {
+fun DialogResultList(rows: List<ResultRow>) {
     val iconColumn = rows.any { it.icon != null }
     DialogListBox {
         rows.forEachIndexed { index, row ->
             if (index > 0) DialogListDivider()
             Column(
-                Modifier.fillMaxWidth().heightIn(min = 45.dp)
-                    .padding(horizontal = QueueSpacing.L, vertical = QueueSpacing.M)
+                Modifier.fillMaxWidth().heightIn(min = 45.dp).padding(
+                    start = if (iconColumn) RowMarkStart else QueueSpacing.L,
+                    end = QueueSpacing.L,
+                    top = QueueSpacing.M,
+                    bottom = QueueSpacing.M
+                )
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(QueueSpacing.L),
+                    horizontalArrangement = Arrangement.spacedBy(RowMarkGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (iconColumn) {
@@ -343,8 +389,8 @@ internal fun DialogResultList(rows: List<ResultRow>) {
                                 Text(
                                     outcome.text,
                                     color = outcome.color,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp
+                                    fontSize = QueueTextSize.Caption,
+                                    lineHeight = 17.sp
                                 )
                             }
                         }
@@ -378,7 +424,7 @@ private fun ResultRowButton(action: ResultRowAction) {
         Text(
             action.text,
             color = OnlineRegistrationStatusColor,
-            fontSize = 13.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
@@ -423,7 +469,7 @@ private fun ResultCard(card: ResultPositionCard) {
 
 /** How a dialog's confirming button looks: blue, red (removing something), or grey (not yet). */
 /** SECONDARY: a white button with blue text, for a way on that is not the dialog's answer (查看这份登记). */
-internal enum class ConfirmKind { PRIMARY, DESTRUCTIVE, DISABLED, SECONDARY }
+enum class ConfirmKind { PRIMARY, DESTRUCTIVE, DISABLED, SECONDARY }
 
 /**
  * 取消 beside the confirming button, the same height, 12 apart. The button says 确认 with the
@@ -431,7 +477,7 @@ internal enum class ConfirmKind { PRIMARY, DESTRUCTIVE, DISABLED, SECONDARY }
  * the title. [top]: 14 after a note, 18 otherwise.
  */
 @Composable
-internal fun DialogActions(
+fun DialogActions(
     confirmText: String,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
@@ -465,7 +511,7 @@ internal fun DialogActions(
 
 /** A lone button that fills the row, such as 关闭 or 我知道了. */
 @Composable
-internal fun DialogSingleAction(
+fun DialogSingleAction(
     text: String,
     onClick: () -> Unit,
     primary: Boolean = false,
@@ -478,7 +524,7 @@ internal fun DialogSingleAction(
 
 /** Two columns of a wide dialog (880): what to choose left, what will happen and the buttons right. */
 @Composable
-internal fun DialogColumns(
+fun DialogColumns(
     left: @Composable ColumnScope.() -> Unit,
     right: @Composable ColumnScope.() -> Unit,
     /** Both columns as tall as the taller one, so a Spacer(weight) puts the buttons at the bottom. */
@@ -495,18 +541,23 @@ internal fun DialogColumns(
 }
 
 /** A button inside the grey band: white with red text by default, blue, or grey. */
-internal enum class BandButtonKind { PRIMARY, DANGER, BLUE, DISABLED }
+enum class BandButtonKind { PRIMARY, DANGER, BLUE, DISABLED }
 
-internal data class BandButton(
+data class BandButton(
     val text: String,
     val onClick: () -> Unit,
     val icon: OperationIcon? = null,
     val kind: BandButtonKind = BandButtonKind.DANGER,
-    val disabledReason: String? = null
+    val disabledReason: String? = null,
+    /**
+     * What a tap on the grey button does instead of saying [disabledReason], such as the phone's
+     * 在现场扫码后可以操作 opening the scan.
+     */
+    val onDisabledClick: (() -> Unit)? = null
 )
 
 /** One cell of the grey band: a “……时” condition, one sentence, and its buttons. */
-internal data class BandCell(val title: String, val description: String, val buttons: List<BandButton>)
+data class BandCell(val title: String, val description: String, val buttons: List<BandButton>)
 
 /**
  * The grey band across the bottom of a dialog for what other people do. One cell with one button
@@ -514,14 +565,15 @@ internal data class BandCell(val title: String, val description: String, val but
  * cells sit side by side split by a line.
  */
 @Composable
-internal fun DialogBand(cells: List<BandCell>) {
+fun DialogBand(cells: List<BandCell>) {
+    val side = LocalDialogSidePadding.current
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(color = BandLine, thickness = 1.dp)
         val single = cells.singleOrNull()
         if (single != null && single.buttons.size == 1) {
             Row(
                 Modifier.fillMaxWidth().background(PageBackground)
-                    .padding(horizontal = 24.dp, vertical = QueueSpacing.L),
+                    .padding(horizontal = side, vertical = QueueSpacing.L),
                 horizontalArrangement = Arrangement.spacedBy(QueueSpacing.L),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -534,8 +586,8 @@ internal fun DialogBand(cells: List<BandCell>) {
                     if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(BandLine))
                     Column(
                         Modifier.weight(1f).fillMaxHeight().padding(
-                            start = if (index == 0) 24.dp else QueueSpacing.L,
-                            end = if (index == cells.lastIndex) 24.dp else QueueSpacing.L,
+                            start = if (index == 0) side else QueueSpacing.L,
+                            end = if (index == cells.lastIndex) side else QueueSpacing.L,
                             top = QueueSpacing.L,
                             bottom = 18.dp
                         )
@@ -585,30 +637,38 @@ private fun BandCellButton(button: BandButton, modifier: Modifier) {
 }
 
 /**
- * A grey panel inside the body: one sentence and a button beside it, such as the way to record a
- * no-show under the reminder of 移除这份登记.
+ * Content of a dialog's body drawn across the whole dialog, over the body's margins ([side] each):
+ * the grey band of the menus (情形), which pads itself by the same margin.
  */
-@Composable
-internal fun DialogSubPanel(text: String, button: BandButton) {
-    Spacer(Modifier.height(10.dp))
-    val shape = RoundedCornerShape(CardRadius)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(PageBackground)
-            .border(1.dp, Separator.copy(alpha = .8f), shape)
-            .padding(horizontal = QueueSpacing.L, vertical = QueueSpacing.M),
-        horizontalArrangement = Arrangement.spacedBy(QueueSpacing.M),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, modifier = Modifier.weight(1f))
-        BandCellButton(button, Modifier.width(200.dp))
+fun Modifier.overSideMargins(side: Dp): Modifier = layout { measurable, constraints ->
+    val extra = side.roundToPx() * 2
+    val widened = if (constraints.hasBoundedWidth) {
+        constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra)
+    } else {
+        constraints
+    }
+    val placeable = measurable.measure(widened)
+    layout((placeable.width - extra).coerceIn(constraints.minWidth, constraints.maxWidth), placeable.height) {
+        placeable.place(-extra / 2, 0)
     }
 }
 
+/**
+ * One 情形 (a “……时” title, folded, with its sentence and button inside) in a dialog's body, such as
+ * the way to record a no-show under the reminder of 移除这份登记: the same control as in the menus,
+ * not a grey box of its own (maintainer 2026-12-22: “应该是把灰框改成情形控件”).
+ */
+@Composable
+fun DialogSituation(title: String, text: String, button: BandButton) {
+    Column(Modifier.overSideMargins(LocalDialogSidePadding.current)) {
+        MenuBand(listOf(listOf(MenuBandCell(title, text, button))), top = 12.dp, foldable = true)
+    }
+}
 
 // ---------- facts, prose and codes (mockups confirmations.html, info-dialogs.html) ----------
 
 /** One row of [DialogFacts]: the name in grey, the value left-aligned in its own column. */
-internal data class DialogFact(
+data class DialogFact(
     val name: String,
     val value: String,
     val color: Color = PrimaryText,
@@ -624,7 +684,7 @@ internal data class DialogFact(
 
 /** Facts as a list: names in their own column, every value left-aligned (all information left-aligned). */
 @Composable
-internal fun DialogFacts(facts: List<DialogFact>, nameWidth: Dp = 112.dp, modifier: Modifier = Modifier) {
+fun DialogFacts(facts: List<DialogFact>, nameWidth: Dp = 112.dp, modifier: Modifier = Modifier) {
     if (facts.isEmpty()) return
     val shape = RoundedCornerShape(16.dp)
     Column(modifier.fillMaxWidth().clip(shape).border(1.dp, Color(0xCCD2D2D7), shape)) {
@@ -641,7 +701,7 @@ internal fun DialogFacts(facts: List<DialogFact>, nameWidth: Dp = 112.dp, modifi
                 Text(
                     fact.name,
                     color = SecondaryText,
-                    fontSize = 13.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 20.sp,
                     modifier = Modifier.width(nameWidth).align(Alignment.Top)
                 )
@@ -660,7 +720,7 @@ internal fun DialogFacts(facts: List<DialogFact>, nameWidth: Dp = 112.dp, modifi
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text, color = SystemBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text, color = SystemBlue, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (fact.onClick != null) {
@@ -678,7 +738,7 @@ internal fun DialogFacts(facts: List<DialogFact>, nameWidth: Dp = 112.dp, modifi
 
 /** Body text: paragraphs, 14 sp, 12 apart; a paragraph may be a plain list with its lead-in sentence. */
 @Composable
-internal fun DialogProse(
+fun DialogProse(
     paragraphs: List<String>,
     top: Dp = 16.dp,
     bullets: List<String> = emptyList(),
@@ -701,7 +761,7 @@ internal fun DialogProse(
 
 /** A code on the left, what to know about it on the right; the right column's last part sits at its foot. */
 @Composable
-internal fun DialogQrLayout(
+fun DialogQrLayout(
     qr: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -716,7 +776,7 @@ internal fun DialogQrLayout(
 
 /** A sentence with a spinner before it, for a dialog that waits. */
 @Composable
-internal fun DialogWaitLine(text: String) {
+fun DialogWaitLine(text: String) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.CircularProgressIndicator(
             Modifier.size(20.dp),
@@ -731,7 +791,7 @@ internal fun DialogWaitLine(text: String) {
 
 /** A single choice of short names, two to a row (mockup confirmations.html, 报告机台停止使用). */
 @Composable
-internal fun DialogChoiceGrid(
+fun DialogChoiceGrid(
     choices: List<DialogChoice>,
     selected: String?,
     onSelect: (DialogChoice) -> Unit
@@ -764,7 +824,7 @@ internal fun DialogChoiceGrid(
 
 /** A field with its name above and one line of help under it (mockup: 原因说明（选填）, 昵称). */
 @Composable
-internal fun DialogTextField(
+fun DialogTextField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -774,7 +834,7 @@ internal fun DialogTextField(
     top: Dp = 14.dp
 ) {
     Column(Modifier.padding(top = top).fillMaxWidth()) {
-        Text(label, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         androidx.compose.material3.OutlinedTextField(
             value = value,
@@ -800,24 +860,25 @@ internal fun DialogTextField(
 
 /** A statement the operator ticks before 确认 (mockup .tick.cons): a white box with a tick box. */
 @Composable
-internal fun DialogConsent(checked: Boolean, text: String, onToggle: () -> Unit, top: Dp = 14.dp) {
+fun DialogConsent(checked: Boolean, text: String, onToggle: () -> Unit, top: Dp = 14.dp) {
     val shape = RoundedCornerShape(CardRadius)
     Row(
         Modifier.padding(top = top).fillMaxWidth().clip(shape).background(CardBackground)
             .border(1.dp, Separator.copy(alpha = .8f), shape)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(start = RowMarkStart, end = QueueSpacing.L, top = QueueSpacing.M, bottom = QueueSpacing.M),
+        // The sentence starts where the text of a choice list above it does.
+        horizontalArrangement = Arrangement.spacedBy(RowMarkGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TickBox(checked)
-        Text(text, color = PrimaryText, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(text, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
     }
 }
 
 /** A row that opens something: a name, one sentence and ›; grey with the reason when not available. */
 @Composable
-internal fun DialogNavItem(
+fun DialogNavItem(
     title: String,
     /** The line under the title; empty for a row that shows its title alone (⋮ 更多). */
     description: String,
@@ -884,4 +945,22 @@ internal fun DialogNavItem(
  * A machine name in running text kept on one line: 左侧·机台 A never breaks as 左侧·机 over 台 A
  * (word joiners and no-break spaces, as operationCircleLabel does for button names).
  */
-internal fun keepTogether(text: String): String = text.replace(' ', '\u00A0').toList().joinToString("\u2060")
+fun keepTogether(text: String): String = text.replace(' ', '\u00A0').toList().joinToString("\u2060")
+
+/** The colours of a text field in the terminal, the management app and the player app. */
+@Composable
+fun playerProfileTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = PrimaryText,
+    unfocusedTextColor = PrimaryText,
+    focusedBorderColor = SystemBlue,
+    unfocusedBorderColor = InputBorder,
+    focusedLabelColor = SystemBlue,
+    unfocusedLabelColor = SecondaryText,
+    focusedPlaceholderColor = SecondaryText,
+    unfocusedPlaceholderColor = SecondaryText,
+    focusedSupportingTextColor = SecondaryText,
+    unfocusedSupportingTextColor = SecondaryText,
+    focusedContainerColor = CardBackground,
+    unfocusedContainerColor = CardBackground,
+    cursorColor = SystemBlue
+)

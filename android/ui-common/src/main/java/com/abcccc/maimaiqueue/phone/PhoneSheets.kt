@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,10 +61,10 @@ import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SoftBlue
-import com.abcccc.maimaiqueue.SuccessBackground
 import com.abcccc.maimaiqueue.SuccessText
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
+import com.abcccc.maimaiqueue.overSideMargins
 import com.abcccc.maimaiqueue.Text
 
 // Bottom sheets, rows and the result banner of the phone apps, shared with the management app
@@ -89,6 +88,7 @@ fun AppSheet(onDismiss: () -> Unit, dismissible: Boolean = true, content: @Compo
     // its text lost the apps' 86 % (player-app design 1.1) and was 16 % larger than the page's
     // (comparison with the management mockup, 2026-12-13).
     val pageDensity = LocalDensity.current
+    val top = remember { com.abcccc.maimaiqueue.DialogSheetTop() }
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) onDismiss() },
         sheetState = sheetState,
@@ -96,20 +96,44 @@ fun AppSheet(onDismiss: () -> Unit, dismissible: Boolean = true, content: @Compo
         containerColor = CardBackground,
         scrimColor = Color.Black.copy(alpha = .28f),
         dragHandle = {
-            Box(Modifier.padding(top = 8.dp, bottom = 14.dp).size(width = 36.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(Separator))
+            // The strip takes the tint of a tinted top (DialogTopArea), so the colour reaches the sheet's edge.
+            Box(
+                Modifier.fillMaxWidth().background(top.tone ?: CardBackground).padding(top = 8.dp, bottom = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.size(width = 36.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
+                        .background(if (top.tone != null) Color.Black.copy(alpha = .14f) else Separator)
+                )
+            }
         },
         properties = androidx.compose.material3.ModalBottomSheetProperties(
             securePolicy = SecureFlagPolicy.Inherit,
             shouldDismissOnBackPress = dismissible
         )
     ) {
-        CompositionLocalProvider(LocalDensity provides pageDensity) {
+        CompositionLocalProvider(LocalDensity provides pageDensity, com.abcccc.maimaiqueue.LocalDialogSheetTop provides top) {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = SheetSideMargin).navigationBarsPadding()
                     .padding(bottom = 20.dp),
                 content = content
             )
         }
+    }
+}
+
+/** The left and right margin of a phone sheet's content. */
+val SheetSideMargin = 20.dp
+
+/**
+ * Content drawn across the whole width of a phone sheet, over its margins: the terminal's menu and
+ * dialog parts (a tinted top, the grey band), which pad themselves by the sheet's margin
+ * (LocalDialogSidePadding).
+ */
+@Composable
+fun SheetFullWidth(content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(com.abcccc.maimaiqueue.LocalDialogSidePadding provides SheetSideMargin) {
+        Column(Modifier.overSideMargins(SheetSideMargin), content = content)
     }
 }
 
@@ -144,17 +168,20 @@ fun SheetText(text: String, centred: Boolean = false, emphasized: String = "") {
 }
 
 
-/** A notice in a sheet: orange for a state, red for what cannot be undone (design 1.3). */
+/**
+ * A notice in a sheet, as the terminal's reminder in a dialog's top area (DialogWarning): amber, or
+ * red for what cannot be undone.
+ */
 @Composable
 fun SheetNotice(text: String, danger: Boolean = false, title: String? = null) {
     Column(
-        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (danger) NoShowStatusBackground else AbsenceStatusBackground)
-            .padding(horizontal = 13.dp, vertical = 11.dp)
+        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(com.abcccc.maimaiqueue.ControlRadius))
+            .background(if (danger) NoShowStatusBackground else com.abcccc.maimaiqueue.WarningBackground)
+            .padding(horizontal = 16.dp, vertical = 11.dp)
     ) {
-        val color = if (danger) NoShowStatusColor else AbsenceStatusColor
+        val color = if (danger) NoShowStatusColor else com.abcccc.maimaiqueue.WarningText
         if (title != null) Text(title, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
-        Text(text, color = color, fontSize = 12.sp, lineHeight = 17.sp)
+        Text(text, color = color, fontSize = 12.sp, lineHeight = 19.sp)
     }
 }
 
@@ -192,7 +219,11 @@ fun SheetTextButton(text: String, onClick: () -> Unit) {
     }
 }
 
-/** A row with a round mark for one choice among several (.lr .radio). */
+/**
+ * A row with a round mark for one choice among several, drawn as the terminal's radio list
+ * ([com.abcccc.maimaiqueue.DialogChoiceList], the 延后游玩 style; 2026-12-22): a ring, the title,
+ * at most one sentence. A grey row says [disabledReason] when tapped.
+ */
 @Composable
 fun RadioRow(
     selected: Boolean,
@@ -200,30 +231,41 @@ fun RadioRow(
     description: String?,
     enabled: Boolean = true,
     badge: String? = null,
+    disabledReason: String? = null,
     onClick: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(if (selected) com.abcccc.maimaiqueue.SelectedRowBackground else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable {
+                if (enabled) onClick() else com.abcccc.maimaiqueue.showDisabledActionReason(context, title, disabledReason)
+            }
+            .heightIn(min = com.abcccc.maimaiqueue.MinTouchTarget)
+            .padding(
+                start = com.abcccc.maimaiqueue.RowMarkStart,
+                end = com.abcccc.maimaiqueue.QueueSpacing.L,
+                top = com.abcccc.maimaiqueue.QueueSpacing.M,
+                bottom = com.abcccc.maimaiqueue.QueueSpacing.M
+            ),
+        verticalAlignment = if (description.isNullOrEmpty()) Alignment.CenterVertically else Alignment.Top
     ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(CardBackground)
-                .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else com.abcccc.maimaiqueue.InputBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-        }
-        Spacer(Modifier.width(12.dp))
+        com.abcccc.maimaiqueue.DialogRadio(selected, enabled, Modifier.padding(top = if (description.isNullOrEmpty()) 0.dp else 1.dp))
+        Spacer(Modifier.width(com.abcccc.maimaiqueue.RowMarkGap))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = if (enabled) PrimaryText else TertiaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                Text(
+                    title,
+                    color = if (enabled) PrimaryText else TertiaryText,
+                    fontSize = com.abcccc.maimaiqueue.QueueTextSize.Control,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 21.sp
+                )
                 // 推荐 (.rec): only on 本次游玩偏好 of a new registration.
                 if (badge != null) {
                     Text(
                         badge,
                         color = SystemBlue,
-                        fontSize = 11.sp,
+                        fontSize = com.abcccc.maimaiqueue.QueueTextSize.Label,
                         fontWeight = FontWeight.SemiBold,
                         lineHeight = 15.sp,
                         modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(SoftBlue).padding(horizontal = 7.dp, vertical = 1.dp)
@@ -231,13 +273,24 @@ fun RadioRow(
                 }
             }
             if (!description.isNullOrEmpty()) {
-                Text(description, color = if (enabled) SecondaryText else TertiaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(
+                    description,
+                    color = if (enabled) SecondaryText else TertiaryText,
+                    fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
         }
     }
 }
 
-/** A tick row (.lr with .tick): title, its explanation, and an optional “?” that explains more. */
+/**
+ * A tick row as the terminal's (SoloPassingChoice): a sentence, its explanation, and an optional
+ * “?” that explains more; its text starts where a [RadioRow]'s does. [named]: the title is a name
+ * (a machine, a reminder), set as a row's title. [nested]: it belongs to the chosen radio row
+ * above, whose tint it keeps, and stands under that row's text.
+ */
 @Composable
 fun TickRow(
     checked: Boolean,
@@ -245,25 +298,34 @@ fun TickRow(
     description: String?,
     enabled: Boolean = true,
     onHelp: (() -> Unit)? = null,
-    plainTitle: Boolean = false,
+    named: Boolean = false,
+    nested: Boolean = false,
     onToggle: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.Top
+        Modifier.fillMaxWidth()
+            .background(if (nested) com.abcccc.maimaiqueue.SelectedRowBackground else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onToggle)
+            .padding(
+                start = if (nested) com.abcccc.maimaiqueue.RowTextStart else com.abcccc.maimaiqueue.RowMarkStart,
+                end = com.abcccc.maimaiqueue.QueueSpacing.L,
+                top = if (nested) 2.dp else com.abcccc.maimaiqueue.QueueSpacing.M,
+                bottom = com.abcccc.maimaiqueue.QueueSpacing.M
+            ),
+        verticalAlignment = if (description.isNullOrEmpty()) Alignment.CenterVertically else Alignment.Top
     ) {
         com.abcccc.maimaiqueue.TickBox(checked, enabled)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (nested) 10.dp else com.abcccc.maimaiqueue.RowMarkGap))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 color = if (enabled) PrimaryText else TertiaryText,
-                fontSize = 15.sp,
-                fontWeight = if (plainTitle) FontWeight.Normal else FontWeight.SemiBold,
-                lineHeight = 20.sp
+                fontSize = if (named) com.abcccc.maimaiqueue.QueueTextSize.Control else com.abcccc.maimaiqueue.QueueTextSize.Body,
+                fontWeight = if (named) FontWeight.Medium else FontWeight.Normal,
+                lineHeight = if (named) 21.sp else 20.sp
             )
             if (!description.isNullOrEmpty()) {
-                Text(description, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(description, color = SecondaryText, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = if (named) 2.dp else 4.dp))
             }
         }
         if (onHelp != null) {
@@ -322,10 +384,10 @@ private fun ResultBannerView(banner: ResultBanner, keepWhileRunning: Boolean, on
         kotlinx.coroutines.delay(10_000)
         onClose()
     }
-    val (iconBackground, color) = when (banner.kind) {
-        BannerKind.SUCCESS -> SuccessBackground to SuccessText
-        BannerKind.RUNNING -> SoftBlue to SystemBlue
-        BannerKind.FAILURE -> NoShowStatusBackground to NoShowStatusColor
+    val color = when (banner.kind) {
+        BannerKind.SUCCESS -> SuccessText
+        BannerKind.RUNNING -> SystemBlue
+        BannerKind.FAILURE -> NoShowStatusColor
     }
     Row(
         (if (floating) Modifier.padding(start = PageGutter, end = PageGutter, top = 8.dp).shadow(8.dp, RoundedCornerShape(14.dp)) else Modifier.padding(top = 12.dp))
@@ -333,10 +395,11 @@ private fun ResultBannerView(banner: ResultBanner, keepWhileRunning: Boolean, on
             .border(1.dp, Hairline, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(Modifier.padding(top = 1.dp).size(26.dp).clip(CircleShape).background(iconBackground), contentAlignment = Alignment.Center) {
+        // The mark alone, without a tinted circle behind it.
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             when (banner.kind) {
-                BannerKind.SUCCESS -> Icon(androidx.compose.material.icons.Icons.Filled.Check, null, tint = color, modifier = Modifier.size(18.dp))
-                BannerKind.FAILURE -> Icon(androidx.compose.material.icons.Icons.Filled.Close, null, tint = color, modifier = Modifier.size(16.dp))
+                BannerKind.SUCCESS -> Icon(com.abcccc.maimaiqueue.TickIcon, null, tint = color, modifier = Modifier.size(20.dp))
+                BannerKind.FAILURE -> Icon(androidx.compose.material.icons.Icons.Filled.Close, null, tint = color, modifier = Modifier.size(20.dp))
                 BannerKind.RUNNING -> CircularProgressIndicator(color = color, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             }
         }
@@ -344,7 +407,7 @@ private fun ResultBannerView(banner: ResultBanner, keepWhileRunning: Boolean, on
         Column(Modifier.weight(1f)) {
             Text(banner.title, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
             if (banner.detail.isNotEmpty()) {
-                Text(banner.detail, color = SecondaryText, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 1.dp))
+                Text(banner.detail, color = SecondaryText, fontSize = 11.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 1.dp))
             }
         }
         // A banner kept while its operation is followed has no ×: it changes into the result
@@ -359,3 +422,48 @@ private fun ResultBannerView(banner: ResultBanner, keepWhileRunning: Boolean, on
 
 /** The page colour, for sheets that show a card on a grey ground. */
 val SheetGround = PageBackground
+
+/**
+ * The line under a sheet's title and its sentences, as under the top area of the terminal's
+ * dialogs (DialogTopArea): it stops at the margins, and the content under it starts 18 below.
+ * A sheet that is only a title, a few sentences and its buttons has none (maintainer 2026-12-22:
+ * the phone apps are drawn as the terminal).
+ */
+@Composable
+fun SheetTopLine() {
+    Spacer(Modifier.height(20.dp))
+    androidx.compose.material3.HorizontalDivider(color = com.abcccc.maimaiqueue.DialogZoneLine, thickness = 1.dp)
+    Spacer(Modifier.height(6.dp))
+}
+
+/**
+ * 取消 and the confirming button side by side at the bottom of a sheet, as the terminal's dialogs
+ * (DialogActions): the button says 确认 with the operation's icon; red where it removes something,
+ * grey (and saying why when tapped) while it cannot be used.
+ */
+@Composable
+fun SheetActions(
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    danger: Boolean = false,
+    icon: OperationIcon? = null,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
+    cancelText: String = "取消"
+) {
+    com.abcccc.maimaiqueue.DialogActions(
+        confirmText = confirmText,
+        onConfirm = onConfirm,
+        onCancel = onCancel,
+        kind = when {
+            !enabled -> com.abcccc.maimaiqueue.ConfirmKind.DISABLED
+            danger -> com.abcccc.maimaiqueue.ConfirmKind.DESTRUCTIVE
+            else -> com.abcccc.maimaiqueue.ConfirmKind.PRIMARY
+        },
+        icon = icon,
+        disabledReason = disabledReason,
+        cancelText = cancelText,
+        top = 20.dp
+    )
+}

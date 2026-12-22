@@ -183,6 +183,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -1867,7 +1868,6 @@ internal fun RegistrationApp() {
         }
     }
 
-
     fun updateQueueRuleSettings(
         requestedSettings: QueueRuleSettings,
         fromManagementCommand: Boolean = false,
@@ -3238,7 +3238,10 @@ internal fun RegistrationApp() {
             it.requiresOnSiteCheckIn
         }
         val restoredQueueDetail = buildString {
-            if (restoredQueue.playing.isNotEmpty()) {
+            if (!registrationOpen) {
+                // 登记排队 is off: nothing is received, so say only what happened (review item 18).
+                append("${configuredMachineName(machineId)} 已恢复正常使用。")
+            } else if (restoredQueue.playing.isNotEmpty()) {
                 append("保留的登记顺序已经恢复，游玩计时已从头开始。")
             } else {
                 append("${configuredMachineName(machineId)} 可以继续接收和处理排队登记。")
@@ -3770,7 +3773,6 @@ internal fun RegistrationApp() {
         showHomeOperationFeedback(
             title = "上次队列已恢复",
             detail = restoredQueueDetail,
-            contextLabel = "本机队列恢复",
             tone = HomeSidePanelFeedbackTone.INFO
         )
     }
@@ -3818,7 +3820,6 @@ internal fun RegistrationApp() {
             } else {
                 "上次保存的 ${savedState.totalRegistrationCount} 份登记没有载入，当前从空队列开始。"
             },
-            contextLabel = "本机队列恢复",
             tone = HomeSidePanelFeedbackTone.WARNING
         )
     }
@@ -4172,7 +4173,7 @@ internal fun RegistrationApp() {
         }?.takeIf { it in joinable && !registrationLikelyAfterClosing(it) }
         if (last != null) {
             selectedMachine = last
-            joinMachineCaption = "已选择上次加入的机台"
+            joinMachineCaption = "已选择上次加入排队的机台"
             return
         }
         val shortest = joinable.filterNot(::registrationLikelyAfterClosing)
@@ -4181,7 +4182,8 @@ internal fun RegistrationApp() {
         joinMachineCaption = when {
             shortest == null -> null
             profile != null && profile.lastJoinedMachineStableId == null ->
-                "没有上次加入的记录，已选择新登记预计等待最短的机台"
+                // The same words as 上次加入排队 says it (review item 12).
+                "尚未加入排队，已选择新登记预计等待最短的机台"
             else -> "已选择新登记预计等待最短的机台"
         }
     }
@@ -4194,7 +4196,6 @@ internal fun RegistrationApp() {
         preselectJoinMachine(profile)
         openPlayerProfile(profile)
     }
-
 
     fun savePlayerProfileDraft() {
         val editorQueueId = queueId
@@ -4938,11 +4939,11 @@ internal fun RegistrationApp() {
         return JoinMachineTiles(shown, allGroups, showsAll = true, totalCount = total)
     }
 
-    /** 右侧国框·机台 B（昨天）, or 没有记录: the 上次加入 of the confirm page. */
+    /** 右侧国框·机台 B（昨天）, or 尚未加入排队: the 上次加入排队 of the confirm page (review item 12). */
     fun joinLastJoinedLabel(profile: PlayerProfile): String {
         val stableId = profile.lastJoinedMachineStableId
         val atMillis = profile.lastJoinedAtMillis
-        if (stableId == null || atMillis == null) return "没有记录"
+        if (stableId == null || atMillis == null) return "尚未加入排队"
         val ago = joinedAgoLabel(atMillis, System.currentTimeMillis())
         val machine = configuredMachineIds.firstOrNull { queueRuleSettings.machineStableId(it) == stableId }
         return if (machine != null) "${configuredMachineName(machine)}（$ago）" else "已删除的机台（$ago）"
@@ -5357,7 +5358,6 @@ internal fun RegistrationApp() {
         }
         if (screen == Screen.JOIN_TEMPORARY) completeRegistration() else completePlayerProfileRegistration()
     }
-
 
     fun beginFriendPreferenceRegistration() {
         val machineId = selectedMachine ?: return
@@ -8080,6 +8080,7 @@ internal fun RegistrationApp() {
                                 PlayerProfileContext.JOIN_QUEUE -> "选择玩家资料"
                                 PlayerProfileContext.BROWSE -> "玩家资料库"
                             },
+                            icon = OperationIcon.PROFILE_LIBRARY.takeIf { playerProfileContext == PlayerProfileContext.BROWSE },
                             subtitle = when (playerProfileContext) {
                                 PlayerProfileContext.CLAIM_REGISTRATION ->
                                     "选择用于认领这份临时登记的玩家资料。"
@@ -8195,6 +8196,7 @@ internal fun RegistrationApp() {
                                     profile = profile,
                                     registration = registration,
                                     summary = claimFlowSummary(1),
+                                    lastJoined = profile?.let(::joinLastJoinedLabel).orEmpty(),
                                     alreadyRegistered = profile?.let {
                                         playerProfileAlreadyRegistered(it, exceptKey = registration?.key)
                                     } == true,
@@ -8485,13 +8487,13 @@ internal fun RegistrationApp() {
                                 screen = Screen.HOME
                             },
                             title = "认领临时登记",
-                            steps = listOf("选择玩家资料", "确认认领"),
+                            icon = null,
                             subtitle = "选择用于认领“${
                                 claimTarget?.let { selection ->
                                     queueFor(selection.machineId).allRegistrations
                                         .firstOrNull { it.key == selection.registrationKey }?.displayId
                                 } ?: "这份登记"
-                            }”的玩家资料，或创建新的玩家资料。认领后，当前位置和等待顺序不会改变。",
+                            }”的玩家资料，或创建新的玩家资料。",
                             queuedReason = "这份玩家资料已经关联到另一份有效登记，不能重复使用。",
                             emptyHint = "创建玩家资料后，即可认领这份登记。"
                         )
@@ -8721,10 +8723,12 @@ internal fun RegistrationApp() {
                             canEditPlayerProfile = linkedPlayerProfile != null,
                             mode = registrationActionMode,
                             logLines = registrationLog.takeIf { registrationActionMode == RegistrationActionMode.LOG }.orEmpty(),
-                            logRows = remember(registrationLog) { menuLogRows(registrationLog) },
-                            // A row opens its entry in the registration's log; 返回 goes to the list.
-                            onOpenLogLine = { id ->
-                                registrationLogEntryId = id
+                            logRows = remember(registrationLog) { menuLogRows(registrationLog.map { it.menuLogItem() }) },
+                            // Any row opens the registration's whole log, not one entry, so that
+                            // the log is one tap away (maintainer, 2026-12-22: “我希望点击登记详情里的一个
+                            // 日志时弹出的是日志首页而不是某一条日志”).
+                            onOpenLog = {
+                                registrationLogEntryId = null
                                 registrationActionMode = RegistrationActionMode.LOG
                             },
                             playingPlayerDisplayId = currentPlayer?.displayId,
@@ -9034,15 +9038,6 @@ internal fun RegistrationApp() {
                                 selectedRegistration = null
                             },
                             checkInWay = checkInWay(linkedPlayerProfile),
-                            operationConfirmationNote = if (operationConfirmationServerAnswers()) {
-                                operationConfirmationNoteFor(
-                                    queueFor(selection.machineId),
-                                    selection.registrationKey,
-                                    playerProfiles
-                                )
-                            } else {
-                                null
-                            },
                             onCheckIn = {
                                 startOnlineCheckIn(selection.machineId, registration)
                                 selectedRegistration = null
@@ -9912,7 +9907,8 @@ internal fun RegistrationApp() {
                         syncSummary = if (!cloudSyncAvailable) {
                             null
                         } else if (!queueRuleSettings.websiteSyncEnabled) {
-                            "未开启"
+                            // As ⋮ 更多 says it: 同步已关闭 (review item 5).
+                            "已关闭"
                         } else {
                             if (TestSync.running) "测试同步" else queueSyncModeLabel(queueRuleSettings.syncMode)
                         },
@@ -10638,6 +10634,7 @@ internal fun RegistrationApp() {
                             deferUsed = deferPlan.failure?.code ==
                                 QueueActionFailureCode.DEFER_ONE_ROUND_ALREADY_USED,
                             fromPlayingPosition = selection.fromPlayingPosition,
+                            stillPlaying = queue.playing.filter { it.key != registration.key && it.key != registration.fixedPartnerKey },
                             playingPositionLabel = playingPositionName(selection.machineId),
                             waitingFrontPositionLabel = waitingFrontPositionName(selection.machineId),
                             allowDeferOneRound = queueRuleSettings.allowDeferOneRound,
@@ -10820,6 +10817,7 @@ internal fun RegistrationApp() {
                             deferUsed = deferPlan.failure?.code ==
                                 QueueActionFailureCode.DEFER_ONE_ROUND_ALREADY_USED,
                             fromPlayingPosition = selection.fromPlayingPosition,
+                            stillPlaying = queue.playing.filter { it.key !in targetKeys },
                             playingPositionLabel = playingPositionName(selection.machineId),
                             waitingFrontPositionLabel = waitingFrontPositionName(selection.machineId),
                             allowDeferOneRound = queueRuleSettings.allowDeferOneRound,
@@ -11547,7 +11545,7 @@ internal fun RegistrationApp() {
                 }
                 }
                 if (!queuePersistenceReady || !playerProfilesLoaded) {
-                    LoadingOverlay("正在读取本机数据", "请稍候。")
+                    LoadingOverlay("正在读取本机数据")
                 } else {
                     pendingQueueRestore?.let { savedState ->
                         QueueRestoreDialog(
@@ -11615,22 +11613,14 @@ private fun AuditLogScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AppBackButton(onBack)
-        }
-        Spacer(Modifier.height(14.dp))
+    Column(Modifier.fillMaxSize().padding(TerminalPagePadding)) {
+        TerminalPageHeader(title = "操作日志", onBack = onBack, subtitle = "共 ${displayedLogs.size} 条记录。", icon = OperationIcon.LOG)
+        TerminalPageHeaderGap()
         Column(
             Modifier.fillMaxSize()
                 .widthIn(max = terminalContentMaxWidth(980.dp))
                 .align(Alignment.CenterHorizontally)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Text("操作日志", color = PrimaryText, fontSize = QueueTextSize.PageTitle, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text("共 ${displayedLogs.size} 条记录", color = SecondaryText, fontSize = 12.sp)
-            }
-            Spacer(Modifier.height(16.dp))
             // Three groups of filters, each with its title (docs/ui-guide.md, 筛选标签).
             FilterRow("机台") {
                 FilterPill("全部", selectedMachine == null) { selectedMachine = null }
@@ -11667,7 +11657,7 @@ private fun AuditLogScreen(
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text("新的操作会记入操作日志。", color = SecondaryText, fontSize = 12.sp)
+                        Text("新的操作会记入操作日志。", color = SecondaryText, fontSize = QueueTextSize.Caption)
                     }
                 }
             } else {
@@ -11778,15 +11768,15 @@ private fun AuditLogEntryDetail(
         auditLogEntryTimeText(entry.timestampMillis, nowMillis),
         machineLabel,
         auditLogSourceLabel(entry.source),
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = QueueTextSize.Caption,
+        lineHeight = 17.sp,
         modifier = Modifier.padding(top = 4.dp)
     )
     if (entry.detail.isNotBlank()) {
         Text(
             auditLogDetailWithActorLink(entry, onOpenActorProfile),
             color = SecondaryText,
-            fontSize = 14.sp,
+            fontSize = QueueTextSize.Body,
             lineHeight = 20.sp,
             modifier = Modifier.padding(top = 6.dp)
         )
@@ -11881,7 +11871,7 @@ private fun queueSettingsSectionValue(
     QueueSettingsSection.VENUE_AND_TERMINAL ->
         listOf(venueName, terminalName).filter(String::isNotBlank).joinToString("·").ifEmpty { "尚未填写" }
     QueueSettingsSection.SERVER_AND_LINKS ->
-        if (settings.websiteSyncEnabled) "与服务端同步·已开启" else "与服务端同步·未开启"
+        if (settings.websiteSyncEnabled) "与服务端同步·已开启" else "与服务端同步·已关闭"
     QueueSettingsSection.BUSINESS_HOURS -> when {
         !settings.businessHours.enabled -> "未设置"
         settings.businessHours.useWeeklySchedule -> "按星期分别设置"
@@ -11991,8 +11981,8 @@ private fun SettingsLead(text: String) {
     Text(
         text,
         color = SecondaryText,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = QueueTextSize.Caption,
+        lineHeight = 17.sp,
         modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
     )
 }
@@ -12148,20 +12138,9 @@ private fun QueueRuleSettingsScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().imePadding().padding(horizontal = 32.dp, vertical = 22.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AppBackButton(requestBack)
-            Spacer(Modifier.width(14.dp))
-            Text(
-                "设置",
-                color = PrimaryText,
-                fontSize = QueueTextSize.PageTitle,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        Spacer(Modifier.height(16.dp))
+    Column(Modifier.fillMaxSize().imePadding().padding(TerminalPagePadding)) {
+        TerminalPageHeader(title = "设置", onBack = requestBack)
+        TerminalPageHeaderGap()
         Row(
             Modifier.fillMaxWidth().weight(1f)
                 .widthIn(max = terminalContentMaxWidth(1160.dp, horizontalPadding = 64.dp))
@@ -12213,8 +12192,8 @@ private fun QueueRuleSettingsScreen(
                 // 机厅 ID as a name and its value, as in 机厅与终端 (mockup .sfacts).
                 terminalInstallation.venueCode?.let { code ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("机厅 ID", color = SecondaryText, fontSize = 13.sp, modifier = Modifier.width(112.dp))
-                        Text(code, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("机厅 ID", color = SecondaryText, fontSize = QueueTextSize.Caption, modifier = Modifier.width(112.dp))
+                        Text(code, color = PrimaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.Medium)
                     }
                     HorizontalDivider(color = DialogZoneLine, thickness = 1.dp)
                     Spacer(Modifier.height(12.dp))
@@ -12558,7 +12537,7 @@ private fun QueueRuleSettingsScreen(
                                     Text(
                                         businessDayLabel(day),
                                         color = PrimaryText,
-                                        fontSize = 14.sp,
+                                        fontSize = QueueTextSize.Body,
                                         modifier = Modifier.width(58.dp)
                                     )
                                     BusinessTimeButton(
@@ -12848,7 +12827,7 @@ private fun QueueRuleSettingsScreen(
                     savingAfterRemoteCommands -> "终端正在处理远程操作，处理完成后会自动保存设置。"
                     !settingsChanged -> "当前没有未保存的设置。"
                     !installationNamesValid -> "请填写有效的机厅名称和终端名称。"
-                    !machineDetailsValid -> "请填写选择为“其他”的机台类型或游戏服务器名称。"
+                    !machineDetailsValid -> "请填写选择为“其他”的游戏类型或游戏服务器名称。"
                     !machineGroupsValid -> "请填写所有机台分组的名称。"
                     !connectionChangeValid -> "请填写有效的服务端地址和终端同步令牌。"
                     else -> "开启与服务端同步前，请先填写服务端地址和终端同步令牌。"
@@ -13160,30 +13139,13 @@ private fun SettingsDifferenceRow(label: String, server: String, local: String, 
 private fun formatQueueSnapshotMinute(timestampMillis: Long): String =
     SimpleDateFormat("M 月 d 日 HH:mm", Locale.CHINA).format(Date(timestampMillis))
 
+/**
+ * The check of the saved data at start-up: the same page as the reading before it, which says
+ * the same thing (review item 16).
+ */
 @Composable
 private fun TerminalStartupCheckScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(32.dp),
-                color = SystemBlue,
-                strokeWidth = 3.dp
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "正在核对本机数据",
-                color = PrimaryText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                "队列、玩家资料和设置核对完成后即可继续。",
-                color = SecondaryText,
-                fontSize = 12.sp
-            )
-        }
-    }
+    LoadingOverlay("正在读取本机数据")
 }
 
 @Composable
@@ -13335,7 +13297,7 @@ private fun TerminalOnboardingScreen(
                             placeholder = "https://example.com/api/queue-status",
                             isError = endpointDraft.isNotBlank() && normalizedEndpoint == null,
                             height = 60.dp,
-                            fontSize = 17.sp,
+                            fontSize = QueueTextSize.CardTitle,
                             keyboardType = KeyboardType.Uri
                         )
                         Spacer(Modifier.height(4.dp))
@@ -13349,7 +13311,7 @@ private fun TerminalOnboardingScreen(
                             placeholder = "输入终端同步令牌",
                             isError = tokenDraft.isNotBlank() && !isValidQueueSyncToken(normalizedToken),
                             height = 60.dp,
-                            fontSize = 17.sp,
+                            fontSize = QueueTextSize.CardTitle,
                             keyboardType = KeyboardType.Password,
                             visualTransformation = PasswordVisualTransformation()
                         )
@@ -13422,7 +13384,7 @@ private fun TerminalOnboardingScreen(
                 },
                 placeholder = "例如：星海游戏厅",
                 height = 60.dp,
-                fontSize = 17.sp
+                fontSize = QueueTextSize.CardTitle
             )
             FlowSectionLabel("终端名称")
             Spacer(Modifier.height(10.dp))
@@ -13434,7 +13396,7 @@ private fun TerminalOnboardingScreen(
                 },
                 placeholder = DEFAULT_TERMINAL_NAME,
                 height = 60.dp,
-                fontSize = 17.sp
+                fontSize = QueueTextSize.CardTitle
             )
             connectionFailure?.let { detail -> FlowNote(detail, Destructive) }
             FlowActions {
@@ -13857,7 +13819,7 @@ private fun MachineGroupTable(
                     Text(
                         "删除",
                         color = if (deletable) SystemBlue else TertiaryText,
-                        fontSize = 14.sp,
+                        fontSize = QueueTextSize.Body,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -13891,7 +13853,7 @@ private fun MachineGroupTable(
             Text(
                 "创建分组",
                 color = if (enabled && canAdd) SystemBlue else TertiaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -14095,7 +14057,7 @@ private fun MachineConfigurationEditor(
             "该机台支持单人游玩和两人共同游玩。"
         },
         color = SecondaryText,
-        fontSize = 11.sp,
+        fontSize = QueueTextSize.Label,
         lineHeight = 16.sp
     )
     Spacer(Modifier.height(16.dp))
@@ -14125,7 +14087,7 @@ private fun MachineConfigurationEditor(
 @Composable
 private fun MachineConfigurationFieldLabel(label: String) {
     // The format of a field's name in dialogs and step pages (copy review 六, heading hierarchy).
-    Text(label, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    Text(label, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -14174,7 +14136,7 @@ private fun <T> MachineConfigurationOptionGrid(
                                 isSelected -> SystemBlue
                                 else -> SecondaryText
                             },
-                            fontSize = 11.sp,
+                            fontSize = QueueTextSize.Label,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             textAlign = TextAlign.Center
                         )
@@ -14261,7 +14223,7 @@ private fun PlannedRoundMinutesStepper(
         Text(
             label,
             color = SecondaryText,
-            fontSize = 12.sp,
+            fontSize = QueueTextSize.Caption,
             modifier = Modifier.padding(start = 13.dp)
         )
         Spacer(Modifier.weight(1f))
@@ -14288,7 +14250,7 @@ private fun PlannedRoundMinutesStepper(
         Text(
             "$minutes 分钟",
             color = PrimaryText,
-            fontSize = 12.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(68.dp)
@@ -14453,7 +14415,7 @@ private fun BusinessTimeButton(
         Text(
             label,
             color = if (enabled) PrimaryText else TertiaryText,
-            fontSize = 12.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
@@ -14729,7 +14691,6 @@ private fun HomeScreen(
         )
     }
     val isEmpty = machines.all { it.queue.registrationCount == 0 }
-    val hasStoppedMachine = machines.any { !it.status.isOperational }
     // The header shows hours and minutes and each lane whole minutes played, so this page
     // composes again once a minute and a lane when its minutes change, not every second.
     val nowMillisState = rememberCurrentTimeMillisState()
@@ -14896,11 +14857,15 @@ private fun HomeScreen(
             }
         }
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 20.dp)) {
+        // With 登记排队 off the queues are empty: one page, the stopped machines listed under it
+        // (review item 18), not the machine cards. Its title says the state, so the header does not.
+        val closedPageShown = !registrationOpen &&
+            machines.none { !it.status.isOperational && it.queue.registrationCount > 0 }
+        Column(Modifier.fillMaxSize().padding(TerminalPagePadding)) {
             AppHeader(
                 nowMillis = nowMinuteMillis,
-                registrationOpen = registrationOpen,
-                outsideBusinessHours = businessHoursStatus.outsideBusinessHours,
+                registrationOpen = registrationOpen || closedPageShown,
+                outsideBusinessHours = businessHoursStatus.outsideBusinessHours && !closedPageShown,
                 machineCount = machines.size,
                 totalRegistrationCount = machines.sumOf { it.queue.registrationCount },
                 venueName = venueName,
@@ -14918,9 +14883,12 @@ private fun HomeScreen(
                 onEnlargeOnSiteCode = onEnlargeOnSiteCode
             )
             Spacer(Modifier.height(QueueSpacing.M))
-            if (!registrationOpen && !hasStoppedMachine) {
+            if (closedPageShown) {
                 ClosedHome(
                     outsideBusinessHours = businessHoursStatus.outsideBusinessHours,
+                    stoppedMachines = machines.filter { !it.status.isOperational },
+                    restoreEnabled = machineManagementEditable,
+                    onRestoreMachine = onRestoreMachine,
                     onEnableRegistration = onEnableRegistration
                 )
             } else {
@@ -15376,6 +15344,7 @@ private fun AppHeader(
                                 "排队登记",
                                 color = PrimaryText,
                                 fontSize = QueueTextSize.PageTitle,
+                                lineHeight = PageTitleLineHeight,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 modifier = Modifier.alignByBaseline()
@@ -15399,7 +15368,8 @@ private fun AppHeader(
                                 TestSyncBadge(onTestSync, Modifier.align(Alignment.CenterVertically))
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        // As close under the title as on every other page (maintainer, 2026-12-22).
+                        Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "$machineCount 台机台·当前共 $totalRegistrationCount 份登记",
@@ -15435,7 +15405,7 @@ private fun AppHeader(
                     Text(
                         SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(nowMillis)),
                         color = PrimaryText,
-                        fontSize = 20.sp,
+                        fontSize = QueueTextSize.SectionTitle,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -15500,7 +15470,7 @@ private fun HomeActionGroup(
             Text(
                 "加入排队",
                 color = if (joiningEnabled) Color.White else TertiaryText,
-                fontSize = 15.sp,
+                fontSize = QueueTextSize.Control,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -15560,15 +15530,19 @@ private fun HomeFeedbackBanner(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
-        content.contextLabel?.let { contextLabel ->
-            Spacer(Modifier.width(10.dp))
-            Text(
-                contextLabel,
-                color = SecondaryText,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
-        }
+        // The source only where it adds something: not when the title or the sentence names it
+        // already (review item 9).
+        content.contextLabel
+            ?.takeUnless { label -> label in content.title || label in content.detail }
+            ?.let { contextLabel ->
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    contextLabel,
+                    color = SecondaryText,
+                    fontSize = QueueTextSize.Caption,
+                    maxLines = 1
+                )
+            }
         Spacer(Modifier.width(QueueSpacing.M))
         Text(
             content.detail,
@@ -15776,31 +15750,72 @@ private val LocalPausedPairedPreviewKeys = compositionLocalOf { emptySet<Int>() 
 @Composable
 private fun ClosedHome(
     outsideBusinessHours: Boolean,
+    /** Machines that are stopped: listed under the page, each with 恢复正常使用 (review item 18). */
+    stoppedMachines: List<MachineDisplayState>,
+    restoreEnabled: Boolean,
+    onRestoreMachine: (MachineId) -> Unit,
     onEnableRegistration: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        // The title and one sentence, each said once (review item 18).
         Text(
-            if (outsideBusinessHours) "不在营业时间" else "请按照现场顺序排队",
+            if (outsideBusinessHours) "不在营业时间" else "未使用登记排队",
             color = PrimaryText,
-            fontSize = 30.sp,
+            fontSize = QueueTextSize.PageTitle,
+            lineHeight = PageTitleLineHeight,
             fontWeight = FontWeight.SemiBold
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(QueueSpacing.S))
         VisuallyCenteredSentence(
             if (outsideBusinessHours) {
                 "当前已过闭店时间；仍可以手动开启登记排队。"
             } else {
-                "未使用登记排队，请按照现场顺序排队。"
+                "请按照现场顺序排队。"
             },
             SecondaryText,
-            16.sp
+            QueueTextSize.Control
         )
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(QueueSpacing.XXL))
         PrimaryButton("开启登记排队", onEnableRegistration, Modifier.width(260.dp))
+        if (stoppedMachines.isNotEmpty()) {
+            Spacer(Modifier.height(40.dp))
+            Column(Modifier.width(560.dp)) {
+                FlowSectionLabel("停止使用的机台", top = 0.dp)
+                Spacer(Modifier.height(10.dp))
+                FlowListGroup {
+                    stoppedMachines.forEachIndexed { index, machine ->
+                        if (index > 0) HorizontalDivider(color = Color(0xFFE5E5EA), thickness = 1.dp)
+                        // The machine as its card heading says it, and its button (not a tappable row).
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = MinTouchTarget)
+                                .padding(horizontal = QueueSpacing.L, vertical = QueueSpacing.M),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(machine.name, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "已停止使用（${machineStopReasonLabel(machine.status.stopReason, machine.status.stopReasonDetail)}）",
+                                    color = MachineStoppedColor,
+                                    fontSize = QueueTextSize.Caption
+                                )
+                            }
+                            Spacer(Modifier.width(QueueSpacing.L))
+                            SmallActionButton(
+                                "恢复正常使用",
+                                { onRestoreMachine(machine.machineId) },
+                                enabled = restoreEnabled,
+                                disabledReason = "机台管理已由管理端接管，只能在管理端修改。"
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -15935,42 +15950,39 @@ private fun MachineLane(
                                     append("机台 $letter")
                                 }
                             },
-                            fontSize = 20.sp
+                            fontSize = QueueTextSize.SectionTitle
                         )
                         Spacer(Modifier.width(2.dp))
                         Text("›", color = TertiaryText, fontSize = 20.sp)
                     }
-                    // The queue of a stopped machine stays on screen, so the stop has to be
-                    // recognisable at a glance from the heading itself.
-                    if (!status.isOperational) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "已停止使用",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                .background(MachineStoppedColor)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
                 }
                 Spacer(Modifier.height(2.dp))
+                // The queue of a stopped machine stays on screen, so the stop is said once, here:
+                // the counts stay grey, the stop in its brown, the written reason in brackets
+                // (review item 17).
+                val stoppedText = if (status.isOperational) null
+                else "已停止使用（${machineStopReasonLabel(status.stopReason, status.stopReasonDetail)}）"
                 Text(
-                    when {
-                        queue.registrationCount > 0 && inlineReorderSession != null ->
-                            "$queueCountSummary·正在调整"
-                        // The written reason too: it now stands instead of 其他原因 (2026-11-28).
-                        queue.registrationCount > 0 && !status.isOperational ->
-                            "$queueCountSummary·停止原因：${machineStopReasonLabel(status.stopReason, status.stopReasonDetail)}"
-                        queue.registrationCount > 0 -> queueCountSummary
-                        !status.isOperational ->
-                            "停止原因：${machineStopReasonLabel(status.stopReason, status.stopReasonDetail)}"
-                        else -> "当前空闲"
+                    buildAnnotatedString {
+                        when {
+                            queue.registrationCount > 0 && inlineReorderSession != null ->
+                                append("$queueCountSummary·正在调整")
+                            queue.registrationCount > 0 && stoppedText != null -> {
+                                append("$queueCountSummary·")
+                                withStyle(SpanStyle(color = MachineStoppedColor, fontWeight = FontWeight.Medium)) {
+                                    append(stoppedText)
+                                }
+                            }
+                            queue.registrationCount > 0 -> append(queueCountSummary)
+                            stoppedText != null ->
+                                withStyle(SpanStyle(color = MachineStoppedColor, fontWeight = FontWeight.Medium)) {
+                                    append(stoppedText)
+                                }
+                            else -> append("当前空闲")
+                        }
                     },
-                    color = if (status.isOperational) SecondaryText else MachineStoppedColor,
-                    fontSize = 13.sp,
-                    fontWeight = if (status.isOperational) FontWeight.Normal else FontWeight.Medium,
+                    color = SecondaryText,
+                    fontSize = QueueTextSize.Caption,
                     // A long written reason ends in an ellipsis rather than pushing the header.
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -16036,19 +16048,15 @@ private fun MachineLane(
                 Modifier.fillMaxWidth().height(queueRowHeight).padding(horizontal = 10.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("机台已停止使用", color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
+                // The stop and its reason are in the heading; here only what that means now
+                // (review item 17).
+                Text("当前没有排队登记", color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "停止原因：${machineStopReasonLabel(status.stopReason, status.stopReasonDetail)}。当前没有排队登记。",
-                    color = SecondaryText,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
                     "恢复正常使用后，玩家可以继续加入排队。",
-                    color = TertiaryText,
-                    fontSize = 11.sp
+                    color = SecondaryText,
+                    fontSize = QueueTextSize.Caption,
+                    lineHeight = 18.sp
                 )
             }
         } else {
@@ -16972,7 +16980,7 @@ private fun TwoRowQueuePositions(
                     Text(
                         "还有 $hidden 个位置 ›",
                         color = SystemBlue,
-                        fontSize = 13.sp,
+                        fontSize = QueueTextSize.Caption,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.heightIn(min = MinTouchTarget)
                             .clip(RoundedCornerShape(100.dp))
@@ -17037,7 +17045,7 @@ private fun BoxScope.QueueOverflowHint(listState: LazyListState, trailingItems: 
             Text(
                 "还有 $count 个位置 ›",
                 color = SystemBlue,
-                fontSize = 13.sp,
+                fontSize = QueueTextSize.Caption,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.heightIn(min = MinTouchTarget)
                     .clip(RoundedCornerShape(100.dp))
@@ -17560,14 +17568,14 @@ private fun BoxScope.MachineDropMask(
             Text(
                 if (available) "松开后转至 $machineName" else "不能转至 $machineName",
                 color = if (available) SystemBlue else SecondaryText,
-                fontSize = 20.sp,
+                fontSize = QueueTextSize.SectionTitle,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
         }
         unavailableReason?.let { reason ->
             Spacer(Modifier.height(6.dp))
-            Text(reason, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+            Text(reason, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -17622,7 +17630,7 @@ private fun InlineReorderRegistrationTile(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(orderLabel, color = TertiaryText, fontSize = 11.sp, maxLines = 1)
+            Text(orderLabel, color = TertiaryText, fontSize = QueueTextSize.Label, maxLines = 1)
             Spacer(Modifier.height(3.dp))
             Text(
                 visibleDisplayId,
@@ -17636,13 +17644,13 @@ private fun InlineReorderRegistrationTile(
             Text(
                 playPreferenceLabel(registration),
                 color = if (locked) TertiaryText else SecondaryText,
-                fontSize = 11.sp,
+                fontSize = QueueTextSize.Label,
                 maxLines = 1
             )
         }
         if (locked) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Text("锁定", color = TertiaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text("锁定", color = TertiaryText, fontSize = QueueTextSize.Label, fontWeight = FontWeight.Medium)
             }
         } else {
             val dragHandleModifier = if (isDragOverlay) {
@@ -17727,9 +17735,9 @@ private fun measureQueuePosition(
     }
     // The same sizes as [RegistrationTile]. Lines are measured in the heavier of the weights a
     // line can take, so that either weight fits.
-    val nicknameStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium)
-    val statusStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    val arrowWidth = measuredWidth("›", TextStyle(fontSize = 15.sp))
+    val nicknameStyle = TextStyle(fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.Medium)
+    val statusStyle = TextStyle(fontSize = QueueTextSize.Caption, fontWeight = FontWeight.Medium)
+    val arrowWidth = measuredWidth("›", TextStyle(fontSize = QueueTextSize.Control))
     val tilePadding = RegistrationTilePadding * 2 + RegistrationTileFitMargin
     // Every tile has room for 允许他人加入, so tiles of one queue look alike.
     val narrowestTile = maxOf(RegistrationTileMinWidth, measuredWidth("允许他人加入", statusStyle) + tilePadding)
@@ -17760,21 +17768,21 @@ private fun measureQueuePosition(
         val labelWidth = with(density) {
             textMeasurer.measure(
                 text = AnnotatedString(panguSpacing(label)),
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                style = TextStyle(fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
             ).size.width.toDp()
         }
         val timeWidth = playingTime?.let { time ->
             with(density) {
                 textMeasurer.measure(
                     text = AnnotatedString(panguSpacing(time)),
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    style = TextStyle(fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
                 ).size.width.toDp()
-            } + 26.dp
+            } + 8.dp
         } ?: 0.dp
         val arrowWidth = with(density) {
             textMeasurer.measure(
                 text = AnnotatedString("›"),
-                style = TextStyle(fontSize = 15.sp)
+                style = TextStyle(fontSize = QueueTextSize.Control)
             ).size.width.toDp()
         }
         labelWidth + timeWidth + arrowWidth + 30.dp
@@ -17979,7 +17987,7 @@ private fun QueuePosition(
                     isDragging -> SystemBlue
                     else -> SecondaryText
                 },
-                fontSize = 12.sp,
+                fontSize = QueueTextSize.Caption,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = if (isPlaying) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -17987,19 +17995,15 @@ private fun QueuePosition(
             )
             if (isPlaying && playingTime != null) {
                 Spacer(Modifier.width(QueueSpacing.S))
+                // Orange text when the round runs long, as on the registration menu; no tinted pill
+                // (review item 8; maintainer 2026-12-21 on tinted tags: “AI 味”).
                 Text(
                     playingTime,
                     color = if (overtimeWarning) WarningText else SecondaryText,
-                    fontSize = 12.sp,
+                    fontSize = QueueTextSize.Caption,
                     fontWeight = if (overtimeWarning) FontWeight.SemiBold else FontWeight.Medium,
                     lineHeight = 14.sp,
-                    maxLines = 1,
-                    modifier = if (overtimeWarning) {
-                        Modifier.clip(RoundedCornerShape(100.dp)).background(WarningBackground)
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    } else {
-                        Modifier
-                    }
+                    maxLines = 1
                 )
             }
             if (registrations.isNotEmpty()) {
@@ -18024,7 +18028,7 @@ private fun QueuePosition(
         }
         if (registrations.isEmpty() && !hasWarning) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂无登记", color = TertiaryText, fontSize = 12.sp)
+                Text("暂无登记", color = TertiaryText, fontSize = QueueTextSize.Caption)
             }
         } else {
             // The tiles fill the position, as in the mockup: each takes width in proportion to its
@@ -18034,6 +18038,10 @@ private fun QueuePosition(
                 horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S)
             ) {
                 if (hasWarning) {
+                    // One part for every notice in the playing position: 机台已停止使用, the closing
+                    // notices and the overtime one, in the same light orange container
+                    // (maintainer, 2026-12-22: “机台已停止使用，不加个容器吗……那个闭店提示不也是这个格式吗，
+                    // 为什么不复用”; review item 17 had taken the container off).
                     Column(
                         Modifier.width(178.dp).fillMaxHeight()
                             .clip(RoundedCornerShape(11.dp))
@@ -18043,15 +18051,15 @@ private fun QueuePosition(
                         Text(
                             warningTitle ?: "本轮已超过 20 分钟",
                             color = WarningText,
-                            fontSize = 12.sp,
+                            fontSize = QueueTextSize.Caption,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             warningDescription ?: "请确认游玩是否已结束。",
                             color = WarningText,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
+                            fontSize = QueueTextSize.Caption,
+                            lineHeight = 17.sp
                         )
                     }
                 }
@@ -18241,7 +18249,7 @@ private fun RegistrationTile(
             Text(
                 queueDisplayId(registration.displayId),
                 color = if (previewStyle) SecondaryText else PrimaryText,
-                fontSize = 17.sp,
+                fontSize = QueueTextSize.CardTitle,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -18267,7 +18275,7 @@ private fun RegistrationTile(
                 showNoShowStatus -> NoShowStatusColor
                 else -> SecondaryText
             },
-            fontSize = 12.sp,
+            fontSize = QueueTextSize.Caption,
             fontWeight = if (visibleStatus != null) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -18408,25 +18416,14 @@ private fun StepFlowPage(
     scrollable: Boolean = true,
     /** The back button's words, such as 返回玩家资料库. */
     backText: String = "返回",
+    /** The operation's icon before the title (为朋友加入排队). */
+    icon: OperationIcon? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (onBack != null) BackHandler(onBack = onBack)
-    val nowMillis = rememberCurrentMinuteMillis()
-    Column(
-        Modifier.fillMaxSize().imePadding()
-            .padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = QueueSpacing.XL)
-    ) {
-        Row(Modifier.fillMaxWidth().height(MinTouchTarget), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) AppBackButton(onBack, backText)
-            Spacer(Modifier.weight(1f))
-            Text(
-                SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(nowMillis)),
-                color = PrimaryText,
-                fontSize = QueueTextSize.Control,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        Spacer(Modifier.height(QueueSpacing.M))
+    Column(Modifier.fillMaxSize().imePadding().padding(TerminalPagePadding)) {
+        TerminalPageHeader(title = title, onBack = onBack, backText = backText, subtitle = subtitle, icon = icon)
+        TerminalPageHeaderGap()
         Row(Modifier.fillMaxWidth().weight(1f)) {
             if (summary != null) {
                 FlowSummaryPane(summary, Modifier.width(340.dp).fillMaxHeight())
@@ -18437,11 +18434,6 @@ private fun StepFlowPage(
                     if (scrollable) it.verticalScroll(rememberScrollState()) else it
                 }
             ) {
-                Text(title, color = PrimaryText, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                if (subtitle.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    MoreIconText(subtitle, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
-                }
                 content()
             }
         }
@@ -18456,7 +18448,7 @@ private fun FlowSummaryPane(summary: FlowSummary, modifier: Modifier = Modifier)
         modifier.clip(shape).background(CardBackground).border(1.dp, Separator, shape)
             .padding(horizontal = QueueSpacing.L, vertical = 18.dp)
     ) {
-        Text(summary.title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(summary.title, color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(QueueSpacing.XS))
         Text(
             "第 ${currentIndex + 1} 步，共 ${summary.steps.size} 步",
@@ -18476,7 +18468,7 @@ private fun FlowSummaryPane(summary: FlowSummary, modifier: Modifier = Modifier)
                 Text(info.caption, color = SecondaryText, fontSize = QueueTextSize.Caption)
                 Spacer(Modifier.height(2.dp))
                 // No larger than the rail's own values (hierarchy check, 2026-12-22).
-                Text(info.value, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(info.value, color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
                 info.note?.let { note ->
                     Spacer(Modifier.height(QueueSpacing.XS))
                     Text(note, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
@@ -18514,7 +18506,7 @@ private fun FlowStepRow(number: Int, step: FlowStep) {
                 Text(
                     "$number",
                     color = if (current) SystemBlue else TertiaryText,
-                    fontSize = 13.sp,
+                    fontSize = QueueTextSize.Caption,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -18544,7 +18536,7 @@ private fun FlowStepRow(number: Int, step: FlowStep) {
                     .padding(horizontal = QueueSpacing.XS),
                 contentAlignment = Alignment.Center
             ) {
-                Text("修改", color = SystemBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("修改", color = SystemBlue, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -18554,30 +18546,21 @@ private fun FlowStepRow(number: Int, step: FlowStep) {
 @Composable
 internal fun FlowListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(CardRadius)
+    // The same box as a dialog's choice list (DialogListBox).
     Column(
-        modifier.fillMaxWidth().clip(shape).background(CardBackground).border(1.dp, Separator, shape),
+        modifier.fillMaxWidth().clip(shape).background(CardBackground).border(1.dp, Separator.copy(alpha = .8f), shape),
         content = content
     )
 }
 
 @Composable
-internal fun FlowChevron(tint: Color = FaintMarkColor, size: Dp = 24.dp) {
+internal fun FlowChevron(tint: Color = FaintMarkColor, size: Dp = 20.dp) {
     Icon(
         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = null,
         tint = tint,
         modifier = Modifier.size(size)
     )
-}
-
-/** A heading such as 也可以 that separates a second group of choices. */
-@Composable
-internal fun FlowSectionLabel(text: String) {
-    Row(Modifier.fillMaxWidth().padding(top = QueueSpacing.L), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = SecondaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(10.dp))
-        HorizontalDivider(Modifier.weight(1f), color = Separator.copy(alpha = .72f))
-    }
 }
 
 /** The step's buttons: right-aligned, below the content. */
@@ -18594,18 +18577,6 @@ private fun FlowActions(content: @Composable RowScope.() -> Unit) {
 /** The gap between the two buttons of [FlowActions]. */
 private val FlowActionGap = 10.dp
 
-/** An explanation under a step's content: grey, or orange when it warns, or red when it blocks. */
-@Composable
-private fun FlowNote(text: String, color: Color = SecondaryText) {
-    Text(
-        text,
-        color = color,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-        modifier = Modifier.fillMaxWidth().padding(top = QueueSpacing.M)
-    )
-}
-
 /**
  * The player profile a step is about: avatar, nickname with the gender mark, one line of
  * details, and the profile's own buttons on the right.
@@ -18619,7 +18590,7 @@ private fun FlowProfileCard(
 ) {
     val shape = RoundedCornerShape(CardRadius)
     Row(
-        Modifier.fillMaxWidth().padding(top = 18.dp).clip(shape).background(CardBackground)
+        Modifier.fillMaxWidth().clip(shape).background(CardBackground)
             .border(1.dp, Separator, shape)
             .padding(horizontal = 18.dp, vertical = QueueSpacing.L),
         verticalAlignment = Alignment.CenterVertically
@@ -18631,22 +18602,19 @@ private fun FlowProfileCard(
                 Text(
                     profile.nickname,
                     color = PrimaryText,
-                    fontSize = 20.sp,
+                    fontSize = QueueTextSize.SectionTitle,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).alignByBaseline()
                 )
-                if (profile.gender != PlayerGender.UNDISCLOSED) {
-                    Spacer(Modifier.width(6.dp))
-                    PlayerGenderMark(profile.gender, hideUndisclosed = true, fontSize = 18.sp)
-                }
+                GenderMark(profile.gender.name, QueueTextSize.SectionTitle)
             }
             Spacer(Modifier.height(QueueSpacing.XS))
             Text(
                 details,
                 color = detailsColor,
-                fontSize = 13.sp,
+                fontSize = QueueTextSize.Caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -18732,8 +18700,10 @@ private fun PlayerProfileBrowseScreen(
             // What the profile records is when it last joined a queue, not when it last played.
             FlowDetailRow(
                 "上次加入排队",
-                profile.lastUsedAtMillis?.takeIf { it > 0L }?.let(::formatRegistrationTime) ?: "尚无记录"
+                profile.lastUsedAtMillis?.takeIf { it > 0L }?.let(::formatRegistrationTime) ?: "尚未加入排队"
             )
+            FlowDetailRow("默认游玩偏好", profilePreferenceLabel(profile.defaultPreference))
+            FlowDetailRow("QQ 号", profile.normalizedQqNumber() ?: "未填写")
             FlowDetailRow("QQ 显示范围", qqVisibilityLabel(profile.qqVisibility))
             FlowDetailRow("排队通知", if (profile.notificationPreferences.enabled) "已开启" else "已关闭")
             FlowDetailRow(
@@ -18746,11 +18716,14 @@ private fun PlayerProfileBrowseScreen(
             )
         }
         FlowActions {
+            // A grey button says why beside it, as on the join pages (review item 2).
+            joinDisabledReason?.let { FlowBlockedReason(it) }
             FlowPrimaryButton(
                 "使用这份玩家资料加入排队",
                 onJoin,
                 enabled = joinDisabledReason == null,
-                disabledReason = joinDisabledReason
+                disabledReason = joinDisabledReason,
+                icon = OperationIcon.JOIN_QUEUE
             )
         }
     }
@@ -18780,14 +18753,12 @@ internal fun FlowProfileEditButton(
 }
 
 /** One line of details on a [FlowProfileCard]. */
-private fun flowProfileDetails(profile: PlayerProfile, preferenceCaption: String = "默认游玩偏好"): String =
-    listOfNotNull(
-        profile.normalizedQqNumber()?.let { "QQ：$it" },
-        profile.publicPlayerId?.let { "玩家编号 $it" },
-        "$preferenceCaption：${profilePreferenceLabel(profile.defaultPreference)}",
-        // U6 (approved mockup bound-profile-mockup.html, 2026-11-28).
-        BOUND_PROFILE_FACT.takeIf { profile.webAccountBound }
-    ).joinToString("·")
+/**
+ * The line under the nickname on a profile card: the player number only; the QQ number and the
+ * default play preference are rows of the list under the card (review item 13).
+ */
+private fun flowProfileDetails(profile: PlayerProfile): String =
+    profile.publicPlayerId?.let { "玩家编号 $it" }.orEmpty()
 
 /** Says that a profile is bound to a web account, on the profile cards (usability U6). */
 internal const val BOUND_PROFILE_FACT = "已绑定玩家账户"
@@ -18844,7 +18815,6 @@ private fun MachineSelectionScreen(
         else "${machines.size} 台机台分别维护独立的等待顺序。",
         onBack = onBack
     ) {
-        Spacer(Modifier.height(18.dp))
         FlowListGroup {
             machines.forEachIndexed { index, machine ->
                 val queue = machine.queue
@@ -19044,6 +19014,8 @@ private fun PlayerLibraryScreen(
      * other, its line only says where it waits (profile-library-mockup.html, 2026-11-28).
      */
     queuedProfilesOpen: Boolean = false,
+    /** Before the title, on 玩家资料库 itself; choosing a profile in a flow has none. */
+    icon: OperationIcon? = null,
     /** Cards per row: 3 beside the step pane, 4 across the whole width. */
     columns: Int = 3,
     onBack: () -> Unit
@@ -19079,10 +19051,11 @@ private fun PlayerLibraryScreen(
         title = title,
         subtitle = subtitle,
         onBack = onBack,
-        scrollable = false
+        scrollable = false,
+        icon = icon
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 18.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -19203,7 +19176,7 @@ private fun ProfileSortControl(
                 Text(
                     label,
                     color = if (selected == mode) PrimaryText else SecondaryText,
-                    fontSize = 15.sp,
+                    fontSize = QueueTextSize.Control,
                     fontWeight = if (selected == mode) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -19217,7 +19190,7 @@ private fun ProfileSortControl(
  * player number is left to search and to the profile itself.
  */
 @Composable
-private fun PlayerProfileCard(
+internal fun PlayerProfileCard(
     profile: PlayerProfile,
     needsCompletion: Boolean,
     onClick: () -> Unit,
@@ -19229,16 +19202,18 @@ private fun PlayerProfileCard(
     /** 上次加入排队：…, the third line on the cards of the library on its own (log categories 五). */
     lastJoinedLine: String? = null
 ) {
+    // The one profile card of the terminal: the library and the first page of 加入排队 and
+    // 认领临时登记 (maintainer, 2026-12-22: one look). A profile that cannot be used is grey.
     val grey = queuedLine != null && queuedGrey
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier.heightIn(min = 72.dp).clip(shape).background(CardBackground)
+        modifier.heightIn(min = 72.dp).clip(shape).background(if (grey) UnavailableCardBackground else CardBackground)
             .border(1.dp, Separator, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PlayerAvatar(profile, 44.dp)
+        Box(Modifier.alpha(if (grey) .45f else 1f)) { PlayerAvatar(profile, 44.dp) }
         Spacer(Modifier.width(QueueSpacing.M))
         Column(Modifier.weight(1f)) {
             // The gender sign right after the nickname, as in a registration's details (name first,
@@ -19249,16 +19224,14 @@ private fun PlayerProfileCard(
                     append(profile.nickname)
                     if (profile.gender != PlayerGender.UNDISCLOSED) {
                         append('\u00A0')
-                        withStyle(
-                            SpanStyle(
-                                color = if (!grey) playerGenderColor(profile.gender) else TertiaryText,
-                                fontSize = 15.sp
-                            )
-                        ) { append(playerGenderSymbol(profile.gender)) }
+                        appendInlineContent("gender", playerGenderLabel(profile.gender))
                     }
                 },
+                inlineContent = mapOf(
+                    "gender" to genderMarkInlineContent(profile.gender.name, QueueTextSize.CardTitle, if (!grey) GenderMarkColor else TertiaryText)
+                ),
                 color = if (!grey) PrimaryText else TertiaryText,
-                fontSize = 16.sp,
+                fontSize = QueueTextSize.CardTitle,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 21.sp,
                 maxLines = 2,
@@ -19296,6 +19269,9 @@ private fun PlayerProfileCard(
         }
     }
 }
+
+/** The grey of a card that cannot be used, such as a profile already queueing. */
+internal val UnavailableCardBackground = Color(0xFFF0F0F3)
 
 /** The pages of creating or editing a player profile, one question per page. */
 private enum class ProfileSetupStep { IDENTITY, CONTACT, PREFERENCE, NOTIFICATIONS, SUMMARY }
@@ -19488,26 +19464,23 @@ private fun PlayerProfileEditorScreen(
                     placeholder = "输入现场容易辨认的昵称",
                     isError = nicknameMessage != null,
                     height = 60.dp,
-                    fontSize = 17.sp,
+                    fontSize = QueueTextSize.CardTitle,
                     onDone = ::goForward
                 )
                 FlowFieldHelp(nicknameMessage ?: "最多 18 个字符。", nicknameMessage != null)
                 FlowSectionLabel("性别")
                 Spacer(Modifier.height(10.dp))
                 FlowRadioCells(PlayerGender.entries, gender, onGenderChange) { option ->
-                    Text(
-                        playerGenderLabel(option),
-                        color = PrimaryText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = 22.sp
-                    )
-                    if (option != PlayerGender.UNDISCLOSED) {
-                        Spacer(Modifier.width(QueueSpacing.S))
-                        // The symbols sit low in the font; one dp up centres them on the label.
-                        Box(Modifier.offset(y = (-1).dp)) {
-                            PlayerGenderMark(option, hideUndisclosed = true, fontSize = 20.sp)
-                        }
+                    Row {
+                        Text(
+                            playerGenderLabel(option),
+                            color = PrimaryText,
+                            fontSize = QueueTextSize.CardTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 22.sp,
+                            modifier = Modifier.alignByBaseline()
+                        )
+                        GenderMark(option.name, QueueTextSize.CardTitle)
                     }
                 }
             }
@@ -19528,7 +19501,7 @@ private fun PlayerProfileEditorScreen(
                     placeholder = "输入 QQ 号",
                     isError = qqEditable && contactMessage != null,
                     height = 60.dp,
-                    fontSize = 17.sp,
+                    fontSize = QueueTextSize.CardTitle,
                     keyboardType = KeyboardType.Number,
                     onDone = ::goForward,
                     enabled = qqEditable
@@ -19540,7 +19513,7 @@ private fun PlayerProfileEditorScreen(
                     Text(
                         "现场终端的登记详情始终显示 QQ 号。请选择是否也在移动设备上显示。",
                         color = SecondaryText,
-                        fontSize = 12.sp,
+                        fontSize = QueueTextSize.Caption,
                         lineHeight = 18.sp
                     )
                     Spacer(Modifier.height(10.dp))
@@ -19609,11 +19582,8 @@ private fun PlayerProfileEditorScreen(
                     )
                     FlowDetailRow("性别") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(playerGenderLabel(gender), color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 21.sp)
-                            if (gender != PlayerGender.UNDISCLOSED) {
-                                Spacer(Modifier.width(6.dp))
-                                PlayerGenderMark(gender, hideUndisclosed = true, fontSize = QueueTextSize.Control)
-                            }
+                            Text(playerGenderLabel(gender), color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 21.sp, modifier = Modifier.alignByBaseline())
+                            GenderMark(gender.name, QueueTextSize.Control)
                         }
                     }
                     FlowDetailRow(
@@ -19780,14 +19750,14 @@ private fun ProfileNotificationToggle(
                 Text(
                     title,
                     color = if (enabled) PrimaryText else TertiaryText,
-                    fontSize = 17.sp,
+                    fontSize = QueueTextSize.CardTitle,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(QueueSpacing.XS))
                 Text(
                     description,
                     color = if (enabled) SecondaryText else TertiaryText,
-                    fontSize = 12.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 19.sp
                 )
             }
@@ -19865,6 +19835,7 @@ private fun FriendPairPlayerProfileDetailScreen(
     StepFlowPage(
         summary = summary,
         title = "为朋友加入排队",
+        icon = OperationIcon.FORM_PAIR,
         subtitle = "请确认朋友的玩家资料。完成后，两份登记会在 $machineLabel 的队尾组成固定组合。",
         onBack = onBack
     ) {
@@ -19904,7 +19875,7 @@ private fun FriendPairPlayerProfileDetailScreen(
         }
         passingOption?.let { option ->
             Spacer(Modifier.height(14.dp))
-            FlowListGroup { SoloPassingChoice(option, nested = false, alignedWithCheckRow = true) }
+            FlowListGroup { SoloPassingChoice(option, nested = false) }
         }
         Spacer(Modifier.height(14.dp))
         FlowCheckRow(
@@ -19933,6 +19904,8 @@ private fun ClaimPlayerProfileDetailScreen(
     profile: PlayerProfile?,
     registration: Registration?,
     summary: FlowSummary,
+    /** The 上次加入排队 of the profile, as the join confirm page says it. */
+    lastJoined: String,
     alreadyRegistered: Boolean,
     machineAvailable: Boolean,
     onEditProfile: () -> Unit,
@@ -19961,51 +19934,29 @@ private fun ClaimPlayerProfileDetailScreen(
     val profilePreference = profile.defaultPreference.toPlayPreferenceOrNull()
     val preferenceMismatch = profilePreference != null &&
         profilePreference != registration.preference
-    StepFlowPage(
-        summary = summary,
-        title = "使用玩家资料认领登记",
-        subtitle = "认领后，登记昵称会更新为“${profile.nickname}”；当前位置和等待顺序不会改变。",
+    // Laid out as the join confirm page, without the step pane (review item 11).
+    ClaimConfirmScreen(
+        profile = profile,
+        registrationName = registration.displayId,
+        preferenceLabel = playPreferenceLabel(registration),
+        lastJoined = lastJoined,
+        note = when {
+            profile.defaultPreference == ProfilePlayPreference.ASK_EVERY_TIME ->
+                "这份资料设为每次询问。认领后，本次将保留当前登记的游玩偏好。"
+            preferenceMismatch ->
+                "资料默认游玩偏好与当前登记不同。继续后，需要选择本次登记使用哪一项。"
+            else -> "资料默认游玩偏好与当前登记一致。"
+        },
+        noteWarns = preferenceMismatch,
+        blockedReason = when {
+            alreadyRegistered -> "这份玩家资料已经关联到另一份有效登记，不能重复使用。"
+            !machineAvailable -> "当前机台已停止使用，暂不能认领登记。"
+            else -> null
+        },
+        onEditProfile = onEditProfile,
+        onComplete = onComplete,
         onBack = onBack
-    ) {
-        FlowProfileCard(profile, flowProfileDetails(profile, preferenceCaption = "资料默认游玩偏好")) {
-            FlowProfileEditButton(profile, onEditProfile)
-        }
-        Spacer(Modifier.height(QueueSpacing.M))
-        FlowListGroup {
-            FlowDetailRow("当前登记", registration.displayId, first = true)
-            FlowDetailRow("认领后昵称", profile.nickname)
-            FlowDetailRow("本次游玩偏好", playPreferenceLabel(registration))
-        }
-        FlowNote(
-            when {
-                profile.defaultPreference == ProfilePlayPreference.ASK_EVERY_TIME ->
-                    "这份资料设置为每次询问。认领后，本次将保留当前登记的游玩偏好。"
-                preferenceMismatch ->
-                    "资料默认游玩偏好与当前登记不同。继续后，需要选择本次登记使用哪一项。"
-                else -> "资料默认游玩偏好与当前登记一致。"
-            },
-            if (preferenceMismatch) WarningText else SecondaryText
-        )
-        if (alreadyRegistered || !machineAvailable) {
-            FlowNote(
-                if (alreadyRegistered) "这份玩家资料已经关联到另一份有效登记，不能重复使用。"
-                else "当前机台已停止使用，暂不能认领登记。",
-                Destructive
-            )
-        }
-        FlowActions {
-            FlowPrimaryButton(
-                "使用这份资料认领登记",
-                onComplete,
-                enabled = !alreadyRegistered && machineAvailable,
-                disabledReason = if (alreadyRegistered) {
-                    "这份玩家资料已经关联到另一份有效登记。"
-                } else {
-                    "当前机台已停止使用，暂不能认领登记。"
-                }
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -20037,7 +19988,6 @@ private fun IncompletePlayerProfileScreen(
         }
     }
 }
-
 
 @Composable
 private fun ClaimPreferenceMismatchDialog(
@@ -20118,51 +20068,6 @@ internal fun PlayerAvatar(profile: PlayerProfile, size: Dp) {
     }
 }
 
-@Composable
-internal fun PlayerGenderMark(
-    gender: PlayerGender,
-    hideUndisclosed: Boolean,
-    fontSize: TextUnit = 15.sp
-) {
-    if (gender == PlayerGender.UNDISCLOSED && hideUndisclosed) return
-    Text(
-        playerGenderSymbol(gender),
-        color = playerGenderColor(gender),
-        fontSize = fontSize,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1
-    )
-}
-
-internal fun playerGenderSymbol(gender: PlayerGender): String = when (gender) {
-    PlayerGender.MALE -> "♂"
-    PlayerGender.FEMALE -> "♀"
-    PlayerGender.UNDISCLOSED -> "—"
-}
-
-internal fun playerGenderColor(gender: PlayerGender): Color = when (gender) {
-    PlayerGender.MALE -> Color(0xFF1479D1)
-    PlayerGender.FEMALE -> Color(0xFFE04B87)
-    PlayerGender.UNDISCLOSED -> TertiaryText
-}
-
-@Composable
-internal fun playerProfileTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = PrimaryText,
-    unfocusedTextColor = PrimaryText,
-    focusedBorderColor = SystemBlue,
-    unfocusedBorderColor = InputBorder,
-    focusedLabelColor = SystemBlue,
-    unfocusedLabelColor = SecondaryText,
-    focusedPlaceholderColor = SecondaryText,
-    unfocusedPlaceholderColor = SecondaryText,
-    focusedSupportingTextColor = SecondaryText,
-    unfocusedSupportingTextColor = SecondaryText,
-    focusedContainerColor = CardBackground,
-    unfocusedContainerColor = CardBackground,
-    cursorColor = SystemBlue
-)
-
 /** The 单人游玩 choice to let the registrations around it pass, as a tick box. */
 internal data class SoloPassingOption(
     val checked: Boolean,
@@ -20221,11 +20126,7 @@ internal fun PlayPreferenceChoiceGroup(
 @Composable
 internal fun SoloPassingChoice(
     option: SoloPassingOption,
-    nested: Boolean,
-    /** Above a consent tick row: the tick box and the text start where that row's do. */
-    alignedWithCheckRow: Boolean = false,
-    /** Nested: where the title of the row above starts, so that the tick box stands under it. */
-    nestedStart: Dp = 52.dp
+    nested: Boolean
 ) {
     val context = LocalContext.current
     Column(
@@ -20236,11 +20137,8 @@ internal fun SoloPassingChoice(
                 else showDisabledActionReason(context, "更改这项选择", option.disabledReason)
             }
             .padding(
-                start = when {
-                    nested -> nestedStart
-                    alignedWithCheckRow -> 13.dp
-                    else -> QueueSpacing.L
-                },
+                // Nested: under the title of the row above.
+                start = if (nested) RowTextStart else RowMarkStart,
                 end = QueueSpacing.L,
                 top = if (nested) 0.dp else QueueSpacing.M,
                 bottom = 14.dp
@@ -20250,11 +20148,11 @@ internal fun SoloPassingChoice(
             HorizontalDivider(color = SelectedRowDivider)
             Spacer(Modifier.height(QueueSpacing.M))
         }
-        // Nested: 10 as in the mockup; on its own: 14, so that the text lines up with the tick box
-        // row of the paired machines under it.
+        // Nested: 10 as in the mockup; on its own: as the marks, so that the text lines up with the rows of
+        // the choice lists and the consent under it (FlowListRow, FlowCheckRow, DialogConsent).
         Row(
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(if (nested || alignedWithCheckRow) 10.dp else 14.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (nested) 10.dp else RowMarkGap)
         ) {
             TickBox(option.checked, enabled = option.enabled)
             Column(Modifier.weight(1f)) {
@@ -20279,8 +20177,8 @@ internal fun SoloPassingChoice(
                             else -> SOLO_PASSING_HINT
                         },
                     color = if (option.enabled) SecondaryText else TertiaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    fontSize = QueueTextSize.Caption,
+                    lineHeight = 17.sp
                 )
             }
             // The same question mark as beside the tick box for two machines.
@@ -20308,7 +20206,7 @@ private fun RegistrationMenuStatusLine(status: PairedMachineArrangementStatusTex
             append(status.after)
         },
         color = SecondaryText,
-        fontSize = 12.sp,
+        fontSize = QueueTextSize.Caption,
         lineHeight = 18.sp,
         textAlign = textAlign,
         modifier = Modifier.fillMaxWidth()
@@ -20333,26 +20231,26 @@ private fun BatchAmountScreen(
         // How the players then take their registrations (maintainer, 2026-11-26). A machine for
         // one player gives every registration 单人游玩 (usability U12).
         subtitle = "这些登记将使用“${if (singlePlayerMachine) "单人游玩" else "允许他人加入"}”，并按创建先后排列在队尾。" +
-            "创建后，玩家可以在各自登记的菜单中点按“认领”。",
+            "创建后，玩家可以在各自的登记详情中点按“认领”。",
         onBack = onBack
     ) {
         val shape = RoundedCornerShape(CardRadius)
         Row(
-            Modifier.fillMaxWidth().padding(top = 18.dp).height(80.dp).clip(shape)
+            Modifier.fillMaxWidth().height(80.dp).clip(shape)
                 .background(CardBackground).border(1.dp, Separator, shape)
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("登记数量", color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("登记数量", color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(QueueSpacing.XS))
-                Text("当前机台还可以创建 $maximum 份登记。", color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp)
+                Text("当前机台还可以创建 $maximum 份登记。", color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
             }
             StepperButton(increase = false, onDecrease, enabled = (amountValue ?: 1) > 1)
             Text(
                 "${amountValue ?: 0}",
                 color = PrimaryText,
-                fontSize = 28.sp,
+                fontSize = QueueTextSize.PageTitle,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(72.dp)
@@ -20426,7 +20324,7 @@ private fun FriendPairFlowDialog(
     val passingTick: @Composable () -> Unit = {
         passingOption?.let { option ->
             Spacer(Modifier.height(14.dp))
-            FlowListGroup { SoloPassingChoice(option.copy(short = true), nested = false, alignedWithCheckRow = true) }
+            FlowListGroup { SoloPassingChoice(option.copy(short = true), nested = false) }
         }
     }
     // The pair this registration leaves, said as a result row (mockup: 确认后的变化).
@@ -20722,8 +20620,6 @@ private fun RegistrationActions(
      * out of the facts line rather than showing an old value (maintainer, 2026-11-28).
      */
     waitEstimatesPending: Boolean = false,
-    /** The player asks to confirm on a phone before the round buttons do anything (contract 十). */
-    operationConfirmationNote: String? = null,
     registration: Registration,
     playerProfileGender: PlayerGender?,
     playerProfileQqNumber: String?,
@@ -20754,7 +20650,7 @@ private fun RegistrationActions(
     onOpenLogEntry: (String) -> Unit = {},
     /** The few rows of its log on the main page; tapping one opens that entry. */
     logRows: List<MenuLogRow> = emptyList(),
-    onOpenLogLine: (String) -> Unit = {},
+    onOpenLog: () -> Unit = {},
     onBackFromLog: () -> Unit = {},
     /** Who plays in the playing position now, for 补入至游玩位置. */
     playingPlayerDisplayId: String? = null,
@@ -20914,7 +20810,7 @@ private fun RegistrationActions(
                     )
                 }
                 if (allowsSharedPlay) {
-                    FlowSectionLabel("也可以")
+                    FlowSectionLabel("其他方式")
                     Spacer(Modifier.height(10.dp))
                     // The choice of the fixed pair sits inside its row, as the tick box of 单人游玩
                     // sits inside that row; either of the two can change it for both.
@@ -20940,16 +20836,13 @@ private fun RegistrationActions(
                             },
                             onClick = onFriendPair,
                             leading = {
-                                FlowIconTile(
+                                // The fixed pair's link, as everywhere 与朋友共同游玩 appears (maintainer
+                                // 2026-12-22: “统一改成固定组合的icon吧”; the two-person icon is kept
+                                // for 玩家资料库 later).
+                                FlowRowIcon(
+                                    OperationIcon.FORM_PAIR,
                                     enabled = machineOperational && (isFixedPair || friendPairPostponedReason == null)
-                                ) { color ->
-                                    Icon(
-                                        PeopleRoundIcon,
-                                        contentDescription = null,
-                                        tint = color,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                )
                             },
                             selected = isFixedPair,
                             // An existing pair stays open to look at; a new one cannot be
@@ -20959,8 +20852,7 @@ private fun RegistrationActions(
                             trailing = { FlowChevron() },
                             continuesBelow = pairPassing != null
                         )
-                        // The row above has an icon tile, wider than a radio dot.
-                        pairPassing?.let { SoloPassingChoice(it, nested = true, nestedStart = 72.dp) }
+                        pairPassing?.let { SoloPassingChoice(it, nested = true) }
                     }
                 }
             }
@@ -21070,7 +20962,7 @@ private fun RegistrationActions(
                         }
                     },
                     logRows = logRows,
-                    onOpenLogLine = onOpenLogLine,
+                    onOpenLog = onOpenLog,
                     machineOperational = machineOperational,
                     stoppedActionReason = stoppedActionReason,
                     onRename = onRename,
@@ -21187,15 +21079,6 @@ private fun RegistrationActions(
                             )
                             OperationCircleRow(playWayActions + absenceActions + leave)
                         }
-                        if (operationConfirmationNote != null) {
-                            Text(
-                                operationConfirmationNote,
-                                color = SecondaryText,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                            )
-                        }
                     },
                     bandCells = if (pendingCheckIn) emptyList() else listOfNotNull(
                         when {
@@ -21269,7 +21152,7 @@ private fun RegistrationMenuMain(
     secondLine: String?,
     notes: @Composable () -> Unit,
     logRows: List<MenuLogRow>,
-    onOpenLogLine: (String) -> Unit,
+    onOpenLog: () -> Unit,
     machineOperational: Boolean,
     stoppedActionReason: String,
     onRename: () -> Unit,
@@ -21290,8 +21173,10 @@ private fun RegistrationMenuMain(
         // The whole heading opens the player profile (›); the dashed nickname alone edits the
         // registration's nickname (maintainer 2026-12-21).
         val opensProfile = isProfile && canEditPlayerProfile
+        // Not clipped to rounded corners: without an avatar they would cut the first letter of
+        // the QQ line (seen in the management app, 2026-12-22).
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(ControlRadius))
+            Modifier.fillMaxWidth()
                 .then(if (opensProfile) Modifier.clickable(onClick = onViewPlayerProfile) else Modifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -21305,7 +21190,7 @@ private fun RegistrationMenuMain(
                     Text(
                         registration.displayId,
                         color = PrimaryText,
-                        fontSize = 22.sp,
+                        fontSize = QueueTextSize.DialogTitle,
                         lineHeight = 28.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
@@ -21320,15 +21205,12 @@ private fun RegistrationMenuMain(
                                 } else {
                                     Modifier
                                 }
-                            )
+                            ).alignByBaseline()
                     )
-                    playerProfileGender?.takeIf { isProfile && it != PlayerGender.UNDISCLOSED }?.let { gender ->
-                        Spacer(Modifier.width(6.dp))
-                        Text(playerGenderSymbol(gender), color = playerGenderColor(gender), fontSize = 18.sp)
-                    }
+                    GenderMark(playerProfileGender?.takeIf { isProfile }?.name, QueueTextSize.DialogTitle)
                 }
                 normalizeOptionalContact(playerProfileQqNumber)?.takeIf { isProfile }?.let { qq ->
-                    Text("QQ：$qq", color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("QQ：$qq", color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
                 }
             }
             if (opensProfile) {
@@ -21345,7 +21227,7 @@ private fun RegistrationMenuMain(
         secondLine?.let { MenuSecondLine(it) }
         MenuSecondLine(partnerLine)
         notes()
-        MenuLogBox(logRows, remember(logRows) { System.currentTimeMillis() }, onOpenLogLine)
+        MenuLogBox(logRows, remember(logRows) { System.currentTimeMillis() }, onOpenLog)
         if (registration.isTemporary) {
             // What a temporary registration cannot do, and claiming it: the last of the
             // information, above the line, so that the parts below are the same for every one.
@@ -21358,7 +21240,7 @@ private fun RegistrationMenuMain(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("临时登记", color = PrimaryText, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+                    Text("临时登记", color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         TEMPORARY_REGISTRATION_LIMITS,
                         color = SecondaryText,
@@ -21378,24 +21260,13 @@ private fun RegistrationMenuMain(
         }
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp)) { ownArea() }
-    MenuBand(listOf(bandCells).filter { it.isNotEmpty() })
+    // Folded to its titles, one under another, as on the phones (maintainer 2026-12-22: “先改了看看吧”).
+    MenuBand(listOf(bandCells).filter { it.isNotEmpty() }, foldable = true)
 }
 
 /** What a temporary registration cannot do (mockup index.html, the card above the line). */
 internal const val TEMPORARY_REGISTRATION_LIMITS =
     "这份登记没有关联玩家资料。玩家只能在现场终端上操作这份登记，不会收到排队通知，系统也不会在两台机台之间安排这份登记。"
-
-/** The dashed line under a nickname that can be tapped to change it. */
-private fun Modifier.dashedUnderline(): Modifier = drawBehind {
-    val y = size.height - 1.dp.toPx()
-    drawLine(
-        color = Color(0x663C3C43),
-        start = androidx.compose.ui.geometry.Offset(0f, y),
-        end = androidx.compose.ui.geometry.Offset(size.width, y),
-        strokeWidth = 1.5.dp.toPx(),
-        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-    )
-}
 
 /** A red button of a menu's band, or a grey one that says why it cannot be used. */
 internal fun menuBandButton(text: String, icon: OperationIcon, onClick: () -> Unit, unavailableReason: String?): BandButton =
@@ -21435,15 +21306,9 @@ private fun RegistrationLogContent(
         )
         return
     }
-    Text(
-        registrationLogTitle(displayId),
-        color = PrimaryText,
-        fontSize = QueueTextSize.DialogTitle,
-        fontWeight = FontWeight.SemiBold,
-        lineHeight = 28.sp,
-        maxLines = 2,
-        overflow = TextOverflow.Clip
-    )
+    // The record of 查看日志 before the title, as on every dialog of an operation with an icon
+    // (docs/ui-guide.md, 操作图标).
+    DialogTitle(registrationLogTitle(displayId), icon = OperationIcon.LOG)
     Spacer(Modifier.height(14.dp))
     if (lines.isEmpty()) {
         Text(REGISTRATION_LOG_EMPTY, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
@@ -21719,11 +21584,12 @@ private fun RoundEndConfirmation(
     var chosen by remember { mutableStateOf("next") }
     // The closing period can begin while the dialog is open: from then on only removal is allowed.
     val selected = if (closingGracePeriod) "remove" else chosen
-    // The round's own player is the usual one to remove it (mockup: 玩家本人 chosen at first).
+    // The round's own player is the usual one to remove it (mockup: 玩家本人 chosen at first). A
+    // round of two lists both nicknames, since only one of them is at the terminal (maintainer,
+    // 2026-12-22: “两个人只会有一个人在操作终端，我倾向保留两个登记昵称”); none is chosen then.
     var removalOperator by remember {
-        mutableStateOf<RemovalOperator>(
+        mutableStateOf<RemovalOperator?>(
             playingRegistrations.singleOrNull()?.let { RemovalOperator.OwnRegistration(it.key) }
-                ?: RemovalOperator.OwnPlayers
         )
     }
     val players = playingRegistrations.joinToString("、") { it.displayId }
@@ -21768,34 +21634,19 @@ private fun RoundEndConfirmation(
                 DialogHeading("操作的玩家", first = first)
                 first = false
                 DialogChoiceList(
-                    listOf(
-                        DialogChoice(
-                            "own",
-                            "玩家本人",
-                            if (playingRegistrations.size == 1) {
-                                "由本轮玩家本人操作。操作日志会记为“退出排队”。"
-                            } else {
-                                "由本轮玩家本人操作。"
-                            }
-                        ),
-                        DialogChoice(
-                            "other",
-                            "现场其他玩家",
-                            other?.let { "由“${it.nickname}”操作。点按可以重新选择。" }
-                                ?: "由现场其他玩家操作。点按后从玩家资料库中选择这名玩家。",
-                            opensMore = true
-                        )
+                    removalOperatorChoices(
+                        playingRegistrations,
+                        single = "由本轮玩家本人操作。操作日志会记为“退出排队”。",
+                        other = other
                     ),
-                    if (other != null) "other" else "own",
+                    removalOperatorChoiceKey(removalOperator),
                     onSelect = { choice ->
-                        if (choice.key == "own") {
-                            removalOperator = playingRegistrations.singleOrNull()
-                                ?.let { RemovalOperator.OwnRegistration(it.key) }
-                                ?: RemovalOperator.OwnPlayers
-                        } else {
+                        if (choice.key == "other") {
                             onPickOperator { profile ->
                                 removalOperator = removalOperatorFor(profile, playingRegistrations)
                             }
+                        } else {
+                            removalOperator = removalOperatorOfChoice(choice.key, playingRegistrations)
                         }
                     }
                 )
@@ -21845,12 +21696,17 @@ private fun RoundEndConfirmation(
                     when (selected) {
                         "next" -> onConfirm()
                         "only" -> onEndOnly()
-                        else -> onRemoveAndStartNext(removalOperator)
+                        else -> removalOperator?.let(onRemoveAndStartNext)
                     }
                 },
                 onCancel = onDismiss,
-                kind = if (removing) ConfirmKind.DESTRUCTIVE else ConfirmKind.PRIMARY,
+                kind = when {
+                    removing && removalOperator == null -> ConfirmKind.DISABLED
+                    removing -> ConfirmKind.DESTRUCTIVE
+                    else -> ConfirmKind.PRIMARY
+                },
                 icon = if (removing) OperationIcon.REMOVE_REGISTRATION else OperationIcon.END_ROUND,
+                disabledReason = "请先选择操作的玩家。",
                 top = if (note != null) 14.dp else 18.dp
             )
         }
@@ -21978,7 +21834,7 @@ private fun JoinClosingWarningDialog(
                 onConfirm,
                 onDismiss,
                 icon = OperationIcon.JOIN_QUEUE.takeIf { request.completesJoin },
-                top = 20.dp
+                top = 4.dp
             )
         }
     }
@@ -22387,7 +22243,7 @@ private fun PositionActions(
     // buttons under a line, and what other players present do in a grey band across the dialog.
     ModalSurface(onDismiss, width = 560.dp, contentPadding = SheetDialogPadding) {
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 22.dp)) {
-            Text(detailPositionLabel, color = PrimaryText, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
+            Text(detailPositionLabel, color = PrimaryText, fontSize = QueueTextSize.DialogTitle, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             val estimatesPending = LocalWaitEstimatesPending.current
             when {
@@ -22470,7 +22326,7 @@ private fun PositionActions(
                             Text(
                                 registration.displayId,
                                 color = PrimaryText,
-                                fontSize = 16.sp,
+                                fontSize = QueueTextSize.Control,
                                 lineHeight = 22.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -22481,7 +22337,7 @@ private fun PositionActions(
                                 Text(
                                     status,
                                     color = statusColor,
-                                    fontSize = 13.sp,
+                                    fontSize = QueueTextSize.Caption,
                                     fontWeight = if (statusColor == SecondaryText) FontWeight.Normal else FontWeight.Medium,
                                     maxLines = 1
                                 )
@@ -22593,12 +22449,8 @@ private fun PositionActions(
         } else {
             null
         }
-        MenuBand(
-            listOfNotNull(
-                roundCell?.let { listOf(it) },
-                listOfNotNull(correctionCell, noShowCell).takeIf { it.isNotEmpty() }
-            )
-        )
+        // Folded to its titles, one under another, as on the phones (maintainer 2026-12-22).
+        MenuBand(listOfNotNull(roundCell, correctionCell, noShowCell).map { listOf(it) }, foldable = true)
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 22.dp)) {
             Spacer(Modifier.height(13.dp))
             CancelAction(onDismiss)
@@ -22916,6 +22768,8 @@ private fun NoShowDialog(
     /** See Registration.mustBeRemovedWhenAbsent: only removal is offered. */
     removalOnly: Boolean = false,
     fromPlayingPosition: Boolean,
+    /** The others in the playing position, who play on. */
+    stillPlaying: List<Registration>,
     playingPositionLabel: String,
     waitingFrontPositionLabel: String,
     allowDeferOneRound: Boolean,
@@ -22937,6 +22791,7 @@ private fun NoShowDialog(
         repeated = occurrence > 1,
         removalOnly = removalOnly,
         fromPlayingPosition = fromPlayingPosition,
+        stillPlaying = stillPlaying,
         playingPositionLabel = playingPositionLabel,
         waitingFrontPositionLabel = waitingFrontPositionLabel,
         allowDeferOneRound = allowDeferOneRound,
@@ -22958,6 +22813,8 @@ private fun GroupNoShowDialog(
     /** See Registration.mustBeRemovedWhenAbsent: only removal is offered. */
     removalOnly: Boolean = false,
     fromPlayingPosition: Boolean,
+    /** The others in the playing position, who play on. */
+    stillPlaying: List<Registration>,
     playingPositionLabel: String,
     waitingFrontPositionLabel: String,
     allowDeferOneRound: Boolean,
@@ -23000,6 +22857,7 @@ private fun GroupNoShowDialog(
         repeated = registrations.any { it.noShowCount > 0 },
         removalOnly = removalOnly,
         fromPlayingPosition = fromPlayingPosition,
+        stillPlaying = stillPlaying,
         playingPositionLabel = playingPositionLabel,
         waitingFrontPositionLabel = waitingFrontPositionLabel,
         allowDeferOneRound = allowDeferOneRound,
@@ -23033,6 +22891,7 @@ private fun NoShowChoiceDialog(
     repeated: Boolean,
     removalOnly: Boolean,
     fromPlayingPosition: Boolean,
+    stillPlaying: List<Registration>,
     playingPositionLabel: String,
     waitingFrontPositionLabel: String,
     allowDeferOneRound: Boolean,
@@ -23098,7 +22957,7 @@ private fun NoShowChoiceDialog(
                         }
                         DialogResultList(
                             noShowResultRows(registrations, choice, fromPlayingPosition, playingPositionLabel, waitingFrontPositionLabel) +
-                                placeRows(fromPlayingPosition, playingPositionLabel, advance) + advance
+                                placeRows(fromPlayingPosition, stillPlaying, playingPositionLabel, advance) + advance
                         )
                         DialogNote(
                             when (choice) {
@@ -23134,7 +22993,7 @@ private fun NoShowChoiceDialog(
 }
 
 /** 正常完成一次游玩后，未到场记录会自动清除。 (mockup NO_SHOW_CLEARS) */
-private const val NO_SHOW_CLEARS_NOTE = "正常完成一次游玩后，未到场记录会自动清除。"
+internal const val NO_SHOW_CLEARS_NOTE = "正常完成一次游玩后，未到场记录会自动清除。"
 
 /** What a no-show does to its registrations: one row, or one each where their counts differ. */
 private fun noShowResultRows(
@@ -23172,19 +23031,21 @@ private fun noShowResultRows(
 }
 
 /**
- * The playing position left behind: empty until someone starts the next round, unless the
- * action lets the next group in by itself ([advance] then says who).
+ * The playing position left behind: whoever else is in it plays on; otherwise it is empty until
+ * someone starts the next round, unless the action lets the next group in by itself ([advance]
+ * then says who).
  */
 private fun placeRows(
     fromPlayingPosition: Boolean,
+    stillPlaying: List<Registration>,
     playingPositionLabel: String,
     advance: List<ResultRow>
-): List<ResultRow> =
-    if (fromPlayingPosition && advance.none { it.icon == OperationIcon.ENTER_PLAYING }) {
-        listOf(ResultRow(OperationIcon.ENTER_PLAYING, place = "$playingPositionLabel 会空出，需要手动开始下一轮。"))
-    } else {
-        emptyList()
-    }
+): List<ResultRow> = when {
+    !fromPlayingPosition -> emptyList()
+    stillPlaying.isNotEmpty() -> stillPlaying.map { ResultRow(name = it.displayId, outcomes = listOf(ResultOutcome("继续本轮游玩"))) }
+    advance.any { it.icon == OperationIcon.ENTER_PLAYING } -> emptyList()
+    else -> listOf(ResultRow(OperationIcon.ENTER_PLAYING, place = "$playingPositionLabel 会空出，需要手动开始下一轮。"))
+}
 
 /** When 移至队尾 fits a no-show: the first time, also when it is not known whether the player comes back. */
 internal fun noShowMoveToTailFits(players: String, repeated: Boolean): String =
@@ -23212,9 +23073,9 @@ internal fun removalReminder(group: Boolean): String =
  */
 internal fun removalNoShowExplanation(group: Boolean): String =
     if (group) {
-        "这组玩家不在现场时，应记录为未到场，并选择如何处理这组登记。"
+        "应记录这组玩家未到场，并选择如何处理这组登记。"
     } else {
-        "这名玩家不在现场时，应记录为未到场，并选择如何处理这份登记。"
+        "应记录这名玩家未到场，并选择如何处理这份登记。"
     }
 
 /**
@@ -23392,6 +23253,7 @@ private fun QueueAbsenceDialog(
                         onCancel = onDismiss,
                         kind = if (selected == null) ConfirmKind.DISABLED else ConfirmKind.PRIMARY,
                         disabledReason = "请先选择延后方式。",
+                        icon = OperationIcon.POSTPONE,
                         top = when {
                             selected == null -> 0.dp
                             selected == QueueAbsenceChoice.DEFER_ONE_ROUND -> 18.dp
@@ -23411,7 +23273,7 @@ private fun AutomaticAdvanceNotice(notice: String?) {
     Text(
         "队列还会同时处理以下情况：\n$notice",
         color = AbsenceStatusColor,
-        fontSize = 12.sp,
+        fontSize = QueueTextSize.Caption,
         lineHeight = 19.sp,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(AbsenceStatusBackground)
@@ -23443,7 +23305,6 @@ private fun RemoveWithOperatorConfirmation(
     onConfirm: (RemovalOperator) -> Unit
 ) {
     var operator by remember { mutableStateOf<RemovalOperator?>(null) }
-    val own = registrations.singleOrNull()?.let { RemovalOperator.OwnRegistration(it.key) } ?: RemovalOperator.OwnPlayers
     val other = operator as? RemovalOperator.OtherPlayer
     ModalSurface(onDismiss, width = 560.dp, contentPadding = SheetDialogPadding) {
         DialogTopArea {
@@ -23453,40 +23314,24 @@ private fun RemoveWithOperatorConfirmation(
         DialogBody {
             DialogHeading("操作的玩家", first = true)
             DialogChoiceList(
-                listOf(
-                    DialogChoice(
-                        "own",
-                        "玩家本人",
-                        if (registrations.size == 1) {
-                            "由这份登记的玩家本人操作。操作日志会记为“退出排队”。"
-                        } else {
-                            "由这组登记的玩家本人操作。"
-                        }
-                    ),
-                    DialogChoice(
-                        "other",
-                        "现场其他玩家",
-                        other?.let { "由“${it.nickname}”操作。点按可以重新选择。" }
-                            ?: "由现场其他玩家操作。点按后从玩家资料库中选择这名玩家。",
-                        opensMore = true
-                    )
+                removalOperatorChoices(
+                    registrations,
+                    single = "由这份登记的玩家本人操作。操作日志会记为“退出排队”。",
+                    other = other
                 ),
-                when {
-                    other != null -> "other"
-                    operator != null -> "own"
-                    else -> null
-                },
+                removalOperatorChoiceKey(operator),
                 onSelect = { choice ->
-                    if (choice.key == "own") {
-                        operator = own
-                    } else {
+                    if (choice.key == "other") {
                         onPickOperator { profile -> operator = removalOperatorFor(profile, registrations) }
+                    } else {
+                        operator = removalOperatorOfChoice(choice.key, registrations)
                     }
                 }
             )
             if (other != null) {
                 DialogWarning(reminder)
-                DialogSubPanel(
+                DialogSituation(
+                    NO_SHOW_SECTION_TITLE,
                     noShowDescription,
                     BandButton(
                         noShow.title,
@@ -23630,13 +23475,42 @@ internal sealed interface RemovalOperator {
 
     /** Another player on site, chosen in the player library (1.4.1, maintainer 2026-12-15). */
     data class OtherPlayer(val profileId: String, val nickname: String) : RemovalOperator
-
-    /**
-     * 玩家本人 of two registrations (a round of two, a position of two), without saying which of
-     * them (mockups of 22 December: 玩家本人 / 现场其他玩家 only).
-     */
-    data object OwnPlayers : RemovalOperator
 }
+
+/**
+ * 操作的玩家 of a removal: one registration's player is 玩家本人; two registrations (a round or
+ * a position of two) are listed by nickname, since only one of them is at the terminal
+ * (maintainer, 2026-12-22: “两个人只会有一个人在操作终端，我倾向保留两个登记昵称”); then
+ * 现场其他玩家. [single] is the small text of 玩家本人.
+ */
+internal fun removalOperatorChoices(
+    registrations: List<Registration>,
+    single: String,
+    other: RemovalOperator.OtherPlayer?
+): List<DialogChoice> {
+    val own = registrations.singleOrNull()?.let { listOf(DialogChoice("own:${it.key}", "玩家本人", single)) }
+        ?: registrations.map { DialogChoice("own:${it.key}", it.displayId, "由这名玩家本人操作。") }
+    return own + DialogChoice(
+        "other",
+        "现场其他玩家",
+        other?.let { "由“${it.nickname}”操作。点按可以重新选择。" }
+            ?: "由现场其他玩家操作。点按后从玩家资料库中选择这名玩家。",
+        opensMore = true
+    )
+}
+
+/** The key of [removalOperatorChoices] that [operator] stands for. */
+internal fun removalOperatorChoiceKey(operator: RemovalOperator?): String? = when (operator) {
+    is RemovalOperator.OwnRegistration -> "own:${operator.key}"
+    is RemovalOperator.OtherPlayer -> "other"
+    null -> null
+}
+
+/** The operator a 玩家本人 or nickname choice of [removalOperatorChoices] stands for. */
+internal fun removalOperatorOfChoice(key: String, registrations: List<Registration>): RemovalOperator? =
+    key.removePrefix("own:").toIntOrNull()
+        ?.let { own -> registrations.firstOrNull { it.key == own } }
+        ?.let { RemovalOperator.OwnRegistration(it.key) }
 
 /**
  * [profile] as the operator of a removal of [registrations]: the player of one of them where it
@@ -23662,7 +23536,6 @@ internal fun removalOperatorNote(
     }
     is RemovalOperator.OtherPlayer ->
         "由“${operator.nickname}”操作。" to AuditLogActor(operator.profileId, operator.nickname)
-    RemovalOperator.OwnPlayers -> "由玩家本人操作。" to null
 }
 
 /** This registration's player as the operator of a log entry, where it has a profile. */
@@ -23675,14 +23548,8 @@ internal fun Registration.auditActor(): AuditLogActor? =
  */
 @Composable
 private fun RadioDot(selected: Boolean) {
-    Box(
-        Modifier.size(22.dp).clip(CircleShape)
-            .background(CardBackground)
-            .border(if (selected) 2.dp else 1.5.dp, if (selected) SystemBlue else InputBorder, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(SystemBlue))
-    }
+    // One radio everywhere: the one of 延后游玩 (maintainer, 2026-12-22: “请把他们统一。我喜欢延后游玩里那个样式的”).
+    DialogRadio(selected)
 }
 
 /**
@@ -23731,22 +23598,35 @@ private fun RemoveRegistrationConfirmation(
                 onDismiss,
                 kind = ConfirmKind.DESTRUCTIVE,
                 cancelText = dismissText,
-                top = 20.dp
+                top = 4.dp
             )
         }
     }
 }
 
 @Composable
-internal fun LoadingOverlay(title: String, detail: String) {
+internal fun LoadingOverlay(
+    title: String,
+    /** A sentence under the title, only where it says something (review item 16). */
+    detail: String? = null
+) {
+    // The one waiting page of the terminal: a spinner and one line.
     Box(
         Modifier.fillMaxSize().background(PageBackground),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Text(detail, color = SecondaryText, fontSize = 12.sp)
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                color = SystemBlue,
+                strokeWidth = 3.dp
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(title, color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
+            if (detail != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(detail, color = SecondaryText, fontSize = QueueTextSize.Caption)
+            }
         }
     }
 }
@@ -23770,7 +23650,7 @@ private fun PlayerProfileSavingOverlay() {
         ) {
             Text("正在保存玩家资料", color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(7.dp))
-            Text("保存完成后会继续当前操作。", color = SecondaryText, fontSize = 12.sp)
+            Text("保存完成后会继续当前操作。", color = SecondaryText, fontSize = QueueTextSize.Caption)
         }
     }
 }
@@ -24187,7 +24067,7 @@ private fun QrCodeImage(content: String, contentDescription: String, size: Dp) {
             Text(
                 "二维码生成失败",
                 color = Destructive,
-                fontSize = 12.sp,
+                fontSize = QueueTextSize.Caption,
                 textAlign = TextAlign.Center
             )
         }
@@ -24258,9 +24138,9 @@ private fun HomeOnSiteCode(codes: OnSiteCodes, checkInOnly: Boolean, onEnlarge: 
         OnSiteQrImage(codes, machineId = null, size = 68.dp, padding = 4.dp)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text("使用移动设备扫码", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("使用移动设备扫码", color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
-            Text(if (checkInOnly) "签到" else "加入排队或签到", color = SecondaryText, fontSize = 12.sp)
+            Text(if (checkInOnly) "签到" else "加入排队或签到", color = SecondaryText, fontSize = QueueTextSize.Caption)
         }
     }
 }
@@ -24372,7 +24252,7 @@ private fun QueueRestoreDialog(
                     onStartNew,
                     { startNewConfirmationVisible = false },
                     kind = ConfirmKind.DESTRUCTIVE,
-                    top = 20.dp
+                    top = 4.dp
                 )
             }
         } else {
@@ -24392,10 +24272,13 @@ private fun QueueRestoreDialog(
                         } else {
                             "${machine.queue.waitingProjection(includeCommonPlayPreview = false).positions.size} 个等待位置·${machine.queue.registrationCount} 份登记"
                         }
+                        // The same line as the machine's heading on the home page: the counts,
+                        // then the stop with its reason, in the stop's colour.
                         DialogFact(
                             machineNames[machineId] ?: "机台 ${machineId.name}",
-                            if (machine.status.isOperational) count else "已停止使用，$count",
-                            if (machine.status.isOperational) PrimaryText else AbsenceStatusColor
+                            if (machine.status.isOperational) count
+                            else "$count·已停止使用（${machineStopReasonLabel(machine.status.stopReason, machine.status.stopReasonDetail)}）",
+                            if (machine.status.isOperational) PrimaryText else MachineStoppedColor
                         )
                     }
                 )
@@ -24464,7 +24347,7 @@ private fun CloseRegistrationConfirmation(
                 onConfirm,
                 onDismiss,
                 kind = if (registrationCount > 0) ConfirmKind.DESTRUCTIVE else ConfirmKind.PRIMARY,
-                top = 20.dp
+                top = 4.dp
             )
         }
     }
@@ -24585,7 +24468,7 @@ private fun MoreMenu(
                     DialogListBox {
                         DialogNavItem("操作日志", "", onOpenAuditLog, icon = OperationIcon.LOG)
                         DialogListDivider()
-                        DialogNavItem("玩家资料库", "", onOpenPlayerLibrary)
+                        DialogNavItem("玩家资料库", "", onOpenPlayerLibrary, icon = OperationIcon.PROFILE_LIBRARY)
                     }
                     DialogHeading("设置与系统")
                     DialogListBox {
@@ -24601,10 +24484,6 @@ private fun MoreMenu(
         }
     }
 }
-
-
-
-
 
 /** 各端版本 of 应用详情: one line per part, in the order and with the names the server gives. */
 @Composable
@@ -24632,7 +24511,7 @@ private fun AppVersionRows(directory: java.net.URL) {
 private fun AppDetailsDialog(
     queueSyncEndpoint: String,
     cloudSyncStatus: QueueCloudSyncStatus?,
-    /** The sync mode (沿用当前身份, 测试同步), 未开启, or null in the local build. */
+    /** The sync mode (沿用当前身份, 测试同步), 已关闭, or null in the local build. */
     syncSummary: String?,
     /** The server's host, when sync is on. */
     serverHost: String? = null,
@@ -24760,7 +24639,7 @@ private fun AppDetailCardRow(label: String, value: String, action: Pair<String, 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = SecondaryText, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.width(AppDetailNameWidth))
+        Text(label, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 20.sp, modifier = Modifier.width(AppDetailNameWidth))
         Text(value, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp, modifier = Modifier.weight(1f))
         action?.let { (text, onClick) -> AppDetailRowLink(text, true, onClick) }
     }
@@ -24851,12 +24730,15 @@ private fun deviceDescription(): String {
     return "$name（Android ${Build.VERSION.RELEASE}）"
 }
 
-
 @Composable
 private fun VersionHistoryDialog(onDismiss: () -> Unit) {
     // 1.2.0–1.4.3 written 2026-12-22 from docs/update.md (they had been left out since 1.2.0), only
     // what changes use on site. Every release adds its entry here (docs/deploy.md, 二).
     val releases = listOfNotNull(
+        if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.6.0", "各端界面与现场终端统一",
+            "整页的顶部、单选项和字号各处统一。登记菜单和位置菜单下方的灰色区域按项折叠，点按“玩家不在现场时”等标题后展开。登记菜单中点按任何一行日志，都打开这份登记的全部日志。“调整等待顺序”左侧改为写“顺序 1、2、3……”。移除一组两份登记时，“操作的玩家”列出两份登记的昵称。玩家资料库使用两个人的图标，性别符号改为灰色。网页端和移动端按现场终端重新绘制，玩家点按自己的登记即可更改游玩偏好、转至、延后游玩或退出排队。")
+        else Triple("1.6.0", "界面样式统一",
+            "整页的顶部、单选项和字号各处统一。登记菜单和位置菜单下方的灰色区域按项折叠，点按“玩家不在现场时”等标题后展开。登记菜单中点按任何一行日志，都打开这份登记的全部日志。“调整等待顺序”左侧改为写“顺序 1、2、3……”。移除一组两份登记时，“操作的玩家”列出两份登记的昵称。玩家资料库使用两个人的图标，性别符号改为灰色。"),
         if (BuildConfig.CLOUD_SYNC_AVAILABLE) Triple("1.5.0", "登记菜单和弹窗重新设计",
             "登记菜单和位置菜单重新排版：上方写明状态和未到场、轮空次数，最近几条日志列在菜单中，点按一条即可打开；撤回、未到场等处理放在下方的灰色区域，并写明适用的情况。结束本轮、记录未到场和延后游玩在一页中选择，“确认后的变化”逐条写出每份登记的结果；未签到的线上登记旁可以直接扫码签到。转至、报告机台停止使用和与朋友共同游玩的选择与确认合为一个弹窗。⋮ 更多、设置、玩家资料库、首次设置和批量创建临时登记重新排版。认领临时登记改为两步，第一步可以直接创建玩家资料；玩家在手机上创建玩家账户后，现场终端自动进入确认认领。各处说法统一，操作日志的标题和内容与实际操作逐项核对。更新记录补全 1.2.0 至 1.4.3。")
         else Triple("1.5.0", "登记菜单和弹窗重新设计",
@@ -25201,15 +25083,15 @@ private fun VersionHistoryDialog(onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Column(Modifier.width(56.dp)) {
-                        Text(version, color = SecondaryText, fontSize = 13.sp, lineHeight = 20.sp)
+                        Text(version, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 20.sp)
                         if (current) {
-                            Text("当前版本", color = SystemBlue, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text("当前版本", color = SystemBlue, fontSize = QueueTextSize.Caption, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(title, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(2.dp))
-                        MoreIconText(detail, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp)
+                        MoreIconText(detail, color = SecondaryText, fontSize = QueueTextSize.Caption, lineHeight = 17.sp)
                     }
                 }
             }
@@ -25287,12 +25169,12 @@ private fun CloudSyncInfoDialog(
                             QueueCloudSyncPhase.WAITING_TO_RETRY -> WarningText
                             else -> SecondaryText
                         },
-                        fontSize = 13.sp,
+                        fontSize = QueueTextSize.Caption,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.width(84.dp)
                     )
-                    Text(meaning, color = PrimaryText, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
+                    Text(meaning, color = PrimaryText, fontSize = QueueTextSize.Caption, lineHeight = 20.sp, modifier = Modifier.weight(1f))
                 }
             }
             DialogSingleAction("关闭", onDismiss)
@@ -25517,7 +25399,6 @@ private fun ReorderScreen(
         }
     }
     BackHandler(onBack = requestCancel)
-    val nowMillis = rememberCurrentMinuteMillis()
     val listState = rememberLazyListState()
     val dragOverlayController = LocalGlobalDragOverlayController.current
     val dragOverlayOwner = remember(initialQueue) { Any() }
@@ -25561,9 +25442,10 @@ private fun ReorderScreen(
             sourceIndex = sourceIndex,
             dragOffset = registrationDragOffset.y,
             itemSizes = registrations.map {
-                measuredItemHeights[it.key] ?: with(density) { 68.dp.toPx() }
+                measuredItemHeights[it.key] ?: with(density) { 80.dp.toPx() }
             },
-            spacing = with(density) { 9.dp.toPx() },
+            // The gaps are part of each item's measured height.
+            spacing = 0f,
             minimumIndex = playingCount
         )
         if (update.destinationIndex != sourceIndex) {
@@ -25615,84 +25497,78 @@ private fun ReorderScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AppBackButton(requestCancel, text = "取消")
-            Spacer(Modifier.weight(1f))
-            Text(
-                SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(nowMillis)),
-                color = PrimaryText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.width(16.dp))
-            if (explicitEditMode) {
-                Text(
-                    "完成",
-                    color = SystemBlue,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable {
-                        if (hasRegistrationOrderChanged(originalOrder, registrations)) {
-                            onCommit(registrations.toList())
-                        } else {
-                            onCancel()
-                        }
-                    }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                )
-            }
-        }
-        Column(
-            Modifier.widthIn(max = terminalContentMaxWidth(760.dp))
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-        ) {
-            Text(
-                if (explicitEditMode) "编辑 $machineName 的登记" else "调整登记位置",
-                color = PrimaryText,
-                fontSize = QueueTextSize.PageTitle,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
+    Column(Modifier.fillMaxSize().padding(TerminalPagePadding)) {
+        // The page saves only on 完成: 取消 in place of 返回 (docs/ui-guide.md, 整页顶部).
+        TerminalPageHeader(
+            title = if (explicitEditMode) "调整 $machineName 的等待顺序" else "调整登记位置",
+            onBack = requestCancel,
+            backText = "取消",
+            subtitle = listOfNotNull(
                 if (initialQueue.playing.isNotEmpty()) {
                     "游玩位置中的登记已锁定；需要调整时，请先将其撤回至等待顺序。"
                 } else {
                     "当前仅显示等待登记；游玩位置不会参与顺序调整。"
                 },
-                color = SecondaryText,
-                fontSize = 12.sp
-            )
-            if (pairedQueueNotice != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(pairedQueueNotice, color = SecondaryText, fontSize = 12.sp)
+                pairedQueueNotice
+            ).joinToString(""),
+            trailing = {
+                if (explicitEditMode) {
+                    Spacer(Modifier.width(QueueSpacing.S))
+                    Text(
+                        "完成",
+                        color = SystemBlue,
+                        fontSize = QueueTextSize.Control,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(ControlRadius)).clickable {
+                            if (hasRegistrationOrderChanged(originalOrder, registrations)) {
+                                onCommit(registrations.toList())
+                            } else {
+                                onCancel()
+                            }
+                        }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(18.dp))
+        )
+        TerminalPageHeaderGap()
+        Column(
+            Modifier.widthIn(max = terminalContentMaxWidth(760.dp))
+                .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
+        ) {
+            // Each registration by its own order, 顺序 1, 2, 3, as when adjusting on the home page:
+            // a registration has its order, and the positions are made from that order by the
+            // players' states and preferences (maintainer, 2026-12-22: “调整等待顺序的左侧应该用顺序
+            // 123456，而不是位置吧”; replaces review item 15's position names).
+            val playingCount = registrations.count { it.key in playingKeys }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
                     viewportBounds = it.boundsInRoot()
                 },
-                verticalArrangement = Arrangement.spacedBy(9.dp),
                 userScrollEnabled = draggedKey == null
             ) {
                 itemsIndexed(registrations, key = { _, registration -> registration.key }) { index, registration ->
                     val locked = registration.key in playingKeys
                     val dragging = draggedKey == registration.key
-                    ReorderRegistrationRow(
-                        orderLabel = if (locked) "游玩" else "${index - playingCount + 1}",
-                        registration = registration,
-                        dragging = dragging,
-                        locked = locked,
-                        dragOverlayOwner = dragOverlayOwner,
-                        modifier = Modifier
+                    // The gap above belongs to the item, so that the drag measures it with the row.
+                    Column(
+                        Modifier
                             .onGloballyPositioned {
                                 measuredItemHeights[registration.key] = it.size.height.toFloat()
                             }
                             .zIndex(if (dragging) 1f else 0f).let {
-                            if (dragging) it else it.animateItem()
-                        },
+                                if (dragging) it else it.animateItem()
+                            }
+                    ) {
+                    if (index > 0) Spacer(Modifier.height(QueueSpacing.S))
+                    ReorderRegistrationRow(
+                        orderLabel = if (locked) "游玩位置" else "顺序 ${index - playingCount + 1}",
+                        registration = registration,
+                        dragging = dragging,
+                        locked = locked,
+                        dragOverlayOwner = dragOverlayOwner,
                         onDragStart = { pointerInRoot ->
                             dragStartOrder = registrations.toList()
                             draggedKey = registration.key
@@ -25709,6 +25585,7 @@ private fun ReorderScreen(
                         onDragEnd = { finishRegistrationDrag(registration.key) },
                         onDragCancel = { cancelRegistrationDrag() }
                     )
+                    }
                 }
             }
         }
@@ -25792,23 +25669,25 @@ private fun ReorderRegistrationRow(
             .padding(start = 17.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(orderLabel, color = TertiaryText, fontSize = 12.sp, modifier = Modifier.width(34.dp))
+        Text(orderLabel, color = TertiaryText, fontSize = QueueTextSize.Caption, modifier = Modifier.width(64.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 registration.displayId,
                 color = if (locked) SecondaryText else PrimaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Control,
                 fontWeight = FontWeight.Medium
             )
+            Spacer(Modifier.height(2.dp))
+            // As the home page's tile says it (review item 15: 固定组合, not 与朋友共同游玩).
             Text(
-                playPreferenceLabel(registration),
+                registrationTilePreference(registration),
                 color = if (locked) TertiaryText else SecondaryText,
-                fontSize = 11.sp
+                fontSize = QueueTextSize.Caption
             )
         }
         if (locked) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Text("锁定", color = TertiaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text("锁定", color = TertiaryText, fontSize = QueueTextSize.Caption, fontWeight = FontWeight.Medium)
             }
         } else {
             val dragHandleModifier = if (isDragOverlay) {
@@ -25866,8 +25745,6 @@ private fun ReorderRegistrationRow(
         }
     }
 }
-
-
 
 @Composable
 internal fun ModalSurface(
@@ -27369,12 +27246,12 @@ private fun AddMachinePairDialogs(
             settings.machineConfiguration(selected[0]).capacity !=
             settings.machineConfiguration(selected[1]).capacity
         ModalSurface({ addingPair = false }, width = 480.dp) {
-            Text("添加一对机台", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("添加一对机台", color = PrimaryText, fontSize = QueueTextSize.DialogTitle, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Text(
                 "选择两台游玩容量相同的机台。一台机台只能属于一对。",
                 color = SecondaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 lineHeight = 20.sp
             )
             Spacer(Modifier.height(12.dp))
@@ -27399,13 +27276,13 @@ private fun AddMachinePairDialogs(
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(label(machineId), color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(label(machineId), color = PrimaryText, fontSize = QueueTextSize.Control, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
                     Text(
                         "${pairedMachineKindLabel(settings.machineConfiguration(machineId))}·" +
                             "${settings.machineConfiguration(machineId).capacity} 人",
                         color = SecondaryText,
-                        fontSize = 11.sp
+                        fontSize = QueueTextSize.Label
                     )
                 }
             }
@@ -27414,7 +27291,7 @@ private fun AddMachinePairDialogs(
                 Text(
                     "两台机台的游玩容量不同，不能设为一对机台。",
                     color = AbsenceStatusColor,
-                    fontSize = 12.sp,
+                    fontSize = QueueTextSize.Caption,
                     lineHeight = 18.sp
                 )
             }
@@ -27452,7 +27329,7 @@ private fun AddMachinePairDialogs(
             Text(
                 "将 ${label(first)} 与 ${label(second)} 设为一对机台？",
                 color = PrimaryText,
-                fontSize = 22.sp,
+                fontSize = QueueTextSize.DialogTitle,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(8.dp))
@@ -27462,7 +27339,7 @@ private fun AddMachinePairDialogs(
                     "${pairedMachineKindLabel(settings.machineConfiguration(second))}。确认后，登记可能自动转至另一机台。" +
                     "请仅在玩家可以在两台机台游玩时继续。",
                 color = SecondaryText,
-                fontSize = 14.sp,
+                fontSize = QueueTextSize.Body,
                 lineHeight = 20.sp
             )
             Spacer(Modifier.height(18.dp))

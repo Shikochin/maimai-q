@@ -430,7 +430,7 @@ class AppState(private val context: Context) {
                         return
                     }
                     if (state.currentPassword.isEmpty()) {
-                        state.error = "修改 QQ 前需要输入当前账户密码。"
+                        state.error = "修改 QQ 号前需要输入当前账户密码。"
                         return
                     }
                     changes.put("qq_number", qq).put("current_password", state.currentPassword)
@@ -1785,7 +1785,7 @@ class AppState(private val context: Context) {
         const val ON_SITE_FAILED_TITLE = "无法继续使用这张二维码"
 
         /** The website's sentence when the creation code was already used. */
-        const val CREATION_ALREADY_DONE = "玩家账户已创建。请使用 QQ 和密码登录。"
+        const val CREATION_ALREADY_DONE = "玩家账户已创建。请使用 QQ 号和密码登录。"
 
         /** The origin of what the player typed; https:// is assumed when no scheme is given. */
         fun originOf(text: String): String? {

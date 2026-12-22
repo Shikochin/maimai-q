@@ -195,22 +195,33 @@ fun QueueStatusTab(
     Text(
         "${view.machines.size} 台机台·当前共 ${QueueSnapshot.totalRegistrationCount(view.machines)} 份登记",
         color = SecondaryText,
-        fontSize = 13.sp,
+        fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption,
         lineHeight = 18.sp,
         modifier = Modifier.padding(top = 1.dp)
     )
     TestNoticeBox()
     // As the website: by its cause, the phone's connection (连接已中断) or the terminal's uploads
     // having stopped (队列数据已过期), with the time of the queue shown.
+    // Under the title in red words and a grey sentence, as the management app's 现场终端离线
+    // (2026-12-22: no tinted status cards).
     if (state != null && (state.snapshotStale || view.data.loadError)) {
-        NoticeBox(
+        Text(
             staleNoticeTitle(view.data.loadError),
+            color = com.abcccc.maimaiqueue.Destructive,
+            fontSize = com.abcccc.maimaiqueue.QueueTextSize.Body,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
             staleNoticeText(
                 capturedTimeText(snapshot.fields.capturedAt, state.snapshotStale, view.nowMillis),
                 state.snapshotStale,
                 view.data.loadError
             ),
-            NoticeTone.WARNING
+            color = SecondaryText,
+            fontSize = com.abcccc.maimaiqueue.QueueTextSize.Body,
+            lineHeight = 20.sp
         )
     }
     if (state != null && (state.outsideBusinessHours || !state.registrationOpen)) {
@@ -237,10 +248,11 @@ fun QueueStatusTab(
     view.machines.filter { groups.size <= 1 || it.groupId == activeGroup?.id }.forEach { machine ->
         MachineCard(view, machine, onRegistration, onMachine, onPosition, machineRound(machine))
     }
+    // While the connection is down the lines under the title already say so; the footer said it again.
     Text(
-        if (view.data.loadError) "连接中断，当前显示上次同步结果" else "现场数据每 10 秒自动刷新",
+        if (view.data.loadError) "" else "现场数据每 10 秒自动刷新",
         color = TertiaryText,
-        fontSize = 11.5.sp,
+        fontSize = com.abcccc.maimaiqueue.QueueTextSize.Label,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp)
     )
@@ -261,7 +273,7 @@ fun staleNoticeText(capturedTime: String, stale: Boolean, loadError: Boolean): S
     if (loadError) append("恢复连接后会自动刷新。")
 }
 
-/** The last update time, including the day and seconds for stale snapshots. */
+/** The last update time, with the day for stale snapshots; never seconds (2026-12-22, as the terminal). */
 fun capturedTimeText(capturedAt: Long?, stale: Boolean, nowMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val at = QueueSnapshot.parseDate(capturedAt)?.let { java.time.Instant.ofEpochMilli(it).atZone(zone) } ?: return ""
     if (!stale) return "%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute)
@@ -275,7 +287,7 @@ fun capturedTimeText(capturedAt: Long?, stale: Boolean, nowMillis: Long, zone: j
             if (at.year == today.year) monthDay else "${at.year} 年 $monthDay"
         }
     }
-    return "$day ${"%02d:%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute, at.second)}"
+    return "$day ${"%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute)}"
 }
 
 /** The title of the banner while an operation on other players waits for the terminal (the website's playerQueueRunBanner). */
@@ -342,7 +354,7 @@ private fun ClosedQueueNotice(state: QueuePageState) {
     RowGroup(top = 40.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, textAlign = TextAlign.Center)
-            Text(text, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text(text, color = SecondaryText, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = ResultTextTop))
         }
     }
 }
@@ -437,7 +449,7 @@ private fun MyQueueCard(
                 )
                 Text(title, color = statusColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, modifier = Modifier.padding(top = 2.dp))
                 if (!facts.isNullOrEmpty()) {
-                    Text(facts, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text(facts, color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
                 }
             }
             if (location != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FaintMarkColor, modifier = Modifier.size(22.dp))
@@ -446,7 +458,7 @@ private fun MyQueueCard(
             Text(
                 emphasize(QueueSnapshot.selfStatusDetail(self).orEmpty(), QueueSnapshot.selfStatusHighlight(self)),
                 color = SecondaryText,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 lineHeight = 16.5.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -479,7 +491,7 @@ private fun MyQueueCard(
                     .clickable { if (why.isEmpty()) onOwnAction(QueueActionMode.LEAVE) else onExplain("退出排队", why, OperationIcon.LEAVE_QUEUE) },
                 contentAlignment = Alignment.Center
             ) {
-                Text("退出排队", color = if (why.isEmpty()) Destructive else TertiaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                com.abcccc.maimaiqueue.ButtonIconAndText("退出排队", OperationIcon.LEAVE_QUEUE, if (why.isEmpty()) Destructive else TertiaryText, 15.sp)
             }
         } else if (location != null && view.profileKept) {
             // A2 (1.4.0): instead of the round buttons, what binding gives and the way to it.
@@ -528,7 +540,7 @@ private fun KeptProfileEndedCard(ended: com.abcccc.maimaiqueue.player.app.data.K
 const val BIND_ACCOUNT = "绑定玩家账户"
 const val KEPT_CARD_FOOT = "绑定玩家账户后，可以在这里更改游玩偏好、转至其他机台、延后游玩或退出排队。"
 const val KEPT_BOUND_TITLE = "这份玩家资料已绑定玩家账户"
-const val KEPT_BOUND_TEXT = "请使用 QQ 和密码登录。此设备不再记住这份玩家资料。"
+const val KEPT_BOUND_TEXT = "请使用 QQ 号和密码登录。此设备不再记住这份玩家资料。"
 // The other ends, as on the website (keptEndedCard in keptProfile.js): the profile changed its QQ
 // or is gone, or it was forgotten (by the management app, another keeping, the time limit).
 const val KEPT_ENDED_TITLE = "此设备不再记住这份玩家资料"
@@ -712,6 +724,21 @@ private fun GroupSwitcher(groups: List<MachineGroup>, selectedId: String?, view:
     }
 }
 
+/**
+ * The one container of a machine's notices (stopped, 闭店收尾, closing soon), as the terminal's
+ * playing position draws them all alike (2026-12-22).
+ */
+@Composable
+private fun MachineNotice(title: String, text: String) {
+    Column(
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)
+    ) {
+        Text(title, color = WarningText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption, fontWeight = FontWeight.SemiBold, lineHeight = 17.sp)
+        Text(text, color = WarningText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Caption, lineHeight = 17.sp)
+    }
+}
+
 /** A machine (design 4.2): its name and counts, 新登记预计等待, and one row per position. */
 @Composable
 private fun MachineCard(
@@ -727,11 +754,8 @@ private fun MachineCard(
     Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardBackground).padding(12.dp)) {
         MachineHeading(view, machine, online, round) { onMachine(machine) }
         if (!machine.operational) {
-            Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)) {
-                // The website's two sentences (QueueMachineCard.vue), copy consistency 2026-12-21.
-                Text("机台已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。", color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
-            }
+            // The website's two sentences (QueueMachineCard.vue), copy consistency 2026-12-21.
+            MachineNotice("机台已停止使用", "玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。")
         } else if (state != null) {
             // The website's notices on each machine before closing (QueueMachineCard.vue).
             val closing = when {
@@ -739,12 +763,7 @@ private fun MachineCard(
                 QueueSnapshot.closingSoon(state.businessHours, state.terminalOnline) -> CLOSING_SOON_MACHINE_TITLE to CLOSING_SOON_MACHINE_TEXT
                 else -> null
             }
-            closing?.let { (title, text) ->
-                Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)) {
-                    Text(title, color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(text, color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
-                }
-            }
+            closing?.let { (title, text) -> MachineNotice(title, text) }
         }
         PositionRow(
             label = "游玩位置 ${machine.id}",
@@ -754,7 +773,7 @@ private fun MachineCard(
             onClick = { onPosition(machine, null) }
         ) {
             if (machine.playing.isEmpty()) {
-                Text("暂无登记", color = TertiaryText, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                Text("暂无登记", color = TertiaryText, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
             } else {
                 val alone = machine.playing.size == 1
                 machine.playing.forEach { registration ->
@@ -801,10 +820,10 @@ private fun MachineHeading(view: QueueView, machine: QueueMachine, online: Boole
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(machine.name, color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
+                Text(com.abcccc.maimaiqueue.phone.machineHeadingText(machine.name), color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
                 if (onClick != null) Text("›", color = TertiaryText, fontSize = 20.sp, modifier = Modifier.padding(start = 3.dp))
             }
-            Text(QueueSnapshot.machineSummary(machine), color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 1.dp))
+            Text(QueueSnapshot.machineSummary(machine), color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 1.dp))
         }
         if (round != null) {
             MachineRoundButtonView(round.enabled, round.onClick)
