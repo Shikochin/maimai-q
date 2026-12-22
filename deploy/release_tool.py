@@ -28,6 +28,7 @@ SERVER = ROOT / "cloud-server" / "app.py"
 SITE_PACKAGE = ROOT / "public-site" / "package.json"
 SITE_VERSION = ROOT / "public-site" / "public" / "queue-client-version.json"
 CHANGELOG = ROOT / "docs" / "update.md"
+TERMINAL_UI = ROOT / "android" / "app" / "src" / "main" / "java" / "com" / "abcccc" / "maimaiqueue" / "QueueTerminalUi.kt"
 # The player app (移动端) is a module of its own; its values are named playerAppVersion… there.
 FLAVORS = ("local", "terminal", "management", "player")
 PACKAGES = {"local": "com.abcccc.maimaiqueue.local", "terminal": "com.abcccc.maimaiqueue",
@@ -128,6 +129,13 @@ def published_builds(manifest_name, previous_url=None):
     return found
 
 
+def newest_in_app_record(source):
+    """The version of the first entry in the terminal's 更新记录 (VersionHistoryDialog), or None."""
+    start = source.find("fun VersionHistoryDialog(")
+    found = re.search(r'Triple\("(\d+\.\d+\.\d+)"', source[start:]) if start >= 0 else None
+    return found.group(1) if found else None
+
+
 def command_check(args):
     version = args.version
     problems = []
@@ -143,6 +151,10 @@ def command_check(args):
         raise Stop("docs/update.md 里没有 “## {} · …” 一节。".format(version))
     if "开发中" in heading.group(0) or "待发布" in heading.group(0):
         raise Stop("docs/update.md 的 {} 一节标题还写着开发中或待发布：{}".format(version, heading.group(0)))
+    recorded = newest_in_app_record(TERMINAL_UI.read_text(encoding="utf-8"))
+    if recorded != version:
+        raise Stop("现场终端的应用内更新记录没有 {} 一条（最上面是 {}）。请在 QueueTerminalUi.kt 的 "
+                   "VersionHistoryDialog 最上面加上。".format(version, recorded or "空的"))
     _, codes = gradle_values()
     for flavor, manifest, previous in (("terminal", "terminal-update.json", args.previous_manifest),
                                        ("player", "mobile-update.json", None)):
@@ -151,7 +163,7 @@ def command_check(args):
             build, where = max(earlier)
             raise Stop("{}构建号 {} 不大于已发布的 {}（{}），检查更新时不会更新。".format(
                 NAMES[flavor], codes[flavor], build, where))
-    print("版本号一致（{}），更新日志已写好，终端构建号 {} 大于已发布的构建。".format(version, codes["terminal"]))
+    print("版本号一致（{}），更新日志和应用内更新记录已写好，终端构建号 {} 大于已发布的构建。".format(version, codes["terminal"]))
 
 
 def command_builds(args):

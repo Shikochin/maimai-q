@@ -16776,7 +16776,7 @@ class QueueStatusApiTest(unittest.TestCase):
         bound = anonymous.post("/api/player-profile-memory", json={"qq": "12345678"})
         self.assertEqual(409, bound.status_code)
         self.assertEqual("ACCOUNT_EXISTS", bound.get_json()["code"])
-        self.assertEqual("这个 QQ 已绑定玩家账户，请使用 QQ 和密码登录。", bound.get_json()["error"])
+        self.assertEqual("这个 QQ 已绑定玩家账户，请使用 QQ 号和密码登录。", bound.get_json()["error"])
         self.assertEqual([], [row for row in self.memory_rows() if row["profile_id"] == self.profile_id])
 
     def test_binding_signs_the_binding_device_in_and_tells_every_other_device(self):
@@ -16805,7 +16805,7 @@ class QueueStatusApiTest(unittest.TestCase):
                 "ok": False,
                 "code": "PROFILE_MEMORY_ENDED",
                 "reason": "BOUND",
-                "error": "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。",
+                "error": "这份玩家资料已绑定玩家账户。请使用 QQ 号和密码登录。",
             },
             told.get_json(),
         )

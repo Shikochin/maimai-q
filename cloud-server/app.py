@@ -128,7 +128,7 @@ SEMANTIC_VERSION_PATTERN = re.compile(
 )
 # The version of this project server code, shown by /api/versions as 服务端. Raised with every
 # release (docs/plans/version-api-plan.md).
-SERVER_VERSION = "1.5.0"
+SERVER_VERSION = "1.6.0"
 # Where the project publishes its releases. A deployer running a fork sets QUEUE_RELEASE_REPOSITORY.
 DEFAULT_RELEASE_REPOSITORY = "tsuba-abcccc/maimai-q"
 RELEASE_REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
@@ -6986,7 +6986,7 @@ def renew_profile_memory_cookies(response):
 
 
 PROFILE_MEMORY_END_DETAILS = {
-    PROFILE_MEMORY_END_BOUND: "这份玩家资料已绑定玩家账户。请使用 QQ 和密码登录。",
+    PROFILE_MEMORY_END_BOUND: "这份玩家资料已绑定玩家账户。请使用 QQ 号和密码登录。",
     PROFILE_MEMORY_END_QQ_CHANGED: "此设备记住的玩家资料已不可用，请重新输入 QQ 号。",
     PROFILE_MEMORY_END_GONE: "此设备记住的玩家资料已不可用，请重新输入 QQ 号。",
 }
@@ -7175,7 +7175,7 @@ def remember_player_profile():
                 {
                     "ok": False,
                     "code": "ACCOUNT_EXISTS",
-                    "error": "这个 QQ 已绑定玩家账户，请使用 QQ 和密码登录。",
+                    "error": "这个 QQ 已绑定玩家账户，请使用 QQ 号和密码登录。",
                 }
             ), 409
         if not profiles:
