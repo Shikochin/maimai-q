@@ -1,0 +1,114 @@
+<div id="mqposition17">
+<style>
+#mqposition17{container-type:inline-size}
+#mqposition17 .qstage{min-height:514px;padding:12px 8px;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center}
+#mqposition17 [hidden]{display:none!important}
+#mqposition17 .qcompare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
+#mqposition17 .qcompare>div{border-left:3px solid var(--border);padding:2px 10px;font-size:14px;line-height:1.6}
+#mqposition17 .qcompare>div+div{border-color:var(--blue)}
+#mqposition17 .qcompare b{display:block;font-weight:600}
+#mqposition17 .qcompare span{font-size:13px}
+#mqposition17 .qcompare .qkey{color:var(--foreground);font-weight:600}
+#mqposition17 .qmenu .qround{border:1px solid var(--link);background:var(--tint);margin-top:16px}
+#mqposition17 .qmenu .qround button{border:1px solid var(--link);background:var(--paper);color:var(--link)}
+#mqposition17 .qmenu .qround button:hover{background:var(--soft)}
+#mqposition17 .qmenu .qround small{color:var(--ink)}
+#mqposition17 .qmenu .qcap{font-size:14px}
+@container(max-width:480px){#mqposition17 .qcompare{grid-template-columns:1fr;gap:6px}#mqposition17 .qcompare b{display:inline;margin-right:10px}}
+#mqposition17 .qmenu{--paper:light-dark(#fff,#20232b);--ink:light-dark(#151820,#f3f5fc);--sub:light-dark(#555c6c,#bec7d9);--rule:light-dark(#dadee6,#444a58);--soft:light-dark(#f5f6f9,#2c313d);--link:light-dark(#0564cf,#88baff);--tint:light-dark(#eaf3ff,#213c61);--risk:light-dark(#bc3026,#ffa398);--riskline:light-dark(#e7b8b4,#89514b);color:var(--ink);background:var(--paper);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;width:100%;max-width:516px;box-sizing:border-box;border:1px solid var(--rule);border-radius:19px;box-shadow:0 5px 22px #101c3314;padding:20px 22px}
+#mqposition17 .qmenu button{font:inherit;border:none;color:var(--link);background:none;min-height:44px;padding:4px;font-weight:600;border-radius:11px;text-align:center;cursor:pointer}
+#mqposition17 .qmenu button:hover{background-color:var(--tint)}
+#mqposition17 .qtop,#mqposition17 .qline,#mqposition17 .qpair{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#mqposition17 .qmenu h3{font-size:22px;font-weight:650;line-height:1.3;letter-spacing:0;margin:0}
+#mqposition17 .qmenu small{font-size:13px;color:var(--sub);display:block;font-weight:400;line-height:1.5}
+#mqposition17 .qmenu .qperson{flex:1 1 120px;background:var(--soft);color:var(--ink);padding:12px;text-align:left;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+#mqposition17 .qperson i{font-size:19px;color:var(--sub);font-style:normal}
+#mqposition17 .qmenu .qrisk{color:var(--risk)}
+#mqposition17 .qcap{font-size:13px;color:var(--sub);font-weight:550;display:flex;align-items:center;gap:10px;flex:1}
+#mqposition17 .qcap:after{content:"";border-top:1px solid var(--rule);flex:1}
+#mqposition17 .qchoices{display:flex;justify-content:center;gap:16px;margin:10px 0}
+#mqposition17 .qchoices button{flex:0 1 132px;font-size:13px}
+#mqposition17 .qchoices svg{display:block;margin:0 auto 6px;background:var(--tint);box-sizing:content-box;border-radius:50%;padding:13px;width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+#mqposition17 .qline{background:var(--soft);border-radius:12px;padding:10px 12px;margin-top:10px}
+#mqposition17 .qline>div{flex:1 1 180px}
+#mqposition17 .qline button{padding:7px 14px;border:1px solid var(--rule);background:var(--paper)}
+#mqposition17 .qline button.qrisk{border-color:var(--riskline)}
+#mqposition17 .qtop{margin-bottom:8px}
+#mqposition17 .qpreview p{margin:16px 0;line-height:1.8}
+#mqposition17 .qpreview .qline{display:block}
+#mqposition17 .qpreview .qline b{font-size:16px}
+#mqposition17 .qpreview button{margin-top:14px;width:100%;background:var(--tint)}
+@container(max-width:440px){#mqposition17 .qstage{min-height:605px}#mqposition17 .qmenu{padding:15px 12px}#mqposition17 .qline button{flex:1 1 128px}#mqposition17 .qmenu .qperson{padding:10px 8px;font-size:14px}#mqposition17 .qchoices{gap:4px}}
+@container(max-width:318px){#mqposition17 .qstage{min-height:692px}}
+</style>
+<div class="qcompare" aria-label="结束本轮的入口对照">
+<div><b>仅处理位置 A1</b><span>菜单到「这组玩家未到场」为止。<br>回到机台 A 才能结束本轮。</span></div>
+<div><b>保留独立的轮换入口</b><span>菜单底部多出一行「游玩位置 A」。<br>可直接点按<span class="qkey">「结束本轮」</span>。</span></div>
+</div>
+<div class="viz-carousel viz-dotted-background" aria-label="位置 A1 的菜单方案" data-previous-label="上一版" data-next-label="下一版">
+<section data-variant="仅处理位置 A1" aria-label="只显示 A1 的操作"><div class="qstage"><div class="qmenu" aria-label="位置 A1 的操作"></div></div></section>
+<section data-variant="保留独立的轮换入口" aria-label="将机台轮换放在独立区域" hidden><div class="qstage"><div class="qmenu" aria-label="位置 A1 与当前轮次"></div></div></section>
+</div>
+<template class="qbase">
+<div class="qmain">
+<div class="qtop"><div><h3>位置 A1</h3><small>左侧 · 机台 A　约 11 分钟后游玩</small></div><button data-do="close">关闭</button></div>
+<div class="qtop"><div class="qcap">2 份登记</div><button class="qrisk" data-do="remove">移除这组登记</button></div>
+<div class="qpair"><button class="qperson" data-do="one"><span>认真的音符<small>允许他人加入</small></span><i>›</i></button><button class="qperson" data-do="two"><span>幸运的企鹅<small>允许他人加入</small></span><i>›</i></button></div>
+<div class="qchoices">
+<button data-do="move"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="10" width="6" height="11" rx="1.8"/><rect x="16" y="10" width="6" height="11" rx="1.8"/><path d="M5 7Q10-1 19 6M14 6h5V2"/></svg>整组转至 机台 B</button>
+<button data-do="pair"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3M8 16l8-8"/></svg>组成固定组合</button>
+</div>
+<div class="qline"><div><b>由在场的其他玩家操作</b><small>仅一人未到场时，请点按该玩家的昵称。</small></div><button class="qrisk" data-do="absent">这组玩家未到场</button></div>
+</div>
+<div class="qpreview" hidden aria-live="polite"><small>操作范围预览</small><h3></h3><p></p><div class="qline"><small></small><b></b></div><button data-do="back">返回位置 A1</button></div>
+</template>
+<template class="qextra">
+<div class="qline qround"><div><b>游玩位置 A</b><small>正在游玩　路过的月亮</small></div><button data-do="round">结束本轮</button></div>
+</template>
+<script>
+(()=>{
+const root=document.getElementById("mqposition17")
+const flow={
+one:["认真的音符","点按昵称只打开这份登记的菜单。","操作对象","认真的音符"],
+two:["幸运的企鹅","点按昵称只打开这份登记的菜单。","操作对象","幸运的企鹅"],
+remove:["移除这组登记？","接下来选择操作者并确认。只移除一份登记时，请返回并点按对应的昵称。","将移除的登记","认真的音符、幸运的企鹅"],
+move:["整组转至 机台 B？","确认后，两份登记将加入机台 B 的队尾，原位置不再保留。","转至机台 B","认真的音符、幸运的企鹅"],
+pair:["组成固定组合？","确认后，这两名玩家将固定共同游玩。","固定组合","认真的音符、幸运的企鹅"],
+absent:["这组玩家未到场","接下来选择如何处理这两份登记。仅一人未到场时，请返回并点按对应的昵称。","位置 A1","认真的音符、幸运的企鹅"],
+round:["结束 机台 A 的本轮游玩？","本轮玩家“路过的月亮”的登记将回到队尾。","下一轮进入游玩位置 A","认真的音符、幸运的企鹅"],
+close:["排队首页","关闭菜单不会改变队列。","正在游玩","路过的月亮"]
+}
+root.querySelectorAll(".qmenu").forEach(box=>{
+box.append(root.querySelector(".qbase").content.cloneNode(true))
+const main=box.querySelector(".qmain"), preview=box.querySelector(".qpreview"), opts={ count:false,detail:true }
+if(box.closest('[data-variant="保留独立的轮换入口"]')){
+main.append(root.querySelector(".qextra").content.cloneNode(true))
+}
+function paint(){
+box.querySelector(".qcap").textContent=opts.count?"2 份登记":"此位置中的登记"
+box.querySelectorAll(".qperson small").forEach(el=>el.hidden=!opts.detail)
+}
+paint()
+if(globalThis.Tweak){
+const tweak=new Tweak({container:box,onChange:paint})
+tweak.addToggle(opts,"count",{label:"小标题改为「2 份登记」"})
+tweak.addToggle(opts,"detail",{label:"显示游玩偏好"})
+}
+let last
+box.addEventListener("click",ev=>{
+const b=ev.target.closest("button")
+if(!b)return
+const action=b.dataset.do
+if(action==="back"){preview.hidden=true;main.hidden=false;if(last)last.focus({preventScroll:true});return}
+const values=flow[action]
+if(!values)return
+last=b
+;["h3","p",".qline small",".qline b"].forEach((sel,j)=>preview.querySelector(sel).textContent=values[j])
+main.hidden=true
+preview.hidden=false
+preview.querySelector("button").focus({preventScroll:true})
+})
+})
+})()
+</script>
+</div>

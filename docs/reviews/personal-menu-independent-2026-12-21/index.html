@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>个人登记菜单：按层级重新排列</title>
+<style>
+:root {
+  --page:#F5F5F7; --card:#FFFFFF; --t1:#1D1D1F; --t2:#6E6E73; --t3:#8E8E93; --sep:#D2D2D7;
+  --blue:#007AFF; --soft:#EAF3FF; --red:#FF3B30; --redsoft:#FFEFEE;
+  --amber:#B85C00; --ambersoft:#FFF1DC; --teal:#087F73; --tealsoft:#E8F7F4; --dis:#E8E8ED;
+  --mark:#E8590C;
+  --doc-bg:#FFFFFF; --doc-fg:#1D1D1F; --doc-muted:#6E6E73; --doc-line:#E3E3E8; --doc-chip:#F2F2F5; --doc-on:#1D1D1F; --doc-on-fg:#FFFFFF;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+  }
+}
+:root[data-theme="dark"] {
+  --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--doc-bg); color:var(--doc-fg);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:1.6; }
+.wrap { max-width:1240px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:24px; margin:0 0 6px; }
+h2 { font-size:18px; margin:36px 0 10px; }
+h3 { font-size:15px; margin:20px 0 6px; }
+p, li { font-size:14px; }
+.lead { color:var(--doc-muted); margin:0 0 18px; max-width:880px; }
+.controls { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; margin:0 0 14px; }
+.group { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.group > span { font-size:13px; color:var(--doc-muted); margin-right:2px; }
+.group button { font:inherit; font-size:13px; border:1px solid var(--doc-line); background:var(--doc-chip); color:var(--doc-fg);
+  border-radius:999px; padding:5px 12px; cursor:pointer; }
+.group button[aria-pressed="true"] { background:var(--doc-on); color:var(--doc-on-fg); border-color:var(--doc-on); }
+label.toggle { font-size:13px; display:flex; gap:6px; align-items:center; cursor:pointer; }
+.stage-wrap { width:100%; }
+.screen-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; box-shadow:0 0 0 1px var(--doc-line); }
+.screen { position:absolute; left:0; top:0; transform-origin:0 0; background:#ECECF0; overflow:hidden; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.measure { font-size:13px; color:var(--doc-muted); margin:8px 0 0; text-align:center; }
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+.notes > div { border:1px solid var(--doc-line); border-radius:12px; padding:12px 16px; }
+.notes h3 { margin:0 0 4px; }
+.notes p { margin:0; color:var(--doc-muted); }
+@media (max-width:760px) { .notes { grid-template-columns:1fr; } }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { border-bottom:1px solid var(--doc-line); padding:8px 10px; text-align:left; vertical-align:top; }
+th { font-weight:600; white-space:nowrap; }
+.muted { color:var(--doc-muted); }
+
+/* ---------- Home behind the dialog (simplified) ---------- */
+.home { position:absolute; inset:0; padding:28px 40px; }
+.home .top { display:flex; align-items:flex-end; gap:16px; }
+.home .top b { font-size:30px; }
+.home .top span { font-size:14px; color:var(--t2); }
+.home .addbtn { position:absolute; right:40px; top:28px; height:52px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  font-size:17px; display:flex; align-items:center; }
+.machine { position:absolute; left:40px; right:40px; height:270px; background:#fff; border-radius:24px; border:1px solid #E1E1E6; padding:20px 24px; }
+.machine .mt { font-size:24px; font-weight:600; color:#3A3A3C; }
+.machine .ms { font-size:14px; color:var(--t2); margin-top:4px; }
+.machine .tiles { display:flex; gap:16px; margin-top:18px; }
+.machine .tile { width:260px; height:150px; border-radius:16px; background:#F4F4F7; border:1px solid #E1E1E6; padding:14px; font-size:17px; }
+.machine .tile.playing { background:#EAF3FF; border-color:#C9DDF7; }
+.machine .tile small { display:block; color:var(--blue); font-size:13px; margin-bottom:12px; }
+.machine .end { position:absolute; right:24px; top:24px; height:56px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  display:flex; align-items:center; font-size:17px; }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.28); }
+
+/* ---------- Dialog, in dp = px ---------- */
+.dlg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; border-radius:20px;
+  border:1px solid rgba(210,210,215,.48); box-shadow:0 8px 24px rgba(0,0,0,.18); overflow-y:auto; padding:22px 24px; }
+.dlg svg { width:18px; height:18px; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none; flex:none; }
+.head { position:relative; display:flex; align-items:center; gap:8px; min-height:48px; }
+.head .name { font-size:22px; line-height:28px; font-weight:600; flex:1; min-width:0; }
+.head.centred { flex-direction:column; gap:8px; padding:0 48px; }
+.head.centred .name { text-align:center; }
+.pencil { width:48px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); flex:none; }
+.head.centred .pencil { position:absolute; right:0; top:0; }
+.dlg svg.avatar, .avatar { width:64px; height:64px; border-radius:50%; overflow:hidden; display:block; }
+.flow { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+.flow.centred { justify-content:center; }
+.pill { font-size:11px; line-height:15px; color:var(--t2); background:var(--page); border-radius:100px; padding:5px 9px; }
+.pill.amber { color:var(--amber); background:var(--ambersoft); }
+.pill.teal { color:var(--teal); background:var(--tealsoft); }
+.pill.f { color:#D63384; } .pill.m { color:#1C7ED6; }
+.apill { min-height:48px; display:flex; align-items:center; }
+.apill > span { display:flex; align-items:center; gap:6px; font-size:11px; line-height:15px; color:var(--t2); background:var(--page);
+  border-radius:100px; padding:5px 11px; }
+.apill i { width:1px; height:10px; background:var(--sep); }
+.apill b { color:var(--blue); font-weight:600; }
+.est { font-size:14px; line-height:20px; color:var(--t2); }
+.cap { font-size:12px; line-height:17px; color:var(--t2); }
+.cap.centred, .est.centred { text-align:center; }
+.status { font-size:12px; line-height:18px; color:var(--t2); }
+.facts { display:flex; align-items:center; gap:8px; }
+.facts .txt { flex:1; font-size:12px; line-height:17px; color:var(--t2); white-space:pre-line; }
+.log { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:12px; font-weight:500; padding:4px; flex:none; white-space:nowrap; }
+.log svg { width:14px; height:14px; }
+.rec { display:flex; flex-wrap:wrap; column-gap:24px; row-gap:2px; flex:1; }
+.rec span { font-size:12px; line-height:17px; color:var(--t2); white-space:nowrap; }
+.rec span em { font-style:normal; color:var(--t3); margin-right:8px; }
+.rec.centred { justify-content:center; }
+.circles { display:flex; justify-content:center; gap:8px; }
+.cb { display:flex; flex-direction:column; align-items:center; padding:4px 0; }
+.cb .c { width:56px; height:56px; border-radius:50%; background:var(--soft); color:var(--blue); display:flex; align-items:center; justify-content:center; }
+.cb .c svg { width:26px; height:26px; }
+.cb .l { margin-top:8px; font-size:13px; line-height:18px; font-weight:600; color:var(--blue); text-align:center; max-width:116px; }
+.cb .s { font-size:12px; line-height:16px; color:var(--t2); text-align:center; max-width:116px; }
+.cb.red .c { background:var(--redsoft); color:var(--red); } .cb.red .l { color:var(--red); }
+.panel { margin-top:16px; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:12px; display:flex; align-items:center; gap:12px; }
+.panel .ph { flex:1; min-width:0; }
+.panel .pt { font-size:14px; font-weight:600; line-height:20px; margin-bottom:4px; }
+.panel .pd { font-size:12px; line-height:17px; color:var(--t2); }
+.mb { min-height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:15px; font-weight:600;
+  background:#fff; color:var(--red); border:1px solid rgba(255,59,48,.30); padding:0 14px; }
+.panel .mb { width:220px; flex:none; }
+.mb.off { background:var(--dis); color:var(--t3); border-color:rgba(210,210,215,.65); }
+.mb.teal { background:var(--tealsoft); color:var(--teal); border-color:rgba(8,127,115,.24); }
+.notice { font-size:11px; line-height:17px; color:var(--teal); background:var(--tealsoft); border-radius:12px; padding:10px 13px; }
+.notice b { font-weight:600; }
+.row2 { display:flex; gap:8px; margin-top:14px; }
+.cancel { height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); font-size:14px; font-weight:500; margin-top:13px; }
+.c-align { text-align:center; }
+/* position menu and preference dialog for the tick box part */
+.card-stage { width:100%; }
+.card-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; background:#ECECF0; box-shadow:0 0 0 1px var(--doc-line); }
+.card-inner { position:absolute; left:0; top:0; transform-origin:0 0; padding:24px; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.card-inner .dlg { position:relative; left:auto; top:auto; transform:none; overflow:visible; margin:0 auto; }
+.ptitle { display:flex; align-items:baseline; gap:12px; }
+.ptitle b { font-size:22px; line-height:28px; font-weight:600; }
+.ptitle span { font-size:15px; color:var(--t2); }
+.pdesc { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.sechead { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); min-height:48px; margin-top:8px; }
+.sechead .ln { flex:1; height:1px; background:var(--sep); }
+.sechead .rm { color:var(--red); display:flex; align-items:center; gap:4px; }
+.sechead .rm svg { width:14px; height:14px; }
+.regs { display:flex; gap:12px; }
+.reg { flex:1; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:10px 14px; display:flex; align-items:center; }
+.reg .n { flex:1; }
+.reg small { display:block; font-size:11px; color:var(--t3); }
+.reg b { display:block; font-size:17px; font-weight:400; line-height:24px; }
+.reg .n span { font-size:12px; color:var(--t2); }
+.reg svg { width:14px; height:14px; color:var(--t3); }
+.tick { margin-top:12px; border:1px solid var(--sep); border-radius:16px; padding:12px 16px 14px; display:flex; gap:14px; align-items:flex-start; }
+.tick .box { width:22px; height:22px; border:2px solid #C7C7CC; border-radius:6px; flex:none; margin-top:-1px; background:#fff; }
+.tick .tx { flex:1; min-width:0; }
+.tick .m { font-size:14px; line-height:20px; }
+.tick .h { font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.qm { width:24px; height:24px; border:1.5px solid var(--blue); border-radius:50%; color:var(--blue); display:flex; align-items:center; justify-content:center;
+  font-size:14px; font-weight:600; flex:none; margin-top:-2px; }
+.ptitle2 { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:600; }
+.ptitle2 svg { width:24px; height:24px; }
+.lgroup { margin-top:14px; background:#fff; border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.lrow { display:flex; gap:16px; padding:12px 16px 12px; border-top:1px solid #E5E5EA; }
+.lrow:first-child { border-top:0; }
+.lrow.sel { background:#F5F9FF; }
+.radio { width:20px; height:20px; border-radius:50%; border:2px solid #C7C7CC; flex:none; margin-top:1px; }
+.radio.on { border:6px solid var(--blue); }
+.lrow .tt { font-size:15px; font-weight:500; line-height:21px; }
+.lrow .tt i { font-style:normal; font-size:11px; color:var(--blue); background:var(--soft); border-radius:6px; padding:2px 6px; margin-left:8px; vertical-align:2px; }
+.lrow .dd { font-size:12px; line-height:17px; color:var(--t2); margin-top:2px; }
+.nested { background:#F5F9FF; padding:0 16px 14px 52px; }
+.nested .hr { height:1px; background:#E1E8F3; margin-bottom:12px; }
+.nested .tick { margin:0; border:0; border-radius:0; padding:0; gap:10px; }
+/* change marks */
+body.show-chg .chg { outline:2px dashed var(--mark); outline-offset:2px; border-radius:6px; }
+.legend { display:none; font-size:12px; color:var(--mark); }
+body.show-chg .legend { display:inline; }
+/* ---------- Round three: layered by who uses each part ---------- */
+.gm { font-size:18px; margin-left:6px; font-weight:400; } .gm.f { color:#D63384; } .gm.m { color:#1C7ED6; }
+.hrow { display:flex; align-items:center; gap:14px; }
+.dlg .hrow svg.avatar { width:56px; height:56px; }
+.hrow .nm { font-size:22px; line-height:28px; font-weight:600; }
+.hrow .idl { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info { display:flex; flex-direction:column; }
+.info.centred { align-items:center; text-align:center; }
+.info.centred svg.avatar { margin-bottom:10px; }
+.info .nm { font-size:22px; line-height:28px; font-weight:600; }
+.info .qq { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info .gap { height:18px; }
+.st1 { font-size:17px; line-height:24px; font-weight:600; color:var(--t1); }
+.st1.amber { color:var(--amber); } .st1.teal { color:var(--teal); }
+.l2 { font-size:14px; line-height:20px; color:var(--t2); margin-top:2px; }
+.nt { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.nt.teal { color:var(--teal); } .nt b { font-weight:600; }
+.info.centred .nt { max-width:440px; }
+.l3 { font-size:12px; line-height:17px; color:var(--t3); margin-top:10px; }
+.l3.tight { margin-top:2px; }
+.zone-line { height:1px; background:#E5E5EA; margin:20px 0 18px; }
+.tbrow { display:flex; gap:8px; margin-top:8px; }
+.tb { flex:1; min-width:0; min-height:48px; display:flex; align-items:center; justify-content:center; gap:6px; color:var(--blue);
+  font-size:15px; font-weight:500; white-space:nowrap; }
+.tb svg { width:18px; height:18px; }
+.band { margin:20px -24px 0; background:var(--page); border-top:1px solid #E1E1E6; border-bottom:1px solid #E1E1E6; display:grid; }
+.band.cols1 { grid-template-columns:1fr; } .band.cols2 { grid-template-columns:1fr 1fr; }
+.band .cell { padding:16px 24px 18px; display:flex; flex-direction:column; min-width:0; }
+.band.cols2 .cell:first-child { padding-right:16px; } .band.cols2 .cell + .cell { padding-left:16px; }
+.band .cell + .cell { border-left:1px solid #E1E1E6; }
+.band .pt { font-size:14px; font-weight:600; line-height:20px; }
+.band .pd { font-size:12px; line-height:17px; color:var(--t2); margin:4px 0 12px; }
+.band .mb { margin-top:auto; }
+.band.cols1 .mb { align-self:flex-start; width:231px; }
+ul.tight { margin:6px 0 0; padding-left:20px; } ul.tight li { margin:4px 0; }
+.zone-line + .row2 { margin-top:0; }
+.facts { display:grid; grid-template-columns:auto 1fr; column-gap:16px; row-gap:2px; margin-top:12px;
+  font-size:13px; line-height:19px; }
+.facts .fk { color:var(--t3); } .facts .fv { color:var(--t2); }
+.info.centred .facts { grid-template-columns:1fr 1fr; width:100%; }
+.info.centred .facts .fk { text-align:right; } .info.centred .facts .fv { text-align:left; }
+.sbrow { display:flex; gap:12px; margin-top:16px; }
+.sbrow .mb { flex:1; min-width:0; padding:0 10px; white-space:nowrap; }
+.mb.sb { color:var(--blue); border-color:rgba(0,122,255,.30); }
+.mb.sb svg { width:18px; height:18px; }
+.av { display:block; flex:none; border-radius:50%; line-height:0; }
+.info.centred .av { margin-bottom:10px; }
+.nick.edit { border-bottom:1.5px dashed rgba(60,60,67,.40); padding-bottom:1px; }
+.lk { display:inline-flex; align-items:center; gap:4px; color:var(--blue); font-size:14px; line-height:20px; font-weight:500; margin-top:3px; }
+.lk svg { width:16px; height:16px; }
+.loglink { margin-top:10px; }
+.info .lk, .hrow .lk { align-self:flex-start; } .info.centred .lk { align-self:center; }
+.nmw { display:inline-block; }
+.info.centred .nmw { position:relative; }
+.info.centred .nmw .gm { position:absolute; left:100%; top:0; white-space:nowrap; }
+.stats { display:flex; flex-wrap:wrap; column-gap:28px; row-gap:8px; margin-top:12px; }
+.info.centred .stats { justify-content:center; }
+.info.centred .si { text-align:center; }
+.sk { font-size:12px; line-height:17px; color:var(--t3); }
+.sv { font-size:14px; line-height:20px; color:var(--t2); margin-top:1px; white-space:nowrap; }
+.foot { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin-top:13px; }
+.foot .lk { margin:0; min-height:48px; }
+.foot .lk:first-child { justify-self:start; } .foot .lk:last-child { justify-self:end; }
+.foot .fc { color:var(--blue); font-size:15px; font-weight:500; padding:0 24px; }
+.hdr { position:relative; display:flex; flex-direction:column; align-items:center; width:100%; }
+.chev { color:#C7C7CC; display:flex; align-items:center; }
+.chev svg { width:22px; height:22px; stroke-width:2.2; }
+.hdr .chev { position:absolute; right:0; top:50%; transform:translateY(-50%); }
+.hrow .chev { margin-left:auto; }
+.taprow { border-radius:12px; }
+.info.centred .hdr .av, .info.centred .hdr svg.avatar { margin-bottom:10px; }
+
+/* ---------- 12-21 revision: left only, the facts row opens the log, the temporary card ---------- */
+.srow { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.srow .stats { margin-top:0; flex:1; min-width:0; }
+.srow .chev { margin-left:auto; }
+.band.cols1 .mb { align-self:stretch; width:auto; }
+.tcard { display:flex; align-items:center; gap:16px; margin-top:18px; padding:13px 14px 13px 16px; border:1px solid #E1E1E6; border-radius:12px; background:#fff; }
+.tcard .tx { flex:1; min-width:0; }
+.tcard .tt { font-size:15px; line-height:21px; font-weight:600; color:var(--t1); }
+.tcard .td { font-size:12px; line-height:18px; color:var(--t2); margin-top:3px; }
+.tcard .mb { flex:none; min-height:48px; padding:0 18px; white-space:nowrap; }
+/* The claim page, after the join flow's first page as finalised in docs/mockups/join-flow-redesign-2026-12.html */
+.claim-stage { margin-top:14px; }
+.claim-outer { position:relative; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px #C7C7CC; }
+.claim-inner { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
+.claimframe { position:relative; width:1280px; height:720px; background:#F5F5F7; color:var(--t1); overflow:hidden; }
+.claimframe svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.claimframe .v3top { position:absolute; left:32px; right:32px; top:20px; height:48px; display:flex; align-items:center; gap:14px; }
+.claimframe .back { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:16px; font-weight:500; height:48px; }
+.claimframe .back svg { width:24px; height:24px; }
+.claimframe .ttl { font-size:26px; font-weight:600; line-height:34px; }
+.claimframe .stepline { font-size:13px; color:var(--t3); display:flex; align-items:center; gap:6px; margin-left:6px; }
+.claimframe .stepline b { color:var(--blue); font-weight:600; }
+.claimframe .grow { flex:1; }
+.claimframe .clock { font-size:15px; color:var(--t2); font-weight:500; }
+.claimframe .v3sub { position:absolute; left:32px; right:32px; top:76px; font-size:14px; line-height:20px; color:var(--t2); }
+.claimframe .v3bar { position:absolute; left:32px; right:32px; top:110px; height:48px; display:flex; align-items:center; gap:12px; }
+.claimframe .search { flex:0 0 520px; height:48px; border-radius:14px; background:#fff; border:1px solid var(--sep); box-sizing:border-box;
+  display:flex; align-items:center; gap:10px; padding:0 16px; color:var(--t3); font-size:15px; }
+.claimframe .v3link { height:48px; padding:0 16px; border-radius:14px; color:var(--blue); font-size:15px; font-weight:600; display:flex; align-items:center; gap:6px;
+  background:#fff; border:1px solid var(--sep); box-sizing:border-box; }
+.claimframe .v3link svg { width:18px; height:18px; }
+.claimframe .v3link.soft { background:var(--soft); border-color:var(--soft); }
+.claimframe .v3list { position:absolute; left:32px; right:32px; top:172px; bottom:0; overflow:hidden; }
+.claimframe .v3label { font-size:13px; font-weight:600; color:var(--t2); margin:2px 0 10px; line-height:18px; }
+.claimframe .v3grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+.claimframe .v3card { background:#fff; border-radius:16px; height:76px; padding:0 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;
+  box-shadow:0 1px 2px rgba(0,0,0,.05); min-width:0; }
+.claimframe .av { width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:600; font-size:18px; flex:none; }
+.claimframe .txt { flex:1; min-width:0; }
+.claimframe .pn { display:flex; align-items:center; gap:6px; font-size:17px; line-height:22px; min-width:0; }
+.claimframe .pn .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.claimframe .pn .g { flex:none; font-size:14px; } .claimframe .g.f { color:#E04B87; } .claimframe .g.m { color:#1479D1; }
+.claimframe .pm { font-size:12px; margin-top:3px; color:var(--t2); }
+.claimframe .v3fade { position:absolute; left:0; right:0; bottom:0; height:40px; background:linear-gradient(rgba(245,245,247,0),#F5F5F7); }
+.claimframe .v3card.q { opacity:.45; }
+
+/* The hint on the row that opens the log */
+.lh { display:flex; align-items:center; gap:4px; font-size:13px; line-height:18px; font-weight:500; white-space:nowrap; flex:none; margin-left:auto; }
+.lh > svg { width:15px; height:15px; }
+.lh .chev { margin-left:2px; }
+.lh.grey { color:var(--t2); } .lh.grey .chev { color:#C7C7CC; }
+.lh.blue { color:var(--blue); } .lh.blue .chev { color:var(--blue); }
+.info + .tcard { margin-top:16px; }
+
+/* ---------- the facts row as a log ---------- */
+.logbox { border:1px solid var(--sep); border-radius:12px; margin-top:12px; }
+.logbox .chev svg { width:18px; height:18px; }
+.logbox.i1a { display:flex; align-items:center; gap:14px; padding:10px 12px 10px 14px; }
+.i1a .lbl { display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--t2); font-size:11px; line-height:14px; font-weight:600; flex:none;
+  padding-right:14px; border-right:1px solid #E5E5EA; }
+.i1a .lbl svg { width:18px; height:18px; }
+.i1a .stats, .i1b .stats { margin:0; flex:1; justify-content:space-evenly; }
+.i1a .si, .i1b .si { text-align:center; }
+.logbox.i1b { padding:9px 12px 11px 14px; }
+.i1b .lbh { display:flex; align-items:center; gap:5px; color:var(--t2); font-size:12px; line-height:17px; font-weight:600; margin-bottom:7px; }
+.i1b .lbh > svg { width:15px; height:15px; }
+.i1b .all { margin-left:auto; display:flex; align-items:center; gap:1px; font-weight:500; color:var(--t3); }
+.i1b .all .chev svg { width:15px; height:15px; }
+.logbox.i2a { overflow:hidden; }
+.i2a .lr { position:relative; display:flex; align-items:center; gap:8px; padding:10px 12px 10px 14px; }
+.i2a .lr.dv::before { content:''; position:absolute; left:84px; right:0; top:0; height:1px; background:#E5E5EA; }
+.i2a .ck { width:42px; flex:none; font-size:11px; line-height:20px; color:var(--t3); font-weight:500; }
+.i2a .li { width:22px; height:20px; flex:none; display:flex; align-items:center; color:var(--t1); }
+.i2a .li svg { width:18px; height:18px; }
+.i2a .lt { flex:1; font-size:15px; line-height:20px; font-weight:600; color:var(--t1); white-space:nowrap; }
+.i2a .lm { font-size:12px; line-height:16px; color:var(--t3); white-space:nowrap; }
+.i2a .chev svg { width:14px; height:14px; }
+.tl { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tl .tlr { flex:1; }
+.tle { position:relative; display:flex; align-items:center; gap:10px; height:26px; }
+.tle .ck { width:38px; flex:none; font-size:12px; color:var(--t3); font-weight:500; }
+.tle .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; position:relative; z-index:1; }
+.tle:not(.last)::after { content:''; position:absolute; left:51px; top:17px; height:26px; width:1px; background:#D2D2D7; }
+.tle .lt { font-size:14px; color:var(--t1); font-weight:500; }
+.tle .lm { font-size:12px; color:var(--t3); margin-left:auto; }
+.tlh { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tlh .track { flex:1; display:flex; }
+.tlh .te { flex:0 0 auto; min-width:150px; }
+.tlh .te:last-child { flex:1; }
+.tlh .tk { display:flex; align-items:center; height:9px; margin-bottom:5px; }
+.tlh .tk .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; }
+.tlh .tk .ln { flex:1; height:1px; background:#D2D2D7; margin:0 4px; }
+.tlh .te:last-child .tk .ln { display:none; }
+.tlh .ck, .tlh .lt { padding-right:28px; }
+.tlh .ck { font-size:12px; line-height:17px; color:var(--t3); }
+.tlh .lt { font-size:14px; line-height:20px; color:var(--t1); font-weight:500; white-space:nowrap; margin-top:1px; }
+
+/* Other entries lie between two shown rows: the line between them is dashed, as an ellipsis. */
+.i2a .lr.gp::before { background:none; height:0; border-top:1.5px dashed #C7C7CC; top:-1px; left:84px; }
+.tle.gp::after { width:0; background:none; border-left:1.5px dashed #AEAEB2; left:51px; }
+.tlh .te.gp .tk .ln { height:0; background:none; border-top:1.5px dashed #AEAEB2; }
+
+/* Skips and no-shows in their colours; as the headline they share its line, spaced, without punctuation. */
+.cnt.amber { color:var(--amber); font-weight:600; } .cnt.red { color:var(--red); font-weight:600; }
+.st1.row { display:flex; flex-wrap:wrap; column-gap:16px; }
+.st1.row .amber { color:var(--amber); } .st1.row .red { color:var(--red); } .st1.row .teal { color:var(--teal); }
+
+/* The top in the colour of the registration's tile (maintainer 2026-12-21). Under a tinted top the line is the
+   colour's edge and runs edge to edge; under a white top it stops at the margins (maintainer 2026-12-22). */
+.toparea { margin:-22px -24px 0; padding:22px 24px 20px; }
+.toparea.tone-teal { background:#E8F7F4; } .toparea.tone-red { background:#FFEFEE; }
+.zone-line.full { margin:0 -24px 18px; }
+.zone-line.full.inset { margin-left:0; margin-right:0; }
+
+/* The counts as the player app's tags (PillRow: 12 sp there, 13 px here beside the 17 px line). */
+.st1.row.al-right { flex-wrap:nowrap; align-items:center; justify-content:space-between; }
+.st1.row.al-center { align-items:center; justify-content:center; column-gap:10px; }
+.ctags { display:flex; gap:6px; flex:none; }
+.ctag { font-size:13px; line-height:18px; font-weight:500; border-radius:6px; padding:3px 9px; }
+.ctag.red { background:#FFEFEE; color:#C9342C; } .ctag.amber { background:#FFF1DC; color:#B85C00; }
+/* On a tinted top the tag would vanish into the same colour: white there, as the names on a tinted home tile. */
+.toparea.tone-red .ctag, .toparea.tone-teal .ctag { background:rgba(255,255,255,.92); }
+
+/* One Chinese character for the interpunct and its room (parts_common.js). */
+.ip { display:inline-block; width:1em; text-align:center; text-indent:0; letter-spacing:0; }
+.ipn { white-space:nowrap; }
+.screen.orig .ip { width:auto; padding:0 .15em; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-edit" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 16.8V21h4.2L18 10.2 13.8 6zm12-12 4.2 4.2 1.9-1.9a1.3 1.3 0 0 0 0-1.8l-2.4-2.4a1.3 1.3 0 0 0-1.8 0z"/></symbol>
+    <symbol id="ic-transfer" viewBox="0 0 24 24"><rect x="1.5" y="11" width="6" height="10" rx="1.6" opacity=".45"/><rect x="16.5" y="11" width="6" height="10" rx="1.6"/><path d="M4.5 8.2c1.7-3.4 4.3-5 7.5-5s5.6 1.4 7 4.4M16.4 6.6l2.8 1.6 1-3"/></symbol>
+    <symbol id="ic-absent" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2.4m6.8-3.8a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.9-1.1 1.6v.5m0 3.8v.1"/></symbol>
+    <symbol id="ic-pref" viewBox="0 0 24 24"><path d="M3.5 6 h9.5 M17 6 h3.5 M3.5 12 h2.5 M10 12 h10.5 M3.5 18 h11.5 M19 18 h1.5"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="ic-log" viewBox="0 0 24 24"><path d="M7 3 h8 l4 4 v12 a2 2 0 0 1 -2 2 H7 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M15 3 v4 h4 M9 12 h6 M9 16 h4"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><path d="M20.5 12 a8.5 8.5 0 1 1 -2.5 -6 M20.5 3.5 v4.4 h-4.4 M12 8 v4.2 l2.8 1.7"/></symbol>
+    <symbol id="ic-out" viewBox="0 0 24 24"><path d="M10 4 H6 a2 2 0 0 0 -2 2 v12 a2 2 0 0 0 2 2 h4 M15 8 l4 4 l-4 4 M19 12 H9"/></symbol>
+    <symbol id="ic-join" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 6 h5.5 M6 3.5 L8.5 6 L6 8.5"/></symbol>
+    <symbol id="ic-remove" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M17 11h5"/></symbol>
+    <symbol id="ic-end" viewBox="0 0 24 24"><path d="M20.2 4.4 v12 H3.4 M8.7 11.1 l-5.3 5.3 l5.3 5.3"/></symbol>
+    <symbol id="ic-unlink" viewBox="0 0 24 24"><path d="M14.6 9.4 l1.4 -1.4 a3.3 3.3 0 0 1 4.7 4.7 l-1.4 1.4 M9.4 14.6 L8 16 a3.3 3.3 0 0 1 -4.7 -4.7 l1.4 -1.4 M4 4 l16 16"/></symbol>
+    <symbol id="ic-angle" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="ic-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M7.5 4.8 v14.4 a1 1 0 0 0 1.5 0.86 l11.2 -7.2 a1 1 0 0 0 0 -1.72 L9 3.94 a1 1 0 0 0 -1.5 0.86 z"/></symbol>
+    <symbol id="ic-pair" viewBox="0 0 24 24"><path d="M10 14 a4 4 0 0 0 5.66 0 l3 -3 a4 4 0 0 0 -5.66 -5.66 l-1 1 M14 10 a4 4 0 0 0 -5.66 0 l-3 3 a4 4 0 0 0 5.66 5.66 l1 -1"/></symbol>
+    <symbol id="ic-return" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 12 h5.5 M6 9.5 L8.5 12 L6 14.5"/></symbol>
+    <symbol id="ic-advance" viewBox="0 0 24 24"><path d="M5.5 5.8 v12.4 a0.8 0.8 0 0 0 1.25 0.66 l8.6 -6.2 a0.8 0.8 0 0 0 0 -1.32 L6.75 5.14 A0.8 0.8 0 0 0 5.5 5.8 z M18.5 5 v14"/></symbol>
+    <symbol id="ic-checkin" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M15.8 10.8l2.3 2.3 4.1-4.6"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <h1>个人登记菜单：按层级重新排列</h1>
+  <p class="lead">2026 年 12 月 21 日，第三稿再修订。按你的意见：信息一律靠左；取消单独一行，两侧不放按钮；临时登记在分隔线上方加一张小卡片，从这里认领，认领时可以直接创建玩家资料；另补画了没有“补入至游玩位置”的几种情况。按你的新想法，创建时间、上次游玩这一行改画成日志，共五种写法，推荐与日志页相同的日志行。原版按当前源码绘制。示意只展示外观，按钮不能操作。<a href="dialogs.html">其他弹窗的对照页</a>　<a href="position-menu.html">按同一套做法重画的位置菜单</a>　<a href="confirmations.html">其他确认弹窗</a>　<a href="info-dialogs.html">说明与详情弹窗</a>　<a href="screens.html">菜单和整页</a></p>
+
+  <div class="controls" style="margin-top:18px">
+    <div class="group" data-group="variant"><span>方案</span>
+      <button type="button" data-v="orig">原版</button>
+      <button type="button" data-v="n">新稿：全部靠左</button>
+    </div>
+    <div class="group" data-group="sample"><span>示例</span>
+      <button type="button" data-s="profile">玩家资料，固定组合</button>
+      <button type="button" data-s="behind">后方等待，没有补入</button>
+      <button type="button" data-s="temp">临时登记</button>
+      <button type="button" data-s="away">暂时离开</button>
+      <button type="button" data-s="online">待签到</button>
+      <button type="button" data-s="long">长昵称与跨机台说明</button>
+    </div>
+    <div class="group" data-group="size"><span>界面大小</span>
+      <button type="button" data-z="100">100%</button>
+      <button type="button" data-z="121">121%</button>
+    </div>
+    <div class="group" data-group="log"><span>时间这一行</span>
+      <button type="button" data-l="grey">上一稿：灰色“查看日志 ›”</button>
+      <button type="button" data-l="blue">上一稿：蓝色</button>
+      <button type="button" data-l="i1a">想法一甲</button>
+      <button type="button" data-l="i1b">想法一乙</button>
+      <button type="button" data-l="i2a">想法二甲（推荐）</button>
+      <button type="button" data-l="i2b">想法二乙</button>
+      <button type="button" data-l="i2c">想法二丙</button>
+    </div>
+    <div class="group"><span>日志行取哪几条</span>
+      <button type="button" data-p="important">挑重要的（你选定的方向）</button>
+      <button type="button" data-p="kind">上一稿：按种类</button>
+      <button type="button" data-p="latest">最新两条</button>
+    </div>
+    <div class="group"><span>上方区域</span>
+      <button type="button" data-t="tone">按登记卡片着色，分隔线通栏（你的想法）</button>
+      <button type="button" data-t="white">白色（上一稿）</button>
+    </div>
+    <div class="group"><span>轮空和未到场次数</span>
+      <button type="button" data-n="head">写进醒目的一句</button>
+      <button type="button" data-n="small">彩色小字</button>
+    </div>
+    <div class="group"><span>次数的排列</span>
+      <button type="button" data-al="right">两端对齐</button>
+      <button type="button" data-al="center">居中</button>
+      <button type="button" data-al="inline">紧跟在后（上一稿）</button>
+    </div>
+    <div class="group"><span>中间有其他日志时</span>
+      <button type="button" data-g="on">画成虚线</button>
+      <button type="button" data-g="off">不区分</button>
+    </div>
+    <div class="group" data-group="card"><span>临时登记小卡片</span>
+      <button type="button" data-k="above">分隔线上方（推荐）</button>
+      <button type="button" data-k="below">圆钮下方</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="chg"> 标出改动的文字 <span class="legend">橙色虚线</span></label>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap"><div class="screen-outer" id="outer"><div class="screen" id="screen"></div></div></div>
+  <p class="measure" id="measure"></p>
+
+  <div class="notes">
+    <div><h3 id="vTitle"></h3><p id="vNote"></p></div>
+    <div><h3 id="sTitle"></h3><p id="sNote"></p></div>
+  </div>
+  <div class="notes" style="grid-template-columns:1fr;margin-top:10px">
+    <div><h3 id="lTitle"></h3><p id="lNote"></p></div>
+  </div>
+
+  <h2>各部分给谁用</h2>
+  <table>
+    <tr><th>部分</th><th>给谁用</th><th>内容</th><th>怎样分开</th></tr>
+    <tr><td>信息</td><td>所有人看</td><td>头像、昵称、性别、QQ 号；预计时间或暂时离开、待签到；同伴或游玩偏好；说明；创建时间、上次游玩等。临时登记最后另有一张小卡片</td><td>不加卡片，最重要的一句用 17 号粗体，其余依次变小、变浅。唯一的例外是临时登记的小卡片</td></tr>
+    <tr><td>本人的操作</td><td>这名玩家自己</td><td>四个圆钮</td><td>上方一条细线与信息分开，白底</td></tr>
+    <tr><td>现场玩家的操作</td><td>在现场的任何玩家，通常是其他人</td><td>补入至游玩位置或撤回至等待顺序；这名玩家或这组玩家未到场</td><td>横贯弹窗的浅灰区域，每栏有条件标题</td></tr>
+    <tr><td>取消</td><td></td><td>关闭弹窗</td><td>单独一行居中，与原版相同</td></tr>
+  </table>
+
+  <h2>与这份登记本身有关的入口</h2>
+  <table>
+    <tr><th>入口</th><th>放在哪里</th><th>说明</th></tr>
+    <tr><td>查看玩家资料</td><td>点按头部整行，右侧有“›”；带虚线的昵称除外</td><td>临时登记没有玩家资料，不加“›”</td></tr>
+    <tr><td>修改登记昵称</td><td>点按带虚线的昵称</td><td>待签到的线上登记不能修改昵称，不加虚线</td></tr>
+    <tr><td>查看日志</td><td>点按日志行，打开日志并定位到这一条（推荐的想法二甲）</td><td>每份登记都有</td></tr>
+    <tr><td>认领临时登记</td><td>分隔线上方的小卡片</td><td>只有临时登记有</td></tr>
+  </table>
+  <h2>创建时间、上次游玩这一行做成日志</h2>
+  <p>你提出让这一行本身就是一则日志。这一行里的每一项本来都出自日志：创建是“加入排队”，上次游玩是最近一次“结束本轮”，上次未到场是“记录未到场并……”，轮空是“自动轮空一次”。上方“时间这一行”可以切换以下五种，另保留上一稿的两种写法作对照：</p>
+  <ul class="tight">
+    <li><b>想法一甲：日志框，左侧标记。</b>内容照旧，放进与日志页相同的细边框，各项居中排开；左侧是日志图标和“日志”二字，用一条细线隔开。只比上一稿多一圈边框。看得出是日志，但仍是“小标题加数值”的摘要。</li>
+    <li><b>想法一乙：日志框，上方小标题。</b>框内先写“登记日志”和“全部 ›”，再排各项。比甲高一行，标题行两端都有字，略显拥挤。</li>
+    <li><b>想法二甲：与日志页相同的日志行，推荐。</b>时刻、图标、日志标题，尺寸与日志页的行相同，新的在上；行尾写距今多久，超过 30 分钟不写。点按一行打开日志并定位到这一条。</li>
+    <li><b>想法二乙：竖排时间线。</b>同样几条，不加框，用圆点和竖线连起来。较轻，但“›”离各行较远，看不出每行都能点按。</li>
+    <li><b>想法二丙：横排时间线。</b>从左到右按先后排列，与上一稿一样高。日志标题较长时（如“记录未到场并移至队尾”）右侧不够宽，放不下第三条。</li>
+  </ul>
+  <p><b>你的意见：想法二的三种都可取，先保留二甲。</b>二乙的好处是两条日志不相邻时，竖线可以改成虚线，表示中间省略了。这个做法三种写法都能用，已经加上，可以在上方“中间有其他日志时”切换：二甲是两行之间的分隔线变成虚线，二乙是竖线变成虚线，二丙是横线变成虚线。例如“加入排队”和“结束本轮”之间通常还有一条“进入游玩位置”，这时画虚线；线上登记的“线上加入排队”和“自动轮空一次”紧挨着，仍是实线。虚线只说明中间有省略，不写省略了几条，点按任一行都会打开完整的日志。</p>
+  <p><b>当初推荐想法二甲的理由。</b>第一，不用再写“查看日志”：它看起来就是日志页的一部分，点按后打开的正是同样的行。第二，写的是发生了什么：“18:23　结束本轮”比“上次游玩　17 分钟前”具体，“记录未到场并移至队尾”比“上次未到场　移至队尾”完整，用词与日志页一致。第三，图标沿用日志页的规则：加入排队用加号，结束本轮、未到场用各自的操作图标，轮空不加图标。代价是比上一稿高约 40，121% 时要滚动才能看到取消。</p>
+  <p><b>列出哪几条：挑重要的，你已选定方向。</b>“结束本轮”只取最近一次。哪些算重要、什么时候隐藏，你说之后再定，下表是草稿，<b>待定</b>。上方“日志行取哪几条”还可以切换到上一稿的“按种类”和“最新两条”比较：最新两条会把“加入排队”挤掉，暂时离开的那一条又与上方的状态重复。</p>
+  <table>
+    <tr><th>草稿，待定</th><th>日志</th><th>理由</th></tr>
+    <tr><td>总是显示</td><td>加入排队、线上加入排队、批量创建临时登记；最近一次结束本轮</td><td>替代原来的创建时间和上次游玩。结束本轮只取最后一次。</td></tr>
+    <tr><td>显示，取最近的</td><td>签到；记录未到场（含暂缓一次、移至队尾）；自动轮空一次；转至、自动转至、回到；调整等待顺序；撤回至等待顺序、补入至游玩位置、推进至指定等待位置；组成、解除、更改固定组合；认领登记</td><td>改变了这份登记的位置、游玩方式或去向，其他玩家需要知道。</td></tr>
+    <tr><td>隐藏</td><td>进入游玩位置</td><td>每轮都有，之后的“结束本轮”已经说明玩过。</td></tr>
+    <tr><td>隐藏</td><td>暂缓一次、轮空一次、暂时离开，以及取消和自动解除这些状态</td><td>正在生效时，信息里已写着状态；结束后不再影响排队。</td></tr>
+    <tr><td>隐藏</td><td>更改游玩偏好、修改登记昵称、修改登记资料</td><td>当前的偏好和昵称就在菜单里。</td></tr>
+    <tr><td>隐藏</td><td>重新开始本轮计时、重新开始待签到计时；自动清除未到场记录</td><td>只影响计时或计数，计数写在状态下方。</td></tr>
+    <tr><td>不会出现</td><td>退出排队、移除登记、自动移除登记</td><td>登记已不在队列中，没有这个菜单。</td></tr>
+  </table>
+  <p>条数草稿：最多四行，新的在上，“加入排队”总在最下；中间有隐藏的日志时画虚线。待定的问题：上限是三行还是四行；暂时离开等状态结束后是否显示一次；别人替这名玩家做的操作是否另外标出。</p>
+  <p><b>随之变化的地方。</b>轮空次数和未到场次数写在状态下方：暂时离开时写“已轮空 2 次”，与原版状态气泡相同；待签到时，提示里已经写明轮空。未到场写“未到场 1 次”，与位置菜单登记卡相同；第二次未到场的处理与第一次不同，次数需要一眼看到。“尚未游玩”不再单独写出：没有“结束本轮”这一条就表示还没有游玩过。如果你认为需要写出来，可以在“加入排队”那一行的行尾写“尚未游玩”。</p>
+  <p class="muted">上一稿的两种写法：行尾灰色“查看日志 ›”，或同样位置用蓝色。灰色与时间的数值同色，仍属于信息这一层；蓝色最明确，但就是原版行尾那颗“查看日志”。</p>
+
+  <h2>上方区域按登记卡片着色，轮空和未到场次数</h2>
+  <p><b>你的想法：第一条分隔线改为通栏，上方区域改为与登记卡片相同的颜色。</b>已画出，可以在“上方区域”切换。颜色按源码中首页登记卡片的规则（<code>QueueTerminalUi.kt</code> 的登记卡片背景）：待签到的线上登记为青绿色，有未到场次数且没有暂缓、轮空、暂时离开时为浅红色，其余为白色。游玩位置中的登记在首页是极浅的蓝色，个人登记菜单的示例里没有这种情况。暂时离开在首页卡片上只用琥珀色文字、背景是白色，所以这里也保持白色；如果希望暂时离开也着色，可以用琥珀色的浅底。</p>
+  <p><b>轮空和未到场次数用各自的颜色。</b>已轮空为琥珀色，未到场为红色，与首页卡片和位置菜单列表相同。按你“甚至可以作为大标题”的意见，推荐写进 17 号粗体的那一句，与预计时间或状态并排，例如“约 25 分钟后游玩　未到场 1 次”；也画了另一种写法：在那一句下方单独一行彩色小字。可以在“轮空和未到场次数”切换。</p>
+  <p><b>次数的排列（12 月 21 日按你的意见改）。</b>次数改用移动端的写法：与移动端“他人的登记”标题下的小标签相同，未到场为浅红底红字，已轮空为浅橙底橙字。上方区域着色时，标签改为白底，否则会与底色混在一起。画了两种排列，在“次数的排列”切换：</p>
+  <ul>
+    <li><b>两端对齐（推荐）</b>：状态或预计时间靠左，次数标签靠右。其余各行仍靠左，与“信息全部靠左”的约定一致；次数在右端，一眼能看到。</li>
+    <li><b>居中</b>：这一句和标签一起居中。这一行会成为整个区域里唯一居中的一行，与上方的名字和下方各行都不对齐。</li>
+  </ul>
+  <p><b>有未到场次数时加一句。</b>你给的意思是“未到场记录会在完成一次游玩后清空”，润色为：“正常完成一次游玩后，未到场记录会自动清除。”依据是源码：本轮结束时未到场次数清零（<code>QueueModels.kt</code>），日志写“自动清除未到场记录”，详情写“正常完成本次游玩，未到场记录已清除”。用“清除”与日志一致，不用“清空”。</p>
+
+  <h2>现场玩家的区域</h2>
+  <p>这一块有几栏，取决于登记所处的情况。按源码核对如下：</p>
+  <table>
+    <tr><th>情况</th><th>左栏：屏幕记录与现场不一致时</th><th>右栏：玩家不在现场时</th></tr>
+    <tr><td>首个等待位置，游玩位置中只有一人，机台可两人游玩</td><td>补入至游玩位置</td><td>未到场，可以使用</td></tr>
+    <tr><td>首个等待位置，不符合补入的条件</td><td>没有</td><td>未到场，可以使用</td></tr>
+    <tr><td>其他等待位置，最常见</td><td>没有</td><td>未到场，灰色，说明“现在还没有轮到……”</td></tr>
+    <tr><td>游玩位置中</td><td>撤回至等待顺序</td><td>未到场，可以使用，说明“已经轮到……”</td></tr>
+    <tr><td>暂时离开</td><td>没有</td><td>未到场，灰色，说明写原因</td></tr>
+    <tr><td>待签到的线上登记</td><td colspan="2">整块不显示，只有扫码签到和退出排队</td></tr>
+  </table>
+  <p>只有一栏时，这一栏占满弹窗宽度，按钮也占满一行。灰色时按钮仍然显示，点按说明原因，与圆钮的规则相同。示例“后方等待，没有补入”“暂时离开”“长昵称与跨机台说明”都只有一栏。</p>
+
+  <h2>临时登记的小卡片</h2>
+  <p>放在分隔线上方，作为信息的最后一项。卡片里左边是标题和一句限制，右边是次按钮。上方可以切换到“圆钮下方”对照。</p>
+  <table>
+    <tr><th>部分</th><th>文字</th></tr>
+    <tr><td>标题</td><td>临时登记</td></tr>
+    <tr><td>说明</td><td>这份登记没有关联玩家资料：玩家只能在现场终端上操作，不会收到通知，系统也不会在两台机台之间安排这份登记。</td></tr>
+    <tr><td>按钮</td><td>认领这份登记</td></tr>
+  </table>
+  <p><b>为什么放在分隔线上方。</b>两处都试过，分隔线上方更合适：</p>
+  <ul class="tight">
+    <li>登记是哪一种，属于“这是谁的登记”。玩家资料登记由头部的“›”表明，临时登记由这张卡片表明，两者都在信息这一层。</li>
+    <li>分隔线以下的圆钮和现场玩家的区域，对每份登记都一样，不因登记种类而变。</li>
+    <li>批量创建的临时登记，玩家打开菜单多半就是为了认领，卡片在上方先看到。</li>
+    <li>放在圆钮下方时，卡片夹在圆钮与浅灰区域之间，下半部分显得拥挤。</li>
+  </ul>
+  <p>代价是信息这一层不再完全没有按钮。卡片有自己的边框，按钮在框内，不会与信息的文字混在一行。</p>
+  <p><b>说明的依据。</b>临时登记没有 QQ 号。服务端按玩家资料或 QQ 号为玩家账户找登记，所以玩家在移动设备上找不到这份登记，不能操作，也收不到通知。终端的“更改游玩偏好”对临时登记不显示“自动在两台机台之间安排登记”，管理端和服务端也会拒绝。没有照搬服务端的“临时登记只能在当前机台游玩。”，因为临时登记仍然可以手动转至另一台机台，写了会与“转至”圆钮矛盾。没有开启两台机台之间安排的机厅，说明只写前两项。</p>
+  <p><b>卡片的样子。</b>白底细边框，不用颜色。临时登记不是需要提醒的状态，按颜色规范没有对应的颜色。</p>
+
+  <h2>认领时创建玩家资料</h2>
+  <p>现有流程有三步：选择认领方式（“使用玩家资料库”，或不能用的“使用移动设备”），在玩家资料库中选择，确认认领。资料库里可以新建；仅创建本地玩家资料后，会直接进入确认认领。但这个入口藏在第二步，扫码创建玩家账户后也不会接着认领。</p>
+  <p>新的流程只有两步：</p>
+  <ul class="tight">
+    <li><b>选择玩家资料。</b>页面与“加入排队”第一步的定稿相同：搜索、玩家资料库、创建玩家资料、按推荐排序的资料。没有扫码一栏，因为移动设备暂不支持认领。标题下一句说明认领哪份登记。正在排队的资料照旧变灰，点按说明原因。</li>
+    <li><b>创建玩家资料。</b>打开现有的创建弹窗，扫码创建玩家账户，或仅创建本地玩家资料。创建完成后直接进入确认认领，新资料已经选好，不用再找。</li>
+    <li><b>确认认领。</b>不变：写明认领后的昵称；资料的默认游玩偏好与这份登记不同时，先问本次使用哪一项。</li>
+  </ul>
+  <p>去掉“选择认领方式”一步：两项里只有一项能用，这一步只多一次点按。</p>
+  <div class="claim-stage" id="claimWrap"><div class="claim-outer" id="claimOuter"><div class="claim-inner" id="claimInner"></div></div></div>
+  <p class="muted">需要开发的部分：扫码创建玩家账户后，终端要等新资料同步回来，再接着进入确认认领，现在不会。管理端的认领（<code>ManagementQueueSheets.kt</code>）也只能选择已有的玩家资料，选定后同步修改。</p>
+
+  <h2>内容取舍</h2>
+  <table>
+    <tr><th>内容</th><th>处理</th><th>理由</th></tr>
+    <tr><td>头像、昵称、性别</td><td>保留，一律靠左，头像在昵称左侧</td><td>确认是哪名玩家。</td></tr>
+    <tr><td>QQ 号</td><td>保留，写在昵称下方</td><td>11 月定下的用途是“供现场联系”，玩家资料里另有显示范围设置。</td></tr>
+    <tr><td>登记种类的文字“玩家资料”“临时登记”</td><td>玩家资料登记不写；临时登记写在小卡片的标题里</td><td>头部有“›”的是玩家资料登记。</td></tr>
+    <tr><td>默认头像</td><td>不加</td><td>没有头像时，昵称直接靠左。</td></tr>
+    <tr><td>预计时间、暂时离开、待签到</td><td>保留，作为信息里最醒目的一句</td><td>玩家打开菜单最想知道的事。</td></tr>
+    <tr><td>同伴或游玩偏好</td><td>只写一处，在上一句下方</td><td>原版在气泡里写同伴，又在“更改游玩偏好”圆钮下写偏好。圆钮下的小字删去后，四个圆钮一样高。</td></tr>
+    <tr><td>跨机台安排的说明</td><td>只留第一句</td><td>后两句解释预览出现在哪里、在哪里取消，属于设置本身，“更改游玩偏好”里有。</td></tr>
+    <tr><td>“系统未在两台机台之间安排登记时……”</td><td>保留</td><td>这是另一个预计时间，玩家需要知道。</td></tr>
+    <tr><td>待签到的提示</td><td>保留原文，不再加框</td><td>改为青色文字。“线上登记”“已轮空一次”提示里都已写明，醒目的一句只写“待签到”。</td></tr>
+    <tr><td>创建时间、上次游玩、轮空次数、未到场次数</td><td>推荐写成两三条日志行，点按一行打开日志</td><td>每一项本来就是日志里的一条。轮空次数和未到场次数写在状态下方，“尚未游玩”不单独写。距今多久只在 30 分钟以内写出，与源码相同。</td></tr>
+    <tr><td>修改登记昵称前的选择</td><td>删去</td><td>原版对玩家资料登记先问修改登记昵称还是编辑玩家资料。编辑玩家资料改从头部进入玩家资料后进行。</td></tr>
+    <tr><td>所在机台和位置</td><td>不加</td><td>菜单从首页的位置卡打开，位置就在弹窗背后。</td></tr>
+  </table>
+
+  <h2>括号和间隔号</h2>
+  <p>不把间隔号换成逗号。能用层级表示的改用层级：醒目的一句只写状态本身，时间和次数改为小标题加内容。原版里本就成句的说明照旧，机台名称自带的间隔号照旧。</p>
+  <table>
+    <tr><th>原版</th><th>这一稿</th></tr>
+    <tr><td>暂时离开·已轮空 2 次</td><td>醒目的一句“暂时离开”；小标题“轮空次数”下写“2 次”</td></tr>
+    <tr><td>线上登记·待签到（已轮空 1 次）</td><td>醒目的一句“待签到”；小标题“轮空次数”下写“1 次”；线上登记由下方提示说明</td></tr>
+    <tr><td>28 分钟前创建·17 分钟前游玩过</td><td>小标题“创建时间”“上次游玩”下分别写“28 分钟前”“17 分钟前”，尚未游玩时写“尚未游玩”</td></tr>
+    <tr><td>未到场 1 次，上次为“移至队尾”</td><td>小标题“未到场次数”“上次未到场”下分别写“1 次”“移至队尾”</td></tr>
+    <tr><td>线上登记，已签到</td><td>示意里没有画。按同一做法可写成小标题“线上登记”下写“已签到”</td></tr>
+    <tr><td>气泡“玩家资料 | 查看”“QQ：0000000000”</td><td>只写“QQ：0000000000”</td></tr>
+  </table>
+
+  <h2>与已定规则的差别</h2>
+  <p>需要你逐条确认。选定后网页端同步修改。</p>
+  <table>
+    <tr><th>已定的做法</th><th>这一稿</th></tr>
+    <tr><td>有头像时居中，临时登记和没有头像时靠左，11 月 24 日</td><td>一律靠左，12 月 21 日你选定</td></tr>
+    <tr><td>登记种类的操作放进标签气泡，11 月 24 日；“编辑”改“查看”为 12 月 16 日</td><td>玩家资料登记点按头部整行进入玩家资料；临时登记从分隔线上方的小卡片认领</td></tr>
+    <tr><td>菜单入口不加“›”</td><td>头部和时间这一行例外，用“›”表示整行可点按</td></tr>
+    <tr><td>铅笔放在顶部右上角；玩家资料登记先问修改哪个名称，11 月 24 日</td><td>去掉铅笔，昵称下加虚线，点按昵称直接修改登记昵称</td></tr>
+    <tr><td>“查看日志”放在时间行右端，蓝色小字，11 月 28 日</td><td>推荐的写法里不再有“查看日志”：时间这一行改为日志行，点按一行打开日志</td></tr>
+    <tr><td>时间和次数写成一行，用间隔号或逗号连接</td><td>改为两三条日志行，每条是时刻、图标和日志标题</td></tr>
+    <tr><td>“更改游玩偏好”圆钮下写当前偏好，11 月 28 日</td><td>删去，偏好或同伴写在信息里</td></tr>
+    <tr><td>状态、同伴、性别、QQ 号用气泡</td><td>改为文字，按字号和颜色分轻重</td></tr>
+    <tr><td>待签到时的青色提示框，11 月 30 日</td><td>去掉框，改为青色文字；扫码签到与退出排队二比一的按钮不变</td></tr>
+    <tr><td>现场操作每类一块圆角浅色区域，按钮与说明并排，11 月 24 日</td><td>合成一条横贯弹窗的浅灰区域，按钮在说明下方；两栏时左右并排，一栏时占满。条件标题和两类的先后不变</td></tr>
+    <tr><td>认领：先选认领方式，再到玩家资料库选择</td><td>直接选择或创建玩家资料，页面与“加入排队”第一步相同</td></tr>
+  </table>
+  <p class="muted">位置菜单与个人登记菜单共用圆钮和现场区域。选定后，我再按同一做法画位置菜单的对照图；位置菜单里“移除登记”的小按钮，到时再找合适的位置。</p>
+
+  <h2>说明文字的改动</h2>
+  <p>可以与版式分开决定，也可以逐条否决。打开“标出改动的文字”可以在图中看到位置。</p>
+  <table>
+    <tr><th>地方</th><th>原版</th><th>这一稿</th></tr>
+    <tr><td>补入</td><td>如果现场已有两名玩家共同游玩，但屏幕上的游玩位置 A 中只有一份登记，可补入另一名玩家的登记。</td><td>这名玩家实际已与游玩位置 A 中的玩家共同游玩时，可将这份登记补入游玩位置 A。</td></tr>
+    <tr><td>未到场，单人</td><td>即将轮到的这名玩家不在现场。现场玩家应将其记录为未到场，并选择如何处理这份登记。</td><td>由在场的其他玩家记录未到场，再选择如何处理这份登记。</td></tr>
+    <tr><td>未到场，固定组合</td><td>按钮“这名玩家未到场”，说明同单人</td><td>按钮“这组玩家未到场”。说明：由在场的其他玩家记录未到场，这名玩家与“晚睡的汽水”的登记会一起处理。</td></tr>
+    <tr><td>未到场，暂时离开</td><td>说明“由在场的其他玩家报告这名玩家未到场。”原因只在点按灰色按钮时出现</td><td>说明直接写原因：这组玩家处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。</td></tr>
+    <tr><td>未到场，还没有轮到</td><td>现在还没有轮到这名玩家，即使其不在现场，现场其他玩家也不能处理这份登记。</td><td>不变</td></tr>
+    <tr><td>跨机台安排</td><td>已允许系统在当前机台和 右侧·机台 B 之间安排登记。右侧·机台 B 能够更早安排这份登记游玩时，其等待顺序中会显示预览。可以在“更改游玩偏好”中取消。</td><td>已允许系统在当前机台和 右侧·机台 B 之间安排登记。</td></tr>
+  </table>
+
+  <h2>“允许后方的登记越过”勾选框</h2>
+  <p class="lead">按你的意见：位置菜单里正文缩成一句并加句号，小字保留一句；“更改游玩偏好”保持原样。下面比较小字写哪一句。</p>
+  <div class="controls">
+    <div class="group" data-group="tickv"><span>位置菜单的写法</span>
+      <button type="button" data-t="orig">原版</button>
+      <button type="button" data-t="n1">小字只写保证（推荐）</button>
+      <button type="button" data-t="n2">小字写保证和代价</button>
+    </div>
+    <div class="group" data-group="tickc"><span>场景</span>
+      <button type="button" data-c="pos">位置菜单，固定组合</button>
+      <button type="button" data-c="pref">更改游玩偏好，单人游玩</button>
+    </div>
+  </div>
+  <div class="card-stage" id="cardWrap"><div class="card-outer" id="cardOuter"><div class="card-inner" id="cardInner"></div></div></div>
+  <div class="notes" style="grid-template-columns:1fr">
+    <div><h3 id="tTitle"></h3><p id="tNote"></p></div>
+  </div>
+  <table style="margin-top:16px">
+    <tr><th>位置菜单的写法</th><th>正文</th><th>小字</th></tr>
+    <tr><td>原版</td><td>前方的登记允许他人加入，却因这组固定组合排在其后而独自占用一个等待位置时，允许后方的登记越过这组固定组合与前方的登记共同游玩。</td><td>后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。</td></tr>
+    <tr><td>小字只写保证（推荐）</td><td rowspan="2">允许后方的登记越过这组固定组合，与前方的登记共同游玩。</td><td>越过不会推迟这组固定组合的游玩轮次。</td></tr>
+    <tr><td>小字写保证和代价</td><td>越过不会推迟这组固定组合的游玩轮次，但这组固定组合可能稍晚进入游玩位置。</td></tr>
+  </table>
+  <p><b>为什么推荐只写保证。</b>固定组合的玩家看到这一项，最关心的是会不会因此晚一轮。“不会推迟游玩轮次”直接回答这一点，一行写完。“可能稍晚进入游玩位置”是程度较轻的代价，第一次勾选时自动打开的说明页会写清楚，所以不勾选就看不到它的情况不会发生。若你希望在菜单里也写明代价，选第二种，小字占两行。</p>
+  <p><b>“更改游玩偏好”保持原样可以。</b>那里是玩家决定游玩偏好的地方，勾选框嵌在所选的一项下面，弹窗宽 680，把条件写全有助于决定。加入排队时选择本次游玩偏好用的是同一个勾选框，也一并保持原样。代价是同一项设置在位置菜单和“更改游玩偏好”里写法不同；位置菜单的写法正好是原句去掉条件，不会造成误解。</p>
+  <p class="muted">若采用，终端 <code>SoloPassingTexts.kt</code> 需要为位置菜单另设一组正文和小字；管理端位置菜单（<code>ManagementQueueFlows.kt</code>）和网页端位置菜单（<code>public-site/src/manage/queue/position/PositionMenu.vue</code> 所用的 <code>PassingTick.vue</code>、<code>queueTexts.js</code>）同步；文案规范“允许后方的登记越过”一节补上位置菜单的写法。本次没有修改。</p>
+
+  <h2>想请你决定的事</h2>
+  <ul class="tight">
+    <li>时间这一行用哪种写法（推荐想法二甲），以及列出哪几条。</li>
+    <li>临时登记小卡片放在分隔线上方，以及说明和按钮的文字。</li>
+    <li>认领流程改为两步，第一步可以直接创建玩家资料。</li>
+    <li>现场玩家的区域只有一栏时，按钮占满一行，是否可以。</li>
+    <li>内容取舍和“与已定规则的差别”逐条确认。</li>
+    <li>说明文字的改动逐条取舍。</li>
+    <li>位置菜单勾选框的小字写哪一句。</li>
+  </ul>
+</div>
+
+<script>
+(function () {
+  const SAMPLES = {
+    profile: {
+      title: '玩家资料，固定组合', name: '发光的音符', avatar: true, kind: 'profile', gender: 'f', qq: '0000000000',
+      status: null, mate: '与“晚睡的汽水”共同游玩', pref: '与朋友共同游玩', fixed: '晚睡的汽水',
+      wait: '预计很快可以游玩', created: '28 分钟前', last: '17 分钟前', canMove: true, noShow: 'ok', absence: '延后游玩',
+      events: [['18:23', 'end', '结束本轮', '17 分钟前'], ['18:12', 'plus', '加入排队', '28 分钟前']],
+      all: [['18:26', 'pair', '组成固定组合', '14 分钟前', 'pair'], ['18:23', 'end', '结束本轮', '17 分钟前', 'end'], ['18:14', 'play', '进入游玩位置', '26 分钟前', 'play'], ['18:12', 'plus', '加入排队', '28 分钟前', 'join']],
+      note: '固定组合中的一人，组合正在首个等待位置，游玩位置 A 中只有一人。两项现场操作都可用。'
+    },
+    behind: {
+      title: '后方等待，没有补入', name: '北川', avatar: false, kind: 'profile', gender: 'f', qq: '0000000000',
+      status: null, mate: null, pref: '允许他人加入', fixed: null,
+      wait: '约 9 分钟后游玩', created: '18:01', last: '18 分钟前', canMove: false, noShow: 'notyet', absence: '延后游玩',
+      events: [['18:22', 'end', '结束本轮', '18 分钟前'], ['18:01', 'plus', '加入排队', '']],
+      all: [['18:24', 'transfer', '转至 左侧·机台 A', '16 分钟前', 'transfer'], ['18:22', 'end', '结束本轮', '18 分钟前', 'end'], ['18:10', 'play', '进入游玩位置', '', 'play'], ['18:01', 'plus', '加入排队', '', 'join']],
+      note: '最常见的情况：排在第二个等待位置，没有头像。补入只在首个等待位置、游玩位置中只有一人时出现，这里没有；还没有轮到，未到场一栏为灰色，说明写原因。'
+    },
+    temp: {
+      title: '临时登记', name: '发光的音符', avatar: false, kind: 'temp', gender: null, qq: null,
+      status: null, mate: '与“晚睡的汽水”共同游玩', pref: '与朋友共同游玩', fixed: '晚睡的汽水',
+      wait: '预计很快可以游玩', created: '28 分钟前', last: '17 分钟前', canMove: true, noShow: 'ok', absence: '延后游玩',
+      events: [['18:23', 'end', '结束本轮', '17 分钟前'], ['18:12', 'plus', '加入排队', '28 分钟前']],
+      all: [['18:30', 'edit', '修改登记昵称', '10 分钟前', 'nick'], ['18:26', 'pair', '组成固定组合', '14 分钟前', 'pair'], ['18:23', 'end', '结束本轮', '17 分钟前', 'end'], ['18:14', 'play', '进入游玩位置', '26 分钟前', 'play'], ['18:12', 'plus', '加入排队', '28 分钟前', 'join']],
+      note: '与 12 月 17 日原版截图同一组资料：临时登记，没有头像。新稿在分隔线上方加一张小卡片，说明临时登记的限制并提供认领。'
+    },
+    away: {
+      title: '暂时离开', name: '发光的音符', avatar: true, kind: 'profile', gender: 'f', qq: '0000000000',
+      status: { kind: 'amber', orig: '暂时离开·已轮空 2 次' }, head: '暂时离开', headCls: 'amber', skipped: 2,
+      mate: '与“晚睡的汽水”共同游玩', pref: '与朋友共同游玩', fixed: '晚睡的汽水',
+      wait: null, created: '17:48', last: '18:04', canMove: false, noShow: 'away', absence: '取消暂时离开',
+      events: [['18:04', 'end', '结束本轮', ''], ['17:48', 'plus', '加入排队', '']],
+      all: [['18:20', '', '暂时离开', '20 分钟前', 'state'], ['18:04', 'end', '结束本轮', '', 'end'], ['17:58', 'play', '进入游玩位置', '', 'play'], ['17:55', 'end', '结束本轮', '', 'end'], ['17:50', 'play', '进入游玩位置', '', 'play'], ['17:48', 'plus', '加入排队', '', 'join']],
+      note: '固定组合整组暂时离开，已轮空 2 次。没有预计时间，补入入口隐藏，未到场入口为灰色，现场区域只有一项。'
+    },
+    online: {
+      title: '待签到', name: '发光的音符', avatar: true, kind: 'profile', gender: 'f', qq: '0000000000',
+      status: { kind: 'teal', orig: '线上登记·待签到（已轮空 1 次）' }, head: '待签到', headCls: 'teal', skipped: 1,
+      mate: null, pref: '单人游玩', fixed: null,
+      wait: '约 13 分钟后游玩', created: '28 分钟前', last: null, online: true,
+      events: [['18:31', '', '自动轮空一次', '9 分钟前'], ['18:12', 'plus', '线上加入排队', '28 分钟前']],
+      all: [['18:31', '', '自动轮空一次', '9 分钟前', 'skip'], ['18:12', 'plus', '线上加入排队', '28 分钟前', 'join']],
+      note: '线上登记尚未签到。只有扫码签到和退出排队，不能修改登记昵称，没有现场区域。'
+    },
+    long: {
+      title: '长昵称与跨机台说明', name: '星海旅人今天也想多打两把', avatar: false, kind: 'profile', gender: 'm', qq: '0000000000',
+      status: null, mate: null, pref: '允许他人加入', fixed: null,
+      wait: '约 25 分钟后游玩', created: '17:59', last: null, canMove: false, noShow: 'notyet', absence: '延后游玩',
+      paired: '已允许系统在当前机台和 右侧·机台 B 之间安排登记。右侧·机台 B 能够更早安排这份登记游玩时，其等待顺序中会显示预览。可以在“更改游玩偏好”中取消。',
+      noArr: '系统未在两台机台之间安排登记时，这份登记约 40 分钟后游玩。',
+      noShowLine: '未到场 1 次，上次为“移至队尾”', noShowCount: 1, noShowAction: '移至队尾',
+      events: [['18:27', 'absent', '记录未到场并移至队尾', '13 分钟前'], ['17:59', 'plus', '加入排队', '']],
+      all: [['18:27', 'absent', '记录未到场并移至队尾', '13 分钟前', 'absent'], ['18:05', 'pref', '更改游玩偏好', '', 'pref'], ['17:59', 'plus', '加入排队', '', 'join']],
+      note: '没有头像的长昵称，已允许跨机台安排，带“系统未安排时”的说明和未到场次数。这些行在源码中都会出现。还没有轮到，现场区域只有灰色的未到场一栏。'
+    }
+  };
+  const VARIANTS = {
+    orig: { title: '原版',
+      note: '按当前源码绘制。超过 30 分钟的时间，源码写成时刻。固定组合时按钮仍写“这名玩家未到场”，点按后却打开整组处理页。' },
+    n: { title: '新稿：全部靠左',
+      note: '头像在昵称左侧，没有头像时也靠左。信息不加卡片，靠字号和颜色分轻重。点按头部整行进入玩家资料，点按带虚线的昵称修改登记昵称；创建、上次游玩等写成日志行，点按一行打开日志。临时登记在分隔线上方有一张小卡片，从这里认领。' }
+  };
+  const SIZES = { '100': { w: 1184, h: 720, s: 1 }, '121': { w: 978, h: 595, s: 1.21 } };
+  const state = { v: 'n', s: 'profile', z: '100', card: 'above', log: 'i2a', pick: 'important', gap: true, cnt: 'head', top: 'tone', al: 'inline' };
+
+  const ic = id => `<svg aria-hidden="true"><use href="#ic-${id}"/></svg>`;
+  const chg = (on) => on ? ' chg' : '';
+  const avatarSvg = `<svg class="avatar" viewBox="0 0 64 64" aria-label="示例头像" style="stroke:none"><circle cx="32" cy="32" r="32" fill="#326ac7"/><path d="M0 35Q14 26 27 39T64 34V64H0Z" fill="#244c95"/><path d="M27 39V22L46 17V34" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 27l19-5" fill="none" stroke="#fff" stroke-width="3.5"/><ellipse cx="22" cy="41" rx="6.9" ry="5.3" transform="rotate(-18 22 41)" fill="#fff"/><ellipse cx="41" cy="36" rx="6.9" ry="5.3" transform="rotate(-18 41 36)" fill="#fff"/><path d="M16 12l1.7 5 5.3 1.9-5.3 1.8L16 26l-1.8-5.3L9 18.9l5.2-1.9Z" fill="#fff"/></svg>`;
+  const ONLINE_NOTICE = '请在创建线上登记后的 45 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<b>这份登记已轮空一次。即使未满 45 分钟，再次轮到进入游玩位置时仍未签到，登记会自动移除。</b>';
+
+  /* ---------- the original, from the current source ---------- */
+  function head(d) {
+    const pencil = d.online ? '' : `<span class="pencil">${ic('edit')}</span>`;
+    if (d.avatar) return `<div class="head centred">${avatarSvg}<div class="name">${d.name}</div>${pencil}</div>`;
+    return `<div class="head"><div class="name">${d.name}</div>${pencil}</div>`;
+  }
+  function identityPills(d) {
+    let h = d.kind === 'temp'
+      ? `<span class="apill"><span>临时登记<i></i><b>认领</b></span></span>`
+      : `<span class="apill"><span>玩家资料<i></i><b>查看</b></span></span>`;
+    if (d.gender) h += `<span class="pill ${d.gender}">${d.gender === 'f' ? '♀' : '♂'}</span>`;
+    if (d.qq) h += `<span class="pill">QQ：${d.qq}</span>`;
+    return h;
+  }
+  function circles(d, w, withSub = true) {
+    const bw = Math.floor((w - 24) / 4);
+    const items = [
+      ['pref', '更改游玩偏好', withSub ? d.pref : '', ''],
+      ['transfer', '转至 右侧·机台 B', '', ''],
+      ['clock', d.absence, '', ''],
+      ['out', '退出排队', '', 'red']
+    ];
+    return `<div class="circles">${items.map(([i, l, s, c]) =>
+      `<div class="cb ${c}" style="width:${bw}px"><div class="c">${ic(i)}</div><div class="l">${l}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`).join('')}</div>`;
+  }
+  function panel(title, desc, label, icon, off) {
+    return `<div class="panel"><div class="ph"><div class="pt">${title}</div><div class="pd">${desc}</div></div>` +
+      `<div class="mb${off ? ' off' : ''}">${ic(icon)}${label}</div></div>`;
+  }
+  const logLink = `<span class="log">${ic('log')}查看日志</span>`;
+  const onlineButtons = () => `<div class="row2"><div class="mb teal" style="flex:2">${ic('checkin')}扫码签到</div><div class="mb" style="flex:1">${ic('out')}退出排队</div></div>`;
+  const recText = d => d.created + '创建·' + (d.last ? d.last + '游玩过' : '尚未游玩');
+
+  function renderOrig(d) {
+    const cen = d.avatar ? ' centred' : '';
+    let h = head(d) + `<div style="height:6px"></div>`;
+    const status = d.status ? `<span class="pill ${d.status.kind}">${d.status.orig}</span>` : '';
+    h += `<div class="flow${cen}">${status}<span class="pill">${d.mate || d.pref}</span>${identityPills(d)}</div>`;
+    if (d.paired) h += `<div class="status${d.avatar ? ' c-align' : ''}" style="margin-top:9px">${d.paired}</div>`;
+    const summary = [recText(d), d.wait].filter(Boolean).join('，');
+    const txt = [summary, d.noShowLine].filter(Boolean).join('\n');
+    h += `<div class="facts"><div class="txt${d.avatar ? ' c-align' : ''}">${txt}</div>${logLink}</div>`;
+    if (d.noArr) h += `<div class="cap${cen}" style="margin-top:4px">${d.noArr}</div>`;
+    h += `<div style="height:16px"></div>`;
+    if (d.online) return h + `<div class="notice">${ONLINE_NOTICE}</div>` + onlineButtons();
+    h += `<div style="height:6px"></div>` + circles(d, 512);
+    if (d.canMove) h += panel('屏幕记录与现场不一致时', '如果现场已有两名玩家共同游玩，但屏幕上的游玩位置 A 中只有一份登记，可补入另一名玩家的登记。', '补入至游玩位置', 'join', false);
+    h += d.noShow === 'notyet'
+      ? panel('玩家不在现场时', '现在还没有轮到这名玩家，即使其不在现场，现场其他玩家也不能处理这份登记。', '这名玩家未到场', 'absent', true)
+      : d.noShow === 'away'
+      ? panel('玩家不在现场时', '由现场其他玩家报告这名玩家未到场。', '这名玩家未到场', 'absent', true)
+      : panel('玩家不在现场时', '即将轮到的这名玩家不在现场。现场玩家应将其记录为未到场，并选择如何处理这份登记。', '这名玩家未到场', 'absent', false);
+    return h;
+  }
+
+  /* ---------- round three: layered by who uses each part ---------- */
+  const genderMark = d => d.gender ? `<span class="gm ${d.gender}">${d.gender === 'f' ? '♀' : '♂'}</span>` : '';
+  const qqText = d => d.qq ? 'QQ：' + d.qq : '';
+  const PAIRED_SHORT = '已允许系统在当前机台和 右侧·机台 B 之间安排登记。';
+  /* The facts of the registration: creation, last play, skips and no-shows. They summarise its log, which
+     opens from them. LOGV lists the ways of drawing them that are compared. */
+  const LOGV = {
+    grey: { title: '上一稿：行尾灰色“查看日志 ›”', note: '时间和次数并排，小标题在上、内容在下；行尾灰色图标和“查看日志”，整行点按打开日志。' },
+    blue: { title: '上一稿的蓝色写法', note: '同上，图标和文字用蓝色。' },
+    i1a: { title: '想法一甲：日志框，左侧标记', note: '时间和次数照旧，放进与日志页相同的细边框里，居中排开；左侧是日志图标和“日志”二字，右侧“›”。整框点按打开日志。' },
+    i1b: { title: '想法一乙：日志框，上方小标题', note: '细边框里先是一行小标题“登记日志”，右侧“全部 ›”；下面时间和次数居中排开。整框点按打开日志。' },
+    i2a: { title: '想法二甲：与日志页相同的日志行（推荐）', note: '把创建、上次游玩、未到场换成它们在日志里的那几条，按日志页的样子画：时刻、图标、标题，新的在上；行尾是距今多久（30 分钟以内）。点按一行打开日志并展开这一条。' },
+    i2b: { title: '想法二乙：竖排时间线', note: '同样几条日志，不加框，用圆点和竖线连成时间线，新的在上；右侧一个“›”打开全部日志。' },
+    i2c: { title: '想法二丙：横排时间线', note: '同样几条日志，从左到右按时间先后排成一行：上方时刻，下方日志标题，中间一条细线连起来；右侧“›”打开全部日志。高度与上一稿的时间行相同。' }
+  };
+  function statItems(d) {
+    const items = [['创建时间', d.created], ['上次游玩', d.last || '尚未游玩']];
+    if (d.skipped) items.push(['轮空次数', d.skipped + ' 次', 'amber']);
+    if (d.noShowCount) { items.push(['未到场次数', d.noShowCount + ' 次', 'red']); items.push(['上次未到场', d.noShowAction]); }
+    return items.map(([k, v, c]) => `<div class="si"><div class="sk">${k}</div><div class="sv${c ? ' cnt ' + c : ''}">${v}</div></div>`).join('');
+  }
+  function facts(d) {
+    const chevron = `<span class="chev">${ic('angle')}</span>`;
+    const IMPORTANT = ['absent', 'skip', 'transfer', 'pair', 'checkin', 'return', 'movein', 'advance', 'order', 'claim'];
+    function important(all) {
+      const join = all.filter(e => e[4] === 'join').slice(-1);
+      const end = all.filter(e => e[4] === 'end').slice(0, 1);
+      const others = all.filter(e => IMPORTANT.includes(e[4])).slice(0, 4 - join.length - end.length);
+      return all.filter(e => join.includes(e) || end.includes(e) || others.includes(e));
+    }
+    const v = state.log, ev = (d.all && state.pick === 'latest' ? d.all.slice(0, 2)
+      : d.all && state.pick === 'important' ? important(d.all) : d.events) || [];
+    const full = d.all || d.events || [];
+    const at = e => full.findIndex(a => a[0] === e[0] && a[2] === e[2]);
+    const gap = n => n >= 0 && n + 1 < ev.length && state.gap && at(ev[n + 1]) - at(ev[n]) > 1;
+    if (v === 'grey' || v === 'blue') {
+      return `<div class="srow taprow chg"><div class="stats">${statItems(d)}</div>` +
+        `<span class="lh ${v} chg">${ic('log')}查看日志${chevron}</span></div>`;
+    }
+    if (v === 'i1a') {
+      return `<div class="logbox i1a chg"><div class="lbl">${ic('log')}<span>日志</span></div>` +
+        `<div class="stats">${statItems(d)}</div>${chevron}</div>`;
+    }
+    if (v === 'i1b') {
+      return `<div class="logbox i1b chg"><div class="lbh">${ic('log')}<span>登记日志</span><span class="all">全部${chevron}</span></div>` +
+        `<div class="stats">${statItems(d)}</div></div>`;
+    }
+    if (v === 'i2a') {
+      return `<div class="logbox i2a chg">` + ev.map(([t, i, title, ago], n) =>
+        `<div class="lr${n ? ' dv' : ''}${n && gap(n - 1) ? ' gp' : ''}"><span class="ck">${t}</span><span class="li">${i ? ic(i) : ''}</span>` +
+        `<span class="lt">${title}</span><span class="lm">${ago}</span>${chevron}</div>`).join('') + `</div>`;
+    }
+    if (v === 'i2b') {
+      return `<div class="tl chg"><div class="tlr">` + ev.map(([t, i, title, ago], n) =>
+        `<div class="tle${n === ev.length - 1 ? ' last' : ''}${gap(n) ? ' gp' : ''}"><span class="ck">${t}</span><span class="dot"></span>` +
+        `<span class="lt">${title}</span><span class="lm">${ago}</span></div>`).join('') + `</div>${chevron}</div>`;
+    }
+    /* i2c: oldest first, left to right */
+    const rev = ev.slice().reverse();
+    return `<div class="tlh chg"><div class="track">` + rev.map(([t, i, title], k) =>
+      `<div class="te${gap(rev.length - 2 - k) ? ' gp' : ''}"><div class="tk"><span class="dot"></span><span class="ln"></span></div><div class="ck">${t}</div><div class="lt">${title}</div></div>`).join('') +
+      `</div>${chevron}</div>`;
+  }
+
+  /* The queue state, told by size and colour of the text only. */
+  /* Skips and no-shows are told in their colours (maintainer 2026-12-21: important, may even be the headline). */
+  const counts = d => [
+    d.skipped && !d.online ? ['amber', '已轮空 ' + d.skipped + ' 次'] : null,
+    d.noShowCount ? ['red', '未到场 ' + d.noShowCount + ' 次'] : null
+  ].filter(Boolean);
+  function infoLines(d) {
+    let h = '';
+    const cs = state.log.startsWith('i2') ? counts(d) : [];
+    const heads = [];
+    if (d.head) heads.push([d.headCls, d.head]);
+    else if (!(state.cnt === 'head' && cs.length && false)) heads.push(['', d.wait]);
+    if (state.cnt === 'head' && state.al !== 'inline') {
+      /* The counts as the player app's tags (DetailSheets.kt PillRow: 未到场 red, 已轮空 amber), at the right
+         end of the line or centred with it (maintainer 2026-12-21: 左右对齐或者居中都可以). */
+      const tags = cs.map(([c, t]) => `<span class="ctag ${c}">${t}</span>`).join('');
+      h += `<div class="st1 row al-${state.al}${cs.length ? ' chg' : ''}"><span class="${heads[0][0]}">${heads[0][1]}</span>` +
+        (tags ? `<span class="ctags">${tags}</span>` : '') + `</div>`;
+      if (d.head && d.wait) h += `<div class="l2">${d.wait}</div>`;
+    } else if (state.cnt === 'head') {
+      cs.forEach(c => heads.push(c));
+      h += `<div class="st1 row chg">${heads.map(([c, t]) => `<span class="${c}">${t}</span>`).join('')}</div>`;
+      if (d.head && d.wait) h += `<div class="l2">${d.wait}</div>`;
+    } else {
+      h += `<div class="st1 ${heads[0][0]}${d.head ? ' chg' : ''}">${heads[0][1]}</div>`;
+      if (d.head && d.wait) h += `<div class="l2">${d.wait}</div>`;
+      cs.forEach(([c, t]) => { h += `<div class="l2 cnt ${c} chg">${t}</div>`; });
+    }
+    h += `<div class="l2">${d.mate || d.pref}</div>`;
+    if (d.noShowCount) h += `<div class="nt chg">正常完成一次游玩后，未到场记录会自动清除。</div>`;
+    if (d.paired) h += `<div class="nt chg">${PAIRED_SHORT}</div>`;
+    if (d.noArr) h += `<div class="nt">${d.noArr}</div>`;
+    if (d.online) h += `<div class="nt teal">${ONLINE_NOTICE}</div>`;
+    return h + facts(d);
+  }
+  /* What the player does: the circles, then the smaller entries about the same registration. */
+  function ownArea(d, full, inset) {
+    let h = `<div class="zone-line${full ? ' full' : ''}${inset ? ' inset' : full ? ' chg' : ''}"></div>`;
+    h += d.online ? onlineButtons().replace('margin-top:14px', '') : circles(d, 512, false);
+    return h + (d.kind === 'temp' && state.card === 'below' ? tempCard() : '');
+  }
+  /* A temporary registration: what it cannot do, and claiming. It ends the information, above the line, so that
+     the parts below are the same for every registration (maintainer's first idea, 2026-12-21). */
+  const TEMP_LIMITS = '这份登记没有关联玩家资料。玩家只能在现场终端上操作这份登记，不会收到排队通知，系统也不会在两台机台之间安排这份登记。';
+  const tempCard = () => `<div class="tcard chg"><div class="tx"><div class="tt">临时登记</div><div class="td">${TEMP_LIMITS}</div></div>` +
+    `<div class="mb sb">认领临时登记</div></div>`;
+  /* The nickname is centred on its own; the gender mark hangs beside it and takes none of its room.
+     The dashed line under it says it can be tapped to change the registration nickname. */
+  const nameLine = d => `<div class="nm"><span class="nmw"><span class="nick${d.online ? '' : ' edit chg'}">${d.name}</span>${genderMark(d)}</span></div>`;
+  const qqLine = (d, cls) => d.qq ? `<div class="${cls}">${qqText(d)}</div>` : '';
+  /* For a profile registration the whole header is one row to tap for the player profile, marked by ›;
+     only the dashed nickname inside it edits the registration nickname. */
+  const chev = d => d.kind === 'profile' ? `<span class="chev">${ic('angle')}</span>` : '';
+  const tapRow = d => d.kind === 'profile' ? ' taprow chg' : '';
+  const leftInfo = d => `<div class="hrow${tapRow(d)}">${d.avatar ? avatarSvg : ''}<div>${nameLine(d)}${qqLine(d, 'idl')}</div>${chev(d)}</div>` +
+    `<div class="info"><div class="gap"></div>${infoLines(d)}</div>`;
+  /* What the other players present do: a band of its own across the whole dialog. */
+  function othersBand(d) {
+    if (d.online) return '';
+    const cells = [];
+    if (d.canMove) cells.push({ t: '屏幕记录与现场不一致时',
+      d: '将这份登记补入至游玩位置 A，与“认真的汽水”共同游玩。',
+      l: '补入至游玩位置', i: 'join', off: false, cl: false });
+    const pair = !!d.fixed;
+    let desc, off = false;
+    const who = pair ? '这组玩家' : '这名玩家', what = pair ? '这组登记' : '这份登记';
+    if (d.noShow === 'away') { desc = what + '已设为暂时离开，轮到时不会进入游玩位置，因此不能记录为未到场。'; off = true; }
+    else if (d.noShow === 'notyet') { desc = `还没有轮到${who}，因此现场其他玩家暂时不能处理${what}。`; off = true; }
+    else desc = '由现场其他玩家记录未到场，再选择处理方式。' + (pair ? `这份登记与“${d.fixed}”是固定组合，两份登记会一起处理。` : '');
+    cells.push({ t: '玩家不在现场时', d: desc, l: pair ? '这组玩家未到场' : '这名玩家未到场', i: 'absent', off, cl: pair });
+    return `<div class="band cols${cells.length}">` + cells.map(c =>
+      `<div class="cell"><div class="pt">${c.t}</div><div class="pd chg">${c.d}</div>` +
+      `<div class="mb${c.off ? ' off' : ''}${chg(c.cl)}">${ic(c.i)}${c.l}</div></div>`).join('') + `</div>`;
+  }
+
+  /* Always left-aligned, the avatar beside the name (maintainer, 2026-12-21). */
+  /* The top, tinted as the registration's tile on the home screen (maintainer 2026-12-21): teal while it waits
+     for check-in, light red with a no-show shown, otherwise white; the first line then runs edge to edge. */
+  const tone = d => d.online ? 'teal' : (d.noShowCount && !d.head) ? 'red' : '';
+  const renderN = d => {
+    const top = leftInfo(d) + (d.kind === 'temp' && state.card === 'above' ? tempCard() : '');
+    if (state.top !== 'tone') return top + ownArea(d) + othersBand(d);
+    const t = tone(d);
+    return `<div class="toparea${t ? ' tone-' + t + ' chg' : ''}">${top}</div>` + ownArea(d, true, !t) + othersBand(d);
+  };
+
+  function homeHtml() {
+    return `<div class="home"><div class="top"><b>排队登记</b><span>2 台机台·当前共 6 份登记</span></div>` +
+      `<div class="addbtn">＋ 加入排队</div>` +
+      `<div class="machine" style="top:110px"><div class="mt">左侧·机台 A</div><div class="ms">2 个等待位置·5 份登记</div>` +
+      `<div class="tiles"><div class="tile playing"><small>游玩位置 A</small>认真的汽水</div><div class="tile"><small>位置 A1</small>晚睡的汽水<br>发光的音符</div><div class="tile"><small>位置 A2</small>北川</div></div><div class="end">结束本轮</div></div>` +
+      `<div class="machine" style="top:400px"><div class="mt">右侧·机台 B</div><div class="ms">0 个等待位置·1 份登记</div>` +
+      `<div class="tiles"><div class="tile playing"><small>游玩位置 B</small>晚睡的猫咪</div></div><div class="end">结束本轮</div></div></div><div class="scrim"></div>`;
+  }
+
+  function render() {
+    const d = SAMPLES[state.s], v = VARIANTS[state.v], z = SIZES[state.z];
+    const body = state.v === 'orig' ? renderOrig(d) : renderN(d);
+    const width = 560;
+    const screen = document.getElementById('screen');
+    screen.style.width = z.w + 'px';
+    /* The original draws the dot as the app does today (0.15 em on each side); the drafts one character wide. */
+    screen.classList.toggle('orig', state.v === 'orig');
+    screen.style.height = z.h + 'px';
+    screen.innerHTML = homeHtml() +
+      `<div class="dlg v-${state.v}" style="width:${width}px;max-height:${z.h - 36}px">${body}<div class="cancel">取消</div></div>`;
+    const avail = document.getElementById('stageWrap').clientWidth;
+    const k = Math.min(1, avail / 1184);
+    const outer = document.getElementById('outer');
+    outer.style.width = (1184 * k) + 'px';
+    outer.style.height = (720 * k) + 'px';
+    screen.style.transform = `scale(${z.s * k})`;
+    const dlg = screen.querySelector('.dlg');
+    const full = dlg.scrollHeight, shown = dlg.clientHeight;
+    document.getElementById('measure').textContent =
+      `维护者终端在 ${state.z}% 时版面为 ${z.w} × ${z.h}，弹窗宽 560。` +
+      (full > shown + 1 ? `内容高 ${full}，需要上下滚动。` : `内容高 ${full}，不需要滚动。`);
+    document.getElementById('vTitle').textContent = v.title;
+    document.getElementById('vNote').textContent = v.note;
+    document.getElementById('sTitle').textContent = '示例：' + d.title;
+    document.getElementById('sNote').textContent = d.note;
+    document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.v)));
+    document.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === state.s)));
+    document.querySelectorAll('[data-z]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.z === state.z)));
+    document.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === state.card)));
+    document.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === state.log)));
+    document.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === state.pick)));
+    document.querySelectorAll('[data-g]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.g === 'on') === state.gap)));
+    document.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.n === state.cnt)));
+    document.querySelectorAll('[data-al]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.al === state.al)));
+    document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === state.top)));
+    document.getElementById('lTitle').textContent = LOGV[state.log].title;
+    document.getElementById('lNote').textContent = LOGV[state.log].note;
+  }
+  document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { state.v = b.dataset.v; render(); }));
+  document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { state.s = b.dataset.s; render(); }));
+  document.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { state.z = b.dataset.z; render(); }));
+  document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { state.card = b.dataset.k; if (state.s !== 'temp') state.s = 'temp'; render(); }));
+  document.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => { state.log = b.dataset.l; render(); }));
+  document.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { state.top = b.dataset.t; if (state.v === 'orig') state.v = 'n'; render(); }));
+  document.querySelectorAll('[data-al]').forEach(b => b.addEventListener('click', () => { state.al = b.dataset.al; state.cnt = 'head'; if (!state.log.startsWith('i2')) state.log = 'i2a'; render(); }));
+  document.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { state.cnt = b.dataset.n; if (!state.log.startsWith('i2')) state.log = 'i2a'; render(); }));
+  document.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => { state.gap = b.dataset.g === 'on'; if (!state.log.startsWith('i2')) state.log = 'i2a'; render(); }));
+  document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { state.pick = b.dataset.p; if (!state.log.startsWith('i2')) state.log = 'i2a'; render(); }));
+  document.getElementById('chg').addEventListener('change', e => document.body.classList.toggle('show-chg', e.target.checked));
+  window.addEventListener('resize', render);
+
+  /* ---------- the passing tick box ---------- */
+  const ORIG_MAIN = {
+    fixed: '前方的登记允许他人加入，却因这组固定组合排在其后而独自占用一个等待位置时，允许后方的登记越过这组固定组合与前方的登记共同游玩。',
+    solo: '前方的登记允许他人加入，却因这份登记单人游玩而独自占用一个等待位置时，允许后方的登记越过这份登记与前方的登记共同游玩。'
+  };
+  const ORIG_HINT = {
+    fixed: '后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。',
+    solo: '后方的登记也允许他人加入时，可以越过这份登记，与前方的登记共同游玩。越过不会推迟这份登记及其他登记的游玩轮次，但这份登记可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
+  };
+  const TICK = {
+    orig: { title: '原版', main: ORIG_MAIN.fixed, hint: ORIG_HINT.fixed,
+      note: '正文 63 字，小字 87 字。位置菜单里这一块共六行，比上方的两张登记卡高出一倍。' },
+    n1: { title: '小字只写保证（推荐）', main: '允许后方的登记越过这组固定组合，与前方的登记共同游玩。', hint: '越过不会推迟这组固定组合的游玩轮次。',
+      note: '正文和小字各一行。正文只写勾选后允许什么；小字回答固定组合最关心的事：会不会晚一轮。代价和核对规则在“？”说明页里，第一次勾选时自动打开。' },
+    n2: { title: '小字写保证和代价', main: '允许后方的登记越过这组固定组合，与前方的登记共同游玩。', hint: '越过不会推迟这组固定组合的游玩轮次，但这组固定组合可能稍晚进入游玩位置。',
+      note: '正文一行，小字两行。菜单里就能看到代价，但“稍晚”到什么程度仍要看说明页。' }
+  };
+  const tstate = { t: 'n1', c: 'pos' };
+
+  function tickHtml(main, hint, changed) {
+    return `<div class="tick"><span class="box"></span><div class="tx"><div class="m${chg(changed)}">${main}</div>` +
+      `<div class="h${chg(changed)}">${hint}</div></div><span class="qm">?</span></div>`;
+  }
+  function posMenu() {
+    const t = TICK[tstate.t];
+    return `<div class="dlg" style="width:560px">` +
+      `<div class="ptitle"><b>位置 A1·固定组合</b><span>预计很快可以游玩</span></div>` +
+      `<div class="pdesc">这是一个由 2 份登记组成的共同游玩位置。以下操作会作用于整组登记。</div>` +
+      `<div class="sechead">此位置中的登记<span class="ln"></span><span class="rm">${ic('remove')}移除这组登记</span></div>` +
+      `<div class="regs"><div class="reg"><div class="n"><small>登记 1</small><b>晚睡的汽水</b><span>与朋友共同游玩</span></div>${ic('angle')}</div>` +
+      `<div class="reg"><div class="n"><small>登记 2</small><b>发光的音符</b><span>与朋友共同游玩</span></div>${ic('angle')}</div></div>` +
+      `<div style="height:16px"></div><div class="circles">` +
+      [['end', '结束本轮'], ['transfer', '转至 右侧·机台 B'], ['unlink', '解除固定组合']].map(([i, l]) =>
+        `<div class="cb" style="width:122px"><div class="c">${ic(i)}</div><div class="l">${l}</div></div>`).join('') + `</div>` +
+      tickHtml(t.main, t.hint, tstate.t !== 'orig') +
+      panel('玩家不在现场时', '即将轮到的这组玩家不在现场。现场玩家应将其记录为未到场，并选择如何处理这组登记。', '这组玩家未到场', 'absent', false) +
+      `<div class="cancel">取消</div></div>`;
+  }
+  function prefDialog() {
+    return `<div class="dlg" style="width:680px">` +
+      `<div class="ptitle2">${ic('pref')}更改游玩偏好</div>` +
+      `<div class="lgroup">` +
+      `<div class="lrow sel"><span class="radio on"></span><div><div class="tt">单人游玩</div><div class="dd">这份登记将独自占用一个等待位置。</div></div></div>` +
+      `<div class="nested"><div class="hr"></div>${tickHtml(ORIG_MAIN.solo, ORIG_HINT.solo, false)}</div>` +
+      `<div class="lrow"><span class="radio"></span><div><div class="tt">允许他人加入<i>推荐</i></div><div class="dd">与其他允许他人加入的登记组成共同游玩，通常可以缩短等待时间；每轮最多两人。</div></div></div>` +
+      `</div><div class="cancel" style="margin-top:18px">关闭</div></div>`;
+  }
+  function renderTick() {
+    const inner = document.getElementById('cardInner');
+    const W = tstate.c === 'pos' ? 608 : 728;
+    inner.style.width = W + 'px';
+    inner.innerHTML = tstate.c === 'pos' ? posMenu() : prefDialog();
+    const avail = document.getElementById('cardWrap').clientWidth;
+    const k = Math.min(1.2, avail / W);
+    const outer = document.getElementById('cardOuter');
+    inner.style.transform = `scale(${k})`;
+    outer.style.width = (W * k) + 'px';
+    outer.style.height = (inner.offsetHeight * k) + 'px';
+    const t = TICK[tstate.t];
+    document.getElementById('tTitle').textContent = tstate.c === 'pos' ? t.title : '更改游玩偏好：保持原样';
+    document.getElementById('tNote').textContent = tstate.c === 'pos' ? t.note
+      : '按你的意见不改。这里是玩家决定游玩偏好的地方，勾选框嵌在所选的一项下面，弹窗宽 680，条件写全有助于决定。上方的写法选择只影响位置菜单。';
+    document.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === tstate.t)));
+    document.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === tstate.c)));
+  }
+  document.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { tstate.t = b.dataset.t; renderTick(); }));
+  document.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { tstate.c = b.dataset.c; renderTick(); }));
+  window.addEventListener('resize', renderTick);
+  window.__tick = (t, c, m) => { tstate.t = t; tstate.c = c; document.body.classList.toggle('show-chg', !!m); renderTick(); return 'ok'; };
+  renderTick();
+
+
+  /* ---------- claiming a temporary registration: choose a profile or create one ---------- */
+  const PROFILES = [
+    ['Rin', '#A0584F', 'R', 'f', '允许他人加入'], ['Mika', '#7A8F3B', 'M', 'f', '每次询问'], ['小林', '#C07A2F', '小', 'm', '每次询问'],
+    ['Kai', '#4F7FA0', 'K', '', '单人游玩'], ['阿杰', '#3E8F7A', '阿', 'm', '允许他人加入'], ['Ann', '#8B5FA8', 'A', 'm', '允许他人加入'],
+    ['Yuki', '#5D8A4E', 'Y', 'f', '允许他人加入'], ['认真的小星星', '#6A6FB0', '认', 'f', '允许他人加入'], ['Sora', '#8B5FA8', 'S', 'm', '允许他人加入'],
+    ['晴天', '#3E8F7A', '晴', '', '单人游玩'], ['米粒', '#C07A2F', '米', 'f', '每次询问'], ['Leo', '#6A6FB0', 'L', 'm', '允许他人加入'],
+    ['早睡早起的猫', '#5D8A4E', '早', 'm', '单人游玩'], ['白桃', '#A0584F', '白', 'm', '每次询问'], ['小雨', '#7A8F3B', '小', '', '允许他人加入'],
+    ['Momo', '#4F7FA0', 'M', 'f', '允许他人加入'], ['柚子', '#3E8F7A', '柚', '', '每次询问'], ['Neko', '#C07A2F', 'N', 'f', '允许他人加入'],
+    ['阿星', '#6A6FB0', '阿', 'm', '允许他人加入'], ['晚睡的汽水', '#4F7FA0', '晚', 'm', '排队中·位置 A1', true]
+  ];
+  function claimPage() {
+    const card = ([n, c, l, g, p, q]) => `<div class="v3card${q ? ' q' : ''}"><div class="av" style="background:${c}">${l}</div><div class="txt">` +
+      `<div class="pn"><span class="nm">${n}</span>${g ? `<span class="g ${g}">${g === 'f' ? '♀' : '♂'}</span>` : ''}</div><div class="pm">${p}</div></div></div>`;
+    return `<div class="claimframe">` +
+      `<div class="v3top"><div class="back">${ic('back')}返回</div><div class="ttl">认领临时登记</div>` +
+      `<div class="stepline"><b>选择玩家资料</b><span>›</span><span>确认认领</span></div><div class="grow"></div><div class="clock">18:40</div></div>` +
+      `<div class="v3sub chg">选择用于认领“发光的音符”的玩家资料，或创建新的玩家资料。认领后，当前位置和等待顺序不会改变。</div>` +
+      `<div class="v3bar"><div class="search">${ic('search')}搜索昵称、QQ 号或玩家编号</div><div class="grow"></div>` +
+      `<div class="v3link">玩家资料库${ic('angle')}</div><div class="v3link soft chg">${ic('plus')}创建玩家资料</div></div>` +
+      `<div class="v3list"><div class="v3label">按推荐排序</div><div class="v3grid">${PROFILES.map(card).join('')}</div><div class="v3fade"></div></div></div>`;
+  }
+  function renderClaim() {
+    const inner = document.getElementById('claimInner');
+    inner.innerHTML = claimPage();
+    const avail = document.getElementById('claimWrap').clientWidth;
+    const k = Math.min(1, avail / 1280);
+    inner.style.transform = `scale(${k})`;
+    const outer = document.getElementById('claimOuter');
+    outer.style.width = (1280 * k) + 'px';
+    outer.style.height = (720 * k) + 'px';
+  }
+  window.addEventListener('resize', renderClaim);
+  renderClaim();
+
+  window.__pick = p => { state.pick = p; render(); return 'ok'; };
+  window.__cnt = c => { state.cnt = c; render(); return 'ok'; };
+  window.__al = a => { state.al = a; state.cnt = 'head'; render(); return 'ok'; };
+  window.__top = t => { state.top = t; render(); return 'ok'; };
+  window.__opt = (card, log) => { state.card = card; state.log = log; render(); return 'ok'; };
+  window.__set = (v, s, z, c) => { state.v = v; state.s = s; state.z = z || '100';
+    document.body.classList.toggle('show-chg', !!c); document.getElementById('chg').checked = !!c; render(); return 'ok'; };
+  render();
+})();
+
+/* The interpunct with the room on its two sides takes the width of one Chinese character (maintainer 2026-12-21:
+   “间隔号·本身及两侧空隙占用一个汉字的宽度”). The font draws U+00B7 narrow, so every “·” on the page is put in a box
+   1 em wide with the dot in its middle; the text around it goes into one inline span, so that a flex parent
+   still sees one item. Rendered content is fixed as it appears. */
+(() => {
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'OPTION']);
+  const wants = n => n.nodeValue.includes('·') && n.parentNode && !SKIP.has(n.parentNode.nodeName) &&
+    !(n.parentNode.classList && n.parentNode.classList.contains('ip')) && !(n.parentNode.closest && n.parentNode.closest('svg'));
+  function fix(root) {
+    if (root.nodeType === 3) { if (wants(root)) swap(root); return; }
+    if (root.nodeType !== 1) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => wants(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const nodes = [];
+    while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(swap);
+  }
+  /* The dot never starts or ends a line: it is kept with the character on each side of it in a span that does not break. */
+  function swap(n) {
+    const wrap = document.createElement('span');
+    wrap.className = 'ipw';
+    const parts = n.nodeValue.split('·');
+    let carry = '';
+    parts.forEach((part, k) => {
+      let body = carry + part;
+      carry = '';
+      if (k < parts.length - 1) {
+        const last = Array.from(body).pop() || '';
+        body = body.slice(0, body.length - last.length);
+        if (body) wrap.appendChild(document.createTextNode(body));
+        const next = parts[k + 1], first = Array.from(next)[0] || '';
+        parts[k + 1] = next.slice(first.length);
+        const keep = document.createElement('span');
+        keep.className = 'ipn';
+        if (last) keep.appendChild(document.createTextNode(last));
+        const s = document.createElement('span'); s.className = 'ip'; s.textContent = '·';
+        keep.appendChild(s);
+        if (first) keep.appendChild(document.createTextNode(first));
+        wrap.appendChild(keep);
+      } else if (body) wrap.appendChild(document.createTextNode(body));
+    });
+    n.parentNode.replaceChild(wrap, n);
+  }
+  fix(document.body);
+  new MutationObserver(list => list.forEach(m => {
+    if (m.type === 'characterData') fix(m.target);
+    else m.addedNodes.forEach(fix);
+  })).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+</script>
+</body>
+</html>

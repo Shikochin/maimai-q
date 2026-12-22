@@ -1,0 +1,3258 @@
+<!doctype html>
+<html lang="zh-CN" data-visualize-standalone>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; style-src 'unsafe-inline' blob: data:; img-src blob: data:; font-src blob: data:; media-src blob: data:; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>maimai Q 个人登记菜单的多气泡示意</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+
+</head>
+<body>
+<iframe id="codex-visualization" sandbox="allow-scripts" referrerpolicy="no-referrer" title="maimai Q 个人登记菜单的多气泡示意" data-srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;zh-CN&quot; data-visualize-standalone&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data:; style-src &#x27;unsafe-inline&#x27; blob: data:; img-src blob: data:; font-src blob: data:; media-src blob: data:; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;maimai Q 个人登记菜单的多气泡示意&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(
+    --background,
+    var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)))
+  ) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --color-background-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --card: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --card-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --popover: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255), rgb(45 45 45))
+  );
+  --popover-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --primary: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --primary-foreground: var(
+    --color-text-inverse,
+    light-dark(rgb(255 255 255), rgb(13 13 13))
+  );
+  --secondary: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%))
+  );
+  --secondary-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: var(
+    --color-text-secondary,
+    light-dark(rgb(0 0 0 / 60%), rgb(255 255 255 / 49.8%))
+  );
+  --accent: var(
+    --color-background-info,
+    light-dark(rgb(229 242 255), rgb(13 39 63))
+  );
+  --accent-foreground: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --destructive: var(
+    --color-text-warning,
+    light-dark(rgb(226 85 7), rgb(255 133 73))
+  );
+  --border: var(
+    --color-border-secondary,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+  --input: var(
+    --color-border-primary,
+    light-dark(
+      rgb(26 28 31 / 11.8%),
+      color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+    )
+  );
+  --ring: var(
+    --color-ring-primary,
+    light-dark(rgb(51 156 255), rgb(131 195 255 / 76%))
+  );
+  --font-size-base: var(--font-text-md-size, 16px);
+  --blue: light-dark(rgb(51 156 255), rgb(51 156 255));
+  --orange: light-dark(rgb(226 85 7), rgb(251 106 34));
+  --green: light-dark(rgb(0 162 64), rgb(64 201 119));
+  --red: light-dark(rgb(224 46 42), rgb(255 103 100));
+  --purple: light-dark(rgb(146 79 247), rgb(173 123 249));
+  --yellow: light-dark(rgb(255 195 0), rgb(255 210 64));
+  --viz-series-1: light-dark(rgb(51 156 255), rgb(131 195 255));
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  /* Keep explicit Plot ranges and sibling HTML keys on the page palette. */
+  --viz-page-series-1: var(--viz-series-1);
+  --viz-page-series-2: var(--viz-series-2);
+  --viz-page-series-3: var(--viz-series-3);
+  --viz-page-series-4: var(--viz-series-4);
+  --viz-page-series-5: var(--viz-series-5);
+  --viz-page-series-6: var(--viz-series-6);
+  --font-sans:
+    -apple-system-body, ui-sans-serif, -apple-system, system-ui, &quot;Segoe UI&quot;,
+    Helvetica, &quot;Apple Color Emoji&quot;, Arial, sans-serif, &quot;Segoe UI Emoji&quot;,
+    &quot;Segoe UI Symbol&quot;;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --icon-size: 16px;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --corner-shape: round;
+  --radius: var(--border-radius-lg, 8px);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Keep the floating Page header&#x27;s clearance inside the scrolling document. */
+html[data-visualize-page-header] {
+  padding-block-start: var(--page-header-clearance);
+  scroll-padding-block-start: var(--page-header-clearance);
+}
+
+html[data-visualize-page-inline-inset] &gt; body {
+  padding-inline: var(--page-content-inline-inset);
+}
+
+html &gt; body {
+  /* Preserve MCP aliases for older inline renderers without creating :root cycles. */
+  --color-background-primary: var(
+    --background,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --color-text-primary: var(
+    --foreground,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --color-border-secondary: var(
+    --border,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+
+  margin: 0;
+  padding: var(--visualize-paint-gutter, 0px);
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) * 1.625);
+  font-weight: var(--font-weight-normal);
+}
+
+.cursor-interaction {
+  cursor: var(--cursor-interaction, pointer);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: var(--cursor-interaction, pointer);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  font-weight: inherit;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+li,
+.table {
+  font-family: var(--font-sans);
+}
+
+h1 {
+  font-size: calc(var(--font-size-base) * 1.5);
+  line-height: 1.3333333333;
+}
+
+h2 {
+  font-size: calc(var(--font-size-base) * 1.25);
+  line-height: 1.4;
+}
+h3 {
+  font-size: calc(var(--font-size-base) * 1.125);
+  line-height: 1.5555555556;
+}
+h4 {
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+h5,
+h6 {
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) * 1.625);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+b,
+strong,
+th {
+  font-weight: 600;
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: var(--corner-shape);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+pre,
+pre code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(var(--font-size-base) * 0.875);
+  line-height: calc(var(--font-size-base) * 1.625);
+  font-family: var(--font-sans);
+}
+
+.table :is(th, td) {
+  padding-block: 10px;
+  padding-inline: 0 24px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.table :is(th, td):not(:last-child) {
+  padding-inline-end: calc(var(--font-size-base) * 1.5);
+}
+
+.table-responsive &gt; .table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table :is(caption, thead th) {
+  font-weight: 600;
+}
+
+.table thead :is(th, td) {
+  border-bottom-color: var(--border-strong, var(--input));
+  padding-block: calc(var(--font-size-base) / 2);
+  line-height: var(--font-size-base);
+}
+
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.table tbody :is(th, td) {
+  padding-block: calc(var(--font-size-base) * 0.625);
+}
+
+.table.table-sm :is(th, td) {
+  padding-block: 8px;
+}
+
+.table.table-sm :is(th, td):not(:last-child) {
+  padding-inline-end: 16px;
+}
+
+.table :is(.text-end, [align=&quot;right&quot;]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(.text-center, [align=&quot;center&quot;]) {
+  text-align: center;
+}
+
+.table .text-nowrap {
+  white-space: nowrap;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: var(--corner-shape);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+.widget {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-lg);
+  corner-shape: var(--corner-shape);
+  box-shadow: 0 0 0 0.5px var(--border-strong, var(--border));
+  color: var(--foreground);
+  background: var(--background);
+}
+
+#widget &gt; :not(.card, .widget, .progress) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-codex-dashboard-review-surface]:popover-open {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  cursor: var(--codex-dashboard-review-cursor, crosshair);
+}
+
+/* Also hide previews opened by focus, or still closing as review starts. */
+[data-codex-dashboard-commenting]
+  :is([role=&quot;tooltip&quot;], [data-visualize-tooltip-root]) {
+  display: none !important;
+}
+
+@supports not (top: anchor(top)) {
+  [data-codex-dashboard-annotation-hover] {
+    outline: 2px dashed var(--blue) !important;
+    outline-offset: -2px;
+  }
+}
+
+[data-codex-dashboard-review-overlay]:popover-open,
+[data-codex-dashboard-note-marker] {
+  all: initial;
+}
+
+[data-dashboard-inspection=&quot;available&quot;]:not(:focus-visible) {
+  outline: none;
+}
+
+[data-dashboard-inspection=&quot;current&quot;],
+[data-codex-dashboard-review-overlay]:popover-open {
+  outline: 2px solid var(--blue);
+  outline-offset: min(
+    3px,
+    calc(var(--dashboard-gap, 16px) / 4),
+    calc(var(--visualize-paint-gutter, 5px) - 2px)
+  );
+}
+
+[data-codex-dashboard-review-overlay]:popover-open {
+  position: fixed;
+  position-anchor: auto;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  position-visibility: anchors-visible;
+  pointer-events: none;
+  /* Annotation targets range from individual table cells to whole blocks. */
+  border-radius: min(var(--radius-2xl), 20%);
+  outline-style: dashed;
+}
+
+[data-codex-dashboard-note-marker] {
+  position: absolute;
+  cursor: var(--codex-dashboard-review-cursor, crosshair);
+  left: 100%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 3px;
+  background: var(--color-background-info-solid, var(--blue));
+  box-shadow:
+    0 0 0 1px white,
+    0 4px 8px -2px rgb(0 0 0 / 16%);
+}
+
+[data-codex-dashboard-note-marker]:enabled {
+  pointer-events: auto;
+}
+
+[data-codex-dashboard-note-marker]:enabled:is(:hover, :focus-visible) {
+  scale: 1.08;
+  transform-origin: bottom left;
+}
+
+[data-dashboard-direct-editing]
+  &gt; :is(experimental-dash-block, dash-block)::part(header) {
+  touch-action: auto;
+  user-select: auto;
+}
+
+/* Outside the dot, contrast against the canvas and mask passing gridlines. */
+.viz-point-label {
+  fill: currentColor;
+  stroke: var(--color-background-primary, var(--background));
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+/* Plot can use the dot&#x27;s outline color as the hover fill, hiding the dot. */
+.viz-scatter-trend &gt; g &gt; [data-plot-highlight=&quot;guide&quot;] + circle[data-plot-highlight=&quot;point&quot;]:last-child,
+.viz-scatter-trend:not(:focus-visible) &gt; g &gt; circle[data-plot-highlight=&quot;point&quot;]:only-child {
+  display: none;
+}
+
+.viz-scatter-trend:focus-visible &gt; g &gt; circle[data-plot-highlight=&quot;point&quot;]:only-child {
+  fill: none;
+  stroke: currentColor;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+  --tooltip-ink: var(--foreground);
+}
+
+/* Plot scopes --foreground to the chart. Use the host color for its tooltip. */
+.tooltip.viz-readout {
+  --tooltip-ink: var(--color-text-primary);
+}
+
+/* Outrank pinned Plot styles for appearance only. Plot owns placement and overflow. */
+.tooltip,
+body .tooltip.viz-readout {
+  border: 1px solid var(--border);
+  corner-shape: var(--corner-shape);
+  font-family: var(--font-sans);
+  padding: 5px 12px;
+  border-color: color-mix(
+    in oklab,
+    light-dark(var(--primary-foreground), var(--tooltip-ink)) 5%,
+    transparent
+  );
+  border-radius: var(--radius-2xl);
+  color: light-dark(var(--primary-foreground), var(--tooltip-ink));
+  background: light-dark(var(--tooltip-ink), var(--popover));
+  box-shadow: none;
+  letter-spacing: -0.15px;
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+body .tooltip.viz-readout &gt; strong:only-child {
+  font-weight: inherit;
+}
+
+/* Keep values legible on the inverted surface without dimming series swatches. */
+:root .tooltip.viz-readout &gt; span:has(&gt; b),
+:root .tooltip.viz-readout &gt; span:has(&gt; b) &gt; b,
+:root .tooltip.viz-readout .viz-tooltip-detail {
+  color: inherit;
+}
+
+body .tooltip.viz-readout[data-reading=&quot;single&quot;] &gt; span &gt; .viz-tooltip-label + b,
+body .tooltip.viz-readout :is(.viz-tooltip-label, .viz-tooltip-detail) {
+  opacity: 0.75;
+  font-weight: var(--font-weight-normal);
+}
+
+body .tooltip.viz-readout &gt; span &gt; i {
+  top: 0.5lh;
+  translate: 0 -50%;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+hr {
+  width: 100%;
+  height: 1px;
+  margin-block: 6px;
+  border: 0;
+  background: var(--border);
+}
+
+.nav {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.progress {
+  display: flex;
+  height: 8px;
+  margin-block: calc((var(--line-height-normal, 1.5em) - 8px) / 2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.progress-bar:only-child {
+  border-radius: var(--radius-full);
+}
+
+.progress-bar {
+  height: 100%;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--viz-series-1);
+}
+
+.viz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--foreground) 40%, var(--muted-foreground));
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-family: var(--font-sans);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 1;
+}
+
+small,
+.text-small {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.nav-link,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+/* Match inline alignment without overriding a containing flex or grid layout. */
+.btn,
+.nav-link,
+.form-control,
+.form-select,
+.form-range,
+.form-check {
+  vertical-align: middle;
+}
+
+.btn,
+.nav-link {
+  --btn-size: calc(12px + 2 * var(--control-spacing, 12px));
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  corner-shape: var(--corner-shape);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: inherit;
+  font-family: var(--font-sans);
+  height: fit-content;
+  min-height: var(--btn-size);
+  padding-inline: var(--control-spacing, 12px);
+  border-color: transparent;
+  border-radius: var(--radius-full);
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+}
+
+.btn {
+  border-color: var(--border);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+}
+
+/* Codex Button size=&quot;compact&quot;; appearance stays with the button variant. */
+.btn-sm {
+  --btn-size: 24px;
+  padding-inline: 8px;
+  font-size: calc(var(--font-size-base) * 12 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 12 / 16), 1px);
+  line-height: 16px;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: var(--cursor-interaction, pointer);
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.nav-link:not(:disabled):not([aria-disabled=&quot;true&quot;]):hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+.btn-primary {
+  border-color: var(--border);
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: border-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: border-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--muted-foreground);
+  background: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.nav-pills .nav-link {
+  min-width: 0;
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.nav-justified .nav-link {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nav-pills .nav-link.active {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+/* Shared preview chrome; product styles stay inside each variant. */
+.viz-dotted-background {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 14%, transparent) 0.8px,
+    transparent 0.8px
+  );
+  background-position: center;
+  background-size: 16px 16px;
+}
+
+.viz-carousel {
+  position: relative;
+  min-width: 0;
+}
+
+.viz-carousel:has(&gt; .viz-carousel-controls) {
+  min-height: calc(60px + var(--viz-carousel-picker-height, 0px));
+  padding-bottom: 60px;
+}
+
+.viz-carousel &gt; [data-variant][hidden] {
+  display: none !important;
+}
+
+.viz-carousel &gt; [data-variant] {
+  isolation: isolate;
+}
+
+.viz-carousel-controls {
+  --viz-carousel-hover: light-dark(
+    color-mix(in srgb, var(--foreground) 5.4%, transparent),
+    color-mix(in srgb, var(--foreground) 7.8%, transparent)
+  );
+  position: absolute;
+  z-index: 2;
+  bottom: 8px;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  /* Leave room for the host&#x27;s design-controls launcher at the trailing edge. */
+  max-width: calc(100% - 96px);
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-sans);
+  /* Match the settings dropdown chrome independently of the content font size. */
+  font-size: 13px;
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+  transform: translateX(-50%);
+  user-select: none;
+}
+
+/* Keep authored mockup button styles out of the shared carousel chrome. */
+.viz-carousel-controls button,
+.viz-carousel-picker &gt; summary {
+  display: flex !important;
+  height: auto !important;
+  min-height: 30px;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px;
+  padding: 0 6px !important;
+  -webkit-app-region: no-drag;
+  border: 0 !important;
+  border-radius: 14px !important;
+  color: inherit !important;
+  background: transparent !important;
+  font: inherit !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.viz-carousel-controls &gt; button,
+.viz-carousel-picker &gt; summary {
+  position: relative;
+  isolation: isolate;
+}
+
+.viz-carousel-controls &gt; button {
+  --icon-size: 16px;
+  width: 30px !important;
+  padding: 0 !important;
+}
+
+.viz-carousel-picker &gt; summary {
+  padding-inline: 12px !important;
+}
+
+.viz-carousel-controls .viz-carousel-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  color: inherit;
+  transform: rotate(180deg);
+}
+
+.viz-carousel-controls &gt; button &gt; svg,
+.viz-carousel-controls .viz-carousel-caret,
+.viz-carousel-count {
+  opacity: 0.5;
+}
+
+.viz-carousel-controls &gt; button::before,
+.viz-carousel-picker &gt; summary::before {
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  border-radius: 12px;
+  content: &quot;&quot;;
+  pointer-events: none;
+}
+
+.viz-carousel-controls &gt; button:hover::before,
+.viz-carousel-picker &gt; summary:hover::before {
+  background: var(--viz-carousel-hover);
+}
+
+.viz-carousel-controls &gt; button,
+.viz-carousel-controls [data-lucide],
+.viz-carousel-controls .lucide {
+  flex-shrink: 0;
+}
+
+.viz-carousel-picker {
+  min-width: 0;
+}
+
+.viz-carousel-picker &gt; summary {
+  min-width: 0;
+  list-style: none;
+}
+
+.viz-carousel-picker &gt; summary::-webkit-details-marker {
+  display: none;
+}
+
+.viz-carousel-count {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.viz-carousel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viz-carousel-options {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  max-height: 240px;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  box-shadow: 0 4px 12px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 25%));
+}
+
+.viz-carousel-options &gt; button {
+  border-radius: max(0px, calc(var(--radius-lg) - 5px)) !important;
+  width: 100% !important;
+  min-height: 28px;
+  justify-content: flex-start !important;
+  padding: 4px 8px !important;
+  font-size: var(--font-size-small) !important;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.viz-carousel-options &gt; [aria-current=&quot;true&quot;],
+.viz-carousel-options &gt; button:hover {
+  background: var(--viz-carousel-hover) !important;
+}
+
+.btn:disabled,
+.nav-link:disabled,
+.nav-link[aria-disabled=&quot;true&quot;] {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  corner-shape: var(--corner-shape);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  padding-inline: calc(4px + var(--control-spacing, 12px) / 2);
+  border-color: var(--input);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--popover) 96%, transparent);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 1.4285714286;
+}
+.form-control:is(
+  [type=&quot;file&quot;],
+  [type=&quot;date&quot;],
+  [type=&quot;datetime-local&quot;],
+  [type=&quot;month&quot;],
+  [type=&quot;week&quot;],
+  [type=&quot;color&quot;]
+) {
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  line-height: 18px;
+}
+.form-control:is(
+  [type=&quot;date&quot;],
+  [type=&quot;datetime-local&quot;],
+  [type=&quot;month&quot;],
+  [type=&quot;week&quot;]
+) {
+  padding-inline: var(--control-spacing, 12px);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+  padding: 0;
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+  min-height: calc(10px + 2 * var(--control-spacing, 12px));
+  padding-inline: var(--control-spacing, 12px);
+  margin-inline-end: var(--control-spacing, 12px);
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: var(--corner-shape);
+}
+
+textarea.form-control {
+  height: auto;
+  resize: vertical;
+  min-height: 96px;
+  padding: 8px 10px;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: none;
+}
+.form-control:disabled {
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  opacity: 1;
+}
+.form-control[aria-invalid=&quot;true&quot;] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 20%, transparent);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: fit-content;
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  margin: 0;
+  /* The secondary icon role is 14px at compact density and 16px at web density. */
+  --icon-size: calc(10px + var(--control-spacing, 12px) / 2);
+  /* Settings dropdowns retain a 12px inset and a 4px text-to-chevron gap. */
+  padding: 0 calc(16px + var(--icon-size)) 0 12px;
+  outline: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  corner-shape: var(--corner-shape);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--muted-foreground) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.6px),
+      var(--muted-foreground) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    calc(100% - 12px - var(--icon-size) / 2) 50%,
+    calc(100% - 12px - var(--icon-size) * 0.18) 50%;
+  background-repeat: no-repeat;
+  background-size: calc(var(--icon-size) * 0.32) calc(var(--icon-size) * 0.32);
+  cursor: var(--cursor-interaction, default);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+}
+
+.form-select :is(option, optgroup) {
+  color: var(--popover-foreground);
+  background-color: var(--popover);
+}
+
+.form-select :is(option, optgroup):disabled {
+  color: var(--muted-foreground);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.form-select:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.form-select:disabled {
+  opacity: 0.4;
+}
+
+.form-check {
+  display: flex;
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  corner-shape: round;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  width: calc(10px + var(--control-spacing, 12px) / 2);
+  height: calc(10px + var(--control-spacing, 12px) / 2);
+  border-color: var(--border-strong, var(--input));
+  border-radius: calc(var(--radius-sm) / 2);
+  background-color: transparent;
+  color: var(--foreground);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:is(:checked, :indeterminate) {
+  border-color: var(--border-strong, var(--input));
+  background-color: color-mix(in srgb, var(--popover) 96%, transparent);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+  background-color: var(--foreground);
+}
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:indeterminate::before {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 65%;
+  height: 6.65%;
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: var(--foreground);
+  mask: none;
+  content: &quot;&quot;;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  border-radius: var(--radius-full);
+  width: 16px;
+  height: 16px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 0;
+  background: radial-gradient(
+    circle,
+    var(--primary-foreground) 0 3px,
+    var(--foreground) 3px
+  );
+  box-shadow: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+.form-check:not(.form-switch) .form-check-input[type=&quot;radio&quot;]:disabled,
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;radio&quot;]:disabled
+  + .form-check-label {
+  opacity: 0.5;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+  border-color: #fff;
+  background: #fff;
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--blue);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+  outline: none;
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--primary);
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  outline: none;
+  border-radius: var(--radius-full);
+  color: var(--foreground);
+  background: transparent;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  background: var(--form-range-track, var(--border));
+  height: 2px;
+  border-radius: var(--radius-full);
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  margin-top: -9px;
+  border-color: transparent;
+  background: currentColor;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Outline the native track and thumb, preserving the larger input hit area. */
+.form-range:focus-visible::-webkit-slider-runnable-track {
+  outline: 2px auto Highlight;
+  outline-color: -webkit-focus-ring-color;
+}
+
+.form-range::-moz-range-track {
+  background: var(--form-range-track, var(--border));
+  height: 2px;
+  border-radius: var(--radius-full);
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  border-color: transparent;
+  background: currentColor;
+  box-shadow: var(--shadow-sm);
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
+
+.form-range:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+  [aria-pressed=&quot;true&quot;],
+  [aria-selected=&quot;true&quot;],
+  .is-selected
+) {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--blue);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible,
+.nav-link:focus-visible {
+  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.viz-carousel-controls :is(button, summary):focus-visible {
+  outline: 2px solid var(--ring) !important;
+  outline-offset: 2px !important;
+}
+
+/* Web recipes are the default, including on renderers without inline style queries. */
+@supports (border-radius: if(style(--corner-shape: round): 1px; else: 2px)) {
+  /* Match the host&#x27;s proportional text-sm scale at every text preference. */
+  .tooltip,
+  body .tooltip.viz-readout,
+  .viz-badge,
+  .btn,
+  .nav-link,
+  .form-control,
+  .form-select {
+    font-size: if(
+      style(--corner-shape: round): round(
+          nearest,
+          calc(var(--font-size-base) * 14 / 16),
+          1px
+        );
+        else: round(nearest, calc(var(--font-size-base) * 13 / 14), 1px)
+    );
+  }
+
+  .btn-sm {
+    font-size: if(
+      style(--corner-shape: round): round(
+          nearest,
+          calc(var(--font-size-base) * 12 / 16),
+          1px
+        );
+        else: round(nearest, calc(var(--font-size-base) * 12 / 14), 1px)
+    );
+  }
+
+  .btn,
+  .nav-link,
+  .form-select {
+    border-radius: if(
+      style(--corner-shape: round): var(--radius-full); else: var(--radius-lg)
+    );
+  }
+
+  .form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+    border-radius: if(
+      style(--corner-shape: round): calc(var(--radius-sm) / 2);
+        else: calc(var(--radius-lg) * 0.4)
+    );
+  }
+
+  .tooltip,
+  body .tooltip.viz-readout {
+    font-weight: if(
+      style(--corner-shape: round): 600; else: var(--font-weight-normal)
+    );
+  }
+}
+
+@media (pointer: coarse) {
+  .viz-carousel:has(&gt; .viz-carousel-controls) {
+    min-height: calc(76px + var(--viz-carousel-picker-height, 0px));
+    padding-bottom: 76px;
+  }
+
+  .btn,
+  .nav-link,
+  .viz-carousel-controls button,
+  .viz-carousel-picker &gt; summary,
+  .form-control,
+  .form-select {
+    --btn-size: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Keep small-screen WebKit from zooming when a text field receives focus. */
+  .form-control,
+  .form-select {
+    font-size: max(16px, calc(var(--font-size-base) * 14 / 16));
+    font-size: max(
+      16px,
+      round(nearest, calc(var(--font-size-base) * 14 / 16), 1px)
+    );
+  }
+  .form-control:is(
+    [type=&quot;file&quot;],
+    [type=&quot;date&quot;],
+    [type=&quot;datetime-local&quot;],
+    [type=&quot;month&quot;],
+    [type=&quot;week&quot;],
+    [type=&quot;time&quot;],
+    [type=&quot;color&quot;]
+  ) {
+    height: 44px;
+    min-height: 44px;
+    font-size: max(16px, calc(var(--font-size-base) * 14 / 16));
+    font-size: max(
+      16px,
+      round(nearest, calc(var(--font-size-base) * 14 / 16), 1px)
+    );
+  }
+
+  .form-control[type=&quot;file&quot;]::file-selector-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .form-control-color[type=&quot;color&quot;] {
+    width: 44px;
+    height: 44px;
+  }
+
+  .form-control:is(
+    [type=&quot;date&quot;],
+    [type=&quot;datetime-local&quot;],
+    [type=&quot;month&quot;],
+    [type=&quot;time&quot;],
+    [type=&quot;week&quot;]
+  ) {
+    min-width: 0;
+    max-width: 100%;
+    padding-block: 8px;
+  }
+
+  .form-check {
+    min-height: 44px;
+    padding-inline: 15px;
+  }
+
+  .form-check-input {
+    position: relative;
+  }
+
+  .form-check-input::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    content: &quot;&quot;;
+    transform: translate(-50%, -50%);
+  }
+
+  .form-check-label {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .form-range {
+    height: 44px;
+    touch-action: pan-y;
+  }
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+svg:where([viewBox], :not([height$=&quot;%&quot;])) {
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+/* Model-authored chart rules can otherwise stretch icons after these styles load. */
+svg.lucide {
+  display: block;
+  width: var(--icon-size) !important;
+  height: var(--icon-size) !important;
+  flex: none;
+  margin: 0 !important;
+  stroke-width: 1.6;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html:where([data-visualize-live]) &gt; body {
+  line-height: var(--font-line-height-base);
+}
+
+:where(html[data-visualize-live]) table,
+:where(html[data-visualize-live]) .table {
+  font: inherit;
+}
+
+:where(html[data-visualize-live]) small,
+:where(html[data-visualize-live]) .text-small {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+:where(html[data-visualize-live]) .table thead :is(th, td) {
+  line-height: inherit;
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;script type=&quot;application/json&quot; id=&quot;codex-visualization-widget-state&quot;&gt;__CODEX_VISUALIZATION_WIDGET_STATE__&lt;/script&gt;
+&lt;script&gt;(() =&gt; {
+  const root = document.documentElement;
+  const mediaQuery = globalThis.matchMedia(&quot;(prefers-color-scheme: dark)&quot;);
+  const apply = Reflect.apply;
+  const isArray = Array.isArray;
+  const hasOwn = Object.hasOwn;
+  const parentWindow = globalThis.parent;
+  const stringify = JSON.stringify;
+  const parse = JSON.parse;
+  const encode = TextEncoder.prototype.encode.bind(new TextEncoder());
+  const initialStateElement = document.getElementById(
+    &quot;codex-visualization-widget-state&quot;,
+  );
+  const initialGlobals = parse(initialStateElement?.textContent ?? &quot;{}&quot;);
+  initialStateElement?.remove();
+  /** @type {Record&lt;string, unknown&gt; | null} */
+  let state = initialGlobals.widgetState ?? null;
+  const statePersistence = initialGlobals.statePersistence ?? &quot;none&quot;;
+  let nextStateRequestId = 0;
+  /** @type {Map&lt;number, { resolve: () =&gt; void; reject: (error: Error) =&gt; void; timeout: ReturnType&lt;typeof globalThis.setTimeout&gt;; serializedState: string }&gt;} */
+  const pendingStateWrites = new Map();
+  const persistenceError = () =&gt;
+    Object.assign(
+      new Error(&quot;The host could not persist the widget state update&quot;),
+      {
+        code: -32000,
+        data: { code: &quot;widget_state_persistence_failed&quot;, retryable: false },
+      },
+    );
+  /**
+   * @param {object} prototype
+   * @param {string} property
+   */
+  const getPrototypeGetter = (prototype, property) =&gt; {
+    // oxlint-disable-next-line typescript/unbound-method -- invoked through captured Reflect.apply
+    const getter = Object.getOwnPropertyDescriptor(prototype, property)?.get;
+    if (getter == null) {
+      throw new Error(`Missing ${property} getter`);
+    }
+    return getter;
+  };
+  const getMessageData = getPrototypeGetter(MessageEvent.prototype, &quot;data&quot;);
+  const getMessagePorts = getPrototypeGetter(MessageEvent.prototype, &quot;ports&quot;);
+  const getMessageSource = getPrototypeGetter(MessageEvent.prototype, &quot;source&quot;);
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const addHostMessageListener = MessagePort.prototype.addEventListener;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const postHostMessage = MessagePort.prototype.postMessage;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const startHostPort = MessagePort.prototype.start;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const stopMessagePropagation = Event.prototype.stopImmediatePropagation;
+  /** @type {MessagePort | null} */
+  let hostPort = null;
+  const postToHost = (type, payload) =&gt; {
+    if (hostPort != null) {
+      apply(postHostMessage, hostPort, [{ type, ...payload }]);
+    }
+  };
+  // The preview shell owns image writes. Match the Page host&#x27;s one trusted
+  // menu click, then pass only that PNG over a single-use reply port. Capture
+  // the browser methods before the authored fragment can replace them.
+  if (initialGlobals.copyCapability) {
+    // oxlint-disable-next-line typescript/unbound-method -- called with captured Reflect.apply
+    const path = Event.prototype.composedPath;
+    // oxlint-disable-next-line typescript/unbound-method -- called with captured Reflect.apply
+    const matches = Element.prototype.matches;
+    const label = getPrototypeGetter(Node.prototype, &quot;textContent&quot;);
+    const phase = getPrototypeGetter(Event.prototype, &quot;eventPhase&quot;);
+    const now = performance.now.bind(performance);
+    const send = parentWindow.postMessage.bind(parentWindow);
+    const Channel = MessageChannel;
+    let click;
+    globalThis.addEventListener(
+      &quot;click&quot;,
+      (event) =&gt; {
+        if (!event.isTrusted) return;
+        click = undefined;
+        const nodes = apply(path, event, []);
+        for (let i = 0; i &lt; nodes.length; i++) {
+          const node = nodes[i];
+          if (
+            node instanceof Element &amp;&amp;
+            apply(matches, node, [
+              &#x27;[role=&quot;menu&quot;]:popover-open &gt; button[role=&quot;menuitem&quot;][data-dashboard-action=&quot;copyImage&quot;]:enabled:not([aria-disabled=&quot;true&quot;])&#x27;,
+            ]) &amp;&amp;
+            apply(label, node, []) === &quot;Copy as image&quot;
+          ) {
+            click = { event, used: false, expires: now() + 5000 };
+            return;
+          }
+        }
+      },
+      true,
+    );
+    globalThis.addEventListener(
+      &quot;visualization-copy-image&quot;,
+      (event) =&gt; {
+        const current = click;
+        if (
+          !current ||
+          current.used ||
+          !current.event.isTrusted ||
+          !apply(phase, current.event, [])
+        )
+          return;
+        current.used = true;
+        const { port1, port2 } = new Channel();
+        const receipt = new Promise((resolve, reject) =&gt; {
+          const timer = globalThis.setTimeout(() =&gt; {
+            port1.close();
+            resolve(false);
+          }, 5500);
+          port1.onmessage = ({ data }) =&gt; {
+            globalThis.clearTimeout(timer);
+            port1.close();
+            if (data !== true &amp;&amp; current !== click)
+              reject(new Error(&quot;Copy superseded&quot;));
+            else resolve(data === true ? undefined : false);
+          };
+        });
+        // In WebKit only a window message sent during the click, before PNG
+        // encoding or a MessagePort hop, carries the browser&#x27;s user gesture.
+        send(
+          {
+            type: &quot;dashboard-copy-image&quot;,
+            capability: initialGlobals.copyCapability,
+          },
+          &quot;*&quot;,
+          [port2],
+        );
+        event.detail.respondWith(receipt);
+        Promise.resolve(event.detail.png).then(
+          (png) =&gt;
+            port1.postMessage(
+              current === click &amp;&amp; now() &lt;= current.expires ? png : null,
+            ),
+          () =&gt; port1.postMessage(null),
+        );
+      },
+      true,
+    );
+  }
+  const openExternal = ({ href }) =&gt; {
+    if (globalThis.navigator.userActivation?.isActive === true) {
+      postToHost(&quot;open-external&quot;, { href });
+    }
+  };
+  const sendFollowUpMessage = ({ context, prompt, title }) =&gt; {
+    if (globalThis.navigator.userActivation?.isActive === true) {
+      postToHost(&quot;follow-up&quot;, { context, prompt, title });
+    }
+    return Promise.resolve();
+  };
+  /**
+   * @param {Record&lt;string, unknown&gt; | ((previous: Record&lt;string, unknown&gt; | null) =&gt; Record&lt;string, unknown&gt;)} next
+   * @returns {Promise&lt;void&gt;}
+   */
+  const setWidgetState = async (next) =&gt; {
+    const nextState = typeof next === &quot;function&quot; ? next(state) : next;
+    if (
+      nextState == null ||
+      typeof nextState !== &quot;object&quot; ||
+      isArray(nextState)
+    ) {
+      throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+    }
+    const inputState = stringify(
+      nextState,
+      (_key, /** @type {unknown} */ value) =&gt; {
+        if (
+          typeof value === &quot;undefined&quot; ||
+          typeof value === &quot;function&quot; ||
+          typeof value === &quot;symbol&quot; ||
+          (typeof value === &quot;number&quot; &amp;&amp; !Number.isFinite(value))
+        ) {
+          throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+        }
+        return value;
+      },
+    );
+    const parsedState = parse(inputState);
+    if (
+      parsedState == null ||
+      typeof parsedState !== &quot;object&quot; ||
+      isArray(parsedState)
+    ) {
+      throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+    }
+    const storedState = {
+      modelContent: null,
+      privateContent: null,
+      ...parsedState,
+    };
+    const serializedState = stringify(storedState);
+    if (encode(serializedState).length &gt; 16 * 1024) {
+      throw new TypeError(
+        &quot;Widget state must be a JSON object of at most 16 KiB&quot;,
+      );
+    }
+    if (
+      hasOwn(storedState, &quot;imageIds&quot;) &amp;&amp;
+      (!isArray(storedState.imageIds) ||
+        storedState.imageIds.some(
+          (/** @type {unknown} */ id) =&gt; typeof id !== &quot;string&quot;,
+        ))
+    ) {
+      throw new TypeError(&quot;Widget state imageIds must be an array of strings&quot;);
+    }
+    if (storedState.imageIds?.length &gt; 0) {
+      throw Object.assign(
+        new TypeError(&quot;Visualization state does not support image attachments&quot;),
+        { code: -32602, data: { code: &quot;images_unsupported&quot; } },
+      );
+    }
+    state = storedState;
+    globalThis.openai.widgetState = state;
+    globalThis.dispatchEvent(
+      new CustomEvent(&quot;openai:set_globals&quot;, {
+        detail: { globals: { widgetState: state } },
+      }),
+    );
+    if (statePersistence === &quot;none&quot;) {
+      throw persistenceError();
+    }
+    const id = ++nextStateRequestId;
+    return new Promise((resolve, reject) =&gt; {
+      const timeout = globalThis.setTimeout(() =&gt; {
+        pendingStateWrites.delete(id);
+        reject(persistenceError());
+      }, 30_000);
+      pendingStateWrites.set(id, { resolve, reject, timeout, serializedState });
+      postToHost(&quot;widget-state-write&quot;, { id, state: serializedState });
+    });
+  };
+  const bindingElement = document.getElementById(&quot;codex-visualization-bindings&quot;);
+  const mockElement = document.getElementById(&quot;codex-connector-mocks&quot;);
+  const fileElement = document.getElementById(&quot;codex-preview-files&quot;);
+  const connectorGlobals = {};
+  if (bindingElement != null || mockElement != null || fileElement != null) {
+    const bindings = parse(bindingElement?.textContent ?? &quot;{}&quot;);
+    bindingElement?.remove();
+    const values = new Map();
+    for (const [name, binding] of Object.entries(bindings)) {
+      if (binding.type === &quot;json&quot;) values.set(name, structuredClone(binding.value));
+    }
+    const pending = [bindings];
+    while (pending.length) {
+      const object = pending.pop();
+      Object.freeze(object);
+      for (const child of Object.values(object)) {
+        if (child !== null &amp;&amp; typeof child === &quot;object&quot;) pending.push(child);
+      }
+    }
+    const updates = [];
+    if (mockElement != null) {
+      const mocks = Object.entries(parse(mockElement.textContent));
+      mockElement.remove();
+      for (const [name, value] of mocks) {
+        values.set(name, value);
+        updates.push({ name, revision: 1, state: &quot;ready&quot;, value: { type: &quot;json&quot;, value } });
+      }
+    }
+    if (fileElement != null) {
+      const files = parse(fileElement.textContent);
+      fileElement.remove();
+      const blobs = new Map();
+      const urls = [];
+      for (const [name, binding] of Object.entries(bindings)) {
+        if (binding.type !== &quot;file&quot; || !hasOwn(files, binding.path)) continue;
+        const file = files[binding.path];
+        let blob = blobs.get(binding.path);
+        if (blob == null) {
+          const bytes = Uint8Array.fromBase64?.(file.base64) ??
+            Uint8Array.from(atob(file.base64), (char) =&gt; char.charCodeAt(0));
+          blob = new Blob([bytes], { type: file.mimeType });
+          blobs.set(binding.path, blob);
+        }
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        values.set(name, { name: file.name, blob, url });
+        updates.push({ name, revision: 1, state: &quot;ready&quot;, value: { type: &quot;file&quot;, ...file } });
+      }
+      globalThis.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+        // A persisted pagehide can restore this same document and its subscriptions.
+        if (event.persisted) return;
+        for (const url of urls) URL.revokeObjectURL(url);
+        urls.length = 0;
+      });
+    }
+    if (mockElement != null || fileElement != null) connectorGlobals.visualizationData = { updates };
+    connectorGlobals.visualization = {
+      get bindings() {
+        return bindings;
+      },
+      /** @param {string} name @param {(value: unknown) =&gt; void} callback */
+      onData(name, callback) {
+        if (typeof callback !== &quot;function&quot;) {
+          throw new TypeError(&quot;onData requires a callback&quot;);
+        }
+        try {
+          callback(values.get(name));
+        } catch (error) {
+          // oxlint-disable-next-line no-console -- Keep authored callback failures local.
+          console.error(&quot;Live visualization data callback failed&quot;, error);
+        }
+        // A static preview delivers the current value once per subscription.
+        return () =&gt; {};
+      },
+    };
+  }
+  const syncTheme = () =&gt; {
+    const theme = mediaQuery.matches ? &quot;dark&quot; : &quot;light&quot;;
+    root.dataset.theme = theme;
+    globalThis.openai = {
+      ...globalThis.openai,
+      ...connectorGlobals,
+      openExternal,
+      sendFollowUpMessage,
+      setWidgetState,
+      theme,
+      visualizationStyleVariables: {},
+      visualizationTheme: theme,
+      widgetState: state,
+      statePersistence,
+      stateModelContext: &quot;none&quot;,
+    };
+    globalThis.dispatchEvent(
+      new CustomEvent(&quot;openai:set_globals&quot;, {
+        detail: { globals: globalThis.openai },
+      }),
+    );
+  };
+  const sendHeight = () =&gt; {
+    postToHost(&quot;height&quot;, {
+      height: Math.ceil(
+        Math.max(
+          document.body.scrollHeight,
+          document.body.getBoundingClientRect().height,
+        ),
+      ),
+    });
+  };
+
+  globalThis.addEventListener(
+    &quot;message&quot;,
+    (event) =&gt; {
+      const data = apply(getMessageData, event, []);
+      const ports = apply(getMessagePorts, event, []);
+      const source = apply(getMessageSource, event, []);
+      if (
+        hostPort != null ||
+        source !== parentWindow ||
+        typeof data !== &quot;object&quot; ||
+        data?.type !== &quot;codex-visualization-initialize&quot; ||
+        !isArray(ports) ||
+        ports.length !== 1
+      ) {
+        return;
+      }
+      apply(stopMessagePropagation, event, []);
+      const nextHostPort = ports[0];
+      try {
+        apply(addHostMessageListener, nextHostPort, [
+          &quot;message&quot;,
+          (event) =&gt; {
+            const data = apply(getMessageData, event, []);
+            if (typeof data === &quot;object&quot; &amp;&amp; data?.type === &quot;measure&quot;) {
+              sendHeight();
+            } else if (
+              typeof data === &quot;object&quot; &amp;&amp;
+              data?.type === &quot;widget-state-result&quot;
+            ) {
+              /** @type {unknown} */
+              const id = data.id;
+              if (typeof id !== &quot;number&quot;) {
+                return;
+              }
+              const pending = pendingStateWrites.get(id);
+              if (pending != null) {
+                pendingStateWrites.delete(id);
+                globalThis.clearTimeout(pending.timeout);
+                if (data.ok === true) {
+                  pending.resolve();
+                } else {
+                  pending.reject(persistenceError());
+                }
+              }
+            }
+          },
+        ]);
+        apply(startHostPort, nextHostPort, []);
+      } catch {
+        return;
+      }
+      hostPort = nextHostPort;
+      for (const [id, { serializedState }] of pendingStateWrites) {
+        postToHost(&quot;widget-state-write&quot;, { id, state: serializedState });
+      }
+      sendHeight();
+    },
+    { capture: true },
+  );
+  document.currentScript?.remove();
+  mediaQuery.addEventListener(&quot;change&quot;, syncTheme);
+  globalThis.addEventListener(&quot;click&quot;, (event) =&gt; {
+    if (event.defaultPrevented) {
+      return;
+    }
+    let element = null;
+    if (event.target instanceof globalThis.Element) {
+      element = event.target;
+    } else if (event.target instanceof globalThis.Node) {
+      element = event.target.parentElement;
+    }
+    const link = element?.closest(&quot;a[href]&quot;);
+    const href = link?.getAttribute(&quot;href&quot;);
+    if (href == null) {
+      return;
+    }
+    if (href.startsWith(&quot;#&quot;)) {
+      let id;
+      try {
+        id = decodeURIComponent(href.slice(1));
+      } catch {
+        return;
+      }
+      const target = id.length === 0 ? root : document.getElementById(id);
+      if (
+        target == null ||
+        globalThis.navigator.userActivation?.isActive !== true
+      ) {
+        return;
+      }
+      event.preventDefault();
+      postToHost(&quot;scroll-to&quot;, {
+        top: target.getBoundingClientRect().top + globalThis.scrollY,
+      });
+      return;
+    }
+    event.preventDefault();
+    openExternal({ href });
+  });
+  new ResizeObserver(sendHeight).observe(document.body);
+  syncTheme();
+})();
+&lt;/script&gt;
+&lt;div id=&quot;mqBadgeDemo19&quot; lang=&quot;zh-CN&quot;&gt;
+  &lt;svg width=&quot;0&quot; height=&quot;0&quot; aria-hidden=&quot;true&quot; style=&quot;position:absolute;overflow:hidden&quot;&gt;
+    &lt;defs&gt;
+      &lt;symbol id=&quot;mqb19-edit&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path fill=&quot;currentColor&quot; stroke=&quot;none&quot; d=&quot;M3 16.8V21h4.2L18 10.2 13.8 6zm12-12 4.2 4.2 1.9-1.9a1.3 1.3 0 0 0 0-1.8l-2.4-2.4a1.3 1.3 0 0 0-1.8 0z&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-log&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h5&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-pref&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M3 5h3m4 0h11M3 12h10m4 0h4M3 19h5m4 0h9&quot;/&gt;&lt;circle cx=&quot;8&quot; cy=&quot;5&quot; r=&quot;2&quot;/&gt;&lt;circle cx=&quot;15&quot; cy=&quot;12&quot; r=&quot;2&quot;/&gt;&lt;circle cx=&quot;10&quot; cy=&quot;19&quot; r=&quot;2&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-transfer&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;rect x=&quot;1.5&quot; y=&quot;11&quot; width=&quot;6&quot; height=&quot;10&quot; rx=&quot;1.6&quot; opacity=&quot;.45&quot;/&gt;&lt;rect x=&quot;16.5&quot; y=&quot;11&quot; width=&quot;6&quot; height=&quot;10&quot; rx=&quot;1.6&quot;/&gt;&lt;path d=&quot;M4.5 8.2c1.7-3.4 4.3-5 7.5-5s5.6 1.4 7 4.4M16.4 6.6l2.8 1.6 1-3&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-clock&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M21 12a9 9 0 1 1-2-5M16 7h5V2M12 7v5l3 2&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-out&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m-1-9h12m-5-5 5 5-5 5&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-join&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;M2 6h6M6 3.5 8.5 6 6 8.5M11 6h10m-10 6h10m-10 6h10&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-absent&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;9&quot; cy=&quot;8&quot; r=&quot;3.4&quot;/&gt;&lt;path d=&quot;M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2.4m6.8-3.8a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.9-1.1 1.6v.5m0 3.8v.1&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-angle&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;path d=&quot;m9 5 7 7-7 7&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-minus&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;9&quot; cy=&quot;8&quot; r=&quot;3.4&quot;/&gt;&lt;path d=&quot;M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M17 11h5&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-partner&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;8&quot; cy=&quot;7.5&quot; r=&quot;3.4&quot;/&gt;&lt;path d=&quot;M2 20v-1.4A4.6 4.6 0 0 1 6.6 14h2.8a4.6 4.6 0 0 1 4.6 4.6V20M15 4.4a3.4 3.4 0 0 1 0 6.5M17.1 14.1A5.2 5.2 0 0 1 22 19.3v.7&quot;/&gt;&lt;/symbol&gt;
+      &lt;symbol id=&quot;mqb19-checkin&quot; viewBox=&quot;0 0 24 24&quot;&gt;&lt;circle cx=&quot;9&quot; cy=&quot;8&quot; r=&quot;3.4&quot;/&gt;&lt;path d=&quot;M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M15.8 10.8l2.3 2.3 4.1-4.6&quot;/&gt;&lt;/symbol&gt;
+    &lt;/defs&gt;
+  &lt;/svg&gt;
+  &lt;div class=&quot;viz-controls&quot; role=&quot;group&quot; aria-label=&quot;登记示例&quot;&gt;
+    &lt;button type=&quot;button&quot; class=&quot;btn&quot; data-sample=&quot;away&quot; aria-pressed=&quot;true&quot;&gt;暂时离开&lt;/button&gt;
+    &lt;button type=&quot;button&quot; class=&quot;btn&quot; data-sample=&quot;online&quot; aria-pressed=&quot;false&quot;&gt;待签到&lt;/button&gt;
+    &lt;button type=&quot;button&quot; class=&quot;btn&quot; data-sample=&quot;profile&quot; aria-pressed=&quot;false&quot;&gt;玩家资料&lt;/button&gt;
+    &lt;button type=&quot;button&quot; class=&quot;btn&quot; data-sample=&quot;temp&quot; aria-pressed=&quot;false&quot;&gt;临时登记&lt;/button&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;viz-carousel viz-dotted-background&quot; aria-label=&quot;不同登记状态下的气泡排布&quot; data-previous-label=&quot;上一种布局&quot; data-next-label=&quot;下一种布局&quot;&gt;
+    &lt;section data-variant=&quot;左右分栏&quot; aria-label=&quot;登记信息在左，操作在右&quot;&gt;&lt;div class=&quot;t19-stage&quot; data-layout=&quot;side&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+    &lt;section data-variant=&quot;排队票&quot; aria-label=&quot;排队票与可展开的现场情况&quot; hidden&gt;&lt;div class=&quot;t19-stage&quot; data-layout=&quot;ticket&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+    &lt;section data-variant=&quot;单列菜单&quot; aria-label=&quot;按行排列的操作菜单&quot; hidden&gt;&lt;div class=&quot;t19-stage&quot; data-layout=&quot;list&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;sr-only&quot; data-live aria-live=&quot;polite&quot;&gt;&lt;/div&gt;
+  &lt;template&gt;
+    &lt;article class=&quot;t19-dialog&quot; aria-label=&quot;个人登记&quot;&gt;
+      &lt;div class=&quot;t19-home&quot;&gt;
+        &lt;div class=&quot;t19-profile&quot;&gt;
+          &lt;div class=&quot;b19-head&quot;&gt;
+            &lt;svg class=&quot;b19-avatar&quot; role=&quot;img&quot; aria-label=&quot;示例头像&quot; viewBox=&quot;0 0 64 64&quot;&gt;
+              &lt;circle cx=&quot;32&quot; cy=&quot;32&quot; r=&quot;32&quot; class=&quot;b19-field&quot;/&gt;
+              &lt;path class=&quot;b19-hill&quot; d=&quot;M0 35Q14 26 27 39T64 34V64H0Z&quot;/&gt;
+              &lt;path class=&quot;b19-note&quot; d=&quot;M27 39V22L46 17V34&quot; fill=&quot;none&quot; stroke-width=&quot;3.5&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;/&gt;
+              &lt;path class=&quot;b19-note&quot; d=&quot;M27 27l19-5&quot; fill=&quot;none&quot; stroke-width=&quot;3.5&quot;/&gt;
+              &lt;ellipse class=&quot;b19-disc&quot; cx=&quot;22&quot; cy=&quot;41&quot; rx=&quot;6.9&quot; ry=&quot;5.3&quot; transform=&quot;rotate(-18 22 41)&quot;/&gt;
+              &lt;ellipse class=&quot;b19-disc&quot; cx=&quot;41&quot; cy=&quot;36&quot; rx=&quot;6.9&quot; ry=&quot;5.3&quot; transform=&quot;rotate(-18 41 36)&quot;/&gt;
+              &lt;path class=&quot;b19-disc&quot; d=&quot;M16 12l1.7 5 5.3 1.9-5.3 1.8L16 26l-1.8-5.3L9 18.9l5.2-1.9Z&quot;/&gt;
+            &lt;/svg&gt;
+            &lt;h2 data-name&gt;发光的音符&lt;/h2&gt;
+            &lt;button type=&quot;button&quot; aria-label=&quot;修改昵称&quot; data-pencil disabled&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-edit&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;/div&gt;
+          &lt;div class=&quot;b19-rail&quot;&gt;
+            &lt;div class=&quot;b19-tags b19-profile-tags&quot;&gt;
+              &lt;button type=&quot;button&quot; class=&quot;b19-source&quot; data-source disabled&gt;
+                &lt;span class=&quot;b19-chip&quot;&gt;&lt;span data-kind&gt;玩家资料&lt;/span&gt;&lt;b data-kind-action&gt;查看&lt;/b&gt;&lt;/span&gt;
+              &lt;/button&gt;
+              &lt;span class=&quot;b19-chip b19-gender&quot; data-gender aria-label=&quot;女&quot;&gt;♀&lt;/span&gt;
+              &lt;span class=&quot;b19-chip b19-qq&quot; data-contact&gt;QQ：0000000000&lt;/span&gt;
+            &lt;/div&gt;
+            &lt;div class=&quot;b19-tags b19-state-tags&quot;&gt;
+              &lt;span class=&quot;b19-chip b19-state&quot; data-state&gt;暂时离开 · 已轮空 2 次&lt;/span&gt;
+              &lt;span class=&quot;b19-chip b19-play&quot; data-play&gt;与“晚睡的汽水”共同游玩&lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div class=&quot;t19-spot&quot;&gt;&lt;strong data-place&gt;位置 A1&lt;/strong&gt;&lt;span data-wait&gt;预计很快可以游玩&lt;/span&gt;&lt;/div&gt;
+          &lt;dl class=&quot;t19-past&quot;&gt;
+            &lt;div&gt;&lt;dt&gt;创建时间&lt;/dt&gt;&lt;dd data-created&gt;28 分钟前&lt;/dd&gt;&lt;/div&gt;
+            &lt;div&gt;&lt;dt&gt;上次游玩&lt;/dt&gt;&lt;dd data-last&gt;17 分钟前&lt;/dd&gt;&lt;/div&gt;
+          &lt;/dl&gt;
+          &lt;button type=&quot;button&quot; class=&quot;t19-log cursor-interaction&quot; data-page=&quot;log&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-log&quot;/&gt;&lt;/svg&gt;查看日志&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+        &lt;/div&gt;
+        &lt;div class=&quot;t19-main&quot;&gt;
+          &lt;div class=&quot;t19-self&quot;&gt;
+            &lt;button type=&quot;button&quot; disabled&gt;&lt;span class=&quot;t19-sign&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-pref&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;&lt;span&gt;更改游玩偏好&lt;/span&gt;&lt;span class=&quot;t19-pref&quot;&gt;与朋友共同游玩&lt;/span&gt;&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+            &lt;button type=&quot;button&quot; disabled&gt;&lt;span class=&quot;t19-sign&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-transfer&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;&lt;span&gt;转至 右侧 · 机台 B&lt;/span&gt;&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+            &lt;button type=&quot;button&quot; disabled&gt;&lt;span class=&quot;t19-sign&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-clock&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;&lt;span data-delay&gt;延后游玩&lt;/span&gt;&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+            &lt;button type=&quot;button&quot; class=&quot;t19-exit&quot; disabled&gt;&lt;span class=&quot;t19-sign&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-out&quot;/&gt;&lt;/svg&gt;&lt;/span&gt;&lt;span&gt;退出排队&lt;/span&gt;&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;/div&gt;
+          &lt;div class=&quot;b19-online&quot; hidden&gt;
+            &lt;p&gt;请在创建线上登记后的 45 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。&lt;strong&gt;这份登记已轮空一次。即使未满 45 分钟，再次轮到进入游玩位置时仍未签到，登记将自动移除。&lt;/strong&gt;&lt;/p&gt;
+            &lt;div&gt;
+              &lt;button type=&quot;button&quot; disabled&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-checkin&quot;/&gt;&lt;/svg&gt;扫码签到&lt;/button&gt;
+              &lt;button type=&quot;button&quot; disabled&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-out&quot;/&gt;&lt;/svg&gt;退出排队&lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div class=&quot;t19-situations&quot;&gt;
+            &lt;section data-situation=&quot;correct&quot;&gt;
+              &lt;h3&gt;&lt;span&gt;屏幕记录与现场不一致时&lt;/span&gt;&lt;button type=&quot;button&quot; class=&quot;cursor-interaction&quot; data-expand=&quot;correct&quot; aria-expanded=&quot;false&quot;&gt;屏幕记录与现场不一致时&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/h3&gt;
+              &lt;p&gt;如果现场已有两名玩家共同游玩，但屏幕上的游玩位置 A 中只有一份登记，可补入另一名玩家的登记。&lt;/p&gt;
+              &lt;button type=&quot;button&quot; class=&quot;t19-special cursor-interaction&quot; data-page=&quot;correct&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-join&quot;/&gt;&lt;/svg&gt;补入至游玩位置&lt;/button&gt;
+            &lt;/section&gt;
+            &lt;section data-situation=&quot;absent&quot;&gt;
+              &lt;h3&gt;&lt;span&gt;玩家不在现场时&lt;/span&gt;&lt;button type=&quot;button&quot; class=&quot;cursor-interaction&quot; data-expand=&quot;absent&quot; aria-expanded=&quot;false&quot;&gt;玩家不在现场时&lt;svg class=&quot;t19-arrow&quot; aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-angle&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;&lt;/h3&gt;
+              &lt;p data-report-note&gt;请由在场的其他玩家报告。固定组合中的两份登记将一并处理。&lt;/p&gt;
+              &lt;button type=&quot;button&quot; class=&quot;t19-special cursor-interaction&quot; data-page=&quot;absent&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-absent&quot;/&gt;&lt;/svg&gt;这组玩家未到场&lt;/button&gt;
+            &lt;/section&gt;
+          &lt;/div&gt;
+          &lt;button type=&quot;button&quot; class=&quot;t19-cancel&quot; disabled&gt;取消&lt;/button&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;t19-detail&quot; data-detail=&quot;log&quot; hidden&gt;
+        &lt;h2&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-log&quot;/&gt;&lt;/svg&gt;&lt;span&gt;“&lt;span data-name&gt;发光的音符&lt;/span&gt;”的登记日志&lt;/span&gt;&lt;/h2&gt;
+        &lt;div class=&quot;t19-timeline&quot;&gt;
+          &lt;div data-played&gt;&lt;span&gt;上次游玩&lt;/span&gt;&lt;strong data-last&gt;17 分钟前&lt;/strong&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;span&gt;创建登记&lt;/span&gt;&lt;strong data-created&gt;28 分钟前&lt;/strong&gt;&lt;/div&gt;
+        &lt;/div&gt;
+        &lt;button type=&quot;button&quot; class=&quot;t19-cancel cursor-interaction&quot; data-return&gt;返回&lt;/button&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;t19-detail&quot; data-detail=&quot;correct&quot; hidden&gt;
+        &lt;h2&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-join&quot;/&gt;&lt;/svg&gt;补入至游玩位置？&lt;/h2&gt;
+        &lt;p&gt;“认真的汽水”和“&lt;span data-name&gt;发光的音符&lt;/span&gt;”是否已在共同游玩？确认后，“&lt;span data-name&gt;发光的音符&lt;/span&gt;”的登记将从首个等待位置移入游玩位置 A。&lt;/p&gt;
+        &lt;p&gt;“&lt;span data-name&gt;发光的音符&lt;/span&gt;”当前与“晚睡的汽水”组成固定组合。补入后，系统会解除该组合。“晚睡的汽水”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。&lt;/p&gt;
+        &lt;button disabled type=&quot;button&quot; class=&quot;t19-confirm&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-join&quot;/&gt;&lt;/svg&gt;确认共同游玩&lt;/button&gt;
+        &lt;button type=&quot;button&quot; class=&quot;t19-cancel cursor-interaction&quot; data-return&gt;取消&lt;/button&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;t19-detail&quot; data-detail=&quot;absent&quot; hidden&gt;
+        &lt;h2&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-absent&quot;/&gt;&lt;/svg&gt;记录这组玩家未到场&lt;/h2&gt;
+        &lt;p&gt;“&lt;span data-name&gt;发光的音符&lt;/span&gt;”与“晚睡的汽水”已组成固定组合。以下操作会同时作用于两份登记。&lt;/p&gt;
+        &lt;div class=&quot;t19-choices&quot;&gt;
+          &lt;button disabled type=&quot;button&quot;&gt;暂缓一次&lt;/button&gt;
+          &lt;button disabled type=&quot;button&quot;&gt;移至队尾&lt;/button&gt;
+          &lt;button disabled type=&quot;button&quot; class=&quot;t19-remove&quot;&gt;&lt;svg aria-hidden=&quot;true&quot;&gt;&lt;use href=&quot;#mqb19-minus&quot;/&gt;&lt;/svg&gt;移除这组登记&lt;/button&gt;
+        &lt;/div&gt;
+        &lt;button type=&quot;button&quot; class=&quot;t19-cancel cursor-interaction&quot; data-return&gt;取消&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/article&gt;
+  &lt;/template&gt;
+&lt;/div&gt;
+&lt;style&gt;
+#mqBadgeDemo19 .t19-stage {
+  --paper:light-dark(#fff,#202126); --ink:light-dark(#192536,#f1f4fa); --soft:light-dark(#576579,#bfc8d6);
+  --faint:light-dark(#788698,#96a4b8); --rule:light-dark(#dce3ec,#424852); --wash:light-dark(#f4f6fa,#2a2d34);
+  --sky:light-dark(#edf4ff,#20334c); --blueq:light-dark(#1463d9,#76b5ff); --inkblue:light-dark(#18478f,#a3cbff);
+  --rose:light-dark(#fff2f1,#40292d); --danger:light-dark(#cf372e,#ff8b80);
+  --ticket:light-dark(#2158bf,#1d478e); --reverse:light-dark(#fff,#f7faff);
+  --lift:0 2px 4px light-dark(#16254309,#0003),0 10px 34px light-dark(#1c33501c,#0006);
+  --unit:20px;
+  display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:23px 9px 14px;
+  container-type:inline-size;color:var(--ink);text-align:left;
+  font:400 14px/1.5 -apple-system,BlinkMacSystemFont,&quot;PingFang SC&quot;,&quot;Microsoft YaHei&quot;,&quot;Noto Sans CJK SC&quot;,sans-serif;
+  letter-spacing:normal;
+}
+#mqBadgeDemo19 .t19-stage * { box-sizing:border-box;min-width:0; }
+#mqBadgeDemo19 .t19-dialog { grid-area:1/1; width:min(100%,690px);overflow-wrap:anywhere;background:var(--paper);border-radius:23px;box-shadow:var(--lift); }
+#mqBadgeDemo19 .t19-dialog[aria-hidden=&quot;true&quot;] { visibility:hidden;pointer-events:none; }
+#mqBadgeDemo19 .t19-dialog [hidden] { display:none!important; }
+#mqBadgeDemo19 .t19-dialog :is(h2,h3,dl,dt,dd,p,button) { margin:0;padding:0;letter-spacing:normal;text-align:left;font:inherit;color:inherit; }
+#mqBadgeDemo19 .t19-dialog button { border:0;background:none;appearance:none;opacity:1;display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;line-height:1.4; }
+#mqBadgeDemo19 .t19-dialog button:disabled { cursor:default; }
+#mqBadgeDemo19 .t19-dialog button:not(:disabled):active { opacity:.64; }
+#mqBadgeDemo19 .t19-dialog svg { display:inline-block;width:18px;height:18px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none;vertical-align:middle;flex:none; }
+#mqBadgeDemo19 .t19-dialog .t19-arrow { width:16px;height:16px;stroke-width:2;color:var(--faint); }
+#mqBadgeDemo19 .t19-dialog h2 { font-size:23px;font-weight:650;line-height:1.32; }
+#mqBadgeDemo19 .t19-name { display:flex;align-items:center;gap:1px; }
+#mqBadgeDemo19 .t19-name button { flex:none;width:44px;min-height:44px;color:var(--blueq); }
+#mqBadgeDemo19 .t19-source { display:inline-flex;align-items:center;min-height:29px;gap:0;justify-self:start;font-size:12px;background:var(--paper);padding-left:11px;border:1px solid var(--rule);border-radius:9px;color:var(--soft); }
+#mqBadgeDemo19 .t19-source button { border-left:1px solid var(--rule);margin-left:10px;font-size:12px;color:var(--blueq);font-weight:600;padding:0 10px;min-height:17px; }
+#mqBadgeDemo19 .t19-pair { display:flex;align-items:center;gap:7px;font-size:13px;line-height:1.6;color:var(--soft); }
+#mqBadgeDemo19 .t19-pair svg { width:17px;height:17px; }
+#mqBadgeDemo19 .t19-dialog .t19-log { font-size:13px;font-weight:550;color:var(--blueq);min-height:44px; }
+#mqBadgeDemo19 .t19-log svg { width:16px;height:16px; }
+#mqBadgeDemo19 .t19-self { display:grid; }
+#mqBadgeDemo19 .t19-self button { font-size:14px;font-weight:550; }
+#mqBadgeDemo19 .t19-self .t19-exit,#mqBadgeDemo19 .t19-exit .t19-sign { color:var(--danger); }
+#mqBadgeDemo19 .t19-sign { display:grid;place-items:center;color:var(--blueq);flex:none; }
+#mqBadgeDemo19 .t19-sign svg { width:25px;height:25px; }
+#mqBadgeDemo19 .t19-self .t19-arrow,#mqBadgeDemo19 .t19-pref,#mqBadgeDemo19 .t19-situations h3 button,#mqBadgeDemo19 .t19-log .t19-arrow { display:none; }
+#mqBadgeDemo19 .t19-situations h3 { font-size:14px;line-height:1.45;font-weight:600; }
+#mqBadgeDemo19 .t19-situations p { font-size:12.5px;line-height:1.58;color:var(--soft); }
+#mqBadgeDemo19 .t19-dialog .t19-special { font-weight:550;min-height:46px;padding:8px 11px;border-radius:11px;line-height:20px;color:var(--danger);font-size:14px; }
+#mqBadgeDemo19 .t19-dialog .t19-cancel { min-height:48px;width:100%;color:var(--blueq);font-weight:500;font-size:15px;margin-top:7px; }
+#mqBadgeDemo19 .t19-side .t19-home { display:grid;grid-template-columns:36% minmax(0,1fr); }
+#mqBadgeDemo19 .t19-side .t19-profile {
+  background:linear-gradient(160deg,var(--sky),color-mix(in srgb,var(--sky) 40%,var(--wash)) 70%);
+  border-radius:23px 0 0 23px;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(26px,1fr) auto auto minmax(26px,1fr) auto auto;
+  border-right:1px solid var(--rule);padding:21px 22px 19px;
+}
+#mqBadgeDemo19 .t19-side .t19-name { justify-content:space-between;margin-right:-8px; }
+#mqBadgeDemo19 .t19-side .t19-source { margin-top:7px; }
+#mqBadgeDemo19 .t19-side .t19-spot { grid-row:4;display:grid;gap:4px; }
+#mqBadgeDemo19 .t19-side .t19-spot strong { font-weight:650;line-height:1.3;font-size:24px;color:var(--inkblue); }
+#mqBadgeDemo19 .t19-side .t19-spot span { font-size:15px;color:var(--inkblue);font-weight:500; }
+#mqBadgeDemo19 .t19-side .t19-pair { grid-row:5;margin-top:15px; }
+#mqBadgeDemo19 .t19-side .t19-past { grid-row:7;display:grid;gap:10px;font-size:13px;border-top:1px solid var(--rule);padding:17px 0 10px;font-variant-numeric:tabular-nums; }
+#mqBadgeDemo19 .t19-side .t19-past div { display:flex;align-items:baseline;justify-content:space-between;gap:10px; }
+#mqBadgeDemo19 .t19-side dt { color:var(--soft); }
+#mqBadgeDemo19 .t19-side dd { font-weight:500; }
+#mqBadgeDemo19 .t19-side .t19-log { grid-row:8;justify-content:flex-start;width:100%; }
+#mqBadgeDemo19 .t19-side .t19-log .t19-arrow { display:block;width:14px;height:14px;margin-left:auto;color:var(--blueq); }
+#mqBadgeDemo19 .t19-side .t19-main { padding:22px 21px 7px; }
+#mqBadgeDemo19 .t19-side .t19-self { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+#mqBadgeDemo19 .t19-side .t19-self button { min-height:83px;padding:11px 6px;flex-direction:column;border-radius:14px;background:color-mix(in srgb,var(--sky) 70%,var(--paper));gap:8px; }
+#mqBadgeDemo19 .t19-side .t19-self .t19-exit { background:var(--rose); }
+#mqBadgeDemo19 .t19-side .t19-situations { margin-top:var(--unit);border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-side .t19-situations section { display:grid;grid-template-columns:minmax(0,1fr) 148px;grid-template-rows:auto 1fr;gap:5px 14px;padding:16px 0; }
+#mqBadgeDemo19 .t19-side .t19-situations section+section { border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-side .t19-situations p { grid-area:2/1; }
+#mqBadgeDemo19 .t19-side .t19-special { grid-area:1/2/3/3;align-self:center;background:var(--paper);border:1px solid color-mix(in srgb,var(--danger) 34%,var(--paper));padding:10px 5px; }
+#mqBadgeDemo19 .t19-side .t19-cancel { margin:0;border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-ticket { width:min(100%,604px);padding:20px 20px 8px; }
+#mqBadgeDemo19 .t19-ticket .t19-profile {
+  display:grid;grid-template-columns:auto minmax(0,1fr) 34%;grid-template-areas:&quot;name name spot&quot; &quot;pair pair spot&quot; &quot;source log spot&quot;;
+  padding-left:20px;background:var(--sky);border-radius:16px;align-items:center;
+}
+#mqBadgeDemo19 .t19-ticket .t19-name { grid-area:name;margin-top:12px;padding-right:4px; }
+#mqBadgeDemo19 .t19-ticket .t19-name h2 { font-size:24px; }
+#mqBadgeDemo19 .t19-ticket .t19-pair { grid-area:pair;padding-right:10px; }
+#mqBadgeDemo19 .t19-ticket .t19-source { grid-area:source;margin:15px 0; }
+#mqBadgeDemo19 .t19-ticket .t19-log { grid-area:log;justify-self:start;margin-left:16px; }
+#mqBadgeDemo19 .t19-ticket .t19-spot { grid-area:spot;align-self:stretch;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center;padding:24px 10px;background:var(--ticket);border-radius:0 16px 16px 0;color:var(--reverse); }
+#mqBadgeDemo19 .t19-ticket .t19-spot strong { font-size:25px;line-height:1.3;font-weight:650; }
+#mqBadgeDemo19 .t19-ticket .t19-spot span { font-size:14px; }
+#mqBadgeDemo19 .t19-ticket .t19-spot::before { content:&quot;&quot;;position:absolute;top:10px;bottom:10px;left:-1px;border-left:2px dashed color-mix(in srgb,var(--reverse) 65%,transparent); }
+#mqBadgeDemo19 .t19-ticket .t19-spot::after { content:&quot;&quot;;position:absolute;inset:0 auto 0 -9px;width:18px;background:radial-gradient(circle at 50% 0,var(--paper) 8px,transparent 8.7px),radial-gradient(circle at 50% 100%,var(--paper) 8px,transparent 8.7px); }
+#mqBadgeDemo19 .t19-ticket .t19-past,#mqBadgeDemo19 .t19-list .t19-past { display:none; }
+#mqBadgeDemo19 .t19-ticket .t19-self { grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:calc(var(--unit) + 4px) 0;align-items:start; }
+#mqBadgeDemo19 .t19-ticket .t19-self button { flex-direction:column;gap:9px;font-size:13.5px; }
+#mqBadgeDemo19 .t19-ticket .t19-sign { width:54px;height:54px;background:var(--sky);border-radius:50%; }
+#mqBadgeDemo19 .t19-ticket .t19-exit .t19-sign { background:var(--rose); }
+#mqBadgeDemo19 .t19-ticket .t19-situations { background:var(--wash);border-radius:15px;padding:0 16px; }
+#mqBadgeDemo19 .t19-ticket .t19-situations h3&gt;span { display:none; }
+#mqBadgeDemo19 .t19-ticket .t19-situations h3 button { display:flex;justify-content:space-between;min-height:55px;width:100%;text-align:left; }
+#mqBadgeDemo19 .t19-ticket .t19-situations .t19-arrow { transform:rotate(90deg);color:var(--soft); }
+#mqBadgeDemo19 .t19-ticket .t19-situations [aria-expanded=&quot;true&quot;] .t19-arrow { transform:rotate(-90deg); }
+#mqBadgeDemo19 .t19-ticket .t19-situations section+section { border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-ticket .t19-situations section:not(.t19-open)&gt;:is(p,.t19-special) { display:none; }
+#mqBadgeDemo19 .t19-ticket .t19-situations section.t19-open { padding-bottom:15px; }
+#mqBadgeDemo19 .t19-ticket .t19-special { margin-top:12px;width:100%;background:var(--paper);border:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-list { width:min(100%,550px);background:var(--wash);padding:20px 18px 6px; }
+#mqBadgeDemo19 .t19-list .t19-profile { display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:&quot;name source&quot; &quot;spot log&quot; &quot;pair pair&quot;;align-items:center;gap:0 10px;padding:0 5px; }
+#mqBadgeDemo19 .t19-list .t19-name { grid-area:name; }
+#mqBadgeDemo19 .t19-list .t19-source { grid-area:source;justify-self:end; }
+#mqBadgeDemo19 .t19-list .t19-spot { grid-area:spot;display:flex;flex-wrap:wrap;gap:1px 12px;align-items:baseline;font-size:14px;color:var(--inkblue); }
+#mqBadgeDemo19 .t19-list .t19-spot strong { font-weight:650; }
+#mqBadgeDemo19 .t19-list .t19-pair { display:none; }
+#mqBadgeDemo19 .t19-list .t19-log { grid-area:log;justify-self:end; }
+#mqBadgeDemo19 .t19-list .t19-self { background:var(--paper);border-radius:15px;padding:0 15px;margin-top:9px; }
+#mqBadgeDemo19 .t19-list .t19-self button { display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:11px;min-height:53px;padding:9px 0;position:relative;text-align:left;font-weight:500;font-size:15px; }
+#mqBadgeDemo19 .t19-list .t19-self button:first-child { grid-template-columns:26px minmax(0,1fr) auto auto; }
+#mqBadgeDemo19 .t19-list .t19-self button+button::before { content:&quot;&quot;;position:absolute;left:37px;top:0;right:0;border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-list .t19-self .t19-arrow { display:block; }
+#mqBadgeDemo19 .t19-list .t19-self .t19-sign svg { width:22px;height:22px; }
+#mqBadgeDemo19 .t19-list .t19-pref { display:block;color:var(--soft);font-size:13px;font-weight:400; }
+#mqBadgeDemo19 .t19-list .t19-situations { margin-top:var(--unit);background:var(--paper);padding:0 16px;border-radius:15px; }
+#mqBadgeDemo19 .t19-list .t19-situations section { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:3px 0 13px; }
+#mqBadgeDemo19 .t19-list .t19-situations section+section { border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-list .t19-special { grid-area:1/2;padding:7px 0;font-size:13px; }
+#mqBadgeDemo19 .t19-list .t19-situations p { grid-area:2/1/3/-1; }
+#mqBadgeDemo19 .t19-dialog.t19-inner { width:min(100%,478px);background:var(--paper);padding:23px 23px 8px; }
+#mqBadgeDemo19 .t19-detail h2 { font-size:21px;display:flex;align-items:center;gap:9px; }
+#mqBadgeDemo19 .t19-detail h2 svg { width:22px;height:22px; }
+#mqBadgeDemo19 .t19-detail p { margin-top:12px;color:var(--soft);line-height:1.6; }
+#mqBadgeDemo19 .t19-dialog .t19-confirm { margin-top:20px;width:100%;min-height:50px;background:var(--ticket);color:var(--reverse);border-radius:12px;font-size:15px; }
+#mqBadgeDemo19 .t19-timeline,#mqBadgeDemo19 .t19-choices { margin-top:20px;background:var(--wash);border-radius:14px;padding:0 15px; }
+#mqBadgeDemo19 .t19-timeline div { display:flex;align-items:center;justify-content:space-between;padding:15px 0; }
+#mqBadgeDemo19 .t19-timeline strong { font-weight:500;color:var(--soft); }
+#mqBadgeDemo19 .t19-timeline div:not([hidden])+div,#mqBadgeDemo19 .t19-choices button+button { border-top:1px solid var(--rule); }
+#mqBadgeDemo19 .t19-choices button { min-height:50px;width:100%;color:var(--blueq); }
+#mqBadgeDemo19 .t19-choices .t19-remove { color:var(--danger); }
+@container (max-width:638px) {
+  #mqBadgeDemo19 .t19-side .t19-profile { padding:16px; }
+  #mqBadgeDemo19 .t19-side .t19-main { padding:16px 14px 6px; }
+  #mqBadgeDemo19 .t19-side .t19-situations section { grid-template-columns:minmax(0,1fr) 140px;column-gap:10px; }
+  #mqBadgeDemo19 .t19-side .t19-name h2 { font-size:21px; }
+  #mqBadgeDemo19 .t19-side .t19-special { font-size:13px; }
+}
+@container (max-width:553px) {
+  #mqBadgeDemo19 .t19-side .t19-home { display:block; }
+  #mqBadgeDemo19 .t19-side .t19-profile { grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto;grid-template-areas:&quot;name source&quot; &quot;spot pair&quot; &quot;past log&quot;;gap:11px 12px;align-items:center;border-radius:23px 23px 0 0;border-right:0;border-bottom:1px solid var(--rule);padding:13px 17px; }
+  #mqBadgeDemo19 .t19-side .t19-name { grid-area:name;justify-content:flex-start; }
+  #mqBadgeDemo19 .t19-side .t19-source { grid-area:source;justify-self:end;margin:0; }
+  #mqBadgeDemo19 .t19-side .t19-spot { grid-area:spot;gap:1px; }
+  #mqBadgeDemo19 .t19-side .t19-spot strong { font-size:18px; }
+  #mqBadgeDemo19 .t19-side .t19-spot span { font-size:13px; }
+  #mqBadgeDemo19 .t19-side .t19-pair { grid-area:pair;margin:0; }
+  #mqBadgeDemo19 .t19-side .t19-past { grid-area:past;padding:9px 0 1px;gap:4px;font-size:12px; }
+  #mqBadgeDemo19 .t19-side .t19-log { grid-area:log;justify-self:end;width:auto; }
+  #mqBadgeDemo19 .t19-side .t19-self button { min-height:68px;flex-direction:row; }
+  #mqBadgeDemo19 .t19-side .t19-sign svg { width:21px;height:21px; }
+  #mqBadgeDemo19 .t19-ticket { padding:15px 14px 8px; }
+  #mqBadgeDemo19 .t19-ticket .t19-profile { padding-left:14px; }
+  #mqBadgeDemo19 .t19-ticket .t19-name h2 { font-size:21px; }
+  #mqBadgeDemo19 .t19-ticket .t19-spot strong { font-size:21px; }
+  #mqBadgeDemo19 .t19-ticket .t19-spot span { font-size:13px; }
+}
+@container (max-width:458px) {
+  #mqBadgeDemo19 .t19-ticket .t19-self { grid-template-columns:repeat(2,minmax(0,1fr));gap:21px 8px; }
+  #mqBadgeDemo19 .t19-ticket .t19-profile { grid-template-columns:1fr 36%;grid-template-areas:&quot;name spot&quot; &quot;pair spot&quot; &quot;source spot&quot; &quot;log spot&quot;; }
+  #mqBadgeDemo19 .t19-ticket .t19-name { margin-top:8px; }
+  #mqBadgeDemo19 .t19-ticket .t19-name h2 { font-size:19px; }
+  #mqBadgeDemo19 .t19-ticket .t19-source { margin:9px 0 0; }
+  #mqBadgeDemo19 .t19-ticket .t19-log { margin:0; }
+  #mqBadgeDemo19 .t19-ticket .t19-spot { padding:14px 8px; }
+  #mqBadgeDemo19 .t19-ticket .t19-spot strong { font-size:18px; }
+  #mqBadgeDemo19 .t19-side .t19-self button { flex-direction:column; }
+  #mqBadgeDemo19 .t19-side .t19-profile { grid-template-areas:&quot;name source&quot; &quot;spot spot&quot; &quot;pair pair&quot; &quot;past log&quot;;gap:7px 12px; }
+  #mqBadgeDemo19 .t19-side .t19-spot { display:flex;align-items:baseline;gap:10px;flex-wrap:wrap; }
+  #mqBadgeDemo19 .t19-side .t19-name h2,#mqBadgeDemo19 .t19-list .t19-name h2 { font-size:19px; }
+  #mqBadgeDemo19 .t19-list { padding:12px 12px 6px; }
+  #mqBadgeDemo19 .t19-list .t19-self button:first-child { grid-template-columns:26px minmax(0,1fr) auto;row-gap:2px; }
+  #mqBadgeDemo19 .t19-list .t19-pref { grid-area:2/2; }
+  #mqBadgeDemo19 .t19-list .t19-self button:first-child .t19-arrow { grid-area:1/3/3/4; }
+}
+@container (max-width:395px) {
+  #mqBadgeDemo19 .t19-side .t19-situations section,#mqBadgeDemo19 .t19-list .t19-situations section { display:flex;flex-direction:column;gap:6px;padding:13px 0;align-items:stretch; }
+  #mqBadgeDemo19 .t19-side .t19-special,#mqBadgeDemo19 .t19-list .t19-special { width:100%;background:var(--wash);border:0;min-height:44px;margin-top:3px; }
+  #mqBadgeDemo19 .t19-side .t19-self button { font-size:13px; }
+  #mqBadgeDemo19 .t19-side .t19-name button,#mqBadgeDemo19 .t19-list .t19-name button { width:33px; }
+  #mqBadgeDemo19 .t19-side .t19-profile { padding-inline:13px; }
+  #mqBadgeDemo19 .t19-source { padding-left:7px; }
+  #mqBadgeDemo19 .t19-source button { padding:0 7px;margin-left:7px; }
+}
+#mqBadgeDemo19 .t19-stage {
+  --b19-tag:light-dark(#f2f4f8,#343740);
+  --b19-bg:light-dark(#fff,#282d36);
+  --b19-amber:light-dark(#894605,#ffd290);
+  --b19-orangebg:light-dark(#ffebcd,#4c3519);
+  --b19-teal:light-dark(#006a65,#70e0d2);
+  --b19-cyanbg:light-dark(#d9f5f1,#163e3c);
+}
+#mqBadgeDemo19 .b19-head { display:flex;align-items:center;position:relative;gap:6px;justify-content:space-between;min-height:48px; }
+#mqBadgeDemo19 .b19-head [data-pencil] { color:var(--blueq);height:48px;width:48px;flex:none;margin-right:-8px; }
+#mqBadgeDemo19 .b19-head .b19-avatar { width:60px;height:60px;border-radius:50%;overflow:hidden;stroke:none; }
+#mqBadgeDemo19 .b19-avatar .b19-field { fill:light-dark(#326ac7,#366fc9); }
+#mqBadgeDemo19 .b19-avatar .b19-hill { fill:light-dark(#244c95,#244782); }
+#mqBadgeDemo19 .b19-avatar .b19-note { stroke:var(--reverse); }
+#mqBadgeDemo19 .b19-avatar .b19-disc { fill:var(--reverse); }
+#mqBadgeDemo19 .b19-photo .b19-head { flex-direction:column;align-items:center;gap:7px;padding:0; }
+#mqBadgeDemo19 .b19-photo .b19-head h2 { text-align:center; }
+#mqBadgeDemo19 .b19-photo .b19-head [data-pencil] { position:absolute;right:0;top:-8px; }
+#mqBadgeDemo19 .b19-rail { display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px; }
+#mqBadgeDemo19 .b19-tags { display:flex;align-items:center;flex-wrap:wrap;gap:6px;max-width:100%; }
+#mqBadgeDemo19 .b19-photo :is(.b19-tags,.b19-rail) { justify-content:center; }
+#mqBadgeDemo19 .b19-chip {
+  display:inline-flex;align-items:center;max-width:100%;min-height:28px;border-radius:14px;
+  padding:5px 10px;background:var(--b19-tag);font-size:12px;line-height:18px;color:var(--soft);font-weight:450;
+  overflow-wrap:anywhere;text-align:start;flex:0 0 auto;
+}
+#mqBadgeDemo19 .b19-tags .b19-source { min-height:48px;flex:none;white-space:nowrap;max-width:100%; }
+#mqBadgeDemo19 .b19-source b { padding-left:7px;margin-left:7px;border-left:1px solid var(--rule);color:var(--blueq);font-weight:600;line-height:15px; }
+#mqBadgeDemo19 .b19-chip.b19-gender { padding-inline:6px;min-width:28px;justify-content:center;color:light-dark(#c73878,#ff91bc);font-size:16px;font-family:system-ui,sans-serif; }
+#mqBadgeDemo19 .b19-chip.b19-qq { font-variant-numeric:tabular-nums;white-space:nowrap; }
+#mqBadgeDemo19 .b19-chip.b19-state { background:var(--b19-orangebg);color:var(--b19-amber);font-weight:550; }
+#mqBadgeDemo19 .b19-pending .b19-state { color:var(--b19-teal);background:var(--b19-cyanbg); }
+#mqBadgeDemo19 .b19-chip.b19-play { line-break:strict; }
+#mqBadgeDemo19 .t19-dialog .t19-special:disabled { background:var(--wash);color:var(--soft);border-color:var(--rule); }
+#mqBadgeDemo19 .b19-away .t19-situations [data-situation=&quot;absent&quot;] { border-top:0; }
+#mqBadgeDemo19 .t19-side .t19-profile {
+  display:flex;flex-direction:column;padding:19px;align-items:stretch;gap:0;
+}
+#mqBadgeDemo19 .t19-side .b19-rail { display:contents; }
+#mqBadgeDemo19 .t19-side .b19-profile-tags { order:1;margin-top:2px; }
+#mqBadgeDemo19 .t19-side .t19-spot { order:2;margin-top:auto;padding-top:17px; }
+#mqBadgeDemo19 .t19-side .b19-state-tags { order:3;padding:10px 0 18px; }
+#mqBadgeDemo19 .t19-side .t19-past { order:4;margin-top:auto; }
+#mqBadgeDemo19 .t19-side .t19-log { order:5; }
+#mqBadgeDemo19 .t19-side .b19-chip:not(.b19-state) { background:var(--b19-bg); }
+#mqBadgeDemo19 .t19-side.b19-photo .t19-spot { text-align:center; }
+#mqBadgeDemo19 .t19-side.b19-photo .b19-play { text-align:center; }
+#mqBadgeDemo19 .t19-side .t19-main { display:flex;flex-direction:column; }
+#mqBadgeDemo19 .t19-side .t19-cancel { margin-top:auto; }
+#mqBadgeDemo19 .t19-side .b19-online { margin-block:auto;padding-block:10px 24px; }
+#mqBadgeDemo19 .t19-side.b19-away .t19-situations { padding-top:4px; }
+#mqBadgeDemo19 .t19-ticket .t19-profile {
+  display:grid;grid-template-columns:minmax(0,1fr) 34%;grid-template-areas:&quot;top spot&quot; &quot;log spot&quot; &quot;rail rail&quot;;
+  grid-template-rows:auto auto auto;align-items:center;padding:0;
+}
+#mqBadgeDemo19 .t19-ticket .b19-head { grid-area:top;padding:0 17px;margin:12px 6px 0 0; }
+#mqBadgeDemo19 .t19-ticket .t19-spot { border-radius:0 16px 0 0; }
+#mqBadgeDemo19 .t19-ticket .t19-log { margin:0 0 7px 17px;min-height:44px; }
+#mqBadgeDemo19 .t19-ticket .b19-rail { grid-area:rail;display:flex;align-items:center;justify-content:flex-start;gap:3px 12px;padding:10px 14px 12px;background:var(--paper);border:1px solid var(--rule);border-top:none;border-radius:0 0 15px 15px; }
+#mqBadgeDemo19 .t19-ticket.b19-photo .b19-head [data-pencil] { right:14px; }
+#mqBadgeDemo19 .t19-ticket.b19-photo .t19-log { justify-self:center;margin:2px 0 5px; }
+#mqBadgeDemo19 .t19-ticket.b19-photo .b19-rail { justify-content:center; }
+#mqBadgeDemo19 .t19-ticket .b19-state-tags { order:-1; }
+#mqBadgeDemo19 .t19-ticket .t19-situations section.t19-open { padding-bottom:15px; }
+#mqBadgeDemo19 .t19-list .t19-profile { grid-template-columns:minmax(0,1fr) auto;grid-template-areas:&quot;top top&quot; &quot;rail rail&quot; &quot;spot log&quot;;gap:4px 12px; }
+#mqBadgeDemo19 .t19-list .b19-head { grid-area:top; }
+#mqBadgeDemo19 .t19-list .b19-rail { grid-area:rail;gap:3px 10px; }
+#mqBadgeDemo19 .t19-list .b19-state-tags { order:-1; }
+#mqBadgeDemo19 .t19-list .b19-chip:not(.b19-state) { background:var(--paper); }
+#mqBadgeDemo19 .t19-list .t19-spot { padding-right:0; }
+#mqBadgeDemo19 .t19-list .t19-main .t19-self button:first-child { grid-template-columns:26px minmax(0,1fr) auto auto; }
+#mqBadgeDemo19 .b19-online { margin-top:16px; }
+#mqBadgeDemo19 .b19-online p { padding:14px 15px;color:var(--b19-teal);background:var(--b19-cyanbg);border-radius:14px;font-size:13px;line-height:1.65; }
+#mqBadgeDemo19 .b19-online p strong { font-weight:600; }
+#mqBadgeDemo19 .b19-online&gt;div { display:grid;grid-template-columns:2fr 1fr;gap:9px;margin-top:14px; }
+#mqBadgeDemo19 .b19-online button { min-height:58px;border-radius:13px;font-size:15px;font-weight:550;line-height:20px;color:var(--reverse);background:light-dark(#007b72,#006c63); }
+#mqBadgeDemo19 .b19-online button:last-child { background:var(--rose);color:var(--danger); }
+#mqBadgeDemo19 .t19-list.b19-pending .b19-online { margin-top:8px; }
+@container (max-width:638px) {
+  #mqBadgeDemo19 .t19-side .t19-profile { padding:15px; }
+  #mqBadgeDemo19 .b19-chip { font-size:11.5px;padding-inline:8px; }
+}
+@container (max-width:553px) {
+  #mqBadgeDemo19 .t19-side .t19-profile {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:&quot;top top&quot; &quot;rail rail&quot; &quot;spot spot&quot; &quot;past log&quot;;gap:7px 12px;
+  }
+  #mqBadgeDemo19 .t19-side .b19-head { grid-area:top; }
+  #mqBadgeDemo19 .t19-side .b19-rail { grid-area:rail;display:flex;gap:4px 10px; }
+  #mqBadgeDemo19 .t19-side .b19-profile-tags { margin:0; }
+  #mqBadgeDemo19 .t19-side .b19-state-tags { order:0;padding:0; }
+  #mqBadgeDemo19 .t19-side .t19-spot { margin-top:0;padding:6px 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px; }
+  #mqBadgeDemo19 .t19-side.b19-photo .t19-spot { justify-content:center; }
+  #mqBadgeDemo19 .t19-side .t19-past { width:100%; }
+  #mqBadgeDemo19 .t19-side .b19-online { padding-block:0 13px; }
+}
+@container (max-width:458px) {
+  #mqBadgeDemo19 .t19-dialog .b19-head h2 { font-size:20px; }
+  #mqBadgeDemo19 .t19-ticket .t19-profile { grid-template-columns:minmax(0,1fr) 36%; }
+  #mqBadgeDemo19 .t19-ticket .b19-head { padding:0 10px; }
+  #mqBadgeDemo19 .t19-ticket .b19-rail { padding:9px 10px; }
+  #mqBadgeDemo19 .t19-ticket .t19-log { margin-left:10px; }
+  #mqBadgeDemo19 .t19-ticket .b19-avatar { width:48px;height:48px; }
+  #mqBadgeDemo19 .t19-list .t19-main .t19-self button:first-child { grid-template-columns:26px minmax(0,1fr) auto; }
+  #mqBadgeDemo19 .t19-list .t19-self button:first-child .t19-arrow { grid-area:1/3/3/4; }
+  #mqBadgeDemo19 .b19-online&gt;div { grid-template-columns:minmax(0,1fr) 106px; }
+  #mqBadgeDemo19 .b19-online button { font-size:14px; }
+}
+@container (max-width:365px) {
+  #mqBadgeDemo19 .t19-ticket .b19-head [data-pencil] { width:40px; }
+  #mqBadgeDemo19 .t19-ticket.b19-photo .b19-head [data-pencil] { right:7px; }
+  #mqBadgeDemo19 .t19-ticket .b19-head h2 { font-size:17px; }
+  #mqBadgeDemo19 .t19-side .t19-profile { padding-inline:13px; }
+  #mqBadgeDemo19 .t19-dialog .b19-pair { gap:4px; }
+}
+&lt;/style&gt;
+&lt;script&gt;
+(() =&gt; {
+  const root = document.getElementById(&#x27;mqBadgeDemo19&#x27;);
+  const sample = root.querySelector(&#x27;template&#x27;).content.firstElementChild;
+  const layouts = [&#x27;side&#x27;,&#x27;ticket&#x27;,&#x27;list&#x27;];
+  const sampleButtons = [...root.querySelectorAll(&#x27;[data-sample]&#x27;)];
+  const choices = sampleButtons.map(b=&gt;b.dataset.sample);
+  let scenario = &#x27;away&#x27;;
+  const labels = {home:&#x27;个人登记&#x27;, log:&#x27;登记日志&#x27;, correct:&#x27;补入确认&#x27;, absent:&#x27;整组处理&#x27;};
+  const decks = [];
+  for (const stage of root.querySelectorAll(&#x27;.t19-stage&#x27;)) {
+    const copies = [];
+    for (const kind of layouts) {
+      const dialog = sample.cloneNode(true);
+      dialog.classList.add(&#x27;t19-&#x27;+kind);
+      const paddingOnly = kind!==stage.dataset.layout;
+      if (paddingOnly) {
+        dialog.setAttribute(&#x27;aria-hidden&#x27;,&#x27;true&#x27;);
+        dialog.inert = true;
+      }
+      stage.append(dialog);
+      copies.push({dialog,kind,paddingOnly});
+    }
+    decks.push({stage,copies,config:{space:20,avatar:true,contact:true,gender:true,longName:false}});
+  }
+  let page = &#x27;home&#x27;;
+  let open = &#x27;&#x27;;
+  function draw() {
+    const away = scenario===&#x27;away&#x27;;
+    const online = scenario===&#x27;online&#x27;;
+    const profile = scenario!==&#x27;temp&#x27;;
+    for (const b of sampleButtons) b.setAttribute(&#x27;aria-pressed&#x27;,String(b.dataset.sample===scenario));
+    for (const {stage,copies,config} of decks) {
+      stage.style.setProperty(&#x27;--unit&#x27;,config.space+&#x27;px&#x27;);
+      for (const {dialog,kind} of copies) {
+        const find = selector=&gt;dialog.querySelector(selector);
+        const photo = profile &amp;&amp; config.avatar;
+        dialog.classList.toggle(&#x27;b19-photo&#x27;,photo);
+        dialog.classList.toggle(&#x27;b19-pending&#x27;,online);
+        dialog.classList.toggle(&#x27;b19-away&#x27;,away);
+        find(&#x27;.b19-avatar&#x27;).toggleAttribute(&#x27;hidden&#x27;,!photo);
+        find(&#x27;[data-pencil]&#x27;).hidden = online;
+        find(&#x27;[data-kind]&#x27;).textContent = profile?&#x27;玩家资料&#x27;:&#x27;临时登记&#x27;;
+        find(&#x27;[data-kind-action]&#x27;).textContent = profile?&#x27;查看&#x27;:&#x27;认领&#x27;;
+        find(&#x27;[data-gender]&#x27;).hidden = !profile || !config.gender;
+        find(&#x27;[data-contact]&#x27;).hidden = !profile || !config.contact;
+        find(&#x27;[data-state]&#x27;).hidden = !away &amp;&amp; !online;
+        find(&#x27;[data-state]&#x27;).textContent = online?&#x27;线上登记 · 待签到（已轮空 1 次）&#x27;:away?&#x27;暂时离开 · 已轮空 2 次&#x27;:&#x27;&#x27;;
+        find(&#x27;[data-play]&#x27;).textContent = online?&#x27;单人游玩&#x27;:&#x27;与“晚睡的汽水”共同游玩&#x27;;
+        find(&#x27;[data-place]&#x27;).textContent = online?&#x27;位置 A3&#x27;:&#x27;位置 A1&#x27;;
+        find(&#x27;[data-wait]&#x27;).hidden = away;
+        find(&#x27;[data-wait]&#x27;).textContent = online?&#x27;约 13 分钟后游玩&#x27;:away?&#x27;&#x27;:&#x27;预计很快可以游玩&#x27;;
+        find(&#x27;.b19-online&#x27;).hidden = !online;
+        find(&#x27;.t19-self&#x27;).hidden = online;
+        find(&#x27;.t19-situations&#x27;).hidden = online;
+        find(&#x27;[data-situation=&quot;correct&quot;]&#x27;).hidden = away || online;
+        find(&#x27;[data-delay]&#x27;).textContent = away?&#x27;取消暂时离开&#x27;:&#x27;延后游玩&#x27;;
+        find(&#x27;[data-page=&quot;absent&quot;]&#x27;).disabled = away || online;
+        find(&#x27;[data-report-note]&#x27;).textContent = away?&#x27;这组玩家处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。&#x27;:&#x27;请由在场的其他玩家报告。固定组合中的两份登记将一并处理。&#x27;;
+        dialog.classList.toggle(&#x27;t19-inner&#x27;,page!==&#x27;home&#x27;);
+        dialog.querySelector(&#x27;.t19-home&#x27;).hidden = page!==&#x27;home&#x27;;
+        for (const item of dialog.querySelectorAll(&#x27;[data-detail]&#x27;)) item.hidden = item.dataset.detail !== page;
+        for (const item of dialog.querySelectorAll(&#x27;[data-name]&#x27;)) item.textContent = config.longName?&#x27;星期五去机厅的发光音符&#x27;:&#x27;发光的音符&#x27;;
+        for (const item of dialog.querySelectorAll(&#x27;[data-created]&#x27;)) item.textContent = away?&#x27;52 分钟前&#x27;:&#x27;28 分钟前&#x27;;
+        for (const item of dialog.querySelectorAll(&#x27;[data-last]&#x27;)) item.textContent = online?&#x27;尚未游玩&#x27;:away?&#x27;36 分钟前&#x27;:&#x27;17 分钟前&#x27;;
+        dialog.querySelector(&#x27;[data-played]&#x27;).hidden = online;
+        for (const item of dialog.querySelectorAll(&#x27;[data-situation]&#x27;)) {
+          const expanded = kind===&#x27;ticket&#x27; &amp;&amp; open===item.dataset.situation;
+          item.classList.toggle(&#x27;t19-open&#x27;,expanded);
+          item.querySelector(&#x27;[data-expand]&#x27;).setAttribute(&#x27;aria-expanded&#x27;,String(expanded));
+        }
+      }
+    }
+    root.querySelector(&#x27;[data-live]&#x27;).textContent = sampleButtons[choices.indexOf(scenario)].textContent+&#x27;，&#x27;+labels[page];
+  }
+  function restore(saved) {
+    const data = saved?.privateContent;
+    scenario = choices.includes(data?.scenario) ? data.scenario : &#x27;away&#x27;;
+    page = Object.hasOwn(labels,data?.page) ? data.page : &#x27;home&#x27;;
+    open = [&#x27;correct&#x27;,&#x27;absent&#x27;].includes(data?.open) ? data.open : &#x27;&#x27;;
+    if(scenario===&#x27;online&#x27; || scenario===&#x27;away&#x27;) {
+      if(page!==&#x27;log&#x27;) page=&#x27;home&#x27;;
+      if(scenario===&#x27;online&#x27; || open===&#x27;correct&#x27;) open=&#x27;&#x27;;
+    }
+    draw();
+  }
+  function remember() {
+    const chosen = sampleButtons[choices.indexOf(scenario)].textContent;
+    window.openai?.setWidgetState?.({modelContent:{example:chosen,review:labels[page]},privateContent:{scenario,page,open}})?.catch(()=&gt;{});
+  }
+  root.addEventListener(&#x27;click&#x27;,e=&gt;{
+    const button = e.target.closest(&#x27;button&#x27;);
+    if (!button || button.disabled) return;
+    if(button.hasAttribute(&#x27;data-sample&#x27;)) {
+      scenario=button.dataset.sample;
+      page=&#x27;home&#x27;;
+      open=&#x27;&#x27;;
+      draw();
+      remember();
+      return;
+    }
+    const dialog = button.closest(&#x27;.t19-dialog&#x27;);
+    if (!dialog) return;
+    const former = page;
+    if (button.hasAttribute(&#x27;data-page&#x27;)) {
+      page = button.dataset.page;
+    } else if (button.hasAttribute(&#x27;data-return&#x27;)) {
+      page=&#x27;home&#x27;;
+    } else if (button.hasAttribute(&#x27;data-expand&#x27;)) {
+      open = open===button.dataset.expand ? &#x27;&#x27; : button.dataset.expand;
+    } else return;
+    draw();
+    if (page!==&#x27;home&#x27;) dialog.querySelector(&#x27;[data-detail=&quot;&#x27;+page+&#x27;&quot;] [data-return]&#x27;)?.focus({preventScroll:true});
+    else if (former!==&#x27;home&#x27;) {
+      const origin = dialog.querySelector(&#x27;[data-page=&quot;&#x27;+former+&#x27;&quot;]&#x27;);
+      const fold = dialog.querySelector(&#x27;[data-expand=&quot;&#x27;+former+&#x27;&quot;]&#x27;);
+      (dialog.classList.contains(&#x27;t19-ticket&#x27;) &amp;&amp; fold &amp;&amp; open!==former ? fold : origin)?.focus({preventScroll:true});
+    }
+    remember();
+  });
+  restore(window.openai?.widgetState);
+  window.addEventListener(&#x27;openai:set_globals&#x27;,e=&gt;{
+    const g=e.detail?.globals;
+    if(g &amp;&amp; Object.hasOwn(g,&#x27;widgetState&#x27;)) restore(g.widgetState);
+  });
+  if (globalThis.Tweak) {
+    for (const {copies,config} of decks) {
+      const tweak = new Tweak({container:copies.find(c=&gt;!c.paddingOnly).dialog,onChange:draw});
+      tweak.addToggle(config,&#x27;avatar&#x27;,{label:&#x27;资料有头像&#x27;});
+      tweak.addToggle(config,&#x27;contact&#x27;,{label:&#x27;资料有 QQ 号&#x27;});
+      tweak.addToggle(config,&#x27;gender&#x27;,{label:&#x27;资料已公开性别&#x27;});
+      tweak.addToggle(config,&#x27;longName&#x27;,{label:&#x27;较长的昵称&#x27;});
+      tweak.addSlider(config,&#x27;space&#x27;,{label:&#x27;分组间距&#x27;,min:14,max:30,step:2,unit:&#x27;px&#x27;});
+    }
+  }
+})();
+&lt;/script&gt;
+
+&lt;script id=&quot;codex-visualization-carousel&quot;&gt;
+  (() =&gt; {
+    for (const root of document.querySelectorAll(&quot;.viz-carousel&quot;)) {
+      const panels = Array.from(
+        root.querySelectorAll(&quot;:scope &gt; [data-variant]&quot;),
+      );
+      if (panels.length === 0) {
+        continue;
+      }
+      root.setAttribute(&quot;role&quot;, &quot;group&quot;);
+      panels.forEach((panel, index) =&gt; {
+        panel.hidden = index !== 0;
+        panel.setAttribute(&quot;role&quot;, &quot;group&quot;);
+        if (!panel.hasAttribute(&quot;aria-label&quot;)) {
+          panel.setAttribute(&quot;aria-label&quot;, panel.dataset.variant);
+        }
+      });
+      root.dataset.activeVariant = panels[0].dataset.variant;
+      if (panels.length === 1) {
+        continue;
+      }
+
+      const controls = document.createElement(&quot;div&quot;);
+      controls.className = &quot;viz-carousel-controls&quot;;
+      // Portable copy of the settings dropdown&#x27;s legacy glyph; no 14px icon-package preset matches it.
+      // https://github.com/openai/openai/blob/master/codex/codex-apps/webview/src/icons/chevron.svg
+      controls.innerHTML = `
+      &lt;button type=&quot;button&quot; class=&quot;viz-carousel-previous cursor-interaction&quot;&gt;&lt;svg aria-hidden=&quot;true&quot; width=&quot;16&quot; height=&quot;16&quot; viewBox=&quot;0 0 16 16&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;1.6&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M10.5 3 5.5 8l5 5&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;
+      &lt;details class=&quot;viz-carousel-picker&quot;&gt;
+        &lt;summary class=&quot;cursor-interaction&quot;&gt;
+          &lt;span class=&quot;viz-carousel-count tabular-nums&quot;&gt;&lt;/span&gt;
+          &lt;span class=&quot;viz-carousel-name&quot;&gt;&lt;/span&gt;
+          &lt;svg class=&quot;viz-carousel-caret&quot; width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 20 21&quot; fill=&quot;none&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;
+            &lt;path d=&quot;M15.2793 7.71101C15.539 7.45131 15.961 7.45131 16.2207 7.71101C16.4804 7.97071 16.4804 8.39272 16.2207 8.65242L10.4707 14.4024C10.211 14.6621 9.78902 14.6621 9.52932 14.4024L3.77932 8.65242L3.69436 8.54792C3.52385 8.28979 3.55205 7.93828 3.77932 7.71101C4.00659 7.48374 4.3581 7.45554 4.61623 7.62605L4.72073 7.71101L10 12.9903L15.2793 7.71101Z&quot; fill=&quot;currentColor&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;0.6&quot; /&gt;
+          &lt;/svg&gt;
+        &lt;/summary&gt;
+        &lt;div class=&quot;viz-carousel-options&quot;&gt;&lt;/div&gt;
+      &lt;/details&gt;
+      &lt;button type=&quot;button&quot; class=&quot;viz-carousel-next cursor-interaction&quot;&gt;&lt;svg aria-hidden=&quot;true&quot; width=&quot;16&quot; height=&quot;16&quot; viewBox=&quot;0 0 16 16&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;1.6&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot;&gt;&lt;path d=&quot;M5.5 3l5 5-5 5&quot;/&gt;&lt;/svg&gt;&lt;/button&gt;`;
+      const previous = controls.querySelector(&quot;.viz-carousel-previous&quot;);
+      const next = controls.querySelector(&quot;.viz-carousel-next&quot;);
+      const picker = controls.querySelector(&quot;.viz-carousel-picker&quot;);
+      const summary = picker.querySelector(&quot;summary&quot;);
+      const count = controls.querySelector(&quot;.viz-carousel-count&quot;);
+      const name = controls.querySelector(&quot;.viz-carousel-name&quot;);
+      const options = controls.querySelector(&quot;.viz-carousel-options&quot;);
+      const status = document.createElement(&quot;span&quot;);
+      status.className = &quot;sr-only&quot;;
+      status.setAttribute(&quot;role&quot;, &quot;status&quot;);
+      status.setAttribute(&quot;aria-live&quot;, &quot;polite&quot;);
+      status.setAttribute(&quot;aria-atomic&quot;, &quot;true&quot;);
+      previous.setAttribute(
+        &quot;aria-label&quot;,
+        root.dataset.previousLabel ?? &quot;Previous variant&quot;,
+      );
+      next.setAttribute(&quot;aria-label&quot;, root.dataset.nextLabel ?? &quot;Next variant&quot;);
+
+      let active = 0;
+      let mousePointerId = null;
+      let summaryPointerHandled = false;
+      summary.addEventListener(&quot;pointerdown&quot;, (event) =&gt; {
+        summaryPointerHandled =
+          event.pointerType === &quot;mouse&quot; &amp;&amp; event.button === 0 &amp;&amp; !event.ctrlKey;
+        if (!summaryPointerHandled) {
+          return;
+        }
+        event.preventDefault();
+        summary.focus({ preventScroll: true });
+        picker.open = !picker.open;
+        mousePointerId = picker.open ? event.pointerId : null;
+      });
+      summary.addEventListener(&quot;click&quot;, (event) =&gt; {
+        if (summaryPointerHandled &amp;&amp; event.detail &gt; 0) {
+          event.preventDefault();
+        }
+      });
+      const choices = panels.map((panel, index) =&gt; {
+        const choice = document.createElement(&quot;button&quot;);
+        choice.type = &quot;button&quot;;
+        choice.className = &quot;cursor-interaction&quot;;
+        choice.textContent = panel.dataset.variant;
+        choice.addEventListener(&quot;click&quot;, () =&gt; {
+          select(index);
+          summary.focus();
+        });
+        choice.addEventListener(&quot;pointerup&quot;, (event) =&gt; {
+          if (
+            picker.open &amp;&amp;
+            event.pointerType === &quot;mouse&quot; &amp;&amp;
+            event.button === 0 &amp;&amp;
+            event.pointerId === mousePointerId
+          ) {
+            choice.click();
+          }
+        });
+        options.appendChild(choice);
+        return choice;
+      });
+      const select = (index) =&gt; {
+        const changed = active !== index;
+        active = index;
+        panels.forEach((panel, position) =&gt; {
+          panel.hidden = position !== active;
+          choices[position].setAttribute(
+            &quot;aria-current&quot;,
+            String(position === active),
+          );
+        });
+        root.dataset.activeVariant = panels[active].dataset.variant;
+        count.textContent = `${active + 1} / ${panels.length}`;
+        name.textContent = panels[active].dataset.variant;
+        picker.open = false;
+        mousePointerId = null;
+        if (changed) {
+          status.textContent = `${count.textContent}: ${name.textContent}`;
+        }
+      };
+      previous.addEventListener(&quot;click&quot;, () =&gt;
+        select((active + panels.length - 1) % panels.length),
+      );
+      next.addEventListener(&quot;click&quot;, () =&gt;
+        select((active + 1) % panels.length),
+      );
+      picker.addEventListener(&quot;keydown&quot;, (event) =&gt; {
+        if (event.key === &quot;Escape&quot; &amp;&amp; picker.open) {
+          event.preventDefault();
+          picker.open = false;
+          mousePointerId = null;
+          summary.focus();
+          return;
+        }
+        if (event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+        const index = choices.indexOf(document.activeElement);
+        let nextIndex;
+        if (event.key === &quot;ArrowDown&quot;) {
+          nextIndex = index &lt; 0 ? active : (index + 1) % choices.length;
+        } else if (event.key === &quot;ArrowUp&quot;) {
+          nextIndex = index &lt; 0 ? active : (index + choices.length - 1) % choices.length;
+        } else if (picker.open &amp;&amp; event.key === &quot;Home&quot;) {
+          nextIndex = 0;
+        } else if (picker.open &amp;&amp; event.key === &quot;End&quot;) {
+          nextIndex = choices.length - 1;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        picker.open = true;
+        choices[nextIndex].focus();
+      });
+      picker.addEventListener(&quot;focusout&quot;, (event) =&gt; {
+        if (!picker.contains(event.relatedTarget)) {
+          picker.open = false;
+          mousePointerId = null;
+        }
+      });
+      const dismiss = (event) =&gt; {
+        if (!summary.contains(event.target)) {
+          mousePointerId = null;
+        }
+        if (!picker.contains(event.target)) {
+          picker.open = false;
+        }
+      };
+      const endPointerSelection = () =&gt; {
+        mousePointerId = null;
+      };
+      const sizePicker = () =&gt; {
+        root.style.setProperty(
+          &quot;--viz-carousel-picker-height&quot;,
+          `${picker.open ? options.offsetHeight : 0}px`,
+        );
+      };
+      picker.addEventListener(&quot;toggle&quot;, sizePicker);
+      window.addEventListener(&quot;resize&quot;, sizePicker);
+      document.addEventListener(&quot;pointerdown&quot;, dismiss);
+      document.addEventListener(&quot;pointerup&quot;, endPointerSelection);
+      document.addEventListener(&quot;pointercancel&quot;, endPointerSelection);
+      window.addEventListener(&quot;blur&quot;, endPointerSelection);
+      window.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+        if (event.persisted) return;
+        document.removeEventListener(&quot;pointerdown&quot;, dismiss);
+        document.removeEventListener(&quot;pointerup&quot;, endPointerSelection);
+        document.removeEventListener(&quot;pointercancel&quot;, endPointerSelection);
+        window.removeEventListener(&quot;blur&quot;, endPointerSelection);
+        window.removeEventListener(&quot;resize&quot;, sizePicker);
+      });
+      root.append(controls, status);
+      select(0);
+    }
+  })();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+
+<script>(() => {
+  const frame = document.getElementById("codex-visualization");
+  if (!(frame instanceof HTMLIFrameElement)) {
+    return;
+  }
+  const isShare = document.documentElement.classList.contains(
+    "visualization-share-root",
+  );
+  let viewportHeight = globalThis.innerHeight;
+  let sizeFingerprint = null;
+  let sizeWriteTimeout;
+  let lastSize = null;
+  let pendingSize = null;
+  const storageKey = `codex:visualization-widget-state-v2:${JSON.stringify([
+    globalThis.location.pathname,
+    globalThis.location.search,
+  ])}`;
+  const sizeStorageKey = `${storageKey}:share-size-v1`;
+  const parseState = (serializedState) => {
+    if (
+      typeof serializedState !== "string" ||
+      new TextEncoder().encode(serializedState).length > 16 * 1024
+    ) {
+      throw new TypeError(
+        "Widget state must be a JSON object of at most 16 KiB",
+      );
+    }
+    /** @type {unknown} */
+    const state = JSON.parse(serializedState);
+    if (
+      state == null ||
+      typeof state !== "object" ||
+      Array.isArray(state) ||
+      ("imageIds" in state &&
+        (!Array.isArray(state.imageIds) || state.imageIds.length > 0))
+    ) {
+      throw new TypeError("Widget state must be a JSON object");
+    }
+    const storedState = { modelContent: null, privateContent: null, ...state };
+    const canonicalState = JSON.stringify(
+      storedState,
+      (_key, /** @type {unknown} */ value) => {
+        if (typeof value === "number" && !Number.isFinite(value)) {
+          throw new TypeError("Widget state must contain finite numbers");
+        }
+        return value;
+      },
+    );
+    if (new TextEncoder().encode(canonicalState).length > 16 * 1024) {
+      throw new TypeError(
+        "Widget state must be a JSON object of at most 16 KiB",
+      );
+    }
+    return storedState;
+  };
+  let storage = null;
+  let state = null;
+  try {
+    const localStorage = globalThis.localStorage;
+    const probeKey = `${storageKey}:probe`;
+    localStorage.setItem(probeKey, "1");
+    localStorage.removeItem(probeKey);
+    storage = localStorage;
+    const savedState = storage.getItem(storageKey);
+    if (savedState != null) {
+      try {
+        state = parseState(savedState);
+      } catch {
+        // Invalid saved state does not disable future writes.
+      }
+    }
+  } catch {
+    storage = null;
+  }
+  const persistSize = () => {
+    globalThis.clearTimeout(sizeWriteTimeout);
+    if (pendingSize == null) {
+      return;
+    }
+    try {
+      storage?.setItem(sizeStorageKey, pendingSize);
+    } catch {
+      // A denied or full cache must not affect the visualization.
+    }
+    pendingSize = null;
+  };
+  if (isShare) {
+    globalThis.addEventListener("pagehide", persistSize);
+  }
+  // The frame bootstrap removes this capability before running the fragment.
+  // A navigated frame or an ordinary message cannot authorize clipboard access.
+  const copyCapability = frame.hasAttribute("data-dashboard-copy")
+    ? globalThis.crypto?.randomUUID?.()
+    : undefined;
+  if (copyCapability) {
+    globalThis.addEventListener("message", async (event) => {
+      if (
+        event.source !== frame.contentWindow ||
+        event.origin !== "null" ||
+        event.data?.type !== "dashboard-copy-image" ||
+        event.data.capability !== copyCapability ||
+        event.ports.length !== 1
+      )
+        return;
+      const [reply] = event.ports;
+      const active = () =>
+        document.hasFocus() &&
+        document.activeElement === frame &&
+        globalThis.navigator.userActivation?.isActive;
+      let timeout;
+      let copied = false;
+      try {
+        if (!active()) throw new Error("Copy requires a click");
+        // Give write() the promise during the gesture. Bound the bytes just
+        // like the Page host. The browser decodes and sanitizes image/png.
+        const png = new Promise((resolve, reject) => {
+          timeout = globalThis.setTimeout(
+            () => reject(new Error("Copy expired")),
+            5000,
+          );
+          reply.onmessage = ({ data }) => {
+            if (
+              active() &&
+              data instanceof Blob &&
+              data.type === "image/png" &&
+              data.size > 0 &&
+              data.size <= 16 * 1024 * 1024
+            )
+              resolve(data);
+            else reject(new Error("Image unavailable"));
+          };
+        });
+        // Denied writes may never read the promise.
+        void png.catch(() => {});
+        await navigator.clipboard.write([
+          new ClipboardItem({ "image/png": png }),
+        ]);
+        copied = true;
+      } catch {
+        return;
+      } finally {
+        globalThis.clearTimeout(timeout);
+        reply.postMessage(copied);
+        reply.close();
+      }
+      // The guest supplies the picture. Report the write in trusted host UI.
+      const status = document.createElement("div");
+      status.setAttribute("role", "status");
+      status.style.cssText =
+        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:8px 12px;border-radius:12px;background:CanvasText;color:Canvas;font:14px system-ui";
+      document.body.append(status);
+      status.textContent = "Chart image copied";
+      globalThis.setTimeout(() => status.remove(), 2400);
+    });
+  }
+  const initialGlobals = {
+    copyCapability,
+    widgetState: state,
+    statePersistence: storage == null ? "none" : "local",
+  };
+
+  const channel = new MessageChannel();
+  channel.port1.addEventListener("message", (event) => {
+    const data = event.data;
+    if (typeof data !== "object" || data == null) {
+      return;
+    }
+    if (data.type === "widget-state-write") {
+      if (!Number.isSafeInteger(data.id) || data.id <= 0) {
+        return;
+      }
+      let ok = false;
+      try {
+        if (storage != null) {
+          const state = parseState(data.state);
+          storage.setItem(storageKey, JSON.stringify(state));
+          ok = true;
+        }
+      } catch {
+        // Storage denial, quota limits, and invalid state return a failed receipt.
+      }
+      channel.port1.postMessage({
+        type: "widget-state-result",
+        id: data.id,
+        ok,
+      });
+      return;
+    }
+    if (data.type === "height") {
+      const height = data.height;
+      if (
+        typeof height !== "number" ||
+        !Number.isFinite(height) ||
+        height < 0
+      ) {
+        return;
+      }
+      if (height <= 10_000) {
+        const width = isShare && storage != null ? frame.clientWidth : null;
+        frame.style.height = Math.ceil(height) + "px";
+        if (isShare && storage != null) {
+          const size = JSON.stringify({
+            fingerprint: sizeFingerprint,
+            width,
+            viewportHeight: globalThis.innerHeight,
+            dark: globalThis.matchMedia("(prefers-color-scheme: dark)").matches,
+            scale: globalThis.devicePixelRatio,
+            height: Math.ceil(height),
+          });
+          if (size !== lastSize) {
+            lastSize = size;
+            pendingSize = size;
+            globalThis.clearTimeout(sizeWriteTimeout);
+            sizeWriteTimeout = globalThis.setTimeout(persistSize, 100);
+          }
+        }
+      }
+      if (isShare) {
+        // Keep unusually tall content accessible without accepting an unbounded height.
+        if (height > 10_000 && Number.parseFloat(frame.style.height) === 0) {
+          frame.style.removeProperty("height");
+        }
+        frame.scrolling = height > 10_000 ? "auto" : "no";
+        document.documentElement.classList.add("visualization-share-ready");
+      }
+      return;
+    }
+    if (data.type === "scroll-to") {
+      const top = data.top;
+      if (
+        typeof top === "number" &&
+        Number.isFinite(top) &&
+        top >= 0 &&
+        globalThis.navigator.userActivation?.isActive === true
+      ) {
+        globalThis.scrollTo({
+          top: Math.ceil(
+            globalThis.scrollY + frame.getBoundingClientRect().top + top,
+          ),
+        });
+      }
+      return;
+    }
+    if (data.type === "open-external") {
+      const rawHref = data.href;
+      if (typeof rawHref !== "string") {
+        return;
+      }
+      let href;
+      try {
+        const url = new URL(rawHref, document.baseURI);
+        if (url.protocol !== "https:") {
+          return;
+        }
+        href = url.href;
+      } catch {
+        return;
+      }
+      if (globalThis.navigator.userActivation?.isActive === true) {
+        const anchor = document.createElement("a");
+        anchor.href = href;
+        anchor.rel = "noopener noreferrer";
+        anchor.target = "_blank";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+      return;
+    }
+    if (data.type === "follow-up") {
+      const prompt = data.prompt;
+      if (
+        typeof prompt !== "string" ||
+        globalThis.navigator.userActivation?.isActive !== true
+      ) {
+        return;
+      }
+      const title = data.title;
+      globalThis.prompt(typeof title === "string" ? title : prompt, prompt);
+    }
+  });
+  channel.port1.start();
+  const srcdoc = frame.dataset.srcdoc;
+  if (srcdoc == null) {
+    return;
+  }
+  globalThis.addEventListener("resize", () => {
+    const height = Number.parseFloat(frame.style.height);
+    if (!isShare && (!Number.isFinite(height) || height <= viewportHeight)) {
+      frame.style.removeProperty("height");
+    }
+    viewportHeight = globalThis.innerHeight;
+    channel.port1.postMessage({ type: "measure" });
+  });
+  frame.addEventListener(
+    "load",
+    () => {
+      frame.contentWindow?.postMessage(
+        { type: "codex-visualization-initialize" },
+        "*",
+        [channel.port2],
+      );
+    },
+    { once: true },
+  );
+  // Match the trusted bootstrap element, not the same text in an authored title.
+  const frameHtml = srcdoc.replace(
+    '<script type="application/json" id="codex-visualization-widget-state">__CODEX_VISUALIZATION_WIDGET_STATE__<\/script>',
+    () =>
+      '<script type="application/json" id="codex-visualization-widget-state">' +
+      JSON.stringify(initialGlobals).replaceAll("<", "\\u003c") +
+      "<\/script>",
+  );
+  if (isShare && storage != null) {
+    // Fingerprint the rendered document, including restored widget state, without
+    // storing its content. This is a layout cache, not a security identity.
+    let hash = 5381;
+    for (let index = 0; index < frameHtml.length; index += 1) {
+      hash = (hash * 33 + frameHtml.charCodeAt(index)) % 4_294_967_296;
+    }
+    sizeFingerprint = hash.toString(36);
+    try {
+      const size = JSON.parse(storage.getItem(sizeStorageKey) ?? "null");
+      if (
+        size?.fingerprint === sizeFingerprint &&
+        size.width === frame.clientWidth &&
+        size.viewportHeight === globalThis.innerHeight &&
+        size.dark ===
+          globalThis.matchMedia("(prefers-color-scheme: dark)").matches &&
+        size.scale === globalThis.devicePixelRatio &&
+        typeof size.height === "number" &&
+        Number.isFinite(size.height) &&
+        size.height >= 0 &&
+        size.height <= 10_000
+      ) {
+        frame.style.height = size.height + "px";
+      }
+    } catch {
+      // Ignore missing or invalid cache entries and measure the live frame.
+    }
+  }
+  frame.srcdoc = frameHtml;
+  delete frame.dataset.srcdoc;
+})();
+</script>
+</body>
+</html>

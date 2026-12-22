@@ -1,0 +1,1085 @@
+--- a/android/app/src/main/java/com/abcccc/maimaiqueue/QueueTerminalUi.kt
++++ b/android/app/src/main/java/com/abcccc/maimaiqueue/QueueTerminalUi.kt
+@@ -5119,7 +5119,8 @@
+             ),
+             machine?.takeIf { page > 0 }?.let {
+                 FlowInfo("当前机台", "${it.queue.registrationCount} 份登记", "每台机台最多 20 份登记。")
+-            }
++            },
++            icon = OperationIcon.JOIN_QUEUE
+         )
+     }
+ 
+@@ -15231,8 +15232,7 @@
+ }
+ 
+ /**
+- * 加入排队 and 更多 joined into one control. 更多 is light blue so that it does not read as a
+- * variant of joining, and turns solid orange while the battery or sync needs attention.
++ * The terminal menu is separate from joining. It turns orange on a battery or sync warning.
+  */
+ @Composable
+ private fun HomeActionGroup(
+@@ -15243,8 +15243,7 @@
+     onMore: () -> Unit
+ ) {
+     val context = LocalContext.current
+-    val joinShape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+-    val moreShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
++    val shape = RoundedCornerShape(ControlRadius)
+     val moreBackground by animateColorAsState(
+         if (needsAttention) AttentionDot else SoftBlue,
+         tween(220),
+@@ -15255,9 +15254,9 @@
+         tween(220),
+         label = "更多按钮图标颜色"
+     )
+-    Row(Modifier.height(52.dp)) {
++    Row(Modifier.height(52.dp), horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S)) {
+         Row(
+-            Modifier.fillMaxHeight().clip(joinShape)
++            Modifier.fillMaxHeight().clip(shape)
+                 .background(if (joiningEnabled) SystemBlue else DisabledBackground)
+                 .clickable {
+                     if (joiningEnabled) onJoin()
+@@ -15281,9 +15280,9 @@
+             )
+         }
+         Box(
+-            Modifier.width(52.dp).fillMaxHeight().clip(moreShape)
++            Modifier.width(52.dp).fillMaxHeight().clip(shape)
+                 .background(moreBackground)
+-                .border(1.dp, if (needsAttention) AttentionDot else SystemBlue.copy(alpha = .22f), moreShape)
++                .border(1.dp, if (needsAttention) AttentionDot else SystemBlue.copy(alpha = .22f), shape)
+                 .clickable(onClick = onMore),
+             contentAlignment = Alignment.Center
+         ) {
+@@ -18181,7 +18180,12 @@
+ private data class FlowInfo(val caption: String, val value: String, val note: String? = null)
+ 
+ /** The summary pane on the left of a step page. */
+-private data class FlowSummary(val title: String, val steps: List<FlowStep>, val info: FlowInfo? = null)
++private data class FlowSummary(
++    val title: String,
++    val steps: List<FlowStep>,
++    val info: FlowInfo? = null,
++    val icon: OperationIcon? = null
++)
+ 
+ /**
+  * A step of a flow on the whole screen: the summary of every step on the left, the step itself
+@@ -18247,7 +18251,13 @@
+         modifier.clip(shape).background(CardBackground).border(1.dp, Separator, shape)
+             .padding(horizontal = QueueSpacing.L, vertical = 18.dp)
+     ) {
+-        Text(summary.title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
++        Row(verticalAlignment = Alignment.CenterVertically) {
++            summary.icon?.let {
++                OperationIconImage(it, PrimaryText, 18.dp)
++                Spacer(Modifier.width(QueueSpacing.S))
++            }
++            Text(summary.title, color = PrimaryText, fontSize = QueueTextSize.CardTitle, fontWeight = FontWeight.SemiBold)
++        }
+         Spacer(Modifier.height(QueueSpacing.XS))
+         Text(
+             "第 ${currentIndex + 1} 步，共 ${summary.steps.size} 步",
+@@ -20174,7 +20184,7 @@
+     val amountValue = amount.toIntOrNull()
+     StepFlowPage(
+         summary = summary,
+-        title = "创建临时登记",
++        title = "选择登记数量",
+         // How the players then take their registrations (maintainer, 2026-11-26). A machine for
+         // one player gives every registration 单人游玩 (usability U12).
+         subtitle = "这些登记将使用“${if (singlePlayerMachine) "单人游玩" else "允许他人加入"}”，并按创建先后排列在队尾。" +
+@@ -20208,6 +20218,7 @@
+             FlowPrimaryButton(
+                 "创建 ${amountValue ?: 0} 份登记",
+                 onComplete,
++                icon = OperationIcon.JOIN_QUEUE,
+                 enabled = amountValue != null && amountValue in 1..maximum,
+                 disabledReason = when {
+                     amountValue == null -> "请输入有效的登记数量。"
+@@ -21604,19 +21615,28 @@
+ }
+ 
+ /**
+- * The group that 结束本轮并开始下一轮 lets into the playing position, drawn as the home screen
+- * draws it. [positionName] is set when the group is exactly one waiting position of the home
++ * The group that 结束本轮并开始下一轮 lets into the playing position. [positionName] is set
++ * when the group is exactly one waiting position of the home
+  * screen; otherwise (for example a registration arranged from the other machine) it is null.
+  * [keepsCurrentPlayers]: nobody else can enter, so the players of this round go to the end of
+  * the waiting order and come straight back; the playing position does not change.
+  */
+ private data class RoundEndNextGroup(
+-    val label: String,
+     val positionName: String?,
+     val registrations: List<Registration>,
+     val keepsCurrentPlayers: Boolean = false,
+     val othersWaiting: Boolean = false
+-)
++) {
++    val fixedPair = registrations.size == 2 &&
++        registrations[0].fixedPartnerKey == registrations[1].key &&
++        registrations[1].fixedPartnerKey == registrations[0].key
++    val label = when {
++        keepsCurrentPlayers -> ""
++        positionName == null -> "下一组"
++        fixedPair -> "$positionName·固定组合"
++        else -> positionName
++    }
++}
+ 
+ private fun roundEndNextGroup(
+     machineId: MachineId,
+@@ -21635,7 +21655,6 @@
+     val nextKeys = next.map { it.key }.toSet()
+     if (nextKeys == queue.playing.map { it.key }.toSet()) {
+         return RoundEndNextGroup(
+-            label = "",
+             positionName = null,
+             registrations = next,
+             keepsCurrentPlayers = true,
+@@ -21646,16 +21665,10 @@
+     val index = positions.indexOfFirst { position ->
+         position.registrations.map { it.key }.toSet() == nextKeys
+     }
+-    if (index < 0) return RoundEndNextGroup(label = "下一组", positionName = null, registrations = next)
+-    val registrations = positions[index].registrations
+-    val fixedPair = registrations.size == 2 &&
+-        registrations[0].fixedPartnerKey == registrations[1].key &&
+-        registrations[1].fixedPartnerKey == registrations[0].key
+-    val positionName = "位置 ${machineId.name}${index + 1}"
++    if (index < 0) return RoundEndNextGroup(positionName = null, registrations = next)
+     return RoundEndNextGroup(
+-        label = positionName + if (fixedPair) "·固定组合" else "",
+-        positionName = positionName,
+-        registrations = registrations
++        positionName = "位置 ${machineId.name}${index + 1}",
++        registrations = positions[index].registrations
+     )
+ }
+ 
+@@ -21686,13 +21699,14 @@
+ ) {
+     var confirmEndOnly by remember { mutableStateOf(false) }
+     var confirmRemoveRegistrations by remember { mutableStateOf(false) }
++    val removalAction = if (removalNextPlayingNames == null) "移除本轮玩家的登记" else "移除本轮玩家的登记并开始下一轮"
+     // Asked as 移除登记 asks it (maintainer, 2026-12-15; a scan may confirm it in a later version).
+     var removalOperator by remember { mutableStateOf<RemovalOperator?>(null) }
+     ModalSurface(onDismiss, width = 540.dp) {
+         if (confirmRemoveRegistrations) {
+                 // The result is that registrations are removed, so it carries 移除登记's icon.
+                 OperationDialogTitle(
+-                    "移除本轮玩家的登记并开始下一轮？",
++                    "$removalAction？",
+                     OperationIcon.REMOVE_REGISTRATION
+                 )
+                 Spacer(Modifier.height(8.dp))
+@@ -21734,16 +21748,18 @@
+                     }
+                 )
+                 Spacer(Modifier.height(QueueSpacing.L))
+-                OperatorConfirmButton("确认移除并开始下一轮", removalOperator) { onRemoveAndStartNext(it) }
++                OperatorConfirmButton(
++                    if (removalNextPlayingNames == null) "确认移除登记" else "确认移除并开始下一轮",
++                    removalOperator,
++                    onRemoveAndStartNext
++                )
+                 Spacer(Modifier.height(8.dp))
+                 CancelAction {
+                     confirmRemoveRegistrations = false
+                     removalOperator = null
+                 }
+         } else if (confirmEndOnly && !closingGracePeriod) {
+-                // 仅结束本轮 has no icon: the return arrow cannot tell it from 结束本轮并开始下一轮
+-                // (maintainer, 2026-11-28).
+-                Text("仅结束本轮？", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
++                OperationDialogTitle("仅结束本轮？", OperationIcon.END_ROUND)
+                 Spacer(Modifier.height(8.dp))
+                 Text(
+                     "确认后，$machineName 本轮玩家的登记会回到队尾，$playingPositionLabel 会保持空缺，需要手动开始下一轮。",
+@@ -21752,59 +21768,72 @@
+                     lineHeight = 20.sp
+                 )
+                 Spacer(Modifier.height(18.dp))
+-                PrimaryButton("确认仅结束本轮", onEndOnly, Modifier.fillMaxWidth())
++                PrimaryButton("确认仅结束本轮", onEndOnly, Modifier.fillMaxWidth(), icon = OperationIcon.END_ROUND)
+                 Spacer(Modifier.height(8.dp))
+                 CancelAction { confirmEndOnly = false }
+         } else {
+-                OperationDialogTitle(
++                OperationDialogTitle("结束本轮游玩", OperationIcon.END_ROUND)
++                if (checkedInName != null) {
++                    Spacer(Modifier.height(QueueSpacing.S))
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        OperationIconImage(OperationIcon.CHECK_IN, SecondaryText, 16.dp)
++                        Spacer(Modifier.width(QueueSpacing.XS))
++                        Text("“$checkedInName”已完成现场签到。", color = SecondaryText, fontSize = QueueTextSize.Body)
++                    }
++                }
++                Spacer(Modifier.height(QueueSpacing.M))
++                FlowListGroup {
++                    FlowDetailRow(
++                        "本轮 · $playingPositionLabel",
++                        playingRegistrations.joinToString("、") { it.displayId },
++                        first = true
++                    )
++                    if (!closingGracePeriod) {
++                        val nextLabel = nextGroup?.positionName?.let { "下一轮 · $it" } ?: "下一轮"
++                        val players = when {
++                            nextGroup == null -> "游玩位置保持空缺"
++                            nextGroup.keepsCurrentPlayers -> "原玩家继续，重新计时"
++                            else -> nextGroup.registrations.joinToString("、") { it.displayId } +
++                                if (nextGroup.fixedPair) "（固定组合）" else ""
++                        }
++                        FlowDetailRow(nextLabel) {
++                            Column {
++                                Text(players, color = PrimaryText, fontSize = QueueTextSize.Control, lineHeight = 21.sp)
++                                if (nextGroup != null && !nextGroup.keepsCurrentPlayers) {
++                                    nextGroup.registrations.forEach { registration ->
++                                        nextGroupTileNotices[registration.key]?.let { notice ->
++                                            Text(
++                                                "“${registration.displayId}”$notice",
++                                                color = SecondaryText,
++                                                fontSize = QueueTextSize.Caption,
++                                                lineHeight = 18.sp
++                                            )
++                                        }
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++                Spacer(Modifier.height(QueueSpacing.M))
++                Text(
+                     when {
+-                        checkedInName == null -> "结束本轮游玩"
+-                        nextGroup?.registrations?.any { it.displayId == checkedInName } == true ->
+-                            "签到已完成，是否进入游玩位置？"
+-                        else -> "签到已完成，是否结束本轮？"
+-                    },
+-                    OperationIcon.END_ROUND
+-                )
+-                Spacer(Modifier.height(8.dp))
+-                Text(
+-                    checkedInName?.let { "“$it”已完成现场签到。" }.orEmpty() + when {
+-                        closingGracePeriod -> "闭店收尾期间，请确认如何结束当前玩家的排队登记。"
+-                        nextGroup == null ->
+-                            "本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，" +
+-                                "结束本轮后，$playingPositionLabel 会保持空缺。"
+-                        nextGroup.keepsCurrentPlayers ->
+-                            (if (nextGroup.othersWaiting) "当前没有可以进入游玩位置的其他登记。" else "当前没有其他登记在等待。") +
+-                                "如果结束本轮并开始下一轮，游玩位置中的玩家将保持不变，并重新开始计时。" +
+-                                "如果需要空出游玩位置，请选择“仅结束本轮”。"
+-                        nextGroup.positionName != null ->
+-                            "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，" +
+-                                "将立即由${nextGroup.positionName} 的玩家进入游玩位置，后续等待位置将依次前移。" +
+-                                "如果不希望其立即进入游玩位置，请选择“仅结束本轮”。"
+-                        else ->
+-                            "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，" +
+-                                "下方的玩家将立即进入游玩位置。" +
+-                                "如果不希望其立即进入游玩位置，请选择“仅结束本轮”。"
++                        closingGracePeriod -> "闭店收尾期间，只能移除本轮玩家的登记。登记不会回到队尾。"
++                        nextGroup == null -> "本轮玩家的登记会回到队尾。当前没有可接替的玩家。"
++                        nextGroup.keepsCurrentPlayers && nextGroup.othersWaiting ->
++                            "还有其他玩家等待，但当前都不能接替。可以让本轮玩家继续，或将游玩位置空出。"
++                        nextGroup.keepsCurrentPlayers -> "没有其他玩家等待。可以让本轮玩家继续，或将游玩位置空出。"
++                        else -> "本轮玩家的登记会回到队尾。可以立即开始下一轮，也可以先空出游玩位置。"
+                     },
+                     color = SecondaryText,
+                     fontSize = 14.sp,
+                     lineHeight = 20.sp
+                 )
+-                if (closingGracePeriod) {
++                val notice = if (closingGracePeriod) removalNextPlayingNotice else nextPlayingNotice
++                if (notice != null) {
+                     Spacer(Modifier.height(11.dp))
+                     Text(
+-                        "闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。",
+-                        color = WarningText,
+-                        fontSize = 12.sp,
+-                        lineHeight = 19.sp,
+-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+-                            .background(WarningBackground)
+-                            .padding(horizontal = 13.dp, vertical = 11.dp)
+-                    )
+-                }
+-                if (nextPlayingNotice != null) {
+-                    Spacer(Modifier.height(11.dp))
+-                    Text(
+-                        nextPlayingNotice,
++                        notice,
+                         color = AbsenceStatusColor,
+                         fontSize = 12.sp,
+                         lineHeight = 19.sp,
+@@ -21813,31 +21842,10 @@
+                             .padding(horizontal = 13.dp, vertical = 11.dp)
+                     )
+                 }
+-                if (!closingGracePeriod && nextGroup != null && !nextGroup.keepsCurrentPlayers) {
+-                    Spacer(Modifier.height(14.dp))
+-                    // The same drawing as the home screen; here it only shows, it does not open menus.
+-                    CompositionLocalProvider(
+-                        LocalGlobalDragOverlayController provides remember { GlobalDragOverlayController() }
+-                    ) {
+-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+-                            QueuePosition(
+-                                label = nextGroup.label,
+-                                registrations = nextGroup.registrations,
+-                                isPlaying = false,
+-                                overtimeWarning = false,
+-                                pairedArrangementNotices = nextGroupTileNotices,
+-                                interactive = false,
+-                                onRegistrationClick = {},
+-                                onRegistrationLongPress = {},
+-                                onPositionClick = {}
+-                            )
+-                        }
+-                    }
+-                }
+                 Spacer(Modifier.height(18.dp))
+                 if (closingGracePeriod) {
+                     DangerSecondaryButton(
+-                        "移除本轮玩家的登记并开始下一轮",
++                        removalAction,
+                         { confirmRemoveRegistrations = true },
+                         Modifier.fillMaxWidth(),
+                         icon = OperationIcon.REMOVE_REGISTRATION
+@@ -21847,13 +21855,15 @@
+                         OnlineCheckInButton(OnlineCheckInCopy.AT_ROUND_END, onCheckInNow, Modifier.fillMaxWidth())
+                     }
+                 } else {
+-                    // Neither way of ending the round carries the icon: the same arrow on both would not
+-                    // tell them apart (maintainer, 2026-11-28: “几种不同的内容如果logo不能表达清楚他们的意思，
+-                    // 去掉logo会更好”). Removing keeps its own icon.
+                     PrimaryButton(
+-                        "确认结束本轮并开始下一轮",
++                        when {
++                            nextGroup == null -> "确认结束本轮并空出游玩位置"
++                            nextGroup.keepsCurrentPlayers -> "结束本轮，由原玩家继续"
++                            else -> "确认结束本轮并开始下一轮"
++                        },
+                         onConfirm,
+-                        Modifier.fillMaxWidth()
++                        Modifier.fillMaxWidth(),
++                        icon = OperationIcon.END_ROUND
+                     )
+                     // In the second place, on a line of its own (maintainer, 2026-11-30).
+                     if (onCheckInNow != null) {
+@@ -21864,7 +21874,7 @@
+                     // The longer label gets the wider share so that both stay on one line.
+                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                         DangerSecondaryButton(
+-                            "移除本轮玩家的登记并开始下一轮",
++                            removalAction,
+                             { confirmRemoveRegistrations = true },
+                             Modifier.weight(1.5f),
+                             icon = OperationIcon.REMOVE_REGISTRATION
+@@ -21872,7 +21882,8 @@
+                         SecondaryButton(
+                             "仅结束本轮",
+                             { confirmEndOnly = true },
+-                            Modifier.weight(1f)
++                            Modifier.weight(1f),
++                            leadingIcon = OperationIcon.END_ROUND.imageVector
+                         )
+                     }
+                 }
+@@ -22128,7 +22139,10 @@
+     }
+     val registrationNames = registrations.joinToString("、") { "“${it.displayId}”" }
+     ModalSurface(onDismiss, width = 480.dp) {
+-        OperationDialogTitle("转至 $destinationMachineName？", OperationIcon.TRANSFER)
++        OperationDialogTitle(
++            if (isGroup) "整组转至 $destinationMachineName？" else "转至 $destinationMachineName？",
++            OperationIcon.TRANSFER
++        )
+         Spacer(Modifier.height(8.dp))
+         Text(
+             if (isGroup) {
+@@ -22142,7 +22156,7 @@
+         )
+         Spacer(Modifier.height(10.dp))
+         Text(
+-            "原机台上的当前位置不会保留。即使之后再次转回 $sourceMachineName，也只能加入转回时的队尾。转入后，等待位置会按照 $destinationMachineName 的等待顺序和游玩偏好重新划分。",
++            "原位置不会保留。转回 $sourceMachineName 时也要从队尾排起。$destinationMachineName 会按等待顺序和游玩偏好重新划分位置。",
+             color = Destructive,
+             fontSize = 14.sp,
+             lineHeight = 20.sp,
+@@ -22218,7 +22232,7 @@
+         }
+         Spacer(Modifier.height(18.dp))
+         PrimaryButton(
+-            "确认转至 $destinationMachineName",
++            if (isGroup) "确认整组转至 $destinationMachineName" else "确认转至 $destinationMachineName",
+             onConfirm,
+             Modifier.fillMaxWidth(),
+             enabled = transferUnavailableReason == null,
+@@ -22229,6 +22243,17 @@
+         CancelAction(onDismiss)
+     }
+ }
++
++/** A fixed pair is always reported together, including from a member’s own menu. */
++internal fun positionNoShowDescription(count: Int, fixedPair: Boolean, unavailableReason: String?): String =
++    unavailableReason ?: when {
++        fixedPair -> "固定组合的两份登记会一起处理。"
++        count > 1 -> "只有一人不在场时，请点按该玩家的昵称。"
++        else -> "这名玩家轮到时不在现场，请选择如何处理这份登记。"
++    }
++
++private val WidePositionContent = 700.dp
++private val WidePositionActions = 288.dp
+ 
+ @Composable
+ private fun PositionActions(
+@@ -22322,51 +22347,10 @@
+         !showsRoundEndShortcut &&
+         targetPosition?.map { it.key }?.toSet() == selection.registrationKeys.toSet() &&
+         targetPosition.all { it.canEnterPlayingPosition }
+-    val playActions = buildList {
+-        when {
+-            selection.isPlayingPosition && registrations.isNotEmpty() -> add(
+-                MenuAction(
+-                    "结束本轮",
+-                    if (machineOperational) {
+-                        "结束当前游玩，并选择登记与下一轮的处理方式。"
+-                    } else {
+-                        stoppedActionReason
+-                    },
+-                    onFinishRound,
+-                    enabled = machineOperational,
+-                    icon = OperationIcon.END_ROUND
+-                )
+-            )
+-            selection.isPlayingPosition -> add(
+-                MenuAction(
+-                    "进入$playingPositionLabel",
+-                    if (machineOperational) {
+-                        "将第一个可以进入游玩位置的队列位置移入$playingPositionLabel。"
+-                    } else {
+-                        stoppedActionReason
+-                    },
+-                    onEnterPlaying,
+-                    enabled = machineOperational && nextGroupKeys.isNotEmpty(),
+-                    icon = OperationIcon.ENTER_PLAYING
+-                )
+-            )
+-        }
+-        if (showsRoundEndShortcut) {
+-            add(
+-                MenuAction(
+-                    "结束本轮",
+-                    if (machineOperational) {
+-                        "结束$playingPositionLabel 中的本轮游玩，并选择本轮登记与下一轮的处理方式。此位置中的登记不会被视为本轮玩家。"
+-                    } else {
+-                        stoppedActionReason
+-                    },
+-                    onFinishRound,
+-                    enabled = machineOperational,
+-                    icon = OperationIcon.END_ROUND
+-                )
+-            )
+-        }
+-    }
++    // A round belongs to the machine, even when reached through its next waiting position.
++    val showRoundEnd = showsRoundEndShortcut || (selection.isPlayingPosition && registrations.isNotEmpty())
++    val canManageRegistrations = registrations.isNotEmpty() && !hasPendingCheckIn &&
++        (selection.isPlayingPosition || isWaitingGroup)
+     val correctionActions = listOfNotNull(
+         MenuAction(
+             "推进至此位置",
+@@ -22385,11 +22369,27 @@
+             icon = OperationIcon.RETURN_TO_WAITING
+         ).takeIf { selection.isPlayingPosition && registrations.isNotEmpty() }
+     )
+-    val queueArrangementActions = buildList {
++    val positionActions = buildList {
++        if (selection.isPlayingPosition && registrations.isEmpty()) {
++            add(
++                MenuAction(
++                    "进入$playingPositionLabel",
++                    if (machineOperational) {
++                        "将第一个可以进入游玩位置的队列位置移入$playingPositionLabel。"
++                    } else {
++                        stoppedActionReason
++                    },
++                    onEnterPlaying,
++                    enabled = machineOperational && nextGroupKeys.isNotEmpty(),
++                    icon = OperationIcon.ENTER_PLAYING
++                )
++            )
++        }
+         if (registrations.isNotEmpty() && isWaitingGroup && !hasPendingCheckIn) {
+             add(
+                 MenuAction(
+-                    transferMachineName?.let { "转至 $it" } ?: "转至其他机台",
++                    (if (registrations.size > 1) "整组" else "") +
++                        (transferMachineName?.let { "转至 $it" } ?: "转至其他机台"),
+                     if (transferUnavailableReason == null) {
+                         transferMachineName?.let { "将此位置中的登记移至 $it 的队尾。" }
+                             ?: "将此位置中的登记移至所选机台的队尾。"
+@@ -22451,29 +22451,63 @@
+             selection.registrationKeys.toSet()
+         )
+     }
+-    // With the tick box to let others pass the menu can be taller than the screen; it scrolls
+-    // (maintainer, 2026-11-28: keep the small text, “菜单可上下滚动”).
+-    ModalSurface(onDismiss, width = 560.dp) {
++    val pairPassingOption = if (
++        isFixedPair && isPhysicalWaitingPosition && !hasPendingCheckIn &&
++        onTogglePairPassing != null && machineConfiguration.capacity == 2
++    ) {
++        SoloPassingOption(
++            checked = registrations.all(Registration::allowsPassing),
++            onToggle = onTogglePairPassing,
++            enabled = machineOperational,
++            disabledReason = stoppedActionReason,
++            fixedPair = true,
++            onShowDetails = onShowPassingDetails
++        )
++    } else if (
++        soloPassingRegistration != null && isPhysicalWaitingPosition && !hasPendingCheckIn &&
++        onToggleSoloPassing != null && machineConfiguration.capacity == 2
++    ) {
++        // A 单人游玩 registration alone in its position gets the same tick box (maintainer,
++        // 2026-11-28: “像固定组合一样，点开位置菜单的时候显示一样的勾选框”).
++        SoloPassingOption(
++            checked = soloPassingRegistration.allowsPassing,
++            onToggle = onToggleSoloPassing,
++            enabled = machineOperational,
++            disabledReason = stoppedActionReason,
++            onShowDetails = onShowPassingDetails
++        )
++    } else {
++        null
++    }
++    // Keep the full explanation beside the actions even at 121% on the terminal.
++    ModalSurface(onDismiss, width = if (pairPassingOption != null) 820.dp else 560.dp) {
+         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+-            Text(detailPositionLabel, color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+-            if (!selection.isPlayingPosition && registrations.isNotEmpty()) {
+-                Spacer(Modifier.width(12.dp))
+-                Text(
+-                    if (machineOperational) {
+-                        if (LocalWaitEstimatesPending.current) {
+-                            WAIT_ESTIMATE_PENDING_LABEL
+-                        } else {
+-                            positionWaitEstimateLabel(
++            Column(Modifier.weight(1f)) {
++                Text(detailPositionLabel, color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
++                if (!selection.isPlayingPosition && registrations.isNotEmpty()) {
++                    Text(
++                        when {
++                            !machineOperational -> "机台恢复使用后重新估算"
++                            LocalWaitEstimatesPending.current -> WAIT_ESTIMATE_PENDING_LABEL
++                            else -> positionWaitEstimateLabel(
+                                 registrations,
+                                 shownWait?.minutes,
+                                 shownWait?.uncertain == true
+                             )
+-                        }
+-                    } else {
+-                        "机台恢复使用后重新估算"
+-                    },
+-                    color = SecondaryText,
+-                    fontSize = 12.sp
++                        },
++                        color = SecondaryText,
++                        fontSize = QueueTextSize.Caption,
++                        lineHeight = 18.sp
++                    )
++                }
++            }
++            if (canManageRegistrations) {
++                Spacer(Modifier.width(QueueSpacing.S))
++                SmallMenuAction(
++                    if (registrations.size > 1) "移除这组登记" else "移除登记",
++                    destructive = true,
++                    icon = OperationIcon.REMOVE_REGISTRATION,
++                    onClick = onRemove
+                 )
+             }
+         }
+@@ -22519,19 +22553,19 @@
+             Spacer(Modifier.height(6.dp))
+             Text(onlineMissingNote, color = SecondaryText, fontSize = 12.sp, lineHeight = 18.sp)
+         }
+-        Spacer(Modifier.height(6.dp))
+-        Text(
+-            when {
+-                registrations.isEmpty() -> "这个位置当前没有登记。"
+-                !selection.isPlayingPosition && !isWaitingGroup ->
+-                    "这是按当前轮换结果合并显示的预计位置。登记仍保留真实等待顺序；请点按单份登记进行操作。"
+-                registrations.size == 1 -> "这个位置包含 1 份登记。"
+-                else -> "这是一个由 ${registrations.size} 份登记组成的共同游玩位置。以下操作会作用于整组登记。"
+-            },
+-            color = SecondaryText,
+-            fontSize = 12.sp,
+-            lineHeight = 18.sp
+-        )
++        if (registrations.isEmpty() || (!selection.isPlayingPosition && !isWaitingGroup)) {
++            Spacer(Modifier.height(6.dp))
++            Text(
++                if (registrations.isEmpty()) {
++                    "这个位置当前没有登记。"
++                } else {
++                    "这是按当前轮换结果合并显示的预计位置。登记仍保留原来的等待顺序，请点按昵称分别操作。"
++                },
++                color = SecondaryText,
++                fontSize = QueueTextSize.Caption,
++                lineHeight = 18.sp
++            )
++        }
+         if (pairPassingStatus != null && (isFixedPair || soloPassingRegistration != null)) {
+             Spacer(Modifier.height(6.dp))
+             RegistrationMenuStatusLine(pairPassingStatus, TextAlign.Start)
+@@ -22551,20 +22585,9 @@
+             )
+         }
+         if (registrations.isNotEmpty()) {
+-            Spacer(Modifier.height(16.dp))
+-            // Removing goes with the registrations it removes; whoever does it is asked next.
+-            val canRemove = !hasPendingCheckIn &&
+-                (selection.isPlayingPosition || isWaitingGroup)
+-            MenuSectionHeader(
+-                "此位置中的登记",
+-                actionText = (if (registrations.size > 1) "移除这组登记" else "移除登记")
+-                    .takeIf { canRemove },
+-                actionDestructive = true,
+-                actionIcon = OperationIcon.REMOVE_REGISTRATION,
+-                onAction = onRemove
+-            )
+-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                registrations.forEachIndexed { index, registration ->
++            Spacer(Modifier.height(QueueSpacing.M))
++            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S)) {
++                registrations.forEach { registration ->
+                     val absenceStatus = registrationAbsenceStatusLabel(
+                         registration,
+                         includeSkippedTurns = false
+@@ -22576,6 +22599,7 @@
+                         pendingCheckIn -> "线上登记·待签到"
+                         absenceStatus != null -> absenceStatus
+                         noShowStatus != null -> noShowStatus
++                        isFixedPair -> "固定组合"
+                         else -> playPreferenceLabel(registration)
+                     }
+                     val showNoShowStatus = !pendingCheckIn && absenceStatus == null && noShowStatus != null
+@@ -22602,8 +22626,6 @@
+                         verticalAlignment = Alignment.CenterVertically
+                     ) {
+                         Column(Modifier.weight(1f)) {
+-                            Text("登记 ${index + 1}", color = TertiaryText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+-                            Spacer(Modifier.height(3.dp))
+                             Text(
+                                 registration.displayId,
+                                 color = PrimaryText,
+@@ -22635,46 +22657,52 @@
+                 }
+             }
+         }
+-        // A fixed pair's choice to let others pass is a tick box under the round buttons, as where
+-        // the pair is formed (maintainer, 2026-11-28: “不设计成按钮，而仍然是一个勾选框”).
+-        val pairPassingOption = if (
+-            isFixedPair && isPhysicalWaitingPosition && !hasPendingCheckIn &&
+-            onTogglePairPassing != null && machineConfiguration.capacity == 2
+-        ) {
+-            SoloPassingOption(
+-                checked = registrations.all(Registration::allowsPassing),
+-                onToggle = onTogglePairPassing,
+-                enabled = machineOperational,
+-                disabledReason = stoppedActionReason,
+-                fixedPair = true,
+-                onShowDetails = onShowPassingDetails
++        if (pairPassingOption != null) {
++            Spacer(Modifier.height(QueueSpacing.M))
++            BoxWithConstraints(Modifier.fillMaxWidth()) {
++                if (positionActions.isEmpty()) {
++                    FlowListGroup { SoloPassingChoice(pairPassingOption, nested = false) }
++                } else if (maxWidth >= WidePositionContent) {
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        FlowListGroup(Modifier.weight(1f)) { SoloPassingChoice(pairPassingOption, nested = false) }
++                        Spacer(Modifier.width(QueueSpacing.M))
++                        Box(Modifier.width(WidePositionActions + QueueSpacing.M * 2)) {
++                            OperationCircleRow(positionActions, columns = 2)
++                        }
++                    }
++                } else {
++                    Column {
++                        OperationCircleRow(positionActions, columns = 2)
++                        Spacer(Modifier.height(QueueSpacing.M))
++                        FlowListGroup { SoloPassingChoice(pairPassingOption, nested = false) }
++                    }
++                }
++            }
++        } else if (positionActions.isNotEmpty()) {
++            Spacer(Modifier.height(QueueSpacing.M))
++            // Group actions are centred as a pair, not under the two individual name cards.
++            OperationCircleRow(positionActions, columns = 3)
++        }
++        if (showRoundEnd) {
++            SeparateMenuSection(
++                title = when {
++                    showsRoundEndShortcut -> playingPositionLabel
++                    !machineOperational -> "机台已停止使用"
++                    playedMinutes == null || playedMinutes == 0L -> "本轮刚刚开始"
++                    else -> "本轮已游玩 $playedMinutes 分钟"
++                },
++                description = queue.playing.joinToString("、") { it.displayId },
++                actions = listOf(
++                    MenuAction(
++                        "结束本轮",
++                        if (machineOperational) "" else stoppedActionReason,
++                        onFinishRound,
++                        enabled = machineOperational,
++                        icon = OperationIcon.END_ROUND
++                    )
++                ),
++                background = if (machineOperational) SoftBlue else PageBackground
+             )
+-        } else if (
+-            soloPassingRegistration != null && isPhysicalWaitingPosition && !hasPendingCheckIn &&
+-            onToggleSoloPassing != null && machineConfiguration.capacity == 2
+-        ) {
+-            // A 单人游玩 registration alone in its position gets the same tick box (maintainer,
+-            // 2026-11-28: “像固定组合一样，点开位置菜单的时候显示一样的勾选框”).
+-            SoloPassingOption(
+-                checked = soloPassingRegistration.allowsPassing,
+-                onToggle = onToggleSoloPassing,
+-                enabled = machineOperational,
+-                disabledReason = stoppedActionReason,
+-                onShowDetails = onShowPassingDetails
+-            )
+-        } else {
+-            null
+-        }
+-        // The ordinary operations of the position need no heading (游玩进度 and 游玩方式 had no
+-        // logic, maintainer, 2026-11-28): one row of round buttons.
+-        val ordinaryActions = playActions + queueArrangementActions
+-        if (ordinaryActions.isNotEmpty() || pairPassingOption != null) {
+-            Spacer(Modifier.height(QueueSpacing.L))
+-            if (ordinaryActions.isNotEmpty()) OperationCircleRow(ordinaryActions)
+-            pairPassingOption?.let { option ->
+-                if (ordinaryActions.isNotEmpty()) Spacer(Modifier.height(QueueSpacing.M))
+-                FlowListGroup { SoloPassingChoice(option, nested = false) }
+-            }
+         }
+         if (correctionActions.isNotEmpty()) {
+             SeparateMenuSection(
+@@ -22691,37 +22719,26 @@
+                 }
+             )
+         }
+-        if (
+-            registrations.isNotEmpty() &&
+-            !hasPendingCheckIn &&
+-            (selection.isPlayingPosition || isWaitingGroup)
+-        ) {
++        if (canManageRegistrations) {
++            val reason = noShowUnavailableReason(machineOperational, registrations, canReportNoShow)
++            // The preceding panel can refer to a different group. Keep the displayed position
++            // by the report button, including when the paired-machine forecast moves it past A1.
+             SeparateMenuSection(
+-                NO_SHOW_SECTION_TITLE,
+-                if (registrations.size > 1) {
+-                    "由在场的其他玩家报告这组玩家未到场。"
++                title = if (showsRoundEndShortcut) {
++                    "$detailPositionLabel · 由其他玩家报告"
+                 } else {
+-                    "由在场的其他玩家报告这名玩家未到场。"
++                    "由在场的其他玩家报告"
+                 },
+-                listOf(
++                description = positionNoShowDescription(registrations.size, isFixedPair, reason),
++                actions = listOf(
+                     MenuAction(
+                         if (registrations.size > 1) "这组玩家未到场" else "这名玩家未到场",
+-                        noShowUnavailableReason(machineOperational, registrations, canReportNoShow)
+-                            .orEmpty(),
++                        reason.orEmpty(),
+                         onNoShow,
+                         destructive = true,
+                         enabled = machineOperational && canReportNoShow,
+                         icon = OperationIcon.NO_SHOW
+                     )
+-                ),
+-                singleActionDescription = noShowPanelDescription(
+-                    group = registrations.size > 1,
+-                    notYetTheirTurn = machineOperational &&
+-                        registrations.none { it.absenceStatus != QueueAbsenceStatus.NONE } &&
+-                        !canReportNoShow,
+-                    alreadyPlaying = selection.isPlayingPosition,
+-                    otherwiseUnavailable = !machineOperational ||
+-                        registrations.any { it.absenceStatus != QueueAbsenceStatus.NONE }
+                 )
+             )
+         }
+@@ -24876,7 +24893,6 @@
+         Text("更多", color = PrimaryText, fontSize = QueueTextSize.DialogTitle, fontWeight = FontWeight.SemiBold)
+         Spacer(Modifier.height(QueueSpacing.L))
+         val battery = rememberTerminalBatteryStatus()
+-        MenuSectionHeader("终端状态")
+         Row(
+             Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+             horizontalArrangement = Arrangement.spacedBy(QueueSpacing.S)
+@@ -24919,10 +24935,15 @@
+                     onClick = onOpenSyncStatus,
+                     modifier = Modifier.weight(1f).fillMaxHeight()
+                 )
+-            } else {
+-                Spacer(Modifier.weight(1f))
+-            }
+-        }
++            }
++        }
++        Spacer(Modifier.height(QueueSpacing.M))
++        CompactActionGrid(
++            listOf(
++                MenuAction("操作日志", "查看队列变动和设置修改的记录。", onOpenAuditLog, icon = OperationIcon.LOG),
++                MenuAction("玩家资料库", "查看、创建和编辑本机保存的玩家资料。", onOpenPlayerLibrary)
++            )
++        )
+         Spacer(Modifier.height(QueueSpacing.L))
+         MenuSectionHeader("队列管理")
+         CompactActionGrid(
+@@ -24931,10 +24952,11 @@
+                     title = "批量创建临时登记",
+                     description = batchCreateDisabledReason,
+                     onClick = onBatchCreate,
+-                    enabled = canBatchCreate
++                    enabled = canBatchCreate,
++                    icon = OperationIcon.JOIN_QUEUE
+                 ),
+                 MenuAction(
+-                    title = "编辑登记",
++                    title = "调整等待顺序",
+                     // R5: greyed, the line under the title gives the reason (copy table).
+                     description = if (canEditRegistrations) {
+                         "调整所选机台的等待顺序。"
+@@ -24970,18 +24992,9 @@
+             )
+         )
+ 
+-        // The records in one section, the two settings pages in another; 应用设置 is now 设置 and
+-        // 应用详情 机厅与系统 (maintainer 2026-12-16).
+         Spacer(Modifier.height(QueueSpacing.L))
+-        MenuSectionHeader("记录与资料")
+-        CompactActionGrid(
+-            listOf(
+-                MenuAction("操作日志", "查看队列变动和设置修改的记录。", onOpenAuditLog, icon = OperationIcon.LOG),
+-                MenuAction("玩家资料库", "查看、创建和编辑本机保存的玩家资料。", onOpenPlayerLibrary)
+-            )
+-        )
++        HorizontalDivider(color = Separator)
+         Spacer(Modifier.height(QueueSpacing.L))
+-        MenuSectionHeader("设置与系统")
+         CompactActionGrid(
+             listOf(
+                 MenuAction("设置", "机厅与终端、服务端、营业时间、排队规则、机台和界面大小。", onOpenSettings),
+@@ -26048,7 +26061,7 @@
+     onSelect: (MachineId) -> Unit
+ ) {
+     ModalSurface(onDismiss, width = 470.dp) {
+-        Text("编辑登记", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
++        Text("调整等待顺序", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+         Spacer(Modifier.height(6.dp))
+         Text("选择需要调整的机台。", color = SecondaryText, fontSize = 12.sp)
+         Spacer(Modifier.height(16.dp))
+@@ -26724,9 +26737,8 @@
+ }
+ 
+ /**
+- * Actions that are not part of ordinary queueing (docs/ui-guide.md, 菜单的分组): what other players
+- * do for a player who is not there, and corrections of the record. They sit apart at the bottom of
+- * the menu, each kind on its own tinted panel with one line saying when it is used.
++ * Actions with a different scope or operator from the row of circles. The position menu puts
++ * the current round first, then corrections, then reports by other players.
+  */
+ @Composable
+ private fun SeparateMenuSection(
+@@ -26735,12 +26747,13 @@
+     description: String,
+     actions: List<MenuAction>,
+     /** With only one action, the line under the title says what that action does instead. */
+-    singleActionDescription: String? = null
++    singleActionDescription: String? = null,
++    background: Color = PageBackground
+ ) {
+-    Spacer(Modifier.height(QueueSpacing.L))
++    Spacer(Modifier.height(QueueSpacing.M))
+     Column(
+         Modifier.fillMaxWidth().clip(RoundedCornerShape(CardRadius))
+-            .background(PageBackground)
++            .background(background)
+             .border(1.dp, Separator.copy(alpha = .8f), RoundedCornerShape(CardRadius))
+             .padding(QueueSpacing.M)
+     ) {
+@@ -26762,11 +26775,26 @@
+             )
+         }
+         if (actions.size == 1) {
+-            // A single action stands beside its explanation, which keeps the menu short.
+-            Row(verticalAlignment = Alignment.CenterVertically) {
+-                Column(Modifier.weight(1f)) { heading() }
+-                Spacer(Modifier.width(QueueSpacing.M))
+-                MenuActionButton(actions.single(), Modifier.width(220.dp))
++            // Give all buttons the same column. Stack if the explanation would be squeezed.
++            BoxWithConstraints(Modifier.fillMaxWidth()) {
++                if (maxWidth >= 416.dp) {
++                    val width = if (maxWidth + QueueSpacing.M * 2 >= WidePositionContent) {
++                        WidePositionActions
++                    } else {
++                        220.dp
++                    }
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Column(Modifier.weight(1f)) { heading() }
++                        Spacer(Modifier.width(QueueSpacing.M))
++                        MenuActionButton(actions.single(), Modifier.width(width))
++                    }
++                } else {
++                    Column {
++                        heading()
++                        Spacer(Modifier.height(QueueSpacing.S))
++                        MenuActionButton(actions.single(), Modifier.fillMaxWidth())
++                    }
++                }
+             }
+         } else {
+             heading()
+--- a/android/ui-common/src/main/java/com/abcccc/maimaiqueue/Controls.kt
++++ b/android/ui-common/src/main/java/com/abcccc/maimaiqueue/Controls.kt
+@@ -269,19 +269,19 @@
+ /**
+  * The ordinary operations of a menu as a row of round buttons, the icon in the circle and the
+  * name under it (approved mockups, 2026-11-28: menu-circles-mockup.html and
+- * operation-icons-final.html). Four to a row; removing ones are red; an unavailable one is grey
+- * and says why when tapped. A row of fewer than four is centred, each button as wide as in a full
+- * row (maintainer, 2026-11-28). An operation without an icon keeps the ordinary button below.
++ * operation-icons-final.html). Four columns by default; position menus use three to leave room
++ * for the machine name. Incomplete rows stay centred. An operation without an icon keeps the
++ * ordinary button below.
+  */
+ @Composable
+-fun OperationCircleRow(actions: List<MenuAction>) {
++fun OperationCircleRow(actions: List<MenuAction>, columns: Int = 4) {
+     val withIcons = actions.filter { it.icon != null }
+     val withoutIcons = actions.filter { it.icon == null }
+     if (withIcons.isNotEmpty()) {
+         BoxWithConstraints(Modifier.fillMaxWidth()) {
+-            val buttonWidth = (maxWidth - QueueSpacing.S * 3) / 4
++            val buttonWidth = (maxWidth - QueueSpacing.S * (columns - 1)) / columns
+             Column(Modifier.fillMaxWidth()) {
+-                withIcons.chunked(4).forEachIndexed { index, rowActions ->
++                withIcons.chunked(columns).forEachIndexed { index, rowActions ->
+                     if (index > 0) Spacer(Modifier.height(QueueSpacing.S))
+                     Row(
+                         Modifier.fillMaxWidth(),
+@@ -344,8 +344,7 @@
+             lineHeight = 18.sp,
+             textAlign = TextAlign.Center,
+             maxLines = 2,
+-            overflow = TextOverflow.Ellipsis,
+-            modifier = Modifier.widthIn(max = 116.dp)
++            overflow = TextOverflow.Ellipsis
+         )
+         if (action.subtitle.isNotBlank()) {
+             Text(
+--- /dev/null
++++ b/android/app/src/test/java/com/abcccc/maimaiqueue/PositionMenuLayoutTest.kt
+@@ -0,0 +1,29 @@
++package com.abcccc.maimaiqueue
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class PositionMenuLayoutTest {
++    @Test
++    fun onlyAnInformalGroupCanReportOnePersonFromTheirName() {
++        assertTrue(positionNoShowDescription(2, fixedPair = false, null).contains("昵称"))
++        assertFalse(positionNoShowDescription(1, fixedPair = false, null).contains("昵称"))
++        assertEquals("固定组合的两份登记会一起处理。", positionNoShowDescription(2, fixedPair = true, null))
++    }
++
++    @Test
++    fun disabledReportShowsTheActualReasonEvenForPairs() {
++        val reason = "机台已停止使用。"
++        assertEquals(reason, positionNoShowDescription(2, fixedPair = true, reason))
++        assertEquals(reason, positionNoShowDescription(2, fixedPair = false, reason))
++    }
++
++    @Test
++    fun groupTransferCanWrapOnlyBeforeTheMachineName() {
++        val label = operationCircleLabel("整组转至 右侧·机台 B")
++        assertEquals("整组转至", label.substringBefore(' '))
++        assertEquals("右侧·机台\u00A0B", label.substringAfter(' ').replace("\u2060", ""))
++    }
++}
+--- a/docs/ui-guide.md
++++ b/docs/ui-guide.md
+@@ -15,6 +15,8 @@
+ ## 审查和修改的原则
+ 
+ 审查现有界面时，可以较大幅度地推翻当前设计，但不是为改而改：每处都要全面考虑使用场景，改后必须符合本规范，各页面之间保持统一。（已定，2026-11-24）除了界面，操作流程（步骤、入口、确认方式）也可以改。（已定，2026-11-24）当前的重新设计方案见 [plans/ui-redesign-2026-11.md](plans/ui-redesign-2026-11.md)。
++
++页面和弹窗以主标题开头。操作对象、适用条件和结果紧跟标题，放在正文或对应控件旁。默认不在主标题上方再写小标题。确有必要先交代上下文，且放进标题或正文会影响判断时才例外。不要用间隔号把位置、状态和操作者串成一个标题。已有名称和必要的短标记可以保留。对齐按内容关系决定。并列的说明左侧对齐，同级操作的按钮同宽并在同一列，空间不足时让说明和按钮上下排。（已定，2026-12-17）
+ 
+ ## 屏幕尺寸与放大
+ 
+@@ -121,7 +123,7 @@
+ | 菜单项 | 见下一节 | 只用于选择之前必须先看说明的入口 |
+ | 文字按钮 | 无底色、蓝字 14、可点区域高 48 | 离开当前弹窗（取消、返回），以及不重要的链接 |
+ | 小按钮 | 实心蓝或浅蓝底、字 15、高 52，可带图标 | 只用在首页机台标题旁，放机台级的操作（结束本轮、恢复正常使用）（2026-11-25 起与机台标题一起放大） |
+-| 顶栏按钮组 | 实心蓝“加入排队”与浅蓝“更多”连成一体，高 52；终端状态需要处理时“更多”整段为实心橙色 | 只用在首页顶栏 |
++| 顶栏按钮组 | 实心蓝“加入排队”与浅蓝 ⋮ 各有圆角，高 52，间距 8。终端状态需要处理时 ⋮ 为实心橙色 | 只用在首页顶栏 |
+ | 选项卡片 | 白卡片，选中后蓝边框、浅蓝底、右上角打勾 | 几个选项中选一个，例如创建登记的方式、本次游玩偏好 |
+ | 开关 | 系统开关 | 设置里的开启或关闭 |
+ | 单选圆点 | 圆环，选中后蓝色描边加中心圆点 | 列表里只能选一项（例如移除登记时选由谁操作） |
+@@ -141,21 +143,25 @@
+ 
+ ### 菜单的分组
+ 
++⋮ 菜单从上到下依次放电量与同步状态、操作日志和玩家资料库、队列管理、设置和机厅与系统。只有“队列管理”需要分组标题。批量创建临时登记与调整等待顺序并排，停止一台机台与关闭全场登记仍同属队列管理。最后一排用分隔线与队列管理隔开。两列的左右边缘分别对齐，本地版没有同步项时电量占满整行。（2026-12-17）
++
+ 菜单按“谁来操作”和“是不是正常排队会用”分组。（已定，2026-11-24。维护者：“有的按钮是玩家自己点的，未到场是其他人代操作的，我觉得应该单独分开”；“可以成为一个原则”；“撤回至等待顺序应该也是一个高敏感操作，并不是正常排队会使用的”）
+ 
+ - **玩家本人的操作放在上方的白色区域**，不加任何小节标题，做成一排圆形按钮（2026-11-28 起，维护者：“目前登记菜单和等待菜单的分栏标题……我觉得没什么逻辑”“能把四个按钮做成四个圆形logo吗”；示意图 `menu-titles-mockup.html`、`menu-circles-mockup.html`、`operation-icons-final.html`）：
+-  - 圆直径 56，浅蓝底（`SoftBlue`）、蓝色图标 26；下方名字 13 SemiBold，最多两行。删除类（退出排队）浅红底红色。不能用时圆和名字变灰，点按时说明原因。每行四个；不满四个时整组居中，每个按钮与满行时一样宽（维护者 2026-11-28：“不满四个时是不是应该居中好一点”）。
+-  - 登记菜单：更改游玩偏好、转至、延后游玩（已延后时换成取消暂缓一次／取消轮空一次／取消暂时离开，图标不变）、退出排队。位置菜单：结束本轮或进入游玩位置、转至、组成或解除固定组合；固定组合的“允许后方登记越过”勾选框在这一排下面。
+-  - 位置菜单的“移除这组登记／移除登记”在“此位置中的登记”小节标题横线末端，带 14 的移除登记图标，红字。
++  - 圆直径 56，浅蓝底（`SoftBlue`）、蓝色图标 26；下方名字 13 SemiBold，最多两行。删除类（退出排队）浅红底红色。不能用时圆和名字变灰，点按时说明原因。登记菜单每行四个，位置菜单为机台名留出三列的列宽。不满一行时整组居中，每个按钮与满行时一样宽（维护者 2026-11-28：“不满四个时是不是应该居中好一点”）。
++  - 登记菜单：更改游玩偏好、转至、延后游玩（已延后时换成取消暂缓一次／取消轮空一次／取消暂时离开，图标不变）、退出排队。位置菜单保留进入空的游玩位置、转至、组成或解除固定组合。多人换机标明“整组”。单人游玩和固定组合的勾选项始终放在圆钮下面，连同说明独占一行。（2026-12-17）
++  - 位置菜单从位置名和预计等待时间开始，右侧保留移除操作。昵称直接写在登记卡首行，不再添加“登记 1”和“登记 2”。（2026-12-17）
++- **换轮单独成行**。下一组等待位置和游玩位置都使用独立的带图标按钮，放在现场纠正和代报之前。不额外展示本轮名单。按实际轮换结果决定快捷入口是否出现。（2026-12-17）
++- **轮换确认保留下轮快照**。复用首页同一位置卡片，只读快照隐藏入口箭头。原玩家继续或无人接替时直接说明。选择移除后再核对要移除的玩家及操作者。（2026-12-17）
+ - **不是正常排队会用的操作放在菜单最下方的单独浅色区域**，每类一块，标题加一行说明；只有一个操作时按钮与说明并排，按钮左侧带 18 的图标：
+   - “屏幕记录与现场不一致时”：撤回至等待顺序、补入至游玩位置、推进至此位置。这些是高敏感操作，按钮用白底红字。（标题 2026-11-28 由“与现场不一致时”改）
+-  - “玩家不在现场时”：这名玩家未到场、这组玩家未到场；说明写“由在场的其他玩家报告这名／这组玩家未到场。”（标题 2026-11-28 由“由现场玩家报告”改）
+-  - 两块的顺序：“屏幕记录与现场不一致时”在上，“玩家不在现场时”在最下。（已定，2026-11-24）
++  - “这名玩家未到场”“这组玩家未到场”由在场的其他玩家报告。位置菜单中，普通同玩的两人只有一人不在场时引导点按昵称。固定组合提示两份登记一起处理。暂时不能使用时说明原因。（2026-12-17）
++  - 两块的顺序为现场纠正在上，其他玩家代报在最下。（已定，2026-11-24）
+   - 区域里只有一个按钮时，标题下的小字写这个按钮做什么（例如“将这份登记撤回等待顺序，游玩位置 A 会保持空缺。”）；有多个按钮时才写这一类操作的通用说明。（已定，2026-11-24）
+ - **当前状态下根本不适用的入口不显示**，例如处于游玩位置时的延后游玩和转至（必须先撤回至等待顺序）；**暂时不能用、但值得让人知道的入口灰色显示**，点了说明原因，例如系统规则不允许、机台停止使用。
+ - 称呼一名玩家写“这名玩家”，一组写“这组玩家”。
+ - **属于登记种类的操作放进对应的标签气泡里**，蓝字：临时登记的“认领”放在“临时登记”气泡内，玩家资料登记的“编辑”放在“玩家资料”气泡内，不再占菜单按钮。整个气泡可点，可点区域至少 48 高。（已定，2026-11-24）
+-- **移除登记放在“此位置中的登记”一栏的右侧**（红字“移除这组登记”或“移除登记”）。点了之后在同一页询问由谁操作：这个位置里各份登记的昵称，或“现场其他玩家”，用单选圆点，选择之前确认按钮为灰色；日志正文末尾记录操作者（“由现场其他玩家操作。”）。单份登记由本人操作时按退出排队处理。（已定，2026-11-24）
++- **移除登记放在位置菜单标题行的右侧**（红字“移除这组登记”或“移除登记”）。点了之后在同一页询问由谁操作：这个位置里各份登记的昵称，或“现场其他玩家”，用单选圆点，选择之前确认按钮为灰色；日志正文末尾记录操作者（“由现场其他玩家操作。”）。单份登记由本人操作时按退出排队处理。（已定，2026-11-24）
+ - **登记菜单的头像**：由玩家资料创建、且资料设置了头像的登记，菜单最上方显示圆形头像，昵称、标签和信息行整体居中；临时登记和没有头像的资料保持靠左。（已定，2026-11-24）
+ - **名称旁的铅笔**：临时登记直接修改登记昵称；由玩家资料创建的登记先弹出选择“修改这份登记的昵称”或“编辑玩家资料”。标题区居中（有头像）时，铅笔放在顶部区域的右上角，不夹在昵称中间。（已定，2026-11-24。维护者：“修改的铅笔图标放在顶部区域的右下角或者右上角，不要丢在中间”）
+ 
+@@ -232,8 +238,8 @@
+   - 每个图标都要专门设计，出几种方案和建议，由维护者选定后再做（维护者：“系统所有logo都必须是精心设计的，不能是随便选的，只要放logo就要用心设计，出方案。”）。画法：24 格、线宽 2、圆头圆角。
+   - 只给关键操作：更改游玩偏好（带圆钮的滑杆）、转至（从一台机台弧线跳到另一台，原机台淡）、延后游玩及其“取消……”（时钟加顺时针箭头）、退出排队（走出门）、查看日志和“更多”里的“操作日志”（记录纸）、组成固定组合（链环）、解除固定组合（断开的链环）、结束本轮（回车箭头）、进入游玩位置（开始三角）、移除登记（人和减号）、推进至此位置（跳到下一个）、撤回至等待顺序（箭头插进三行中间）、补入至游玩位置（箭头插在三行最上）、未到场（人和问号）、签到（人和对勾，2026-11-30，维护者从 `check-in-icon-mockup.html` 选定甲；用在“扫码签到”“已到场”“立即为线上登记签到”“登录并签到”和管理端“立即签到”）。
+   - 难以用图标区分的不画，只写字：暂缓一次、轮空一次、暂时离开、移至队尾（维护者：“同一菜单下的项目，某些有logo并不代表所有的就都应该有logo”）。未到场弹窗的三张卡片里只有“移除登记／移除整组”标题带移除登记图标。
+-  - 有图标的操作，凡是它的按钮和弹窗标题都带图标，终端、管理端、网页端一样（维护者：“之后遇到这些已有logo的操作，无论是在哪里出现的相关按钮，都应该添加logo。”）。弹窗标题左侧直接放图标，不加圆底，颜色与标题文字相同（黑色），大小 24，与标题间隔 10，按文字基线定位：图标中心在基线以上 0.38 个字号（`CJK_CENTRE_ABOVE_BASELINE`），与汉字笔画的中心线对齐，换了字体也不偏（1.0.2 起；此前按行框居中再下移 2，在维护者的设备上偏低）（2026-11-28，维护者选定 `dialog-title-icons.html` 乙：“标题左边的logo不要再用蓝色圈形式……像按钮在文字左边添加logo一样”；“logo中心线和文字对齐”）。确认按钮图标 18，颜色随按钮文字。句子里提到这些操作时不加。
+-  - 同一个弹窗里的几个选项，图标表达不出它们的区别时都不加：“结束本轮游玩”里的“确认结束本轮并开始下一轮”“仅结束本轮”及其确认页不带图标，“移除本轮玩家的登记并开始下一轮”仍带移除登记的图标（维护者 2026-11-28：“几种不同的内容如果logo不能表达清楚他们的意思，去掉logo会更好”）。
++  - 已有专属图标的操作，每次以操作名出现时都带同一图标。按钮、菜单、标题、正文引用和示意稿都遵循这条规则（2026-12-17）。终端、管理端、网页端一样（维护者：“之后遇到这些已有logo的操作，无论是在哪里出现的相关按钮，都应该添加logo。”）。弹窗标题左侧直接放图标，不加圆底，颜色与标题文字相同（黑色），大小 24，与标题间隔 10，按文字基线定位：图标中心在基线以上 0.38 个字号（`CJK_CENTRE_ABOVE_BASELINE`），与汉字笔画的中心线对齐，换了字体也不偏（1.0.2 起；此前按行框居中再下移 2，在维护者的设备上偏低）（2026-11-28，维护者选定 `dialog-title-icons.html` 乙：“标题左边的logo不要再用蓝色圈形式……像按钮在文字左边添加logo一样”；“logo中心线和文字对齐”）。确认按钮图标 18，颜色随按钮文字。说明中直接引用操作名时，图标跟随名称。
++  - 同类操作以文字说明结果的区别。终端的“确认结束本轮并开始下一轮”“仅结束本轮”及其确认页都带回车箭头，移除本轮玩家的登记仍用移除图标。（2026-12-17，取代 2026-11-28 轮换确认页不显示相同图标的例外）
+   - 结束本轮的回车箭头比示意图的画法整体低 1 格，在任何地方都是如此，视觉上更平衡（维护者 2026-11-28）。
+   - 网页端玩家资料弹窗（登录、绑定玩家账户、玩家资料）的标题同样：图标 22 直接放在标题左侧，不加圆底，与标题同色，间隔 10，不写“maimai Q”小标题（维护者 2026-11-28：“和终端一样直接和标题文字同色并且对齐”）。图标中心放在基线以上 0.36 个字号：实测苹果的苹方字体汉字中心在 0.334，安卓的思源黑体（Noto Sans CJK）约 0.38，取中间，两种字体上误差都在半个像素以内。
+   - 网页端的“操作日志”标签和操作日志空白页用查看日志的记录纸图标，不用时钟（时钟像延后）。管理端底部的“操作日志”标签不带图标：手机上五个标签放不下（维护者 2026-11-28 在对照图 `management-tabs-candidates.png` 中选乙，“去掉图标”）。

@@ -1,0 +1,1809 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>其他确认弹窗：按同一套做法重画</title>
+<style>
+:root {
+  --page:#F5F5F7; --card:#FFFFFF; --t1:#1D1D1F; --t2:#6E6E73; --t3:#8E8E93; --sep:#D2D2D7;
+  --blue:#007AFF; --soft:#EAF3FF; --red:#FF3B30; --redsoft:#FFEFEE;
+  --amber:#B85C00; --ambersoft:#FFF1DC; --teal:#087F73; --tealsoft:#E8F7F4; --dis:#E8E8ED;
+  --mark:#E8590C;
+  --doc-bg:#FFFFFF; --doc-fg:#1D1D1F; --doc-muted:#6E6E73; --doc-line:#E3E3E8; --doc-chip:#F2F2F5; --doc-on:#1D1D1F; --doc-on-fg:#FFFFFF;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+  }
+}
+:root[data-theme="dark"] {
+  --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--doc-bg); color:var(--doc-fg);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:1.6; }
+.wrap { max-width:1240px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:24px; margin:0 0 6px; }
+h2 { font-size:18px; margin:36px 0 10px; }
+h3 { font-size:15px; margin:20px 0 6px; }
+p, li { font-size:14px; }
+.lead { color:var(--doc-muted); margin:0 0 18px; max-width:880px; }
+.controls { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; margin:0 0 14px; }
+.group { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.group > span { font-size:13px; color:var(--doc-muted); margin-right:2px; }
+.group button { font:inherit; font-size:13px; border:1px solid var(--doc-line); background:var(--doc-chip); color:var(--doc-fg);
+  border-radius:999px; padding:5px 12px; cursor:pointer; }
+.group button[aria-pressed="true"] { background:var(--doc-on); color:var(--doc-on-fg); border-color:var(--doc-on); }
+label.toggle { font-size:13px; display:flex; gap:6px; align-items:center; cursor:pointer; }
+.stage-wrap { width:100%; }
+.screen-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; box-shadow:0 0 0 1px var(--doc-line); }
+.screen { position:absolute; left:0; top:0; transform-origin:0 0; background:#ECECF0; overflow:hidden; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.measure { font-size:13px; color:var(--doc-muted); margin:8px 0 0; text-align:center; }
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+.notes > div { border:1px solid var(--doc-line); border-radius:12px; padding:12px 16px; }
+.notes h3 { margin:0 0 4px; }
+.notes p { margin:0; color:var(--doc-muted); }
+@media (max-width:760px) { .notes { grid-template-columns:1fr; } }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { border-bottom:1px solid var(--doc-line); padding:8px 10px; text-align:left; vertical-align:top; }
+th { font-weight:600; white-space:nowrap; }
+.muted { color:var(--doc-muted); }
+
+/* ---------- Home behind the dialog (simplified) ---------- */
+.home { position:absolute; inset:0; padding:28px 40px; }
+.home .top { display:flex; align-items:flex-end; gap:16px; }
+.home .top b { font-size:30px; }
+.home .top span { font-size:14px; color:var(--t2); }
+.home .addbtn { position:absolute; right:40px; top:28px; height:52px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  font-size:17px; display:flex; align-items:center; }
+.machine { position:absolute; left:40px; right:40px; height:270px; background:#fff; border-radius:24px; border:1px solid #E1E1E6; padding:20px 24px; }
+.machine .mt { font-size:24px; font-weight:600; color:#3A3A3C; }
+.machine .ms { font-size:14px; color:var(--t2); margin-top:4px; }
+.machine .tiles { display:flex; gap:16px; margin-top:18px; }
+.machine .tile { width:260px; height:150px; border-radius:16px; background:#F4F4F7; border:1px solid #E1E1E6; padding:14px; font-size:17px; }
+.machine .tile.playing { background:#EAF3FF; border-color:#C9DDF7; }
+.machine .tile small { display:block; color:var(--blue); font-size:13px; margin-bottom:12px; }
+.machine .end { position:absolute; right:24px; top:24px; height:56px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  display:flex; align-items:center; font-size:17px; }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.28); }
+
+/* ---------- Dialog, in dp = px ---------- */
+.dlg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; border-radius:20px;
+  border:1px solid rgba(210,210,215,.48); box-shadow:0 8px 24px rgba(0,0,0,.18); overflow-y:auto; padding:22px 24px; }
+.dlg svg { width:18px; height:18px; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none; flex:none; }
+.head { position:relative; display:flex; align-items:center; gap:8px; min-height:48px; }
+.head .name { font-size:22px; line-height:28px; font-weight:600; flex:1; min-width:0; }
+.head.centred { flex-direction:column; gap:8px; padding:0 48px; }
+.head.centred .name { text-align:center; }
+.pencil { width:48px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); flex:none; }
+.head.centred .pencil { position:absolute; right:0; top:0; }
+.dlg svg.avatar, .avatar { width:64px; height:64px; border-radius:50%; overflow:hidden; display:block; }
+.flow { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+.flow.centred { justify-content:center; }
+.pill { font-size:11px; line-height:15px; color:var(--t2); background:var(--page); border-radius:100px; padding:5px 9px; }
+.pill.amber { color:var(--amber); background:var(--ambersoft); }
+.pill.teal { color:var(--teal); background:var(--tealsoft); }
+.pill.f { color:#D63384; } .pill.m { color:#1C7ED6; }
+.apill { min-height:48px; display:flex; align-items:center; }
+.apill > span { display:flex; align-items:center; gap:6px; font-size:11px; line-height:15px; color:var(--t2); background:var(--page);
+  border-radius:100px; padding:5px 11px; }
+.apill i { width:1px; height:10px; background:var(--sep); }
+.apill b { color:var(--blue); font-weight:600; }
+.est { font-size:14px; line-height:20px; color:var(--t2); }
+.cap { font-size:12px; line-height:17px; color:var(--t2); }
+.cap.centred, .est.centred { text-align:center; }
+.status { font-size:12px; line-height:18px; color:var(--t2); }
+.facts { display:flex; align-items:center; gap:8px; }
+.facts .txt { flex:1; font-size:12px; line-height:17px; color:var(--t2); white-space:pre-line; }
+.log { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:12px; font-weight:500; padding:4px; flex:none; white-space:nowrap; }
+.log svg { width:14px; height:14px; }
+.rec { display:flex; flex-wrap:wrap; column-gap:24px; row-gap:2px; flex:1; }
+.rec span { font-size:12px; line-height:17px; color:var(--t2); white-space:nowrap; }
+.rec span em { font-style:normal; color:var(--t3); margin-right:8px; }
+.rec.centred { justify-content:center; }
+.circles { display:flex; justify-content:center; gap:8px; }
+.cb { display:flex; flex-direction:column; align-items:center; padding:4px 0; }
+.cb .c { width:56px; height:56px; border-radius:50%; background:var(--soft); color:var(--blue); display:flex; align-items:center; justify-content:center; }
+.cb .c svg { width:26px; height:26px; }
+.cb .l { margin-top:8px; font-size:13px; line-height:18px; font-weight:600; color:var(--blue); text-align:center; max-width:116px; }
+.cb .s { font-size:12px; line-height:16px; color:var(--t2); text-align:center; max-width:116px; }
+.cb.red .c { background:var(--redsoft); color:var(--red); } .cb.red .l { color:var(--red); }
+.panel { margin-top:16px; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:12px; display:flex; align-items:center; gap:12px; }
+.panel .ph { flex:1; min-width:0; }
+.panel .pt { font-size:14px; font-weight:600; line-height:20px; margin-bottom:4px; }
+.panel .pd { font-size:12px; line-height:17px; color:var(--t2); }
+.mb { min-height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:15px; font-weight:600;
+  background:#fff; color:var(--red); border:1px solid rgba(255,59,48,.30); padding:0 14px; }
+.panel .mb { width:220px; flex:none; }
+.mb.off { background:var(--dis); color:var(--t3); border-color:rgba(210,210,215,.65); }
+.mb.teal { background:var(--tealsoft); color:var(--teal); border-color:rgba(8,127,115,.24); }
+.notice { font-size:11px; line-height:17px; color:var(--teal); background:var(--tealsoft); border-radius:12px; padding:10px 13px; }
+.notice b { font-weight:600; }
+.row2 { display:flex; gap:8px; margin-top:14px; }
+.cancel { height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); font-size:14px; font-weight:500; margin-top:13px; }
+.c-align { text-align:center; }
+/* position menu and preference dialog for the tick box part */
+.card-stage { width:100%; }
+.card-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; background:#ECECF0; box-shadow:0 0 0 1px var(--doc-line); }
+.card-inner { position:absolute; left:0; top:0; transform-origin:0 0; padding:24px; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.card-inner .dlg { position:relative; left:auto; top:auto; transform:none; overflow:visible; margin:0 auto; }
+.ptitle { display:flex; align-items:baseline; gap:12px; }
+.ptitle b { font-size:22px; line-height:28px; font-weight:600; }
+.ptitle span { font-size:15px; color:var(--t2); }
+.pdesc { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.sechead { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); min-height:48px; margin-top:8px; }
+.sechead .ln { flex:1; height:1px; background:var(--sep); }
+.sechead .rm { color:var(--red); display:flex; align-items:center; gap:4px; }
+.sechead .rm svg { width:14px; height:14px; }
+.regs { display:flex; gap:12px; }
+.reg { flex:1; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:10px 14px; display:flex; align-items:center; }
+.reg .n { flex:1; }
+.reg small { display:block; font-size:11px; color:var(--t3); }
+.reg b { display:block; font-size:17px; font-weight:400; line-height:24px; }
+.reg .n span { font-size:12px; color:var(--t2); }
+.reg svg { width:14px; height:14px; color:var(--t3); }
+.tick { margin-top:12px; border:1px solid var(--sep); border-radius:16px; padding:12px 16px 14px; display:flex; gap:14px; align-items:flex-start; }
+.tick .box { width:22px; height:22px; border:2px solid #C7C7CC; border-radius:6px; flex:none; margin-top:-1px; background:#fff; }
+.tick .tx { flex:1; min-width:0; }
+.tick .m { font-size:14px; line-height:20px; }
+.tick .h { font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.qm { width:24px; height:24px; border:1.5px solid var(--blue); border-radius:50%; color:var(--blue); display:flex; align-items:center; justify-content:center;
+  font-size:14px; font-weight:600; flex:none; margin-top:-2px; }
+.ptitle2 { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:600; }
+.ptitle2 svg { width:24px; height:24px; }
+.lgroup { margin-top:14px; background:#fff; border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.lrow { display:flex; gap:16px; padding:12px 16px 12px; border-top:1px solid #E5E5EA; }
+.lrow:first-child { border-top:0; }
+.lrow.sel { background:#F5F9FF; }
+.radio { width:20px; height:20px; border-radius:50%; border:2px solid #C7C7CC; flex:none; margin-top:1px; }
+.radio.on { border:6px solid var(--blue); }
+.lrow .tt { font-size:15px; font-weight:500; line-height:21px; }
+.lrow .tt i { font-style:normal; font-size:11px; color:var(--blue); background:var(--soft); border-radius:6px; padding:2px 6px; margin-left:8px; vertical-align:2px; }
+.lrow .dd { font-size:12px; line-height:17px; color:var(--t2); margin-top:2px; }
+.nested { background:#F5F9FF; padding:0 16px 14px 52px; }
+.nested .hr { height:1px; background:#E1E8F3; margin-bottom:12px; }
+.nested .tick { margin:0; border:0; border-radius:0; padding:0; gap:10px; }
+/* change marks */
+body.show-chg .chg { outline:2px dashed var(--mark); outline-offset:2px; border-radius:6px; }
+.legend { display:none; font-size:12px; color:var(--mark); }
+body.show-chg .legend { display:inline; }
+/* ---------- Round three: layered by who uses each part ---------- */
+.gm { font-size:18px; margin-left:6px; font-weight:400; } .gm.f { color:#D63384; } .gm.m { color:#1C7ED6; }
+.hrow { display:flex; align-items:center; gap:14px; }
+.dlg .hrow svg.avatar { width:56px; height:56px; }
+.hrow .nm { font-size:22px; line-height:28px; font-weight:600; }
+.hrow .idl { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info { display:flex; flex-direction:column; }
+.info.centred { align-items:center; text-align:center; }
+.info.centred svg.avatar { margin-bottom:10px; }
+.info .nm { font-size:22px; line-height:28px; font-weight:600; }
+.info .qq { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info .gap { height:18px; }
+.st1 { font-size:17px; line-height:24px; font-weight:600; color:var(--t1); }
+.st1.amber { color:var(--amber); } .st1.teal { color:var(--teal); }
+.l2 { font-size:14px; line-height:20px; color:var(--t2); margin-top:2px; }
+.nt { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.nt.teal { color:var(--teal); } .nt b { font-weight:600; }
+.info.centred .nt { max-width:440px; }
+.l3 { font-size:12px; line-height:17px; color:var(--t3); margin-top:10px; }
+.l3.tight { margin-top:2px; }
+.zone-line { height:1px; background:#E5E5EA; margin:20px 0 18px; }
+.tbrow { display:flex; gap:8px; margin-top:8px; }
+.tb { flex:1; min-width:0; min-height:48px; display:flex; align-items:center; justify-content:center; gap:6px; color:var(--blue);
+  font-size:15px; font-weight:500; white-space:nowrap; }
+.tb svg { width:18px; height:18px; }
+.band { margin:20px -24px 0; background:var(--page); border-top:1px solid #E1E1E6; border-bottom:1px solid #E1E1E6; display:grid; }
+.band.cols1 { grid-template-columns:1fr; } .band.cols2 { grid-template-columns:1fr 1fr; }
+.band .cell { padding:16px 24px 18px; display:flex; flex-direction:column; min-width:0; }
+.band.cols2 .cell:first-child { padding-right:16px; } .band.cols2 .cell + .cell { padding-left:16px; }
+.band .cell + .cell { border-left:1px solid #E1E1E6; }
+.band .pt { font-size:14px; font-weight:600; line-height:20px; }
+.band .pd { font-size:12px; line-height:17px; color:var(--t2); margin:4px 0 12px; }
+.band .mb { margin-top:auto; }
+.band.cols1 .mb { align-self:flex-start; width:231px; }
+ul.tight { margin:6px 0 0; padding-left:20px; } ul.tight li { margin:4px 0; }
+.zone-line + .row2 { margin-top:0; }
+.facts { display:grid; grid-template-columns:auto 1fr; column-gap:16px; row-gap:2px; margin-top:12px;
+  font-size:13px; line-height:19px; }
+.facts .fk { color:var(--t3); } .facts .fv { color:var(--t2); }
+.info.centred .facts { grid-template-columns:1fr 1fr; width:100%; }
+.info.centred .facts .fk { text-align:right; } .info.centred .facts .fv { text-align:left; }
+.sbrow { display:flex; gap:12px; margin-top:16px; }
+.sbrow .mb { flex:1; min-width:0; padding:0 10px; white-space:nowrap; }
+.mb.sb { color:var(--blue); border-color:rgba(0,122,255,.30); }
+.mb.sb svg { width:18px; height:18px; }
+.av { display:block; flex:none; border-radius:50%; line-height:0; }
+.info.centred .av { margin-bottom:10px; }
+.nick.edit { border-bottom:1.5px dashed rgba(60,60,67,.40); padding-bottom:1px; }
+.lk { display:inline-flex; align-items:center; gap:4px; color:var(--blue); font-size:14px; line-height:20px; font-weight:500; margin-top:3px; }
+.lk svg { width:16px; height:16px; }
+.loglink { margin-top:10px; }
+.info .lk, .hrow .lk { align-self:flex-start; } .info.centred .lk { align-self:center; }
+.nmw { display:inline-block; }
+.info.centred .nmw { position:relative; }
+.info.centred .nmw .gm { position:absolute; left:100%; top:0; white-space:nowrap; }
+.stats { display:flex; flex-wrap:wrap; column-gap:28px; row-gap:8px; margin-top:12px; }
+.info.centred .stats { justify-content:center; }
+.info.centred .si { text-align:center; }
+.sk { font-size:12px; line-height:17px; color:var(--t3); }
+.sv { font-size:14px; line-height:20px; color:var(--t2); margin-top:1px; white-space:nowrap; }
+.foot { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin-top:13px; }
+.foot .lk { margin:0; min-height:48px; }
+.foot .lk:first-child { justify-self:start; } .foot .lk:last-child { justify-self:end; }
+.foot .fc { color:var(--blue); font-size:15px; font-weight:500; padding:0 24px; }
+.hdr { position:relative; display:flex; flex-direction:column; align-items:center; width:100%; }
+.chev { color:#C7C7CC; display:flex; align-items:center; }
+.chev svg { width:22px; height:22px; stroke-width:2.2; }
+.hdr .chev { position:absolute; right:0; top:50%; transform:translateY(-50%); }
+.hrow .chev { margin-left:auto; }
+.taprow { border-radius:12px; }
+.info.centred .hdr .av, .info.centred .hdr svg.avatar { margin-bottom:10px; }
+
+/* ---------- 12-21 revision: left only, the facts row opens the log, the temporary card ---------- */
+.srow { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.srow .stats { margin-top:0; flex:1; min-width:0; }
+.srow .chev { margin-left:auto; }
+.band.cols1 .mb { align-self:stretch; width:auto; }
+.tcard { display:flex; align-items:center; gap:16px; margin-top:18px; padding:13px 14px 13px 16px; border:1px solid #E1E1E6; border-radius:12px; background:#fff; }
+.tcard .tx { flex:1; min-width:0; }
+.tcard .tt { font-size:15px; line-height:21px; font-weight:600; color:var(--t1); }
+.tcard .td { font-size:12px; line-height:18px; color:var(--t2); margin-top:3px; }
+.tcard .mb { flex:none; min-height:48px; padding:0 18px; white-space:nowrap; }
+/* The claim page, after the join flow's first page as finalised in docs/mockups/join-flow-redesign-2026-12.html */
+.claim-stage { margin-top:14px; }
+.claim-outer { position:relative; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px #C7C7CC; }
+.claim-inner { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
+.claimframe { position:relative; width:1280px; height:720px; background:#F5F5F7; color:var(--t1); overflow:hidden; }
+.claimframe svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.claimframe .v3top { position:absolute; left:32px; right:32px; top:20px; height:48px; display:flex; align-items:center; gap:14px; }
+.claimframe .back { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:16px; font-weight:500; height:48px; }
+.claimframe .back svg { width:24px; height:24px; }
+.claimframe .ttl { font-size:26px; font-weight:600; line-height:34px; }
+.claimframe .stepline { font-size:13px; color:var(--t3); display:flex; align-items:center; gap:6px; margin-left:6px; }
+.claimframe .stepline b { color:var(--blue); font-weight:600; }
+.claimframe .grow { flex:1; }
+.claimframe .clock { font-size:15px; color:var(--t2); font-weight:500; }
+.claimframe .v3sub { position:absolute; left:32px; right:32px; top:76px; font-size:14px; line-height:20px; color:var(--t2); }
+.claimframe .v3bar { position:absolute; left:32px; right:32px; top:110px; height:48px; display:flex; align-items:center; gap:12px; }
+.claimframe .search { flex:0 0 520px; height:48px; border-radius:14px; background:#fff; border:1px solid var(--sep); box-sizing:border-box;
+  display:flex; align-items:center; gap:10px; padding:0 16px; color:var(--t3); font-size:15px; }
+.claimframe .v3link { height:48px; padding:0 16px; border-radius:14px; color:var(--blue); font-size:15px; font-weight:600; display:flex; align-items:center; gap:6px;
+  background:#fff; border:1px solid var(--sep); box-sizing:border-box; }
+.claimframe .v3link svg { width:18px; height:18px; }
+.claimframe .v3link.soft { background:var(--soft); border-color:var(--soft); }
+.claimframe .v3list { position:absolute; left:32px; right:32px; top:172px; bottom:0; overflow:hidden; }
+.claimframe .v3label { font-size:13px; font-weight:600; color:var(--t2); margin:2px 0 10px; line-height:18px; }
+.claimframe .v3grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+.claimframe .v3card { background:#fff; border-radius:16px; height:76px; padding:0 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;
+  box-shadow:0 1px 2px rgba(0,0,0,.05); min-width:0; }
+.claimframe .av { width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:600; font-size:18px; flex:none; }
+.claimframe .txt { flex:1; min-width:0; }
+.claimframe .pn { display:flex; align-items:center; gap:6px; font-size:17px; line-height:22px; min-width:0; }
+.claimframe .pn .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.claimframe .pn .g { flex:none; font-size:14px; } .claimframe .g.f { color:#E04B87; } .claimframe .g.m { color:#1479D1; }
+.claimframe .pm { font-size:12px; margin-top:3px; color:var(--t2); }
+.claimframe .v3fade { position:absolute; left:0; right:0; bottom:0; height:40px; background:linear-gradient(rgba(245,245,247,0),#F5F5F7); }
+.claimframe .v3card.q { opacity:.45; }
+
+/* The hint on the row that opens the log */
+.lh { display:flex; align-items:center; gap:4px; font-size:13px; line-height:18px; font-weight:500; white-space:nowrap; flex:none; margin-left:auto; }
+.lh > svg { width:15px; height:15px; }
+.lh .chev { margin-left:2px; }
+.lh.grey { color:var(--t2); } .lh.grey .chev { color:#C7C7CC; }
+.lh.blue { color:var(--blue); } .lh.blue .chev { color:var(--blue); }
+.info + .tcard { margin-top:16px; }
+
+/* ---------- the facts row as a log ---------- */
+.logbox { border:1px solid var(--sep); border-radius:12px; margin-top:12px; }
+.logbox .chev svg { width:18px; height:18px; }
+.logbox.i1a { display:flex; align-items:center; gap:14px; padding:10px 12px 10px 14px; }
+.i1a .lbl { display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--t2); font-size:11px; line-height:14px; font-weight:600; flex:none;
+  padding-right:14px; border-right:1px solid #E5E5EA; }
+.i1a .lbl svg { width:18px; height:18px; }
+.i1a .stats, .i1b .stats { margin:0; flex:1; justify-content:space-evenly; }
+.i1a .si, .i1b .si { text-align:center; }
+.logbox.i1b { padding:9px 12px 11px 14px; }
+.i1b .lbh { display:flex; align-items:center; gap:5px; color:var(--t2); font-size:12px; line-height:17px; font-weight:600; margin-bottom:7px; }
+.i1b .lbh > svg { width:15px; height:15px; }
+.i1b .all { margin-left:auto; display:flex; align-items:center; gap:1px; font-weight:500; color:var(--t3); }
+.i1b .all .chev svg { width:15px; height:15px; }
+.logbox.i2a { overflow:hidden; }
+.i2a .lr { position:relative; display:flex; align-items:center; gap:8px; padding:10px 12px 10px 14px; }
+.i2a .lr.dv::before { content:''; position:absolute; left:84px; right:0; top:0; height:1px; background:#E5E5EA; }
+.i2a .ck { width:42px; flex:none; font-size:11px; line-height:20px; color:var(--t3); font-weight:500; }
+.i2a .li { width:22px; height:20px; flex:none; display:flex; align-items:center; color:var(--t1); }
+.i2a .li svg { width:18px; height:18px; }
+.i2a .lt { flex:1; font-size:15px; line-height:20px; font-weight:600; color:var(--t1); white-space:nowrap; }
+.i2a .lm { font-size:12px; line-height:16px; color:var(--t3); white-space:nowrap; }
+.i2a .chev svg { width:14px; height:14px; }
+.tl { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tl .tlr { flex:1; }
+.tle { position:relative; display:flex; align-items:center; gap:10px; height:26px; }
+.tle .ck { width:38px; flex:none; font-size:12px; color:var(--t3); font-weight:500; }
+.tle .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; position:relative; z-index:1; }
+.tle:not(.last)::after { content:''; position:absolute; left:51px; top:17px; height:26px; width:1px; background:#D2D2D7; }
+.tle .lt { font-size:14px; color:var(--t1); font-weight:500; }
+.tle .lm { font-size:12px; color:var(--t3); margin-left:auto; }
+.tlh { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tlh .track { flex:1; display:flex; }
+.tlh .te { flex:0 0 auto; min-width:150px; }
+.tlh .te:last-child { flex:1; }
+.tlh .tk { display:flex; align-items:center; height:9px; margin-bottom:5px; }
+.tlh .tk .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; }
+.tlh .tk .ln { flex:1; height:1px; background:#D2D2D7; margin:0 4px; }
+.tlh .te:last-child .tk .ln { display:none; }
+.tlh .ck, .tlh .lt { padding-right:28px; }
+.tlh .ck { font-size:12px; line-height:17px; color:var(--t3); }
+.tlh .lt { font-size:14px; line-height:20px; color:var(--t1); font-weight:500; white-space:nowrap; margin-top:1px; }
+
+/* Other entries lie between two shown rows: the line between them is dashed, as an ellipsis. */
+.i2a .lr.gp::before { background:none; height:0; border-top:1.5px dashed #C7C7CC; top:-1px; left:84px; }
+.tle.gp::after { width:0; background:none; border-left:1.5px dashed #AEAEB2; left:51px; }
+.tlh .te.gp .tk .ln { height:0; background:none; border-top:1.5px dashed #AEAEB2; }
+
+/* Skips and no-shows in their colours; as the headline they share its line, spaced, without punctuation. */
+.cnt.amber { color:var(--amber); font-weight:600; } .cnt.red { color:var(--red); font-weight:600; }
+.st1.row { display:flex; flex-wrap:wrap; column-gap:16px; }
+.st1.row .amber { color:var(--amber); } .st1.row .red { color:var(--red); } .st1.row .teal { color:var(--teal); }
+
+/* The top in the colour of the registration's tile (maintainer 2026-12-21). Under a tinted top the line is the
+   colour's edge and runs edge to edge; under a white top it stops at the margins (maintainer 2026-12-22). */
+.toparea { margin:-22px -24px 0; padding:22px 24px 20px; }
+.toparea.tone-teal { background:#E8F7F4; } .toparea.tone-red { background:#FFEFEE; }
+.zone-line.full { margin:0 -24px 18px; }
+.zone-line.full.inset { margin-left:0; margin-right:0; }
+
+/* The counts as the player app's tags (PillRow: 12 sp there, 13 px here beside the 17 px line). */
+.st1.row.al-right { flex-wrap:nowrap; align-items:center; justify-content:space-between; }
+.st1.row.al-center { align-items:center; justify-content:center; column-gap:10px; }
+.ctags { display:flex; gap:6px; flex:none; }
+.ctag { font-size:13px; line-height:18px; font-weight:500; border-radius:6px; padding:3px 9px; }
+.ctag.red { background:#FFEFEE; color:#C9342C; } .ctag.amber { background:#FFF1DC; color:#B85C00; }
+/* On a tinted top the tag would vanish into the same colour: white there, as the names on a tinted home tile. */
+.toparea.tone-red .ctag, .toparea.tone-teal .ctag { background:rgba(255,255,255,.92); }
+
+/* One Chinese character for the interpunct and its room (parts_common.js). */
+.ip { display:inline-block; width:1em; text-align:center; text-indent:0; letter-spacing:0; }
+.ipn { white-space:nowrap; }
+.screen.orig .ip { width:auto; padding:0 .15em; }
+
+/* ---------- position menu ---------- */
+.ptitle .pw { font-size:12px; color:var(--t2); }
+.warnbox { margin-top:10px; border-radius:12px; background:var(--ambersoft); color:var(--amber); font-size:12px; line-height:19px; padding:11px 13px; }
+.oregs { display:flex; gap:8px; }
+.oreg { flex:1; min-width:0; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:12px; padding:11px 11px 11px 14px; display:flex; align-items:center; gap:10px; }
+.oreg .n { flex:1; min-width:0; }
+.oreg small { display:block; font-size:11px; line-height:14px; color:var(--t3); font-weight:500; }
+.oreg b { display:block; font-size:15px; line-height:20px; font-weight:500; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.oreg .n span { display:block; font-size:11px; line-height:14px; color:var(--t2); }
+.oreg.teal { background:rgba(8,127,115,.07); border-color:rgba(8,127,115,.20); } .oreg.teal .n span { color:var(--teal); font-weight:500; }
+.oreg.red { background:rgba(255,59,48,.06); border-color:rgba(255,59,48,.18); } .oreg.red .n span { color:var(--red); font-weight:500; }
+.oreg > svg { width:14px; height:14px; color:var(--t3); flex:none; }
+.circles.left { justify-content:flex-start; }
+.circles.centre { justify-content:center; }
+.pnm { font-size:22px; line-height:28px; font-weight:600; }
+.dlg.pos .gap { height:8px; }
+.nt.amber { color:var(--amber); }
+.plist { margin-top:14px; border:1px solid var(--sep); border-radius:12px; overflow:hidden; }
+.prow { display:flex; align-items:center; gap:10px; min-height:48px; padding:0 12px 0 16px; }
+.prow + .prow { border-top:1px solid #E5E5EA; }
+.prow .pn { font-size:16px; line-height:22px; font-weight:500; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.prow .ps { font-size:13px; color:var(--t2); white-space:nowrap; }
+.prow .ps.teal { color:var(--teal); font-weight:500; } .prow .ps.red { color:var(--red); font-weight:500; }
+.prow .chev svg { width:14px; height:14px; color:#C7C7CC; display:block; }
+.dlg.pos .tick { margin-top:16px; }
+.band.nolead { margin-top:20px; }
+
+.prow .po { width:46px; flex:none; font-size:12px; color:var(--t3); font-weight:500; }
+.mb.pri { background:var(--blue); color:#fff; border-color:var(--blue); }
+.mb.pri.solo { margin-top:14px; }
+.band.rows { display:block; }
+.band.rows .brow { display:grid; }
+.brow.cols1 { grid-template-columns:1fr; } .brow.cols2 { grid-template-columns:1fr 1fr; }
+.brow + .brow { border-top:1px solid #E1E1E6; }
+.brow.cols2 .cell:first-child { padding-right:16px; } .brow.cols2 .cell + .cell { padding-left:16px; }
+.brow.cols1 .mb { align-self:stretch; width:auto; }
+.tbtn { display:flex; align-items:center; gap:5px; min-height:40px; margin-top:6px; font-size:13px; font-weight:500; align-self:flex-start; }
+.tbtn svg { width:15px; height:15px; }
+.tbtn.red { color:var(--red); }
+.band .cell .mb + .tbtn { margin-bottom:-8px; }
+/* 移除: the lesser choice under 未到场, centred under it (maintainer 2026-12-21). */
+.tbtn.red { align-self:center; }
+
+/* Rows in the colour of the registration's tile on the home screen (maintainer 2026-12-21). */
+.prow.tone-teal { background:#E8F7F4; } .prow.tone-red { background:#FFEFEE; }
+
+/* No tinted area above in the position menu: the edge-to-edge line keeps its own space above (the list ends right before it). */
+.zone-line.full.spaced { margin-top:20px; }
+
+/* ---------- other dialogs: the new draft ---------- */
+.dt { display:flex; align-items:center; gap:10px; min-height:32px; }
+.dt svg { width:22px; height:22px; }
+.dt b { font-size:22px; line-height:28px; font-weight:600; }
+.dt .pw { font-size:15px; color:var(--t2); margin-left:2px; }
+.lead2 { margin-top:6px; }
+.rhead { font-size:12px; line-height:16px; font-weight:600; color:var(--t2); margin:18px 0 8px; }
+.toparea + .rhead, .zone-line.full + .rhead { margin-top:0; }
+.lgroup.ch { margin-top:0; }
+.lrow.dis .tt, .lrow.dis .dd { color:var(--t3); }
+.lrow.dis .radio { background:var(--dis); }
+.lrow .go { margin-left:auto; align-self:center; color:#C7C7CC; }
+.lrow .go svg { width:14px; height:14px; display:block; }
+.res { border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.rr { display:flex; flex-wrap:wrap; align-items:center; column-gap:16px; padding:12px 16px; min-height:45px; }
+.rr + .rr { border-top:1px solid #E5E5EA; }
+.ri { width:20px; flex:none; justify-content:center; display:flex; color:var(--t1); align-self:flex-start; margin-top:1px; }
+.ri svg { width:18px; height:18px; }
+.rk { width:48px; flex:none; font-size:12px; line-height:20px; color:var(--t3); font-weight:500; align-self:flex-start; }
+.rt { flex:1; min-width:0; }
+.rn { font-size:15px; line-height:20px; font-weight:600; }
+.ro { font-size:13px; line-height:19px; color:var(--t2); margin-top:1px; }
+.rt.plain .ro { font-size:14px; line-height:20px; color:var(--t1); margin-top:0; }
+.ro.red, .ri.red { color:var(--red); } .ro.blue, .ri.blue { color:var(--blue); }
+.ro.amber, .ri.amber { color:var(--amber); } .ro.teal, .ri.teal { color:var(--teal); }
+.mini { display:flex; align-items:center; gap:5px; height:40px; padding:0 12px; border-radius:10px; font-size:13px; font-weight:500; flex:none; }
+.mini.teal { background:var(--tealsoft); color:var(--teal); border:1px solid rgba(8,127,115,.24); }
+.mini svg { width:15px; height:15px; }
+.mb.big { margin-top:18px; }
+.mb.dred { background:var(--red); color:#fff; border-color:var(--red); }
+.mb.sec { color:var(--blue); border-color:rgba(0,122,255,.30); }
+.dlg .nt + .mb.big { margin-top:14px; }
+.toparea.tone-amber { background:var(--ambersoft); } .toparea.tone-blue { background:#F2F7FF; }
+.subwarn { margin-top:12px; border-radius:12px; background:#FFF4E5; color:#9A5B00; font-size:12px; line-height:19px; padding:11px 16px; }
+.subpanel { margin-top:10px; border:1px solid rgba(210,210,215,.8); background:var(--page); border-radius:16px; padding:12px 16px; display:flex; align-items:center; gap:12px; }
+.subpanel .pd { flex:1; font-size:12px; line-height:17px; color:var(--t2); }
+.subpanel .mb { width:200px; flex:none; }
+.band .cell .tbtn.red { align-self:center; }
+
+/* ---------- the original, drawn from the source ---------- */
+.o-t { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:600; line-height:28px; }
+.o-t svg { width:22px; height:22px; }
+.o-p { font-size:14px; line-height:20px; color:var(--t2); margin-top:8px; }
+.o-box { margin-top:11px; border-radius:12px; font-size:12px; line-height:19px; padding:11px 13px; }
+.o-box.abs { background:var(--ambersoft); color:var(--amber); }
+.o-box.warn { background:#FFF4E5; color:#9A5B00; }
+.o-box.blue { background:var(--soft); color:var(--t1); border:1px solid rgba(0,122,255,.14); line-height:18px; padding:10px 13px; }
+.o-tile { margin:14px auto 0; width:300px; border:1px solid #E1E1E6; border-radius:16px; background:#FAFAFC; padding:10px; }
+.o-tile small { font-size:11px; color:var(--t2); display:block; margin:0 0 6px 2px; }
+.o-tile .rg { display:flex; gap:6px; }
+.o-tile .r { flex:1; background:#fff; border:1px solid #EBEBEF; border-radius:12px; padding:8px 10px; font-size:14px; font-weight:500; min-width:0; }
+.o-tile .r span { display:block; font-size:10px; color:var(--t2); font-weight:400; margin-top:2px; }
+.o-row { display:flex; gap:9px; margin-top:9px; }
+.o-btn { min-height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:15px; font-weight:600;
+  padding:0 12px; text-align:center; line-height:19px; }
+.o-btn svg { width:17px; height:17px; }
+.o-btn.pri { background:var(--blue); color:#fff; margin-top:18px; }
+.o-btn.sec { background:#fff; color:var(--blue); border:1px solid rgba(0,122,255,.3); }
+.o-btn.dsec { background:#fff; color:var(--red); border:1px solid rgba(255,59,48,.3); }
+.o-btn.dpri { background:var(--red); color:#fff; margin-top:18px; }
+.o-btn.teal { background:var(--tealsoft); color:var(--teal); border:1px solid rgba(8,127,115,.4); margin-top:9px; }
+.o-btn.off { background:var(--dis); color:var(--t3); margin-top:18px; }
+.o-cards { display:flex; gap:12px; margin-top:16px; }
+.o-card { flex:1; border:1px solid var(--sep); border-radius:16px; padding:14px 16px 16px; position:relative; min-width:0; }
+.o-card h4 { margin:0; font-size:17px; line-height:22px; font-weight:600; display:flex; gap:6px; align-items:center; }
+.o-card h4 svg { width:18px; height:18px; }
+.o-card .su { font-size:15px; line-height:20px; font-weight:600; color:var(--amber); margin-top:4px; }
+.o-card.red h4, .o-card.red .su { color:var(--red); }
+.o-card.off { background:var(--dis); border-color:rgba(210,210,215,.65); }
+.o-card.off h4, .o-card.off .su { color:var(--t3); }
+.o-card .k { font-size:12px; line-height:16px; color:var(--t3); margin-top:12px; }
+.o-card .v { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.o-card > svg.chev { position:absolute; right:14px; top:18px; width:14px; height:14px; color:var(--t3); }
+.o-sec { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); margin-top:18px; min-height:24px; }
+.o-sec i { flex:1; height:1px; background:var(--sep); }
+.o-cap { font-size:12px; color:var(--t2); margin-top:2px; }
+.o-radio { border:1px solid rgba(210,210,215,.8); border-radius:12px; margin-top:8px; }
+.o-radio .rw { display:flex; align-items:center; gap:12px; min-height:52px; padding:0 12px; font-size:14px; }
+.o-radio .rw + .rw { border-top:1px solid rgba(210,210,215,.6); }
+.o-radio .rw .x { flex:1; } .o-radio .rw .x small { display:block; font-size:12px; color:var(--t2); }
+.o-radio .rw > svg { width:18px; height:18px; color:var(--t3); }
+.o-panel { margin-top:12px; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:12px; display:flex; align-items:center; gap:12px; }
+.o-panel .pd { flex:1; font-size:12px; line-height:17px; color:var(--t2); }
+.o-panel .o-btn { width:190px; flex:none; }
+.o-small { display:flex; justify-content:flex-end; margin-top:4px; }
+.o-small span { display:flex; align-items:center; gap:4px; min-height:40px; color:var(--red); font-size:13px; font-weight:500; }
+.o-small svg { width:14px; height:14px; }
+
+/* ---------- 确认后的队列: the log's diagram (LogPartSizes.Terminal) ---------- */
+.dgm { display:flex; flex-direction:column; gap:4px; }
+.dq { display:flex; align-items:center; min-height:40px; border-radius:12px; padding:3px; background:#FAFAFC; border:1px solid var(--sep); }
+.dq.pl { background:var(--soft); border-color:#CFE3FF; }
+.dq.dep { background:none; border:1px dashed #B9B9BE; }
+.dq .lab { width:92px; flex:none; padding-left:10px; }
+.dq .lab b { display:block; font-size:12px; line-height:16px; font-weight:600; color:var(--t2); white-space:nowrap; }
+.dq.pl .lab b { color:var(--blue); }
+.dq .lab i { display:block; font-style:normal; font-size:11px; line-height:15px; font-weight:500; color:var(--blue); margin-top:1px; white-space:nowrap; }
+.dq .tl { flex:1; display:flex; gap:5px; min-width:0; }
+.dq .none { font-size:12px; line-height:14px; color:var(--t3); padding:0 10px; }
+.t2 { flex:1 1 0; max-width:240px; min-width:0; border-radius:10px; background:rgba(255,255,255,.9); padding:3px 10px; }
+.t2 b { display:block; font-size:14px; line-height:17px; font-weight:500; color:var(--t1); white-space:nowrap; overflow:hidden; }
+.t2 span { display:block; font-size:12px; line-height:14px; color:var(--t2); margin-top:1px; white-space:nowrap; }
+.t2.dim b { color:var(--t2); } .t2.dim span { color:var(--t3); }
+.t2.post { background:var(--ambersoft); } .t2.post span { color:var(--amber); font-weight:500; }
+.t2.pend { background:var(--tealsoft); } .t2.pend span { color:var(--teal); font-weight:500; }
+.t2.removed { background:rgba(255,59,48,.075); } .t2.removed b { color:var(--red); text-decoration:line-through; } .t2.removed span { color:var(--red); font-weight:500; }
+.ckrow { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:13px; line-height:18px; }
+.ckrow > svg { width:16px; height:16px; } .ckrow .sp { width:16px; flex:none; }
+.ckrow .tx { flex:1; } .ckrow.teal { color:var(--teal); } .ckrow.amber { color:var(--amber); }
+.dgm + .nt, .ckrow + .nt { margin-top:8px; }
+/* A home position card inside a result row (合乙). */
+.mtw { flex-basis:100%; display:flex; justify-content:center; padding-top:10px; }
+.mtile { width:300px; border:1px solid #E1E1E6; border-radius:16px; background:#FAFAFC; padding:10px; }
+.mtile small { display:block; font-size:11px; color:var(--t2); margin:0 0 6px 2px; }
+.mtile .rg { display:flex; gap:6px; }
+.mtile .r { flex:1; min-width:0; background:#fff; border:1px solid #EBEBEF; border-radius:12px; padding:9px 10px; font-size:14px; line-height:20px; font-weight:500; color:var(--t1); white-space:nowrap; overflow:hidden; }
+.dq.fold { min-height:30px; background:none; border-style:dashed; border-color:var(--sep); }
+
+/* A change of a place (not of a registration) is a plain sentence, so that it never reads as a nickname. */
+.rp { font-size:14px; line-height:20px; color:var(--t1); }
+.rn + .ro + .ro { margin-top:2px; }
+/* 取消 and 确认 on one row: the same height, 12 apart; equal when the button only says 确认. */
+.acts { display:flex; gap:12px; margin-top:18px; }
+.acts .mb { margin-top:0; flex:1; min-width:0; }
+.acts.wide .mb.big { flex:2; }
+.dlg .nt + .acts { margin-top:14px; }
+
+/* Two columns for the dialogs with a choice (880 wide): 24 between, each column starts with its small heading. */
+.cols { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; align-items:start; }
+.cols .cl > :first-child, .cols .cr > :first-child { margin-top:0; }
+.cols .cl > .lgroup.ch:first-child { margin-top:0; }
+.cols .empty { border:1px dashed rgba(210,210,215,.9); border-radius:16px; padding:16px; font-size:13px; line-height:19px; color:var(--t3); }
+.zone-line.full + .cols { margin-top:0; }
+/* The grey band as the last thing reaches the dialog's bottom edge. */
+.dlg > .band:last-child { margin-bottom:-22px; border-bottom:0; }
+
+/* Grey area: one button beside the text, or buttons side by side under it (all contained). */
+.band.side .cell { flex-direction:row; align-items:center; gap:16px; padding-top:16px; padding-bottom:16px; }
+.band.side .cell .bx { flex:1; min-width:0; }
+.band.side .cell .pd { margin-bottom:0; }
+.band.side.cols1 .cell .mb { margin-top:0; flex:none; width:220px; align-self:center; }
+.band .cell .bbtns { display:flex; gap:12px; margin-top:auto; }
+.band .cell .bbtns .mb { flex:1; min-width:0; margin-top:0; }
+/* ---------- the rest of the terminal ---------- */
+.home .morebtn { position:absolute; right:40px; top:28px; width:52px; height:52px; border-radius:16px; background:#fff; border:1px solid #E1E1E6;
+  display:flex; align-items:center; justify-content:center; font-size:22px; color:var(--t1); }
+.home .addbtn { right:104px; }
+.scrim.light { background:rgba(0,0,0,.10); }
+.menu { position:absolute; right:40px; top:88px; background:#fff; border-radius:20px; border:1px solid rgba(210,210,215,.6);
+  box-shadow:0 8px 24px rgba(0,0,0,.16); overflow-y:auto; padding:8px 0; }
+.menu svg, .page svg { width:18px; height:18px; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none; flex:none; }
+.lx { flex:1; min-width:0; }
+.lrow .side { align-self:center; font-size:13px; color:var(--t2); flex:none; }
+/* Facts: label in its own column, value left-aligned. */
+.kvl { border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.kvr { display:flex; gap:16px; padding:12px 16px; min-height:45px; align-items:baseline; }
+.kvr + .kvr { border-top:1px solid #E5E5EA; }
+.kvk { width:112px; flex:none; font-size:13px; line-height:20px; color:var(--t2); }
+.kvv { flex:1; min-width:0; font-size:14px; line-height:20px; color:var(--t1); }
+.kvv.red { color:var(--red); } .kvv.teal { color:var(--teal); } .kvv.amber { color:var(--amber); } .kvv.blue { color:var(--blue); } .kvv.green { color:#248A4B; }
+.kvv small { display:block; font-size:12px; line-height:17px; color:var(--t2); margin-top:2px; }
+/* Navigation rows. */
+.lgroup.nav { margin-top:0; }
+.lgroup.nav .lrow { align-items:center; min-height:45px; }
+.lgroup.nav .ni { width:20px; flex:none; display:flex; justify-content:center; color:var(--blue); }
+.lgroup.nav .ni.red { color:var(--red); }
+.lgroup.nav .tt.red { color:var(--red); }
+.lgroup.nav .nv { font-size:14px; color:var(--t2); flex:none; }
+.lgroup.nav .go { margin-left:0; }
+.lgroup + .rhead { margin-top:18px; }
+.sw { width:44px; height:26px; border-radius:13px; background:#E5E5EA; position:relative; flex:none; }
+.sw::after { content:''; position:absolute; left:2px; top:2px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+.sw.on { background:#34C759; } .sw.on::after { left:20px; }
+/* QR codes, drawn as a pattern (not a real code). */
+.qrw { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+.qr { border-radius:12px; border:1px solid #E1E1E6; background:
+  linear-gradient(90deg, transparent 0 14%, #fff 14% 86%, transparent 86%) ,
+  repeating-linear-gradient(0deg, #1D1D1F 0 6%, #fff 6% 11%), repeating-linear-gradient(90deg, #1D1D1F 0 7%, #fff 7% 12%);
+  background-blend-mode:normal, multiply, normal; position:relative; }
+.qr::before, .qr::after { content:''; position:absolute; width:22%; height:22%; border:6px solid #1D1D1F; border-radius:6px; background:#fff; top:6%; left:6%; box-sizing:border-box; }
+.qr::after { left:auto; right:6%; }
+.qc { font-size:12px; line-height:17px; color:var(--t2); }
+.qrline { display:flex; gap:20px; align-items:flex-start; }
+.qrline .qx { flex:1; min-width:0; }
+/* Fields. */
+.fld { margin-top:14px; }
+.fld .fl { font-size:13px; line-height:18px; font-weight:600; color:var(--t2); margin-bottom:6px; }
+.fld .fi { height:48px; border-radius:12px; border:1px solid rgba(210,210,215,.9); padding:0 14px; display:flex; align-items:center; font-size:15px; background:#fff; }
+.fld .fi.ph { color:var(--t3); }
+.fld .fh { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.fld.err .fi { border-color:var(--red); } .fld.err .fh { color:var(--red); }
+/* The original's key and value rows. */
+.o-kv { margin-top:12px; border:1px solid rgba(210,210,215,.8); border-radius:12px; }
+.o-kv .kr { display:flex; justify-content:space-between; gap:16px; padding:10px 14px; font-size:14px; line-height:20px; }
+.o-kv .kr + .kr { border-top:1px solid rgba(210,210,215,.6); }
+.o-kv .k { color:var(--t2); } .o-kv .v { text-align:right; }
+/* A full screen of its own. */
+.page { position:absolute; inset:0; background:var(--page); display:flex; flex-direction:column; }
+.page .bar { height:76px; flex:none; display:flex; align-items:center; gap:12px; padding:0 32px; background:#fff; border-bottom:1px solid #E1E1E6; }
+.page .bar .bk { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:16px; font-weight:500; height:48px; }
+.page .bar .bk svg { transform:rotate(180deg); }
+.page .bar b { font-size:22px; font-weight:600; }
+.page .bar .sp { flex:1; }
+.page .bar .bt { height:44px; padding:0 18px; border-radius:12px; display:flex; align-items:center; gap:6px; font-size:15px; font-weight:500; color:var(--blue); border:1px solid rgba(0,122,255,.3); background:#fff; }
+.page .bar .bt.pri { background:var(--blue); color:#fff; border-color:var(--blue); }
+.page .body { flex:1; min-height:0; display:flex; }
+.page .side { width:280px; flex:none; background:#fff; border-right:1px solid #E1E1E6; padding:16px; overflow-y:auto; }
+.page .side .it { display:flex; align-items:center; gap:10px; min-height:48px; padding:0 14px; border-radius:12px; font-size:15px; color:var(--t1); }
+.page .side .it.on { background:var(--soft); color:var(--blue); font-weight:600; }
+.page .side .it small { margin-left:auto; font-size:12px; color:var(--t3); font-weight:400; }
+.page .scroll { flex:1; min-width:0; overflow-y:auto; padding:24px 32px; }
+.page .scroll > .rhead:first-child { margin-top:0; }
+.page .card { background:#fff; border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.page .h2 { font-size:20px; font-weight:600; margin:0 0 4px; }
+.page .h2 + .l2 { margin-bottom:16px; }
+.dlg.mo .acts .mb { min-width:0; }
+.dlg.mo .acts .mb.big { margin-top:0; }
+.acts { margin-top:18px; }
+.cr > .acts { margin-top:18px; }
+.cr > :first-child { margin-top:0; }
+.stepper { display:flex; align-items:center; gap:0; border:1px solid rgba(210,210,215,.9); border-radius:12px; overflow:hidden; height:40px; flex:none; }
+.stepper > span { width:40px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--blue); font-size:20px; }
+.stepper b { min-width:56px; text-align:center; font-weight:500; font-size:15px; border-left:1px solid #E5E5EA; border-right:1px solid #E5E5EA; line-height:40px; }
+.seg { display:flex; border:1px solid rgba(210,210,215,.9); border-radius:12px; overflow:hidden; flex:none; }
+.seg > span { padding:0 14px; height:38px; display:flex; align-items:center; font-size:14px; color:var(--t1); }
+.seg > span + span { border-left:1px solid #E5E5EA; }
+.seg > span.on { background:var(--soft); color:var(--blue); font-weight:600; }
+.code { font-size:40px; font-weight:600; letter-spacing:6px; font-variant-numeric:tabular-nums; line-height:48px; }
+
+.qrbox { width:244px; height:244px; box-sizing:border-box; padding:9px; border:1px solid rgba(210,210,215,.7); border-radius:12px; background:#fff; flex:none; }
+.dlg svg.qrsvg, .page svg.qrsvg { display:block; fill:#1D1D1F; stroke:none; }
+svg.qrsvg.dim { opacity:.25; }
+.qrline { display:flex; gap:20px; align-items:stretch; }
+.qrline .qx { flex:1; min-width:0; display:flex; flex-direction:column; }
+.qrline .qx .kvl { margin-top:0; }
+.qrline .kvk { width:64px; }
+.qrline .qx .nt:first-child { margin-top:0; }
+.o-qrw { display:flex; justify-content:center; margin-top:16px; }
+.o-qcap { font-size:11px; line-height:15px; color:var(--t3); text-align:center; margin-top:12px; }
+.o-qcap.red { font-size:13px; line-height:18px; color:var(--red); }
+.spin { display:inline-block; border-radius:50%; border:3px solid rgba(0,122,255,.18); border-top-color:var(--blue); box-sizing:border-box; flex:none; }
+.waitline { display:flex; align-items:center; gap:10px; }
+.o-note { margin-top:12px; border-radius:12px; background:var(--page); padding:11px 13px; font-size:12px; line-height:19px; color:var(--t2); }
+.o-strip { margin-top:14px; border-radius:12px; background:var(--page); padding:11px 14px; display:flex; justify-content:space-between; }
+.o-strip small { display:block; font-size:11px; color:var(--t3); line-height:15px; }
+.o-strip b { display:block; font-size:14px; font-weight:600; line-height:20px; }
+.o-strip .r { text-align:right; } .o-strip .r b { font-weight:400; }
+.o-p.red { color:var(--red); }
+.o-p.s12 { font-size:12px; line-height:18px; margin-top:6px; }
+.o-mlist { margin-top:15px; border-radius:12px; background:var(--page); border:1px solid rgba(210,210,215,.72); }
+.o-mlist .mr { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 14px; }
+.o-mlist .mr + .mr { border-top:1px solid rgba(210,210,215,.72); }
+.o-mlist .mr > b { font-size:15px; font-weight:500; } .o-mlist .mr > span { font-size:11px; color:var(--t2); text-align:right; }
+.o-mlist .mr > span.warn { color:#9A5B00; }
+.o-line11 { font-size:11px; line-height:17px; color:var(--t2); margin-top:9px; } .o-line11.warn { color:#9A5B00; }
+.o-flow { margin-top:16px; border:1px solid var(--sep); border-radius:16px; background:#fff; }
+.o-flow .fr2 { display:flex; align-items:center; gap:14px; min-height:80px; padding:12px 16px; position:relative; }
+.o-flow .fr2 + .fr2::before { content:''; position:absolute; left:16px; right:0; top:0; height:1px; background:rgba(210,210,215,.6); }
+.o-flow .fr2 .x { flex:1; } .o-flow .fr2 b { display:block; font-size:17px; font-weight:600; line-height:22px; }
+.o-flow .fr2 small { display:block; font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.o-flow .fr2.off b, .o-flow .fr2.off small { color:var(--t3); }
+.o-flow .fr2 > svg { width:24px; height:24px; color:#C7C7CC; stroke-width:2; }
+.o-gbadge { font-size:11px; line-height:15px; font-weight:500; color:var(--t2); background:#EEEEF0; border-radius:100px; padding:3px 8px; }
+.o-mbtn { min-height:52px; border-radius:12px; background:#fff; border:1px solid rgba(255,59,48,.38); color:var(--red); display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:600; margin-top:9px; }
+.o-mbtn:first-of-type { margin-top:16px; }
+.o-field { margin-top:14px; border:1px solid #A7A7AC; border-radius:12px; height:56px; position:relative; display:flex; align-items:center; padding:0 16px; font-size:15px; color:var(--t3); }
+.o-field i { position:absolute; left:12px; top:-9px; background:#fff; padding:0 4px; font-style:normal; font-size:12px; color:var(--t2); }
+.o-fsup { font-size:12px; color:var(--t2); margin:4px 16px 0; }
+.o-small.right { justify-content:flex-end; margin-top:4px; }
+.o-t.t20 { font-size:20px; }
+/* Consent tick rows (new draft): the position menu's tick box. */
+.tick.cons { margin-top:14px; align-items:center; padding:12px 16px; }
+.tick .box.on { background:var(--blue); border-color:var(--blue); display:flex; align-items:center; justify-content:center; }
+.tick .box.on svg { width:14px; height:14px; color:#fff; stroke-width:3; }
+.tick.cons .m { font-size:14px; line-height:20px; }
+/* Originals: tick row, text button, menu-entry card, the 或 divider, a blue box without border. */
+.o-tick { margin-top:16px; border-radius:12px; background:var(--page); padding:11px 13px; display:flex; align-items:center; gap:10px; font-size:12px; line-height:18px; }
+.o-tick .bx { width:20px; height:20px; border-radius:6px; border:1px solid var(--sep); background:#fff; flex:none; }
+.o-tick .bx.on { background:var(--blue); border-color:var(--blue); }
+.o-tbtn { margin-top:8px; border-radius:12px; background:var(--page); padding:13px; text-align:center; font-size:15px; font-weight:500; color:var(--t3); }
+.o-tbtn.red { color:var(--red); }
+.o-arow { margin-top:9px; border-radius:12px; background:var(--page); border:1px solid rgba(210,210,215,.8); padding:12px 14px; min-height:56px; }
+.o-arow .h { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:500; } .o-arow .h b { flex:1; font-weight:500; } .o-arow .h i { font-style:normal; color:var(--t3); }
+.o-arow .d { font-size:12px; line-height:17px; color:var(--t2); margin-top:4px; }
+.o-arow.off { background:var(--dis); } .o-arow.off .h, .o-arow.off .d { color:var(--t3); }
+.o-or { display:flex; align-items:center; gap:0; margin-top:15px; font-size:11px; color:var(--t3); }
+.o-or > i { flex:1; height:1px; background:rgba(210,210,215,.72); } .o-or > span { padding:0 12px; }
+.o-box.blue2 { background:var(--soft); color:var(--t1); font-size:12px; line-height:18px; padding:10px 13px; margin-top:12px; }
+.o-grid { display:flex; gap:8px; margin-top:17px; } .o-grid .o-btn { flex:1; }
+.o-p.s12w { font-size:12px; line-height:18px; color:#9A5B00; margin-top:10px; }
+.o-p.s12g { font-size:12px; line-height:18px; margin-top:10px; }
+.o-p.t1 { color:var(--t1); }
+.o-p.s12r { font-size:12px; line-height:18px; color:var(--red); margin-top:7px; }
+.o-solo { margin-top:11px; border:1px solid var(--sep); border-radius:16px; padding:12px 16px 14px 13px; display:flex; gap:10px; }
+.o-solo .bx { width:20px; height:20px; border-radius:6px; border:1px solid var(--sep); flex:none; }
+.o-solo .m { font-size:14px; line-height:20px; } .o-solo .h2x { font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.o-solo .q { width:22px; height:22px; border-radius:50%; border:1px solid var(--blue); color:var(--blue); font-size:14px; font-weight:600; display:flex; align-items:center; justify-content:center; flex:none; }
+.o-fieldrow { display:flex; gap:10px; align-items:flex-start; margin-top:11px; } .o-fieldrow > div:first-child { flex:1; }
+.o-fieldrow .o-field { margin-top:0; } .o-fieldrow .o-btn { margin-top:2px; }
+.o-trail { text-align:right; flex:none; } .o-trail small { display:block; font-size:12px; color:var(--t3); } .o-trail b { font-size:15px; font-weight:600; }
+.lgroup.ch .lrow .side { text-align:right; line-height:18px; }
+.lgroup.ch .lrow .side small { display:block; font-size:12px; color:var(--t3); }
+.lgroup.ch .lrow .side b { font-size:14px; font-weight:500; color:var(--t1); }
+.navnote { margin-top:10px; }
+.fieldrow { display:flex; gap:10px; align-items:flex-start; }
+.fieldrow .fld { flex:1; margin-top:0; min-width:0; }
+.fieldrow .mb { margin-top:24px; flex:none; padding:0 16px; }
+.fld.ph0 .fi { color:var(--t3); }
+.prog { margin-top:10px; height:6px; border-radius:3px; background:var(--dis); overflow:hidden; } .prog i { display:block; height:100%; background:var(--blue); }
+.progl { display:flex; justify-content:space-between; font-size:12px; line-height:16px; color:var(--t2); margin-top:6px; }
+.para { font-size:14px; line-height:20px; color:var(--t2); margin-top:8px; }
+.para:first-child { margin-top:0; }
+.lead2.amb { color:var(--amber); }
+.acts .mb.big:not(.pri):not(.sec):not(.dred):not(.off) { color:var(--red); border-color:rgba(255,59,48,.38); }
+.mb.big.off { background:var(--dis); color:var(--t3); border-color:rgba(210,210,215,.65); }
+.res .rr .ri:empty { visibility:hidden; }
+.nt.red { color:var(--red); }
+.qrline .qx .nt { margin-top:10px; }
+.res.noi .ri { display:none; }
+.qrline .qx .acts { margin-top:auto; padding-top:12px; }
+.lgroup.ch.grid2 { display:grid; grid-template-columns:1fr 1fr; }
+.lgroup.ch.grid2 .lrow:nth-child(2) { border-top:0; }
+.lgroup.ch.grid2 .lrow:nth-child(even) { border-left:1px solid #E5E5EA; }
+.tick.cons { margin-top:12px; }
+.cr > .fld:first-child { margin-top:0; }
+.lead2.red { color:var(--red); }
+/* Info dialogs: originals. */
+.o-sub { font-size:12px; line-height:18px; color:var(--t2); margin-top:5px; } .o-sub.warn { color:#9A5B00; }
+.o-adr { margin-top:16px; } .o-adr .r { display:flex; padding:12px 0; gap:0; } .o-adr .r + .r { border-top:1px solid rgba(210,210,215,.72); }
+.o-adr .k { width:92px; flex:none; font-size:12px; color:var(--t3); } .o-adr .v { flex:1; text-align:right; font-size:13px; font-weight:500; }
+.o-two { display:flex; gap:12px; margin-top:16px; } .o-two .c { flex:1; border-radius:12px; padding:12px 14px; background:#FAFAFC; border:1px solid var(--sep); }
+.o-two .c.blue { background:#F4F9FF; border-color:#9CC3F5; } .o-two small { display:block; font-size:12px; font-weight:600; color:var(--t2); line-height:16px; }
+.o-two .c.blue small { color:var(--blue); } .o-two b { display:block; font-size:17px; font-weight:500; line-height:22px; margin-top:4px; }
+.o-two i { display:block; font-style:normal; font-size:12px; line-height:17px; color:var(--t2); margin-top:2px; }
+.o-ctitle { font-size:12px; font-weight:600; color:var(--t2); padding:14px 4px 6px; } .o-twocol > div > .o-ctitle:first-child { padding-top:0; }
+.o-card2 { border-radius:14px; background:var(--page); border:1px solid rgba(210,210,215,.72); }
+.o-card2 .r { display:flex; justify-content:space-between; gap:16px; min-height:40px; align-items:center; padding:6px 16px; font-size:14px; }
+.o-card2 .r + .r, .o-card2 .vrow + .r { border-top:1px solid rgba(210,210,215,.72); margin-left:16px; padding-left:0; }
+.o-card2 .k { color:var(--t2); } .o-card2 .v { font-weight:500; text-align:right; line-height:19px; }
+.o-card2 .vrow { display:flex; justify-content:space-between; align-items:center; padding:12px 6px 12px 16px; }
+.o-card2 .vrow b { display:block; font-size:22px; font-weight:600; } .o-card2 .vrow i { display:block; font-style:normal; font-size:14px; color:var(--t2); margin-top:2px; }
+.o-card2 .lk2 { font-size:14px; font-weight:500; color:var(--blue); padding:14px 10px; }
+.o-card2 .sab { height:52px; padding:0 20px; border-radius:12px; background:var(--soft); border:1px solid rgba(0,122,255,.12); color:var(--blue); font-weight:500; font-size:15px; display:flex; align-items:center; margin:2px 0; }
+.o-twocol { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:16px; }
+.o-ver { padding:12px 0; } .o-ver + .o-ver { border-top:1px solid rgba(210,210,215,.72); }
+.o-ver .h { display:flex; align-items:center; gap:10px; } .o-ver .h b { font-size:12px; font-weight:600; } .o-ver .h b.cur { color:var(--blue); }
+.o-ver .h span { font-size:14px; font-weight:500; } .o-ver .h i { font-style:normal; font-size:11px; color:var(--blue); background:var(--soft); border-radius:6px; padding:3px 7px; margin-left:-2px; }
+.o-ver .d { font-size:11px; line-height:17px; color:var(--t2); margin-top:4px; }
+.o-pill { margin-top:14px; border-radius:12px; padding:11px 13px; display:flex; align-items:center; gap:0; font-size:12px; background:color-mix(in srgb, var(--c) 9%, white); border:1px solid color-mix(in srgb, var(--c) 18%, white); }
+.o-pill .dot { width:8px; height:8px; border-radius:50%; background:var(--c); margin-right:8px; } .o-pill .lb { color:var(--t2); } .o-pill b { font-weight:500; color:var(--c); }
+.o-times { margin-top:12px; border-radius:12px; background:var(--page); border:1px solid rgba(210,210,215,.65); }
+.o-times > div { display:flex; padding:10px 13px; font-size:11px; } .o-times > div + div { border-top:1px solid rgba(210,210,215,.58); }
+.o-times span { width:108px; color:var(--t2); } .o-times b { font-weight:500; }
+.o-legend .lr { display:flex; gap:10px; padding:10px 2px; } .o-legend .lr + .lr { border-top:1px solid rgba(210,210,215,.6); }
+.o-legend .dot { width:8px; height:8px; border-radius:50%; margin-top:5px; flex:none; } .o-legend b { display:block; font-size:12px; font-weight:500; }
+.o-legend i { display:block; font-style:normal; font-size:11px; line-height:16px; color:var(--t2); margin-top:2px; }
+/* Info dialogs: drafts. */
+.kvr .mini2 { flex:none; align-self:center; height:36px; padding:0 12px; border-radius:10px; border:1px solid rgba(0,122,255,.3); color:var(--blue); font-size:13px; font-weight:600; display:flex; align-items:center; }
+.cols2 { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; } .cols2 > div > .rhead:first-child { margin-top:0; }
+.mb.big.sec2 { color:var(--blue); border-color:rgba(0,122,255,.30); background:#fff; }
+.lead2.grn { color:#248A4B; }
+.vers { border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.ver { display:flex; gap:16px; padding:12px 16px; } .ver + .ver { border-top:1px solid #E5E5EA; }
+.ver .vv { width:56px; flex:none; font-size:14px; font-weight:600; line-height:20px; } .ver .vv.cur { color:var(--blue); }
+.ver .vv small { display:block; font-size:12px; font-weight:500; line-height:17px; }
+.ver .vx { flex:1; min-width:0; } .ver .vx b { font-size:15px; font-weight:600; line-height:20px; display:block; } .ver .vx div { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.kvl + .nt { margin-top:8px; }
+.kvl.tight .kvr { min-height:38px; padding:9px 16px; }
+.acts .mb.big.sec2 { color:var(--blue); border-color:rgba(0,122,255,.30); background:#fff; }
+.ver.gap .vx div { color:var(--t3); margin-top:0; }
+.cols2 > div > .nt { margin-top:6px; }
+.kvr .rlink { flex:none; font-size:14px; font-weight:600; color:var(--blue); }
+/* ===== Menus and full pages ===== */
+.chev { color:var(--t3); font-size:17px; flex:none; margin-left:8px; }
+/* ⋮ 更多, original */
+.o-msec { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); margin:16px 0 10px; } .o-msec i { flex:1; height:1px; background:rgba(210,210,215,.72); }
+.o-msec:first-of-type { margin-top:0; }
+.o-tiles { display:flex; gap:8px; } .o-tile { flex:1; min-height:72px; border-radius:12px; padding:10px 12px; }
+.o-tile.good { background:#EAF8EF; color:#248A4B; } .o-tile.att { background:#FFF4E5; color:#9A5B00; }
+.o-tile .c { display:flex; height:18px; align-items:center; font-size:12px; } .o-tile .c i { margin-left:auto; font-style:normal; font-size:15px; }
+.o-tile b { display:block; font-size:15px; font-weight:600; line-height:22px; } .o-tile small { display:block; font-size:12px; line-height:17px; margin-top:2px; }
+.o-mgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.o-mb { min-height:52px; border-radius:12px; border:1px solid rgba(0,122,255,.28); background:#fff; color:var(--blue); font-size:15px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:8px; padding:8px 16px; text-align:center; }
+.o-mb.red { color:var(--red); border-color:rgba(255,59,48,.38); } .o-mb.off { background:var(--dis); border-color:rgba(210,210,215,.65); color:var(--t3); }
+/* ⋮ 更多, draft */
+.mgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.mi { min-height:52px; border-radius:12px; border:1px solid rgba(210,210,215,.9); background:#fff; display:flex; align-items:center; gap:8px; padding:8px 14px; }
+.mi .mx { flex:1; min-width:0; } .mi b { display:block; font-size:15px; font-weight:600; line-height:20px; }
+.mi .mx > span { display:block; font-size:12px; line-height:17px; color:var(--t3); margin-top:2px; }
+.mi.off { background:var(--dis); border-color:rgba(210,210,215,.65); } .mi.off b { color:var(--t3); } .mi.off .chev { color:#C7C7CC; }
+.kvr.tap { align-items:center; } .kvr.tap .kvv { align-self:baseline; }
+/* Step-flow page */
+.sf { position:absolute; inset:0; background:var(--page); padding:20px 32px 24px; display:flex; flex-direction:column; }
+.sf-top { height:48px; flex:none; display:flex; align-items:center; justify-content:space-between; }
+.sf-top .bk, .sp-head .bk { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:14px; font-weight:500; padding:0 12px 0 6px; height:48px; }
+.sf-top .bk svg, .sp-head .bk svg { width:26px; height:26px; stroke:var(--blue); fill:none; stroke-width:2; }
+.sf-top .clk { font-size:15px; font-weight:500; }
+.sf-row { flex:1; min-height:0; display:flex; gap:24px; margin-top:12px; }
+.sf-pane { width:340px; flex:none; background:#fff; border:1px solid var(--sep); border-radius:16px; padding:18px 16px; display:flex; flex-direction:column; }
+.sf-pane .pt { font-size:17px; font-weight:600; } .sf-pane .ps { font-size:12px; color:var(--t3); margin-top:4px; } .sf-pane .sts { margin-top:14px; display:flex; flex-direction:column; gap:4px; }
+.sf-pane .sp { flex:1; }
+.sf-pane .info { background:var(--page); border-radius:12px; padding:12px 14px; } .sf-pane .info small { display:block; font-size:12px; color:var(--t2); }
+.sf-pane .info b { display:block; font-size:20px; font-weight:600; margin-top:2px; } .sf-pane .info i { display:block; font-style:normal; font-size:12px; line-height:17px; color:var(--t2); margin-top:4px; }
+.st { min-height:56px; border-radius:12px; padding:8px 10px; display:flex; align-items:center; gap:12px; } .st.cur { background:var(--soft); }
+.st .cir { width:26px; height:26px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:600; }
+.st .cir.done { background:var(--blue); color:#fff; } .st .cir.cur { background:#fff; border:2px solid var(--blue); color:var(--blue); } .st .cir.todo { background:#EEEEF0; color:var(--t3); }
+.st .sx { flex:1; min-width:0; } .st .lab { display:block; font-size:12px; color:var(--t3); } .st.cur .lab { color:var(--blue); font-weight:600; }
+.st .val { display:block; font-size:15px; font-weight:600; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .st .val.ph { color:#C7C7CC; font-weight:500; }
+.st .ed { font-size:13px; font-weight:600; color:var(--blue); padding:0 4px; }
+.sf-main { flex:1; min-width:0; overflow-y:auto; display:flex; flex-direction:column; }
+.sf-main .t { font-size:26px; font-weight:600; line-height:34px; } .sf-main .s { font-size:14px; line-height:20px; color:var(--t2); margin-top:6px; }
+.sf-main .fa { display:flex; justify-content:flex-end; gap:10px; padding-top:18px; }
+.fbtn { height:48px; padding:0 28px; border-radius:12px; background:var(--blue); color:#fff; font-size:15px; font-weight:600; display:flex; align-items:center; }
+.fbtn.off { background:var(--dis); color:var(--t3); } .fbtn.sec { background:var(--soft); color:var(--blue); padding:0 24px; }
+.fsl { display:flex; align-items:center; gap:10px; padding-top:16px; margin-bottom:10px; font-size:12px; font-weight:600; color:var(--t2); } .fsl i { flex:1; height:1px; background:rgba(210,210,215,.72); }
+.ffld { height:60px; border-radius:12px; border:1px solid #A7A7AC; background:#fff; padding:0 18px; display:flex; align-items:center; font-size:17px; } .ffld.ph { color:#A1A1A6; }
+.fhelp { font-size:12px; line-height:16px; color:var(--t2); padding:6px 0 0 18px; }
+.fnote { font-size:12px; line-height:18px; color:var(--t2); margin:-4px 0 10px; }
+.rd { width:22px; height:22px; border-radius:50%; border:1.5px solid #A7A7AC; background:#fff; flex:none; position:relative; }
+.rd.on { border:2px solid var(--blue); } .rd.on::after { content:''; position:absolute; inset:4px; border-radius:50%; background:var(--blue); }
+.cells { display:flex; height:64px; border:1px solid var(--sep); border-radius:16px; overflow:hidden; background:#fff; }
+.cells > span { flex:1; display:flex; align-items:center; gap:12px; padding:0 16px; font-size:17px; font-weight:600; } .cells > span + span { border-left:1px solid rgba(210,210,215,.6); }
+.cells > span.on { background:#F5F9FF; } .cells em { font-style:normal; font-size:20px; } .cells em.m, .gm.m { color:#1479D1; } .cells em.f, .gm.f { color:#E04B87; }
+.flg { background:#fff; border:1px solid var(--sep); border-radius:16px; overflow:hidden; }
+.flr { min-height:80px; display:flex; align-items:center; gap:14px; padding:12px 16px; position:relative; } .flr.on { background:#F5F9FF; }
+.flr + .flr::before { content:''; position:absolute; top:0; left:16px; right:0; height:1px; background:rgba(210,210,215,.6); }
+.flr .fx { flex:1; min-width:0; } .flr b { display:block; font-size:17px; font-weight:600; } .flr .fx > span { display:block; font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.flr.off b, .flr.off .fx > span { color:var(--t3); } .flr .fch { color:#C7C7CC; font-size:22px; } .flr em.amb { font-style:normal; color:#9A5B00; }
+.o-gb { background:#EEEEF0; border-radius:999px; padding:3px 8px; font-size:11px; font-weight:500; color:var(--t2); }
+.flg.det .fdr { min-height:52px; display:flex; padding:12px 16px; position:relative; align-items:baseline; } .flg.det .fdr + .fdr::before { content:''; position:absolute; top:0; left:16px; right:0; height:1px; background:rgba(210,210,215,.6); }
+.fdr .k { width:128px; flex:none; font-size:13px; line-height:21px; color:var(--t2); } .fdr .v { flex:1; font-size:15px; line-height:21px; } .fdr .v.green { color:#248A4B; }
+.morechip { display:inline-flex; align-items:center; justify-content:center; width:1.6em; height:1.3em; background:var(--soft); border:1px solid rgba(0,122,255,.22); border-radius:4px; color:var(--blue); font-weight:700; vertical-align:-2px; }
+.amt { margin-top:18px; height:80px; background:#fff; border:1px solid var(--sep); border-radius:16px; padding:0 18px; display:flex; align-items:center; gap:0; }
+.amt .ax { flex:1; } .amt .ax b { display:block; font-size:17px; font-weight:600; } .amt .ax > span { display:block; font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.amt .stb { width:44px; height:44px; border-radius:12px; background:var(--soft); color:var(--blue); font-size:22px; display:flex; align-items:center; justify-content:center; } .amt .n { width:72px; text-align:center; font-size:28px; font-weight:600; }
+/* Player library */
+.sf-main.lib { overflow:hidden; }
+.ptools { display:flex; gap:10px; padding-top:18px; flex:none; }
+.psearch { flex:1; height:44px; border-radius:12px; border:1px solid #A7A7AC; background:#fff; display:flex; align-items:center; gap:8px; padding:0 14px; font-size:15px; color:#A1A1A6; }
+.psearch svg { width:20px; height:20px; stroke:var(--t3); fill:none; stroke-width:2; }
+.psort { height:44px; border-radius:12px; background:var(--dis); padding:3px; display:flex; } .psort > span { padding:0 14px; display:flex; align-items:center; font-size:15px; color:var(--t2); border-radius:10px; }
+.psort > span.on { background:#fff; color:var(--t1); font-weight:600; }
+.pcreate { height:44px; border-radius:12px; border:1px solid rgba(0,122,255,.28); background:#fff; color:var(--blue); font-size:14px; font-weight:600; display:flex; align-items:center; gap:4px; padding:0 16px 0 12px; }
+.pcreate svg { width:20px; height:20px; stroke:var(--blue); fill:none; stroke-width:2; }
+.pgrid { margin-top:14px; display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; align-content:start; overflow-y:auto; flex:1; min-height:0; }
+.pc { min-height:72px; background:#fff; border:1px solid var(--sep); border-radius:14px; padding:10px 14px; display:flex; gap:12px; align-items:center; position:relative; }
+.pc .av { width:44px; height:44px; border-radius:50%; color:#fff; font-weight:600; font-size:17.6px; display:flex; align-items:center; justify-content:center; flex:none; }
+.pc .px { flex:1; min-width:0; } .pc .pn { display:flex; } .pc .pn b { flex:1; }
+.pc .pn .gm { position:absolute; top:8px; right:12px; font-size:15px; font-weight:600; }
+.pc b { font-size:16px; font-weight:600; line-height:21px; display:block; } .pc b .gm { font-size:15px; margin-left:4px; }
+.pc .px > span { display:block; font-size:12px; color:var(--t2); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .pc .px > span.warn { color:#9A5B00; }
+/* Settings */
+.sp-page { position:absolute; inset:0; background:var(--page); padding:22px 32px; display:flex; flex-direction:column; }
+.sp-head { display:flex; align-items:center; gap:14px; flex:none; } .sp-head b { font-size:30px; font-weight:600; }
+.sp-body { flex:1; min-height:0; display:flex; gap:22px; margin-top:16px; }
+.sp-nav { width:248px; flex:none; display:flex; flex-direction:column; gap:4px; overflow-y:auto; }
+.sn { min-height:64px; border-radius:14px; padding:10px 16px; display:flex; flex-direction:column; justify-content:center; border:1px solid transparent; }
+.sn.on { background:#fff; border-color:rgba(210,210,215,.82); } .sn b { font-size:17px; font-weight:600; } .sn.on b { color:var(--blue); }
+.sn > span { font-size:12px; color:var(--t2); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sp-main { flex:1; min-width:0; overflow-y:auto; padding:0 8px 18px 0; }
+.sp-foot { flex:none; display:flex; align-items:center; gap:16px; margin-top:14px; }
+.sp-foot .stx { flex:1; display:flex; flex-direction:column; font-size:14px; line-height:20px; } .sp-foot .t3 { color:var(--t3); } .sp-foot .amb { color:#9A5B00; }
+.savebtn { width:220px; height:52px; border-radius:12px; background:var(--blue); color:#fff; font-size:15px; font-weight:600; display:flex; align-items:center; justify-content:center; } .savebtn.off { background:var(--dis); color:var(--t3); }
+.scard { background:#fff; border:1px solid rgba(210,210,215,.82); border-radius:16px; overflow:hidden; margin-bottom:18px; } .scard.pad { padding:16px 18px; }
+.o-stitle { font-size:14px; font-weight:600; color:var(--t2); padding:0 0 8px 4px; }
+.o-sin b { display:block; font-size:17px; font-weight:600; } .o-sin > span { display:block; font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.o-sp { font-size:12px; line-height:17px; color:var(--t2); } .o-sid { font-size:12px; font-weight:500; color:var(--t3); margin-top:10px; }
+.shead { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); margin:0 0 10px; } .shead::after { content:''; flex:1; height:1px; background:rgba(210,210,215,.72); }
+.slead { font-size:13px; line-height:19px; color:var(--t2); margin:0 0 12px 2px; }
+.sfacts { display:flex; gap:16px; font-size:13px; padding-bottom:12px; border-bottom:1px solid #E5E5EA; } .sfacts > span { width:112px; color:var(--t2); } .sfacts b { font-weight:500; }
+.sfld { margin-top:12px; } .sfld + .sfld { margin-top:14px; } .sfld .sl { font-size:14px; font-weight:500; } .sfld .sfi { margin-top:7px; height:52px; border-radius:12px; border:1px solid #A7A7AC; display:flex; align-items:center; padding:0 18px; font-size:15px; }
+.sfld .sh { font-size:12px; line-height:16px; color:var(--t2); padding:6px 0 0 18px; }
+.srow { display:flex; align-items:center; gap:16px; padding:14px 18px; } .srow + .srow, .scard > .srow + .spair { border-top:1px solid rgba(210,210,215,.72); }
+.srow .sx { flex:1; } .srow b { display:block; font-size:15px; font-weight:500; } .srow .sx > span { display:block; font-size:12px; line-height:17px; color:var(--t2); margin-top:4px; }
+.sw2 { width:52px; height:32px; border-radius:16px; background:#D2D2D7; position:relative; flex:none; } .sw2::after { content:''; position:absolute; left:8px; top:8px; width:16px; height:16px; border-radius:50%; background:#8E8E93; }
+.sw2.on { background:var(--blue); } .sw2.on::after { left:24px; top:4px; width:24px; height:24px; background:#fff; }
+.spair { padding:0 18px 16px; } .spair .pr { height:48px; display:flex; align-items:center; font-size:14px; } .spair .pr > span { flex:1; } .spair .pr em { font-style:normal; color:var(--blue); }
+.o-sbtn, .sbtn { display:inline-flex; height:52px; padding:0 18px; border-radius:12px; border:1px solid rgba(0,122,255,.28); color:var(--blue); font-size:15px; font-weight:600; align-items:center; margin-top:6px; }
+.o-sseg, .sseg { margin-top:12px; height:48px; border-radius:12px; background:var(--dis); padding:3px; display:flex; } .o-sseg > span, .sseg > span { flex:1; display:flex; align-items:center; justify-content:center; font-size:14px; color:var(--t2); border-radius:10px; }
+.o-sseg > span.on, .sseg > span.on { background:#fff; color:var(--t1); font-weight:600; }
+.sseg { margin-top:0; }
+.sf-main > *, .sp-main > * { flex:none; }
+.sf-main.lib > .pgrid { flex:1; }
+
+/* Grey area: one button beside the text, or buttons side by side under it (all contained). */
+.band.side .cell { flex-direction:row; align-items:center; gap:16px; padding-top:16px; padding-bottom:16px; }
+.band.side .cell .bx { flex:1; min-width:0; }
+.band.side .cell .pd { margin-bottom:0; }
+.band.side.cols1 .cell .mb { margin-top:0; flex:none; width:220px; align-self:center; }
+.band .cell .bbtns { display:flex; gap:12px; margin-top:auto; }
+.band .cell .bbtns .mb { flex:1; min-width:0; margin-top:0; }
+
+/* Body text: paragraphs with paragraph spacing; a plain list with a hanging indent; no boxes, lines or icons. */
+.prose { margin-top:16px; font-size:14px; line-height:22px; color:var(--t1); }
+.prose p { margin:0; } .prose p + p, .prose ul + p { margin-top:12px; }
+.prose ul { margin:4px 0 0; padding:0; list-style:none; }
+.prose li { position:relative; padding-left:14px; } .prose li + li { margin-top:4px; }
+.prose li::before { content:''; position:absolute; left:2px; top:9px; width:4px; height:4px; border-radius:50%; background:var(--t2); }
+.cr > .prose:first-child, .cl > .prose:first-child { margin-top:0; }
+.prose + .nt { margin-top:12px; }
+.redt { color:var(--red); }
+.toparea + .acts { margin-top:20px; }
+
+/* Plain definition rows: a name and its meaning, no box or lines. */
+.dl { margin-top:2px; font-size:13px; line-height:20px; }
+.dl .dr { display:grid; grid-template-columns:84px 1fr; column-gap:12px; }
+.dl .dr + .dr { margin-top:6px; }
+.dl .dr b { font-weight:600; color:var(--t2); } .dl .dr span { color:var(--t1); }
+.nw { white-space:nowrap; }
+
+/* 按钮甲 for the More menu: the app's MenuButton (blue outline, centred blue title). */
+.mgrid .mb.mbm { color:var(--blue); border-color:rgba(0,122,255,.28); background:#fff; padding:0 12px; }
+.mgrid .mb.mbm svg { width:18px; height:18px; }
+.mgrid .mb.mbm.off { background:var(--dis); color:var(--t3); border-color:rgba(210,210,215,.65); }
+/* Two columns: the buttons sit at the bottom of the right column, level with the end of the left one. */
+.cols > .cr { align-self:stretch; display:flex; flex-direction:column; }
+.cols > .cr > .acts { margin-top:auto; padding-top:18px; }
+
+/* A list-row icon in the row's text colour (⋮ 更多: 操作日志). */
+.lgroup.nav .ni.ink { color:var(--t1); }
+.lgroup.nav .lrow.dis .ni.ink { color:var(--t3); }
+
+/* A heading over paragraphs: the same small heading as over a list; the text follows closely. */
+.rhead + .prose { margin-top:0; }
+.prose > ul:first-child { margin-top:0; }
+
+/* QR dialogs: the code's time and what follows are a sentence under the list (maintainer, 21 December). */
+.qrline .qx .prose { margin-top:12px; }
+.qrline .qx .prose:first-child { margin-top:0; }
+
+/* 机厅与系统 › 版本: the longest name is 机厅实例服务端 (7 characters); a narrower name column keeps “1.4.3 正式版（构建 94）” and 查看更新记录 on one line at 100 %. */
+.kvl.vers .kvk { width:96px; } .kvl.vers .rlink { margin-left:12px; }
+/* A field inside a list row (为朋友加入排队 › 创建临时登记): the row is the field's label. */
+.lgroup.nav .lrow.inrow { align-items:flex-start; }
+.lrow.inrow .fieldrow { margin-top:10px; align-items:stretch; }
+.lrow.inrow .fieldrow .mb { margin-top:0; height:48px; }
+.fld.nolabel .fl { display:none; }
+/* A field's name has the format of a list name (.rhead: 12 px semibold grey), so 原因 and 原因说明（选填） read as the same
+   level; before, 13 px semibold made the field's name larger than the heading above it (copy review, section 8, 22 December). */
+.fld .fl { font-size:12px; line-height:16px; font-weight:600; color:var(--t2); }
+/* 更新记录: the version is the left-column name, 13 px regular grey as in every name-left list; 当前版本 stays blue under it (copy review, section 8). */
+.ver .vv { font-size:13px; font-weight:400; color:var(--t2); } .ver .vv.cur { color:var(--t2); } .ver .vv.cur small { color:var(--blue); }
+/* 另一机台的预览: the progress bar inside the third row of the list. */
+.kvv .prog { margin-top:8px; } .kvv .progl { font-size:12px; }
+/* 首次设置 › 连接服务端: the fields inside their own option row. */
+.flr.inrow { align-items:flex-start; } .flr .fxin { margin-top:4px; } .flr .fxin .fsl:first-child { padding-top:10px; }
+/* 批量创建临时登记: the rail's summary at the size of the rail's values. */
+.sf-pane .info.lv b { font-size:15px; }
+/* 设置: field names in the list-name format, 12 px semibold grey (copy review, section 8). */
+.scard.nf .sfld .sl { font-size:12px; font-weight:600; color:var(--t2); }
+/* 为朋友加入排队 › 创建临时登记: the field's requirement under the field and its button. */
+.lrow.inrow .fh2 { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-edit" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 16.8V21h4.2L18 10.2 13.8 6zm12-12 4.2 4.2 1.9-1.9a1.3 1.3 0 0 0 0-1.8l-2.4-2.4a1.3 1.3 0 0 0-1.8 0z"/></symbol>
+    <symbol id="ic-transfer" viewBox="0 0 24 24"><rect x="1.5" y="11" width="6" height="10" rx="1.6" opacity=".45"/><rect x="16.5" y="11" width="6" height="10" rx="1.6"/><path d="M4.5 8.2c1.7-3.4 4.3-5 7.5-5s5.6 1.4 7 4.4M16.4 6.6l2.8 1.6 1-3"/></symbol>
+    <symbol id="ic-absent" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2.4m6.8-3.8a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.9-1.1 1.6v.5m0 3.8v.1"/></symbol>
+    <symbol id="ic-pref" viewBox="0 0 24 24"><path d="M3.5 6 h9.5 M17 6 h3.5 M3.5 12 h2.5 M10 12 h10.5 M3.5 18 h11.5 M19 18 h1.5"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="ic-log" viewBox="0 0 24 24"><path d="M7 3 h8 l4 4 v12 a2 2 0 0 1 -2 2 H7 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M15 3 v4 h4 M9 12 h6 M9 16 h4"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><path d="M20.5 12 a8.5 8.5 0 1 1 -2.5 -6 M20.5 3.5 v4.4 h-4.4 M12 8 v4.2 l2.8 1.7"/></symbol>
+    <symbol id="ic-out" viewBox="0 0 24 24"><path d="M10 4 H6 a2 2 0 0 0 -2 2 v12 a2 2 0 0 0 2 2 h4 M15 8 l4 4 l-4 4 M19 12 H9"/></symbol>
+    <symbol id="ic-join" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 6 h5.5 M6 3.5 L8.5 6 L6 8.5"/></symbol>
+    <symbol id="ic-remove" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M17 11h5"/></symbol>
+    <symbol id="ic-end" viewBox="0 0 24 24"><path d="M20.2 4.4 v12 H3.4 M8.7 11.1 l-5.3 5.3 l5.3 5.3"/></symbol>
+    <symbol id="ic-unlink" viewBox="0 0 24 24"><path d="M14.6 9.4 l1.4 -1.4 a3.3 3.3 0 0 1 4.7 4.7 l-1.4 1.4 M9.4 14.6 L8 16 a3.3 3.3 0 0 1 -4.7 -4.7 l1.4 -1.4 M4 4 l16 16"/></symbol>
+    <symbol id="ic-angle" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="ic-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M7.5 4.8 v14.4 a1 1 0 0 0 1.5 0.86 l11.2 -7.2 a1 1 0 0 0 0 -1.72 L9 3.94 a1 1 0 0 0 -1.5 0.86 z"/></symbol>
+    <symbol id="ic-pair" viewBox="0 0 24 24"><path d="M10 14 a4 4 0 0 0 5.66 0 l3 -3 a4 4 0 0 0 -5.66 -5.66 l-1 1 M14 10 a4 4 0 0 0 -5.66 0 l-3 3 a4 4 0 0 0 5.66 5.66 l1 -1"/></symbol>
+    <symbol id="ic-return" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 12 h5.5 M6 9.5 L8.5 12 L6 14.5"/></symbol>
+    <symbol id="ic-advance" viewBox="0 0 24 24"><path d="M5.5 5.8 v12.4 a0.8 0.8 0 0 0 1.25 0.66 l8.6 -6.2 a0.8 0.8 0 0 0 0 -1.32 L6.75 5.14 A0.8 0.8 0 0 0 5.5 5.8 z M18.5 5 v14"/></symbol>
+    <symbol id="ic-checkin" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M15.8 10.8l2.3 2.3 4.1-4.6"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <h1>其他确认弹窗：按同一套做法重画</h1>
+  <p class="lead">2026 年 12 月 21 日，第一稿。终端上其余的确认弹窗，按排队弹窗第二稿的做法重画：上方标题和一句说明，下面一条通栏的线；有几种方式时用单选列表，宽 880 左右两栏；“确认后”每份登记一行，行首只放登记昵称；“取消”与“确认”并排，确认按钮左侧带操作图标、只写“确认”，按钮做的事与标题不同时写这件事的名字；没有新加图标。原版按当前源码绘制。示意只展示外观，按钮不能操作。<a href="index.html">个人登记菜单</a>　<a href="position-menu.html">位置菜单</a>　<a href="dialogs.html">排队弹窗</a>　<a href="confirmations.html">其他确认弹窗</a>　<a href="info-dialogs.html">说明与详情弹窗</a>　<a href="screens.html">菜单和整页</a></p>
+  <div class="controls" style="margin-top:18px">
+    <div class="group" id="dlgGroup"></div>
+    <div class="group" id="sampleGroup"></div>
+    <div class="group"><span>方案</span><button type="button" data-v="orig">原版</button><button type="button" data-v="n">新稿</button></div>
+    <div class="group"><span>界面大小</span><button type="button" data-z="100">100%</button><button type="button" data-z="121">121%</button></div>
+  </div>
+  <div class="stage-wrap" id="stageWrap"><div class="screen-outer" id="outer"><div class="screen" id="screen"></div></div></div>
+  <p class="measure" id="measure"></p>
+  <div class="notes">
+    <div><h3 id="vTitle"></h3><p id="vNote"></p></div>
+    <div><h3 id="sTitle"></h3><p id="sNote"></p></div>
+  </div>
+  <h2>共同的做法</h2>
+  <p>与排队弹窗第二稿相同：上方标题和一句说明，下面一条通栏的线；“取消”与主按钮并排；问句标题下的按钮只写“确认”，左侧带操作图标；按钮做的事与标题不同时写这件事的名字（例如“前往补全玩家资料”“继续使用上次的队列”“结束测试同步”）；没有新加图标，已有的操作图标只用在它代表的操作上。这一页新增的几点：</p>
+  <table>
+    <tr><th>部分</th><th>原版</th><th>新稿</th></tr>
+    <tr><td>二维码</td><td>二维码居中，下方居中的小字，再下方灰色说明框和按钮</td><td>二维码靠左，右边是名称和内容的列表（玩家编号、QQ、过期时间等）和一行说明，只有“关闭”一个按钮时放在右栏底部。高度比原版少约 90，121% 时也放得下</td></tr>
+    <tr><td>名称和内容</td><td>灰色条两端对齐，或右对齐的数值</td><td>名称在左列（灰色），内容在右列，一律靠左</td></tr>
+    <tr><td>选择之后还要确认</td><td>转至、报告机台停止使用、组成固定组合都要先进一个选择弹窗，再进确认弹窗</td><td>合成一个左右两栏的弹窗：左栏选择，右栏“确认后”，与结束本轮相同</td></tr>
+    <tr><td>同意项</td><td>浅灰底的勾选行，字号 12</td><td>位置菜单的勾选框样式，字号 14</td></tr>
+    <tr><td>另一条路</td><td>例如“仅创建本地玩家资料”是蓝色主按钮</td><td>放进底部浅灰区域，蓝色描边按钮，与菜单“其他玩家能做的事”的层级相同</td></tr>
+    <tr><td>间隔号</td><td>示意图中按应用现状绘制：字体自带的窄点，两侧各留 0.15 字</td><td>连同两侧空隙占一个汉字宽</td></tr>
+  </table>
+  <p>高度：新稿 44 个示例在 100% 和 121% 下都不需要滚动。原版在 121% 时有 3 个需要滚动（为朋友加入排队、绑定玩家账户、创建玩家资料）。</p>
+
+  <h2>原版里顺带发现的问题</h2>
+  <ul>
+    <li><b>选择方式的按钮不显示说明。</b>“与朋友共同游玩”的“选择现有登记”“为朋友加入排队”，源码写了说明文字，但按钮样式不显示说明，只在不能点按时以提示出现。新稿写成带说明的两行。<span class="morechip">⋮</span> 更多也是如此，见“菜单和整页”。</li>
+    <li><b>标题与内容不符。</b>签到时玩家资料暂时不可用，仍用标题“需要先补全玩家资料”。新稿改为“玩家资料暂时不可用”。</li>
+    <li><b>标题字号不一。</b>“正在准备创建玩家账户的二维码”是 20 号字，其他弹窗都是 22。新稿与二维码页同用“创建玩家资料”。</li>
+    <li><b>主次颠倒。</b>创建玩家资料的二维码页，蓝色主按钮是“仅创建本地玩家资料”；扫码才是主路。新稿把它放进浅灰区域。</li>
+    <li><b>关闭登记排队</b>没有登记时按钮仍是红色。新稿没有登记要移除时用蓝色。</li>
+    <li><b>选择要签到的线上登记</b>在排队弹窗页的新稿里不再需要：每份未签到的登记在结束本轮的“确认后”列表中各带签到按钮。</li>
+  </ul>
+
+  <h2>每个弹窗改了什么</h2>
+  <p>每个示例下方的两段说明写了原版和新稿的做法。需要你决定的行为变化：</p>
+  <ul>
+    <li>转至、报告机台停止使用、选择现有登记组成固定组合：选择和确认合成一个弹窗。报告机台停止使用多点按一次“确认”（原版点按原因即停止）；只有一台可用机台时预先选中，点按次数与原版相同。</li>
+    <li>认领时游玩偏好不符：原版点按卡片即生效；新稿默认选中“保留当前游玩偏好”，点按“确认”，点按次数相同。</li>
+    <li>选择现有登记时，会延后他人的登记直接灰色并写明原因（原版要点进去才知道“不能直接组成固定组合”）。这需要在列出时先算好每一份的结果。</li>
+    <li>调整等待顺序：原版确认是红色文字按钮；新稿左“保持原有顺序”、右“确认”，有人延后时为红色。</li>
+    <li>扫码认证从位置菜单退出排队时的“移除登记”，放进浅灰区域“不是本人操作时”。</li>
+  </ul>
+
+</div>
+
+<script>
+window.PAGE_GROUP_LABEL = "弹窗";
+(function () {
+  /* The rest of the terminal: the original from the current source, and a new draft in the way agreed for the
+     registration menus and the queue dialogs (title and one sentence at the top with a full-width line; lists
+     with radius 16 and 12/16 padding; 取消 beside 确认; 确认 with the operation's icon; information left-aligned;
+     no pills or status cards; the interpunct one character wide). */
+  const ic = id => `<svg aria-hidden="true"><use href="#ic-${id}"/></svg>`;
+  const SIZES = { '100': { w: 1184, h: 720, s: 1 }, '121': { w: 978, h: 595, s: 1.21 } };
+
+  /* ---------- building blocks of the new draft ---------- */
+  const title = (i, t, side) => `<div class="dt">${i ? ic(i) : ''}<b>${t}</b>${side ? `<span class="pw">${side}</span>` : ''}</div>`;
+  const lead = (t, cls = '') => `<div class="l2 lead2 ${cls}">${t}</div>`;
+  const top = (inner, tone) => `<div class="toparea${tone ? ' tone-' + tone : ''}">${inner}</div><div class="zone-line full${tone ? '' : ' inset'}"></div>`;
+  const head = t => `<div class="rhead">${t}</div>`;
+  const choice = rows => `<div class="lgroup ch">` + rows.map(r =>
+    `<div class="lrow${r.on ? ' sel' : ''}${r.off ? ' dis' : ''}"><span class="radio${r.on ? ' on' : ''}"></span>` +
+    `<div class="lx"><div class="tt">${r.t}</div>${r.d ? `<div class="dd">${r.d}</div>` : ''}</div>` +
+    (r.side ? `<span class="side">${r.side}</span>` : '') + (r.go ? `<span class="go">${ic('angle')}</span>` : '') + `</div>`).join('') + `</div>`;
+  /* What will happen: a registration's nickname heads its row; outcomes under it, one a line; a place is a sentence. */
+  const result = rows => `<div class="res${rows.some(r => r.i) ? '' : ' noi'}">` + rows.map(r =>
+    `<div class="rr"><span class="ri ${r.c || ''}">${r.i ? ic(r.i) : ''}</span>` +
+    `<div class="rt">` + (r.p ? `<div class="rp">${r.p}</div>` : (r.n ? `<div class="rn">${r.n}</div>` : '') +
+      (Array.isArray(r.o) ? r.o.map(([o, c]) => `<div class="ro ${c || ''}">${o}</div>`).join('') : r.o ? `<div class="ro ${r.c || ''}">${r.o}</div>` : '')) +
+    `</div>` + (r.btn ? `<span class="mini teal">${ic('checkin')}${r.btn}</span>` : '') + `</div>`).join('') + `</div>`;
+  /* Facts: label left in grey, value left-aligned in its own column (all information left-aligned). */
+  const facts = rows => `<div class="kvl">` + rows.map(([k, v, c]) =>
+    `<div class="kvr"><div class="kvk">${k}</div><div class="kvv ${c || ''}">${v}</div></div>`).join('') + `</div>`;
+  /* Navigation rows: a name, one line under it, and ›. */
+  const nav = rows => `<div class="lgroup nav">` + rows.map(r =>
+    `<div class="lrow${r.off ? ' dis' : ''}">${r.i ? `<span class="ni ${r.c || ''}">${ic(r.i)}</span>` : ''}` +
+    `<div class="lx"><div class="tt ${r.c || ''}">${r.t}</div>${r.d ? `<div class="dd">${r.d}</div>` : ''}</div>` +
+    (r.v ? `<span class="nv">${r.v}</span>` : '') + (r.sw !== undefined ? `<span class="sw${r.sw ? ' on' : ''}"></span>` : `<span class="go">${ic('angle')}</span>`) + `</div>`).join('') + `</div>`;
+  const button = (t, kind, i) => `<div class="mb big ${kind}">${i ? ic(i) : ''}${t}</div>`;
+  const nt = (t, cls = '') => `<div class="nt ${cls}">${t}</div>`;
+  /* Body text: paragraphs; {h, ul} is a plain list with its lead-in sentence, no boxes or lines. */
+  const prose = (...ps) => `<div class="prose">` + ps.map(p => typeof p === 'string' ? `<p>${p}</p>`
+    : (p.h ? `<p>${p.h}</p>` : '') + `<ul>${p.ul.map(x => `<li>${x}</li>`).join('')}</ul>`).join('') + `</div>`;
+  const proseR = (...ps) => prose(...ps).replace('class="prose"', 'class="prose right"');
+  /* A dialog that is only a title and a few sentences: no line under the top. */
+  const tops = inner => `<div class="toparea">${inner}</div>`;
+  const qr = (size, cap) => `<div class="qrw"><div class="qr" style="width:${size}px;height:${size}px"></div>${cap ? `<div class="qc">${cap}</div>` : ''}</div>`;
+  const field = (label, value, hint, cls = '') => `<div class="fld ${cls}"><div class="fl">${label}</div><div class="fi">${value}</div>${hint ? `<div class="fh">${hint}</div>` : ''}</div>`;
+  /* The grey area for other people: a heading, one sentence, and contained buttons.
+     side: one button to the right of the text; btns: buttons side by side under the text. */
+  const bbtn = b => `<div class="mb${b.off ? ' off' : ''}${b.k ? ' ' + b.k : ''}">${b.i ? ic(b.i) : ''}${b.l}</div>`;
+  const band = cells => `<div class="band cols${cells.length}${cells.some(c => c.side) ? ' side' : ''}">` + cells.map(c =>
+    c.side ? `<div class="cell"><div class="bx"><div class="pt">${c.t}</div><div class="pd">${c.d}</div></div>${bbtn(c)}</div>`
+    : `<div class="cell"><div class="pt">${c.t}</div><div class="pd">${c.d}</div>` +
+      (c.btns ? `<div class="bbtns">${c.btns.map(bbtn).join('')}</div>` : c.l ? bbtn(c) : '') + `</div>`).join('') + `</div>`;
+  /* 取消 and 确认 side by side; a lone button fills the row. */
+  const acts = (a, b) => b ? `<div class="acts">${a}${b}</div>` : `<div class="acts">${a}</div>`;
+  const cancelBtn = (t = '取消') => `<div class="mb big sec">${t}</div>`;
+
+
+  /* A QR code drawn as a fixed pattern of 25 modules with the three finder squares and a quiet zone of 4 (not a real code). */
+  const QR_PATH = (() => {
+    const n = 25; let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const finder = (x, y) => `M${x} ${y}h7v7h-7z M${x + 1} ${y + 1}v5h5v-5z M${x + 2} ${y + 2}h3v3h-3z `;
+    let p = finder(0, 0) + finder(n - 7, 0) + finder(0, n - 7);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const inF = (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+      if (!inF && rnd() < 0.47) p += `M${x} ${y}h1v1h-1z`;
+    }
+    return p;
+  })();
+  const qrSvg = (size, dim) => `<svg class="qrsvg${dim ? ' dim' : ''}" viewBox="-4 -4 33 33" style="width:${size}px;height:${size}px"><path fill-rule="evenodd" d="${QR_PATH}"/></svg>`;
+  /* The app's QR box: size + 20, radius 12, a thin border, padding 10. */
+  const qrBox = (size = 224, dim) => `<div class="qrbox">${qrSvg(size, dim)}</div>`;
+  /* New draft: the code on the left, what to know on the right (all left-aligned). */
+  const qrLine = (right, dim) => `<div class="qrline">${qrBox(224, dim)}<div class="qx">${right}</div></div>`;
+  const spinner = (size = 20) => `<span class="spin" style="width:${size}px;height:${size}px"></span>`;
+  /* The original: the code centred, a centred caption in 11. */
+  const oQr = (cap, dim, capCls = '') => `<div class="o-qrw">${qrBox(224, dim)}</div>` + (cap ? `<div class="o-qcap ${capCls}">${cap}</div>` : '');
+
+  /* ---------- building blocks of the original ---------- */
+  const oTitle = (i, t) => `<div class="o-t">${i ? ic(i) : ''}${t}</div>`;
+  const oP = t => `<div class="o-p">${t}</div>`;
+  const oBox = (t, cls) => `<div class="o-box ${cls}">${t}</div>`;
+  const oBtn = (t, cls, i, style = '') => `<div class="o-btn ${cls}" style="${style}">${i ? ic(i) : ''}${t}</div>`;
+  const oCancel = (t = '取消') => `<div class="cancel">${t}</div>`;
+  const oSec = t => `<div class="o-sec">${t}<i></i></div>`;
+  const oKV = rows => `<div class="o-kv">` + rows.map(([k, v]) => `<div class="kr"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('') + `</div>`;
+  /* ---------- shared bits of this page ---------- */
+  const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+  const consent = (m, on) => `<div class="tick cons"><span class="box${on ? ' on' : ''}">${on ? CHECK : ''}</span><div class="tx"><div class="m">${m}</div></div></div>`;
+  const passTick = () => `<div class="tick cons" style="align-items:flex-start"><span class="box"></span><div class="tx"><div class="m">允许后方的登记越过这组固定组合，与前方的登记共同游玩。</div><div class="h">越过不会推迟这组固定组合的游玩轮次。</div></div><span class="qm">?</span></div>`;
+  const oTick = (m, on) => `<div class="o-tick"><span class="bx${on ? ' on' : ''}"></span><span>${m}</span></div>`;
+  const oArow = (t, d, off) => `<div class="o-arow${off ? ' off' : ''}"><div class="h"><b>${t}</b><i>›</i></div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  const oFlow = rows => `<div class="o-flow">` + rows.map(r => `<div class="fr2${r.off ? ' off' : ''}"><div class="x"><b>${r.t}</b><small>${r.d}</small></div>` +
+    (r.trail || '') + (r.badge ? `<span class="o-gbadge">${r.badge}</span>` : r.off ? '' : ic('angle')) + `</div>`).join('') + `</div>`;
+  const oSolo = () => `<div class="o-solo"><span class="bx"></span><div style="flex:1"><div class="m">前方的登记允许他人加入，却因这组固定组合排在其后而独自占用一个等待位置时，允许后方的登记越过这组固定组合与前方的登记共同游玩。</div>` +
+    `<div class="h2x">后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。</div></div><span class="q">?</span></div>`;
+  const oSpin = (size, centre) => `<div style="display:flex;justify-content:${centre ? 'center' : 'flex-start'};margin-top:${centre ? 28 : 18}px">${spinner(size)}</div>`;
+  const D = {};
+
+  /* ---------- 转至其他机台：选择机台 ---------- */
+  D.transfer = {
+    name: '转至：选择机台',
+    origNote: '原版：先在这个弹窗选择机台，再进入“转至 右侧·机台 B？”确认。只有另外两台及以上机台时才出现。',
+    newNote: '新稿把选择和确认合成一个弹窗：选中机台后点按“确认”，点按次数不变（选择一次、确认一次）。转至后排在队尾，显而易见，不另写“确认后的变化”；原来的位置不保留写在上方说明里。',
+    samples: {
+      pick: { t: '还未选择', sel: null, note: '另有两台机台，其中一台已停止使用。新稿不预先选中。' },
+      chosen: { t: '选择 右侧·机台 B', sel: 'B', note: '选中后“确认”可以点按，带转至的图标。' }
+    },
+    orig(s) {
+      return { w: 560, html: oTitle('transfer', '选择要转至的机台') + oP('选择后，还需要再次确认位置变化。') +
+        oFlow([{ t: '右侧·机台 B', d: '当前没有登记。', trail: `<div class="o-trail"><small>转入后预计等待</small><b>很快可以游玩</b></div>` },
+          { t: '中间·机台 C', d: '中间·机台 C 已停止使用，暂不能转入。', off: true }]) + `<div style="height:13px"></div>` + oCancel() };
+    },
+    n(s) {
+      const rows = [{ t: '右侧·机台 B', d: '当前没有登记，转入后很快可以游玩。', on: s.sel === 'B' },
+        { t: '中间·机台 C', d: '已停止使用，暂不能转入。', off: true }];
+      let h = top(title('transfer', '转至其他机台？') + lead('“路过的汽水”当前在 左侧·机台 A 的位置 A2。转至其他机台后会排在队尾，原来的位置不会保留。')) +
+        head('机台') + choice(rows);
+      h += acts(cancelBtn(), button('确认', s.sel ? 'pri' : 'off', 'transfer'));
+      return { w: 560, html: h };
+    }
+  };
+
+  /* ---------- 调整等待顺序 ---------- */
+  D.reorder = {
+    name: '调整等待顺序',
+    origNote: '原版：拖动后出现。蓝色主按钮是“保持原有顺序”，确认是下方的红色文字按钮，勾选后才能点按；没有“取消”。',
+    newNote: '新稿：“确认后的变化”逐份写出位置变化和谁会延后；左边按钮仍写“保持原有顺序”（关闭弹窗也是保持原有顺序），右边“确认”。有人延后时确认按钮为红色，未勾选时为灰色。调整等待顺序没有操作图标，不新加。',
+    samples: {
+      delay: { t: '一份登记前移，有人延后', kind: 'one', delay: true, note: '“路过的汽水”从位置 A2 拖到位置 A1，“晚睡的汽水”和“发光的音符”会延后。' },
+      none: { t: '没有人延后', kind: 'one', delay: false, note: '拖到后面，或前方没有受影响的登记。' },
+      pos: { t: '移动整个等待位置', kind: 'pos', note: '拖动位置 A3 到位置 A1，共同游玩关系会重新分配。' }
+    },
+    orig(s) {
+      if (s.kind === 'pos') return { w: 500, html: oTitle('', '移动这个等待位置？') +
+        `<div class="o-p t1">“北川”所在的位置将从位置 A3 移至位置 A1，位置 A1 至 A2 将依次后移。</div>` +
+        `<div class="o-p s12r">确认后，“晚睡的汽水”、“发光的音符”和“路过的汽水”将延后取得游玩机会。</div>` +
+        `<div class="o-box warn" style="margin-top:14px;padding:13px"><b style="font-size:12px">共同游玩关系将重新分配</b><div style="font-size:11px;line-height:17px;margin-top:4px">系统会按照各登记当前的游玩偏好重新组成队列位置，不会更改任何人的游玩偏好。</div>` +
+        `<div style="font-size:11px;line-height:17px;margin-top:5px">• 位置 A2 将由“晚睡的汽水”和“发光的音符”共同游玩。<br>• 位置 A3 将由“路过的汽水”单独游玩。</div></div>` +
+        `<div style="height:1px"></div>` + oTick('已经得到所有因这次调整而延后的玩家明确同意。') + oBtn('保持原有顺序', 'pri', '', 'margin-top:16px') + `<div class="o-tbtn">确认调整位置</div>` };
+      return { w: 470, html: oTitle('', '调整等待顺序？') +
+        (s.delay ? `<div class="o-p" style="color:var(--red)">确认后，“晚睡的汽水”和“发光的音符”将延后取得游玩机会。</div>` : oP('未发现会因此延后游玩的其他登记。')) +
+        oTick(s.delay ? '已经得到所有因这次调整而延后的玩家明确同意。' : '这是被拖动登记的玩家本人操作，或已经得到其明确同意。') +
+        oBtn('保持原有顺序', 'pri', '', 'margin-top:16px') + `<div class="o-tbtn">确认调整</div>` };
+    },
+    n(s) {
+      if (s.kind === 'pos') {
+        const h = top(title('', '移动这个等待位置？')) + head('确认后的变化') + result([
+          { i: '', n: '北川', o: [['从位置 A3 移至位置 A1', 'blue']] },
+          { i: '', n: '晚睡的汽水、发光的音符', o: [['移至位置 A2，仍共同游玩'], ['延后取得游玩机会', 'red']] },
+          { i: '', n: '路过的汽水', o: [['移至位置 A3，单独游玩'], ['延后取得游玩机会', 'red']] }]) +
+          nt('共同游玩关系按各登记当前的游玩偏好重新分配，不会更改任何人的游玩偏好。') +
+          consent('已经得到所有因这次调整而延后的玩家明确同意。') + acts(cancelBtn('保持原有顺序'), button('确认', 'off'));
+        return { w: 560, html: h };
+      }
+      const rows = [{ i: '', n: '路过的汽水', o: [[s.delay ? '从位置 A2 移至位置 A1' : '从位置 A1 移至位置 A2', 'blue']] }];
+      if (s.delay) rows.push({ i: '', n: '晚睡的汽水、发光的音符', o: [['从位置 A1 移至位置 A2'], ['延后取得游玩机会', 'red']] });
+      const h = top(title('', '调整等待顺序？')) + head('确认后的变化') + result(rows) +
+        (s.delay ? '' : nt('未发现会因此延后游玩的其他登记。')) +
+        consent(s.delay ? '已经得到所有因这次调整而延后的玩家明确同意。' : '这是被拖动登记的玩家本人操作，或已经得到其明确同意。', !s.delay) +
+        acts(cancelBtn('保持原有顺序'), button('确认', s.delay ? 'off' : 'pri'));
+      return { w: 560, html: h };
+    }
+  };
+
+  /* ---------- 与朋友共同游玩（组成固定组合） ---------- */
+  D.pair = {
+    name: '与朋友共同游玩',
+    origNote: '原版分四步：选择方式，选择朋友的登记，确认，或为朋友加入排队。选择方式的两个按钮源码中有说明文字，但按钮不显示说明（只在不能点按时以提示显示），这是原版的一个问题。',
+    newNote: '新稿：选择方式写成带说明的两行；“选择现有登记”把选择和确认合成一页，左栏选择朋友的登记，右栏只列出会因此移动的登记和同意项，组成固定组合本身不再重复写；会延后他人的登记在列表中直接灰色并写明原因，不必先点进去。“为朋友加入排队”把“移至队尾”写进上方说明。',
+    samples: {
+      method: { t: '选择方式', step: 'method', note: '从登记菜单点按“与朋友共同游玩”后。' },
+      select: { t: '选择现有登记，还未选择', step: 'select', sel: null, note: '“晚睡的汽水”的登记要与朋友组成固定组合。' },
+      chosen: { t: '选择了“北川”', step: 'select', sel: 'bc', note: '选中后，右栏写出谁会后移。两人都同意后才能确认。' },
+      create: { t: '为朋友加入排队', step: 'create', note: '用朋友的玩家资料，或填写昵称创建临时登记。两种方式是“朋友的登记”下并列的两行，昵称输入框在“创建临时登记”一行里面。' }
+    },
+    orig(s) {
+      if (s.step === 'method') return { w: 560, html: oTitle('', '与朋友共同游玩') +
+        oP('请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。') +
+        `<div class="o-grid">${oBtn('选择现有登记', 'sec')}${oBtn('为朋友加入排队', 'sec')}</div><div style="height:12px"></div>` + oCancel() };
+      if (s.step === 'select' && !s.sel) return { w: 560, html: oTitle('', '选择朋友的登记') +
+        oP('系统会以较靠后的登记为基准安排固定组合，并先检查是否有其他玩家因此延后。') + `<div style="height:5px"></div>` +
+        oArow('北川', '位置 A3·允许他人加入。') + oArow('路过的汽水', '这份登记处于暂时离开状态，取消后才能组成固定组合。', true) +
+        oArow('迷路的企鹅', '这份线上登记尚未完成现场签到，签到后才能组成固定组合。', true) + `<div style="height:12px"></div>` + oCancel() };
+      if (s.step === 'select') return { w: 560, html: oTitle('pair', '组成固定组合？') +
+        oP('为避免延后其他玩家，“晚睡的汽水”会后移至位置 A3。其他玩家的游玩机会只会保持不变或提前。') +
+        `<div class="o-box blue2">组成固定组合后，两名玩家将在同一轮游玩。其他允许他人加入的登记可能重新组合，这些登记的游玩轮次不会推迟。</div>` +
+        oSolo() + `<div style="height:0"></div>` + oTick('双方已经明确同意组成固定组合。') + oBtn('确认组成固定组合', 'off', 'pair', 'margin-top:16px') + `<div style="height:8px"></div>` + oCancel() };
+      return { w: 560, html: oTitle('', '为朋友加入排队') +
+        oP('可以使用朋友的玩家资料创建登记，也可以创建一份临时登记。两份登记会在当前机台的队尾组成固定组合；其他玩家不会因此延后。') +
+        oBtn('使用玩家资料库', 'sec', '', 'margin-top:16px') + `<div class="o-or"><i></i><span>或创建临时登记</span><i></i></div>` +
+        `<div class="o-fieldrow"><div><div class="o-field"><i>朋友本次排队使用的昵称</i>输入昵称或生成随机昵称</div><div class="o-fsup">请使用现场玩家能够认出的昵称。</div></div>${oBtn('生成随机昵称', 'sec')}</div>` +
+        oSolo() + oTick('朋友本人已经明确同意代其创建登记并组成固定组合。') + oBtn('创建并组成固定组合', 'off', 'pair', 'margin-top:14px') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n(s) {
+      if (s.step === 'method') {
+        const h = top(title('pair', '与朋友共同游玩') + lead('组成固定组合后，“晚睡的汽水”和朋友会在同一轮游玩。')) +
+          nav([{ t: '选择现有登记', d: '朋友已在当前机台排队时选择。' },
+            { t: '为朋友加入排队', d: '朋友还没有在当前机台排队时选择。' }]) +
+          nt('组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。', 'navnote') + acts(cancelBtn());
+        return { w: 560, html: h };
+      }
+      if (s.step === 'select') {
+        const rows = [{ t: '北川', d: '位置 A3·允许他人加入', on: s.sel === 'bc' },
+          { t: '路过的汽水', d: '已设为暂时离开，取消后才能组成固定组合。', off: true },
+          { t: '迷路的企鹅', d: '线上登记尚未签到，签到后才能组成固定组合。', off: true },
+          { t: '悠闲的云朵', d: '会使“北川”延后游玩，不能组成固定组合。', off: true }];
+        let h = top(title('pair', '选择现有登记') + lead('选择朋友在 左侧·机台 A 的登记，与“晚睡的汽水”组成固定组合。')) + head('朋友的登记') + choice(rows);
+        if (s.sel) h += passTick().replace('class="tick cons"', 'class="tick cons right"') +
+          head('确认后的变化') + result([{ i: '', n: '晚睡的汽水', o: [['从位置 A1 后移至位置 A3', 'amber']] }]) +
+          nt('其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。') + consent('双方已经明确同意组成固定组合。') +
+          acts(cancelBtn(), button('确认', 'off', 'pair'));
+        else h += acts(cancelBtn(), button('确认', 'off', 'pair'));
+        return { w: 560, cols: true, html: h };
+      }
+      const h = top(title('pair', '为朋友加入排队') + lead('为朋友加入排队后，“晚睡的汽水”会移至 左侧·机台 A 的队尾，与朋友的登记组成固定组合。')) +
+        /* One heading; the two ways of creating the friend's registration are parallel rows of one list (maintainer, 22 December:
+           “这里的层级混乱。我很重视层级”). The nickname field sits inside its own row: the row's title and sentence name it, so it
+           has no label of its own, and nothing under the heading is drawn larger than the heading. */
+        head('朋友的登记') + nav([{ t: '使用玩家资料库', d: '朋友已有玩家资料时选择。' }]).replace(/<\/div>$/,
+          `<div class="lrow inrow"><div class="lx"><div class="tt">创建临时登记</div><div class="dd">朋友没有玩家资料时选择。</div>` +
+          `<div class="fieldrow">${field('', '输入昵称或生成随机昵称', '', 'ph0 nolabel')}<div class="mb sec">生成随机昵称</div></div><div class="fh2">昵称应便于现场辨认。</div></div></div></div>`) +
+        passTick().replace('class="tick cons"', 'class="tick cons right"') + consent('朋友本人已经明确同意代为加入排队并组成固定组合。').replace('class="tick cons"', 'class="tick cons right"') +
+        acts(cancelBtn(), button('确认', 'off', 'pair'));
+      return { w: 560, cols: true, html: h };
+    }
+  };
+
+  /* ---------- 自动转至后未到场：回到原机台 ---------- */
+  D.pairedNoShow = {
+    name: '自动转至后未到场',
+    origNote: '原版：没有选择，确认后回到原来的机台。标题带未到场图标，按钮“确认回到 机台 A”。',
+    newNote: '新稿：与排队弹窗页的未到场相同，上方浅红色；“确认后的变化”写在这份登记一行下面。按钮带未到场图标，只写“确认”。',
+    samples: {
+      one: { t: '一份登记', note: '“路过的汽水”由系统自动转至 右侧·机台 B，轮到时不在现场。' },
+      playing: { t: '已在游玩位置中', playing: true, note: '已经进入游玩位置 B 后才发现不在现场。' }
+    },
+    orig(s) {
+      return { w: 540, html: oTitle('absent', '回到 左侧·机台 A？') +
+        oP('“路过的汽水”已自动转至 右侧·机台 B。确认后，这份登记将回到 左侧·机台 A 原来的等待顺序，未到场记录不会增加；系统在 左侧·机台 A 和 右侧·机台 B 之间的安排同时取消，需要时可以在“更改游玩偏好”中重新开启。') +
+        (s.playing ? `<div class="o-p s12g">如果游玩位置空出，需要手动开始下一轮。</div>` : '') +
+        oBtn('确认回到 左侧·机台 A', 'pri', 'absent') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n(s) {
+      const rows = [{ i: '', n: '路过的汽水', o: [['回到 左侧·机台 A 原来的等待顺序', 'blue'], ['未到场次数不增加'], ['不再由系统在两台机台之间安排，需要时可以在“更改游玩偏好”中重新允许']] }];
+      if (s.playing) rows.push({ i: 'play', p: '游玩位置 B 会空出，需要手动开始下一轮。' });
+      const h = top(title('absent', '回到 左侧·机台 A？') + lead('“路过的汽水”由系统自动转至 右侧·机台 B，轮到时不在现场。'), 'red') +
+        head('确认后的变化') + result(rows) + acts(cancelBtn(), button('确认', 'pri', 'absent'));
+      return { w: 560, html: h };
+    }
+  };
+
+  /* ---------- 结束本轮时选择要签到的线上登记 ---------- */
+  D.checkinChoice = {
+    name: '选择要签到的线上登记',
+    origNote: '原版：结束本轮时有两份及以上未签到的线上登记，点按“立即为线上登记签到”后出现，每份登记一个青绿色按钮。',
+    newNote: '新稿不再需要这个弹窗：排队弹窗页的结束本轮新稿中，每份未签到的线上登记在“确认后的变化”列表里各占一行，各带签到按钮。这里画出有两份时的样子。',
+    samples: { two: { t: '两份未签到', note: '下一轮会轮到两份未签到的线上登记。' } },
+    orig() {
+      return { w: 500, html: oTitle('', '选择要签到的线上登记') +
+        oP('下一轮会轮到 2 份未签到的线上登记，请选择其中一份。签到后可以继续为其他登记签到。') + `<div style="height:7px"></div>` +
+        oBtn('迷路的企鹅', 'teal') + oBtn('安静的海豚', 'teal') + `<div style="height:12px"></div>` + oCancel() };
+    },
+    n() {
+      const h = top(title('end', '结束本轮') + lead('游玩位置 A 本轮已游玩 18 分钟。请选择结束方式。')) +
+        choice([{ t: '结束本轮并开始下一轮', on: true }, { t: '移除本轮玩家的登记并开始下一轮' }, { t: '仅结束本轮' }]) + head('确认后的变化') + result([
+          { i: 'end', n: '认真的汽水', o: '回到队尾' },
+          { i: 'play', c: 'blue', n: '晚睡的汽水、发光的音符', o: '从位置 A3 进入游玩位置 A' },
+          { i: 'checkin', c: 'teal', n: '迷路的企鹅', o: '尚未签到，本次轮空并移至队尾', btn: '扫码签到' },
+          { i: 'checkin', c: 'teal', n: '安静的海豚', o: '尚未签到，本次轮空并移至队尾', btn: '扫码签到' }]) +
+        nt('线上登记再次轮到时仍未签到，会自动移除。') + acts(cancelBtn(), button('确认', 'pri', 'end'));
+      return { w: 560, cols: true, html: h };
+    }
+  };
+
+  /* ---------- 认领时游玩偏好不符 ---------- */
+  D.claimPref = {
+    name: '认领：选择本次游玩偏好',
+    origNote: '原版：两张带“›”的灰色卡片，点按即生效，没有确认按钮。',
+    newNote: '新稿：单选列表，默认选中“保留当前游玩偏好”，点按一次“确认”即可，与原版点按次数相同。改用资料默认偏好会解除固定组合时，列出另一份登记会怎样；其余结果显而易见，不再列出。',
+    samples: {
+      plain: { t: '不在固定组合中', pair: false, sel: 'keep', note: '“北川”认领一份临时登记，资料默认“单人游玩”，临时登记为“允许他人加入”。' },
+      pair: { t: '在固定组合中，改用资料默认', pair: true, sel: 'default', note: '临时登记与“悠闲的云朵”组成了固定组合；改用“单人游玩”会解除固定组合。' }
+    },
+    orig(s) {
+      return { w: 500, html: oTitle('', '选择本次游玩偏好') +
+        oP('“北川”的资料默认游玩偏好为“单人游玩”，这份临时登记的本次游玩偏好为“允许他人加入”。请选择认领后使用的本次游玩偏好；这项选择不会修改玩家资料中的默认游玩偏好。') +
+        (s.pair ? `<div class="o-p s12g" style="color:var(--red)">使用资料默认游玩偏好会解除与“悠闲的云朵”的固定组合；另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。</div>` : '') +
+        `<div style="height:7px"></div>` + oArow('保留当前游玩偏好', '继续使用“允许他人加入”，队列组合保持不变。') +
+        oArow('使用资料默认游玩偏好', s.pair ? '解除固定组合，本次将使用“单人游玩”；等待位置会重新划分。' : '本次将使用“单人游玩”；等待位置可能重新划分。') +
+        `<div style="height:13px"></div>` + oCancel() };
+    },
+    n(s) {
+      const keep = s.sel === 'keep';
+      const h = top(title('', '选择本次游玩偏好') + lead('“北川”的玩家资料默认为“单人游玩”，这份临时登记本次为“允许他人加入”。')) +
+        choice([{ t: '保留当前游玩偏好', d: '本次为“允许他人加入”。', on: keep }, { t: '使用资料默认游玩偏好', d: '本次改为“单人游玩”。', on: !keep }]) +
+        (!keep && s.pair ? head('确认后的变化') + result([{ i: 'unlink', n: '悠闲的云朵', o: [['解除与“北川”的固定组合'], ['留在原位置，本次游玩偏好改为“允许他人加入”']] }]) : '') +
+        nt('这项选择不会修改玩家资料中的默认游玩偏好。') + acts(cancelBtn(), button('确认', 'pri'));
+      return { w: 560, html: h };
+    }
+  };
+
+  /* ---------- 可能无法在闭店前游玩 ---------- */
+  D.closing = {
+    name: '可能无法在闭店前游玩',
+    origNote: '原版：一段说明，主按钮“加入排队”（12 月 16 日定），下方“取消”。',
+    newNote: '新稿：改动很小。说明写在标题下，预计时间按“约 N 分钟后游玩”的写法。说明末尾保留问句“是否仍要加入排队？”（维护者 12 月 21 日文案复核时定）；按钮仍写“加入排队”，因为标题不是问句，按钮做的事与标题不同。',
+    samples: { one: { t: '加入 左侧·机台 A', note: '在加入排队的确认页点按“加入排队”时。' } },
+    orig() {
+      return { w: 480, html: oTitle('', '可能无法在闭店前游玩') +
+        oP('在 左侧·机台 A 排队，预计需要等待约 45 分钟，可能无法在 22:00 闭店前游玩。也可以改选 右侧·机台 B。是否仍要加入排队？') +
+        oBtn('加入排队', 'pri') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n() {
+      const h = tops(title('', '可能无法在闭店前游玩') + lead('在 左侧·机台 A 排队，约 45 分钟后游玩，可能无法在 22:00 闭店前游玩。也可以改选 右侧·机台 B。是否仍要加入排队？')) +
+        acts(cancelBtn(), button('加入排队', 'pri', 'plus'));
+      return { w: 480, html: h };
+    }
+  };
+
+  /* ---------- 扫码签到 ---------- */
+  D.scanCheckIn = {
+    name: '扫码签到',
+    origNote: '原版：标题带签到图标，说明一句，二维码和说明居中，“关闭”占满一行。',
+    newNote: '新稿：二维码放在左边，右边写这是谁的登记和二维码的说明，信息靠左；“关闭”放在右栏底部。高度少约 90。',
+    samples: {
+      code: { t: '显示二维码', note: '这份线上登记的玩家资料已经绑定玩家账户。' },
+      waitBind: { t: '先生成绑定二维码', wait: 'bind', note: '玩家资料还没有绑定玩家账户，正在生成绑定用的二维码。' },
+      waitDone: { t: '绑定后完成签到', wait: 'done', note: '在本机绑定玩家账户后，终端等待签到完成，最多 12 秒。' }
+    },
+    orig(s) {
+      if (s.wait) return { w: 500, html: oTitle('', s.wait === 'bind' ? '签到前需要绑定玩家账户' : '玩家账户已绑定') +
+        oP(s.wait === 'bind' ? '正在生成二维码，请稍候。' : '正在完成签到，请稍候。') + oSpin(36, true) + `<div style="height:28px"></div>` + oBtn('关闭', 'sec') };
+      return { w: 500, html: oTitle('checkin', '扫码签到') + oP('请“迷路的企鹅”本人使用手机扫描二维码，登录玩家账户后完成签到。') +
+        oQr('二维码每分钟更换，请扫描现场终端上正在显示的二维码。') + `<div style="height:17px"></div>` + oBtn('关闭', 'sec') };
+    },
+    n(s) {
+      if (s.wait) return { w: 620, html: top(title('checkin', s.wait === 'bind' ? '签到前需要绑定玩家账户' : '玩家账户已绑定') +
+        `<div class="waitline lead2">${spinner(20)}<span class="l2" style="margin:0">${s.wait === 'bind' ? '正在生成二维码，请稍候。' : '正在完成签到，请稍候。'}</span></div>`) + acts(cancelBtn('关闭')) };
+      return { w: 620, html: top(title('checkin', '扫码签到') + lead('请“迷路的企鹅”本人使用手机扫描二维码，登录玩家账户后完成签到。')) +
+        qrLine(facts([['登记', '迷路的企鹅'], ['位置', '位置 A1']]) + nt('二维码每分钟更换，请扫描现场终端上正在显示的二维码。', 'qn') + acts(cancelBtn('关闭'))) };
+    }
+  };
+
+  /* ---------- 签到前需要补全玩家资料 ---------- */
+  D.incomplete = {
+    name: '签到前补全玩家资料',
+    origNote: '原版：一段长说明。资料不可用时仍用标题“需要先补全玩家资料”，与说明“资料暂时不可用”不符。',
+    newNote: '新稿：上方一句说明缺什么；补全期间的签到时限和保存后怎样签到各写一段，以“补全资料期间，”“保存资料后，”开头，不另立小标题（标题与正文连成一句时不用标题，维护者 12 月 21 日）；按钮写“前往补全玩家资料”。资料不可用时换标题“玩家资料暂时不可用”。',
+    samples: {
+      missing: { t: '资料需要补全', note: '“迷路的企鹅”的资料缺少 QQ 显示范围和排队通知设置。' },
+      gone: { t: '资料暂时不可用', gone: true, note: '这份线上登记关联的玩家资料还没有同步到本机。' }
+    },
+    orig(s) {
+      if (s.gone) return { w: 470, html: oTitle('', '需要先补全玩家资料') +
+        oP('这份线上登记关联的玩家资料暂时不可用，因此不能完成签到。请等待资料同步后重试，或联系管理员。') + oBtn('我知道了', 'pri') };
+      return { w: 470, html: oTitle('', '需要先补全玩家资料') +
+        oP('“迷路的企鹅”还需要确认 QQ 显示范围和排队通知设置。补全资料期间，签到时限照常计算；超过时限仍未签到的登记会自动移除，轮到进入游玩位置时仍未签到也会轮空或移除。保存资料后，请再次点按这份登记并选择“扫码签到”完成签到。') +
+        oBtn('前往补全玩家资料', 'pri') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n(s) {
+      if (s.gone) return { w: 480, html: top(title('', '无法完成签到') + lead('这份线上登记关联的玩家资料暂时不可用。请稍后重试。')) +
+        nt('资料仍不可用时，请联系管理员。') + acts(button('我知道了', 'pri')) };
+      return { w: 480, html: top(title('', '签到前需要补全玩家资料') + lead('“迷路的企鹅”还没有确认 QQ 显示范围和排队通知设置。请先补全玩家资料，保存后再次点按这份登记，选择“扫码签到”。')) +
+        prose('补全资料期间，签到时限照常计算。超过时限仍未签到的登记会自动移除；轮到进入游玩位置时仍未签到，登记也会轮空或自动移除。') +
+        acts(cancelBtn(), button('前往补全玩家资料', 'pri')) };
+    }
+  };
+
+  /* ---------- 使用移动设备扫码认证 ---------- */
+  D.scanAuth = {
+    name: '扫码认证',
+    origNote: '原版：玩家未允许现场终端直接操作时出现。二维码居中，下方倒计时；从位置菜单退出排队时，右下角有红色小字“移除登记”。',
+    newNote: '新稿：二维码在左。右边的列表与玩家扫码后手机上的确认表单相同：登记、位置、操作（编辑玩家资料时为玩家资料、终端、操作），名称、顺序和内容一致。二维码的有效时间不与这几项并列，写成列表下的一句正文（维护者 12 月 21 日）。“移除登记”放进浅灰区域“现场其他玩家操作时”。位置一行照终端发给手机的写法，用“的”连接机台和位置。',
+    samples: {
+      leave: { t: '退出排队，可以移除', remove: true, note: '从位置菜单点按“退出排队”，这名玩家关闭了现场终端直接操作。' },
+      pair: { t: '固定组合转至', pair: true, note: '固定组合中的两人都关闭了现场终端直接操作。' },
+      expired: { t: '二维码已过期', expired: true, note: '超过有效时间后。' },
+      edit: { t: '编辑玩家资料', edit: true, note: '玩家关闭了“允许现场终端编辑资料”，在现场终端编辑这份玩家资料时。' }
+    },
+    orig(s) {
+      if (s.edit) return { w: 500, html: oTitle('', '使用移动设备扫码认证') + oP('“北川”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码，确认后继续编辑。') +
+        oQr('二维码 1 分 59 秒后过期') + `<div style="height:17px"></div>` + oBtn('关闭', 'sec') };
+      const intro = s.pair ? '“晚睡的汽水”和“发光的音符”未允许现场终端直接操作这组登记。请“晚睡的汽水”或“发光的音符”本人使用手机扫描二维码，确认后继续“转至 右侧·机台 B”。'
+        : '“路过的汽水”未允许现场终端直接操作这份登记。请本人使用手机扫描二维码，确认后继续“退出排队”。';
+      return { w: 500, html: oTitle('', '使用移动设备扫码认证') + oP(intro) +
+        oQr(s.expired ? '二维码已过期。请关闭后重新点按“退出排队”。' : '二维码 1 分 59 秒后过期', s.expired, s.expired ? 'red' : '') +
+        (s.remove ? `<div class="o-small right"><span>${ic('remove')}移除登记</span></div>` : `<div style="height:17px"></div>`) + oBtn('关闭', 'sec') };
+    },
+    n(s) {
+      const op = s.edit ? '编辑玩家资料' : s.pair ? '转至 右侧·机台 B' : '退出排队';
+      /* The same rows, in the same order, as the form on the player's phone (OperationConfirmationPage). */
+      const right = facts(s.edit ? [['玩家资料', '北川'], ['终端', '滨海游戏厅·现场终端'], ['操作', op]]
+        : [['登记', s.pair ? '晚睡的汽水、发光的音符' : '路过的汽水'], ['位置', s.pair ? '左侧·机台 A 的位置 A1' : '左侧·机台 A 的位置 A2'], ['操作', op]]) +
+        prose(s.expired ? `<span class="redt">二维码已过期。请关闭后重新点按“${op}”。</span>`
+          : '二维码 1 分 59 秒后过期。' + (s.edit ? '玩家确认后，继续编辑。' : '玩家确认后，操作自动继续。'));
+      let h = top(title('', '使用移动设备扫码认证') + lead(s.edit ? '“北川”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码确认。' : s.pair ? '这组登记未允许现场终端直接操作。请其中任一名玩家本人使用手机扫描二维码确认。' : '“路过的汽水”未允许现场终端直接操作这份登记。请本人使用手机扫描二维码确认。')) +
+        qrLine(right + acts(cancelBtn('关闭')), s.expired);
+      if (s.remove) h += band([{ t: '现场其他玩家操作时', d: '不得代为退出排队。已确认这名玩家不会回来时，可以移除登记。', side: true, l: '移除登记', i: 'remove' }]);
+      return { w: 620, html: h };
+    }
+  };
+
+  /* ---------- 绑定玩家账户 ---------- */
+  D.bind = {
+    name: '绑定玩家账户',
+    origNote: '原版：二维码居中；上方灰色条写玩家编号和 QQ，两端对齐；下方灰色说明框。',
+    newNote: '新稿：二维码在左，右边是玩家编号、QQ、过期时间（名称和内容都靠左）和“关闭”，说明成一行小字，不再用灰色条和说明框。过期后与原版相同，不再显示二维码。',
+    samples: {
+      normal: { t: '从玩家资料绑定', note: '在玩家资料页点按“绑定玩家账户”。' },
+      checkin: { t: '签到前绑定', checkin: true, note: '扫码签到时，这份资料还没有玩家账户。' },
+      expired: { t: '二维码已过期', expired: true, note: '' },
+      fail: { t: '无法生成', fail: true, note: '向服务端创建绑定页面失败时。' }
+    },
+    orig(s) {
+      if (s.fail) return { w: 450, html: oTitle('', '无法绑定玩家账户') + oP('暂时无法绑定玩家账户，请稍后重试。') + oBtn('重试', 'pri') + `<div style="height:8px"></div>` + oCancel() };
+      if (s.expired) return { w: 500, html: oTitle('', '绑定玩家账户') + `<div class="o-p red">这张二维码已过期，请重新生成后再扫码。</div>` + oBtn('重新生成二维码', 'pri') + `<div style="height:8px"></div>` + oCancel() };
+      return { w: 500, html: oTitle('', s.checkin ? '签到前需要绑定玩家账户' : '绑定玩家账户') +
+        oP(s.checkin ? '“迷路的企鹅”还没有绑定玩家账户。请本人使用手机扫描二维码绑定，绑定后自动完成签到。' : '请“北川”本人使用手机扫描二维码，并在网页端设置账户密码。') +
+        `<div class="o-strip"><div><small>玩家编号</small><b>001234</b></div><div class="r"><small>QQ</small><b>0000000000</b></div></div>` +
+        oQr('二维码将在 14:15 过期') + (s.checkin ? '' : `<div class="o-note">请核对玩家资料，再扫码绑定玩家账户。重新生成二维码后，原二维码将失效。</div>`) +
+        `<div style="height:17px"></div>` + oBtn('关闭', 'sec') };
+    },
+    n(s) {
+      if (s.fail) return { w: 480, html: top(title('', '无法绑定玩家账户') + lead('暂时无法生成绑定玩家账户的二维码。请稍后重试。')) + acts(cancelBtn(), button('重试', 'pri')) };
+      const t = s.checkin ? '签到前需要绑定玩家账户' : '绑定玩家账户';
+      const l = s.checkin ? '“迷路的企鹅”还没有绑定玩家账户。请本人使用手机扫描二维码绑定，绑定后自动完成签到。' : '请“北川”本人使用手机扫描二维码，并在网页端设置账户密码。';
+      const right = facts([['玩家编号', '001234'], ['QQ', '0000000000']]) +
+        prose('二维码将在 14:15 过期。请核对玩家资料后再扫码；重新生成二维码后，原二维码将失效。');
+      return { w: 620, html: top(title('', t) + lead(s.expired ? '这张二维码已过期，请重新生成后再扫码。' : l, s.expired ? 'red' : '')) + (s.expired ? acts(cancelBtn(), button('重新生成二维码', 'pri')) : qrLine(right + acts(cancelBtn('关闭')))) };
+    }
+  };
+
+  /* ---------- 创建玩家资料 ---------- */
+  D.create = {
+    name: '创建玩家资料',
+    origNote: '原版：准备二维码时标题 20 号字（其他弹窗都是 22），转圈靠左，没有按钮；二维码页的主按钮是“仅创建本地玩家资料”，扫码这条主路反而没有按钮。',
+    newNote: '新稿：准备时与二维码页用同一个标题“创建玩家资料”。二维码在左，过期时间和说明在右。“仅创建本地玩家资料”是另一条路，放进浅灰区域，按钮为蓝色描边；下方只留“取消”。',
+    samples: {
+      loading: { t: '正在准备', loading: true, note: '点按“创建玩家资料”后，向服务端请求二维码。' },
+      code: { t: '显示二维码', note: '' },
+      expired: { t: '二维码已过期', expired: true, note: '' },
+      fail: { t: '无法生成', fail: true, note: '' }
+    },
+    orig(s) {
+      if (s.loading) return { w: 430, html: `<div class="o-t t20">正在准备创建玩家账户的二维码</div>` + oP('正在生成二维码，请稍候。') + oSpin(28) };
+      if (s.fail) return { w: 470, html: oTitle('', '无法创建玩家账户二维码') + oP('暂时无法创建玩家账户页面，请稍后重试。') +
+        oBtn('重试', 'pri') + oBtn('仅创建本地玩家资料', 'sec', '', 'margin-top:8px') + `<div style="height:8px"></div>` + oCancel() };
+      if (s.expired) return { w: 500, html: oTitle('', '创建玩家资料') + `<div class="o-p red">这张二维码已过期，请重新生成后再扫码。</div>` +
+        oBtn('重新生成二维码', 'pri', '', 'margin-top:16px') + oBtn('仅创建本地玩家资料', 'sec', '', 'margin-top:8px') + `<div style="height:8px"></div>` + oCancel() };
+      return { w: 500, html: oTitle('', '创建玩家资料') + oP('请使用手机扫描二维码，填写玩家资料并设置密码，创建玩家账户。') +
+        oQr('二维码将在 14:15 过期') + `<div class="o-note" style="margin-top:14px">请使用手机扫描二维码，填写玩家资料并设置登录密码。创建玩家账户后，默认每次在现场终端编辑这份资料前，须由玩家本人扫码认证。</div>` +
+        oBtn('仅创建本地玩家资料', 'pri', '', 'margin-top:16px') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n(s) {
+      const local = band([{ t: '不创建玩家账户时', d: '仅创建本地玩家资料，之后仍可以绑定玩家账户。', side: true, l: '仅创建本地玩家资料', k: 'sb' }]);
+      if (s.loading) return { w: 620, html: top(title('', '创建玩家资料') + `<div class="waitline lead2">${spinner(20)}<span class="l2" style="margin:0">正在生成二维码，请稍候。</span></div>`) };
+      if (s.fail) return { w: 620, html: top(title('', '无法创建玩家账户') + lead('暂时无法生成创建玩家账户的二维码。请稍后重试。')) + acts(cancelBtn(), button('重试', 'pri')) + local };
+      const right = prose('二维码将在 14:15 过期。', '创建玩家账户后，默认每次在现场终端编辑这份资料前，须由玩家本人扫码认证。');
+      return { w: 620, html: top(title('', '创建玩家资料') + lead(s.expired ? '这张二维码已过期，请重新生成后再扫码。' : '请使用手机扫描二维码，填写玩家资料并设置账户密码，创建玩家账户。', s.expired ? 'red' : '')) +
+        (s.expired ? acts(cancelBtn(), button('重新生成二维码', 'pri')) : qrLine(right + acts(cancelBtn()))) + local };
+    }
+  };
+
+  /* ---------- 报告机台停止使用 ---------- */
+  D.stop = {
+    name: '报告机台停止使用',
+    origNote: '原版分两步：先选机台（列表），再在第二个弹窗点按四个红色按钮之一，点按即停止使用；选“其他原因”时再进入第三页填写。',
+    newNote: '新稿：一个弹窗，左栏选择机台，右栏选择原因（两个一行），选“其他原因”时在下方填写说明。停止使用的结果显而易见，不另写“确认后的变化”。按钮写原版的“确认停止使用”；比原版多点按一次，选错原因时可以改选；只有一台可用机台时预先选中，点按次数与原版相同。',
+    samples: {
+      pick: { t: '还未选择', sel: null, why: null, note: '中间·机台 C 已停止使用，不能再选。' },
+      chosen: { t: '选择机台和原因', sel: 'A', why: 'm', note: '选中 左侧·机台 A 和“机台维护”。' },
+      other: { t: '其他原因', sel: 'A', why: 'o', note: '选中“其他原因”，在同一处填写说明（选填）。' }
+    },
+    orig(s) {
+      if (s.why === 'o') return { w: 470, html: oTitle('', '补充其他原因') +
+        `<div class="o-p s12">可以填写便于现场识别的具体原因，机台上会显示填写的内容。此项为选填；留空时显示“其他原因”。</div>` +
+        `<div class="o-field"><i>原因说明（选填）</i>例如：按钮失灵</div><div class="o-fsup">0 / 40</div>` +
+        oBtn('确认停止使用', 'dpri', '', 'margin-top:14px') + `<div style="height:8px"></div>` + oCancel('返回') };
+      if (s.sel) return { w: 470, html: oTitle('', '选择停止使用原因') +
+        `<div class="o-p s12">选择预设原因后，左侧·机台 A 将立即停止使用。现有 5 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，本轮计时从头开始。</div>` +
+        `<div class="o-mbtn">机台断网</div><div class="o-mbtn">机台维护</div><div class="o-mbtn">机台未开机</div><div class="o-mbtn">其他原因</div><div style="height:13px"></div>` + oCancel() };
+      return { w: 560, html: oTitle('', '报告机台停止使用') + oP('选择需要停止使用的机台。已停止的机台不能再次选择，现有登记不会被删除。') +
+        oFlow([{ t: '左侧·机台 A', d: '2 个等待位置·5 份登记' }, { t: '右侧·机台 B', d: '0 个等待位置·1 份登记' },
+          { t: '中间·机台 C', d: '机台已停止使用：机台未开机。', off: true, badge: '已停止使用' }]) + `<div style="height:13px"></div>` + oCancel() };
+    },
+    n(s) {
+      let h = top(title('', '报告机台停止使用') + lead('停止使用期间，不能在这台机台加入排队。现有登记和等待顺序会保留，恢复正常使用后按原顺序继续，游玩计时从头开始。')) + head('机台') +
+        choice([{ t: '左侧·机台 A', d: '2 个等待位置·5 份登记', on: s.sel === 'A' }, { t: '右侧·机台 B', d: '0 个等待位置·1 份登记' },
+          { t: '中间·机台 C', d: '已停止使用：机台未开机', off: true }]) + `<div class="rhead" data-right="1">原因</div>` +
+        choice([{ t: '机台断网' }, { t: '机台维护', on: s.why === 'm' }, { t: '机台未开机' }, { t: '其他原因', on: s.why === 'o' }]).replace('lgroup ch', 'lgroup ch grid2');
+      if (s.why === 'o') h += field('原因说明（选填）', '例如：按钮失灵', '停止原因会显示填写的内容；留空时显示“其他原因”。最多 40 个字。', 'ph0 right');
+      h += acts(cancelBtn(), button('确认停止使用', s.sel && s.why ? 'dred' : 'off'));
+      return { w: 560, cols: true, html: h };
+    }
+  };
+
+  /* ---------- 关闭登记排队 ---------- */
+  D.closeReg = {
+    name: '关闭登记排队',
+    origNote: '原版：一段说明，红色按钮“清空并关闭登记排队”；没有登记时按钮写“关闭登记排队”，仍是红色。',
+    newNote: '新稿：说明写在标题下。有登记时先写会移除几份登记，红色；没有登记时写之后开启会怎样。有登记要移除时确认按钮为红色，没有登记时为蓝色。',
+    samples: { some: { t: '还有 7 份登记', n: 7, note: '' }, none: { t: '没有登记', n: 0, note: '' } },
+    orig(s) {
+      return { w: 450, html: oTitle('', '关闭登记排队？') +
+        oP(s.n ? '所有机台共有 7 份登记。关闭登记排队后，这些登记将全部移除，且无法恢复。请先确认现场玩家能自行辨认等待顺序。'
+          : '当前没有登记。之后开启登记排队时，系统会载入最新的机台配置和状态，并开始新的空队列。') +
+        oBtn(s.n ? '清空并关闭登记排队' : '关闭登记排队', 'dpri') + `<div style="height:8px"></div>` + oCancel() };
+    },
+    n(s) {
+      return { w: 480, html: tops(title('', '关闭登记排队？') + lead(s.n ? '<span class="redt">所有机台的 7 份登记将全部移除，无法恢复。</span>请先确认现场玩家能自行辨认等待顺序。'
+          : '当前没有登记。之后开启登记排队时，系统会载入最新的机台配置和状态，并开始新的空队列。')) + acts(cancelBtn(), button('确认', s.n ? 'dred' : 'pri')) };
+    }
+  };
+
+  /* ---------- 选择要使用的队列（启动时） ---------- */
+  D.restore = {
+    name: '选择要使用的队列',
+    origNote: '原版：应用启动、发现上次保存的队列时出现，不能点按空白处关闭。机台列表在灰色框中，右侧写登记数；几行补充说明是 11 号小字。',
+    newNote: '新稿：机台写成名称在左、内容靠左的列表；列表下写一段计时和签到时限的规则，以“继续使用时，”开头，恢复哪些内容显而易见，不再列出；来自之前营业日的提醒放在上方，琥珀色。按钮并排：左“开始新的队列”（红色描边），右“继续使用上次的队列”。',
+    samples: {
+      main: { t: '上次的队列', note: '上次队列来自之前的营业日，有人在游玩位置中，有待签到的线上登记。' },
+      fresh: { t: '开始新的队列？', fresh: true, note: '点按“开始新的队列”后。' }
+    },
+    orig(s) {
+      if (s.fresh) return { w: 500, html: oTitle('', '开始新的队列？') + oP('确认后，上次保存的队列和机台状态会被新的空队列替换。现有 6 份登记不会进入新队列。此操作无法撤销。') +
+        oBtn('确认开始新的队列', 'dpri') + `<div style="height:8px"></div>` + oCancel() };
+      return { w: 500, html: oTitle('', '选择要使用的队列') +
+        oP('上次队列保存于 12 月 20 日 22:41:07。继续后会恢复游玩位置、等待顺序、暂缓一次、轮空一次、暂时离开、未到场和机台状态。') +
+        `<div class="o-mlist"><div class="mr"><b>左侧·机台 A</b><span>2 个等待位置·5 份登记</span></div><div class="mr"><b>右侧·机台 B</b><span>0 个等待位置·1 份登记</span></div>` +
+        `<div class="mr"><b>中间·机台 C</b><span class="warn">没有登记（已停止使用）</span></div></div>` +
+        `<div class="o-line11 warn">上次队列来自之前的营业日。无人操作时，将自动开始新的队列。</div>` +
+        `<div class="o-line11">本轮计时会沿用原来的开始时间，并包含应用关闭期间经过的时间。</div><div class="o-line11">待签到的线上登记会重新获得 45 分钟签到时限。</div>` +
+        oBtn('继续使用上次的队列', 'pri') + `<div class="o-btn dsec" style="margin-top:9px">开始新的队列</div>` };
+    },
+    n(s) {
+      if (s.fresh) return { w: 500, html: tops(title('', '开始新的队列？') +
+          lead('新的空队列将替换上次保存的队列和机台状态，现有 6 份登记不会进入新的队列。<span class="redt">此操作无法撤销。</span>')) +
+        acts(cancelBtn(), button('确认', 'dred')) };
+      return { w: 560, html: top(title('', '选择要使用的队列') + lead('上次的队列保存于 12 月 20 日 22:41:07。') +
+          lead('上次的队列来自之前的营业日。无人操作时，将自动开始新的队列。', 'amb')) +
+        head('上次的队列') + facts([['左侧·机台 A', '2 个等待位置·5 份登记'], ['右侧·机台 B', '0 个等待位置·1 份登记'], ['中间·机台 C', '已停止使用，没有登记', 'amber']]) +
+        prose('继续使用时，游玩计时沿用原来的开始时间，包含应用关闭期间经过的时间；待签到的线上登记重新获得 45 分钟签到时限。') +
+        acts(`<div class="mb big">开始新的队列</div>`, button('继续使用上次的队列', 'pri')) };
+    }
+  };
+
+  /* ---------- 测试同步 ---------- */
+  D.testSync = {
+    name: '测试同步',
+    origNote: '原版：一段说明，主按钮写全（开始测试同步、仍要开始测试同步、结束测试同步），下方“取消”或“继续测试”。',
+    newNote: '新稿：标题下一句说明做什么；开始测试同步时，测试期间能做什么和结束后怎样各写一段，不另立小标题；另两种情况只有一两句，写在标题下。问句标题下按钮只写“确认”；“测试同步中”不是问句，按钮写“结束测试同步”，左边“继续测试”。',
+    samples: {
+      start: { t: '开始测试同步？', k: 'start', note: '在 设置 › 服务端与联动 点按“开始测试同步”。本机有 3 份登记。' },
+      still: { t: '仍要开始？', k: 'still', note: '另一台终端正在作为正式终端同步，队列中有 5 份登记。' },
+      end: { t: '测试同步中', k: 'end', note: '点按首页的“测试同步中”。' }
+    },
+    orig(s) {
+      if (s.k === 'end') return { w: 430, html: oTitle('', '测试同步中') + oP('测试开始于 14:05。结束后，终端和移动设备会回到正式数据，测试期间的操作不会保留。') +
+        oBtn('结束测试同步', 'pri') + `<div style="height:4px"></div>` + oCancel('继续测试') };
+      if (s.k === 'still') return { w: 430, html: oTitle('', '仍要开始测试同步？') +
+        oP('另一台终端正在作为正式终端同步，队列中有 5 份登记。测试期间，玩家在移动设备上看不到这些登记，也不能操作。') +
+        oBtn('仍要开始测试同步', 'pri') + `<div style="height:4px"></div>` + oCancel() };
+      return { w: 430, html: oTitle('', '开始测试同步？') +
+        oP('终端和移动设备会改为使用一份临时数据，从空队列开始。测试期间可以登记、签到和扫码，也可以修改玩家资料和设置；结束测试或退出应用后，这些都不会保留。本机现有的 3 份登记不受影响，结束测试后继续。') +
+        oBtn('开始测试同步', 'pri') + `<div style="height:4px"></div>` + oCancel() };
+    },
+    n(s) {
+      if (s.k === 'end') return { w: 480, html: tops(title('', '测试同步中') + lead('测试开始于 14:05。结束后，现场终端和移动设备回到正式数据，测试期间的操作不会保留。')) +
+        acts(cancelBtn('继续测试'), button('结束测试同步', 'pri')) };
+      if (s.k === 'still') return { w: 480, html: tops(title('', '仍要开始测试同步？') + lead('另一台终端正在作为正式终端同步，队列中有 5 份登记。测试期间，玩家在移动设备上看不到这些登记，也不能操作。')) +
+        acts(cancelBtn(), button('确认', 'pri')) };
+      return { w: 480, html: top(title('', '开始测试同步？') + lead('现场终端和移动设备将改为使用一份临时数据，从空队列开始。')) +
+        prose('测试期间可以登记、签到和扫码，也可以修改玩家资料和设置。本机现有的 3 份登记不受影响，结束测试后继续。',
+          '结束测试或退出应用后，测试期间的操作都不会保留。') +
+        acts(cancelBtn(), button('确认', 'pri')) };
+    }
+  };
+
+  /* ---------- 即将返回首页 ---------- */
+  D.inactivity = {
+    name: '即将返回首页',
+    origNote: '原版：在表单页 90 秒无操作的最后 5 秒出现。两个按钮上下排列：“继续操作”“立即返回首页”。',
+    newNote: '新稿：倒计时的秒数写在醒目处；两个按钮并排，左“立即返回首页”，右“继续操作”。',
+    samples: { five: { t: '5 秒', note: '' } },
+    orig() {
+      return { w: 460, html: oTitle('', '即将返回首页') + oP('由于较长时间没有操作，5 秒后将返回首页。尚未保存的内容不会保留。') +
+        oBtn('继续操作', 'pri', '', 'margin-top:20px') + oBtn('立即返回首页', 'sec', '', 'margin-top:8px') };
+    },
+    n() {
+      return { w: 480, html: top(title('', '5 秒后返回首页') + lead('较长时间没有操作。返回首页后，尚未保存的内容不会保留。')) +
+        acts(cancelBtn('立即返回首页'), button('继续操作', 'pri')) };
+    }
+  };
+
+  /* ---------- 玩家资料未能保存 ---------- */
+  D.writeFail = {
+    name: '玩家资料未能保存',
+    origNote: '原版：标题、一句说明、“我知道了”。',
+    newNote: '新稿：只把上方改成同一套写法，其余不变。',
+    samples: { local: { t: '本机保存失败', note: '' }, auth: { t: '无法扫码认证', auth: true, note: '编辑需要扫码认证，但连不上服务端时。' } },
+    orig(s) {
+      return { w: 440, html: oTitle('', s.auth ? '暂时无法编辑玩家资料' : '玩家资料未能保存') +
+        oP(s.auth ? '暂时无法连接服务端，无法完成扫码认证。请稍后重试。' : '玩家资料未能保存到本机。当前修改尚未生效，请稍后重试。') + oBtn('我知道了', 'pri') };
+    },
+    n(s) {
+      return { w: 480, html: top(title('', s.auth ? '无法编辑玩家资料' : '无法保存玩家资料') +
+        lead(s.auth ? '暂时无法连接服务端，无法完成扫码认证。请稍后重试。' : '玩家资料未能保存到本机，当前修改尚未生效。请稍后重试。')) + acts(button('我知道了', 'pri')) };
+    }
+  };
+
+  const DIALOGS = { transfer: D.transfer, reorder: D.reorder, pair: D.pair, pairedNoShow: D.pairedNoShow, checkinChoice: D.checkinChoice,
+    scanCheckIn: D.scanCheckIn, incomplete: D.incomplete, scanAuth: D.scanAuth, bind: D.bind, create: D.create, claimPref: D.claimPref,
+    closing: D.closing, stop: D.stop, closeReg: D.closeReg, restore: D.restore, testSync: D.testSync, inactivity: D.inactivity, writeFail: D.writeFail };
+  const state = { d: Object.keys(DIALOGS)[0], s: null, v: 'n', z: '100' };
+  state.s = Object.keys(DIALOGS[state.d].samples)[0];
+
+  function homeHtml() {
+    return `<div class="home"><div class="top"><b>排队登记</b><span>2 台机台·当前共 6 份登记</span></div>` +
+      `<div class="addbtn">＋ 加入排队</div><div class="morebtn">⋮</div>` +
+      `<div class="machine" style="top:110px"><div class="mt">左侧·机台 A</div><div class="ms">2 个等待位置·5 份登记</div>` +
+      `<div class="tiles"><div class="tile playing"><small>游玩位置 A</small>认真的汽水</div><div class="tile"><small>位置 A1</small>晚睡的汽水<br>发光的音符</div><div class="tile"><small>位置 A2</small>路过的汽水</div></div><div class="end">结束本轮</div></div>` +
+      `<div class="machine" style="top:400px"><div class="mt">右侧·机台 B</div><div class="ms">0 个等待位置·1 份登记</div>` +
+      `<div class="tiles"><div class="tile playing"><small>游玩位置 B</small>晚睡的猫咪</div></div><div class="end">结束本轮</div></div></div>`;
+  }
+  function groupButtons() {
+    const g = document.getElementById('dlgGroup');
+    g.innerHTML = '<span>' + (window.PAGE_GROUP_LABEL || '弹窗') + '</span>' + Object.entries(DIALOGS).map(([k, d]) =>
+      `<button type="button" data-d="${k}">${d.name}</button>`).join('');
+    g.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => {
+      state.d = b.dataset.d; state.s = Object.keys(DIALOGS[state.d].samples)[0]; sampleButtons(); render();
+    }));
+  }
+  function sampleButtons() {
+    const g = document.getElementById('sampleGroup');
+    const dlg = DIALOGS[state.d];
+    g.innerHTML = '<span>示例</span>' + Object.entries(dlg.samples).map(([k, s]) =>
+      `<button type="button" data-s="${k}">${s.t}</button>`).join('');
+    g.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { state.s = b.dataset.s; render(); }));
+  }
+  function render() {
+    const dlg = DIALOGS[state.d], s = dlg.samples[state.s], z = SIZES[state.z];
+    const out = state.v === 'orig' ? dlg.orig(s, z) : dlg.n(s, z);
+    const screen = document.getElementById('screen');
+    screen.style.width = z.w + 'px';
+    /* The original draws the dot as the app does today (0.15 em on each side); the drafts one character wide. */
+    screen.classList.toggle('orig', state.v === 'orig');
+    screen.style.height = z.h + 'px';
+    let box;
+    if (out.screen) {
+      /* A full screen of its own (settings, the player library, first-run setup). */
+      screen.innerHTML = `<div class="page ${out.cls || ''}">${out.html}</div>`;
+      box = screen.querySelector('.page .scroll') || screen.querySelector('.page');
+    } else if (out.menu) {
+      /* A drop-down menu under ⋮ at the top right of the home page. */
+      screen.innerHTML = homeHtml() + `<div class="scrim light"></div><div class="menu" style="width:${out.w}px;max-height:${z.h - 100}px">${out.html}</div>`;
+      box = screen.querySelector('.menu');
+    } else {
+      const w = out.cols ? 880 : out.w;
+      screen.innerHTML = (out.back || homeHtml()) + `<div class="scrim"></div><div class="dlg pos dd2 mo" style="width:${w}px;max-height:${z.h - 36}px">${out.html}</div>`;
+      box = screen.querySelector('.dlg');
+      if (out.cols) {
+        /* Two columns under the top: what to choose on the left, what will happen and the buttons on the right. */
+        const kids = [...box.children];
+        const rest = kids.slice(kids.findIndex(e => e.classList.contains('zone-line')) + 1);
+        const left = document.createElement('div'), right = document.createElement('div'), cols = document.createElement('div');
+        left.className = 'cl'; right.className = 'cr'; cols.className = 'cols';
+        let side = left;
+        rest.forEach(e => {
+          if (e.classList.contains('rhead')) side = e.textContent.startsWith('确认后') || e.dataset.right ? right : left;
+          if (e.classList.contains('acts') || e.classList.contains('right')) side = right;
+          side.appendChild(e);
+        });
+        cols.append(left, right);
+        box.appendChild(cols);
+      }
+    }
+    const avail = document.getElementById('stageWrap').clientWidth;
+    const k = Math.min(1, avail / 1184);
+    const outer = document.getElementById('outer');
+    outer.style.width = (1184 * k) + 'px';
+    outer.style.height = (720 * k) + 'px';
+    screen.style.transform = `scale(${z.s * k})`;
+    const full = box.scrollHeight, shown = box.clientHeight;
+    document.getElementById('measure').textContent =
+      `维护者终端在 ${state.z}% 时版面为 ${z.w} × ${z.h}` + (out.screen ? '，整页。' : `，${out.menu ? '菜单' : '弹窗'}宽 ${out.cols ? 880 : out.w}。`) +
+      (full > shown + 1 ? `内容高 ${full}，需要上下滚动。` : `内容高 ${full}，不需要滚动。`);
+    document.getElementById('vTitle').textContent = state.v === 'orig' ? '原版' : '新稿';
+    document.getElementById('vNote').textContent = state.v === 'orig' ? (dlg.origNote || '按当前源码绘制。') : (dlg.newNote || '');
+    document.getElementById('sTitle').textContent = dlg.name + '：' + s.t;
+    document.getElementById('sNote').textContent = s.note || '';
+    document.querySelectorAll('[data-d]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.d === state.d)));
+    document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.v)));
+    document.querySelectorAll('[data-z]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.z === state.z)));
+    document.querySelectorAll('#sampleGroup [data-s]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === state.s)));
+  }
+  document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { state.v = b.dataset.v; render(); }));
+  document.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { state.z = b.dataset.z; render(); }));
+  window.addEventListener('resize', render);
+  window.__set = (v, s, z, c, d) => {
+    if (d) state.d = d; state.v = v; state.s = s; state.z = z;
+    sampleButtons(); render(); return 'ok';
+  };
+  window.__dialogs = () => DIALOGS;
+  window.__samples = k => Object.keys(DIALOGS[k].samples);
+  groupButtons();
+  sampleButtons();
+  render();
+})();
+
+/* The interpunct with the room on its two sides takes the width of one Chinese character (maintainer 2026-12-21:
+   “间隔号·本身及两侧空隙占用一个汉字的宽度”). The font draws U+00B7 narrow, so every “·” on the page is put in a box
+   1 em wide with the dot in its middle; the text around it goes into one inline span, so that a flex parent
+   still sees one item. Rendered content is fixed as it appears. */
+(() => {
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'OPTION']);
+  const wants = n => n.nodeValue.includes('·') && n.parentNode && !SKIP.has(n.parentNode.nodeName) &&
+    !(n.parentNode.classList && n.parentNode.classList.contains('ip')) && !(n.parentNode.closest && n.parentNode.closest('svg'));
+  function fix(root) {
+    if (root.nodeType === 3) { if (wants(root)) swap(root); return; }
+    if (root.nodeType !== 1) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => wants(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const nodes = [];
+    while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(swap);
+  }
+  /* The dot never starts or ends a line: it is kept with the character on each side of it in a span that does not break. */
+  function swap(n) {
+    const wrap = document.createElement('span');
+    wrap.className = 'ipw';
+    const parts = n.nodeValue.split('·');
+    let carry = '';
+    parts.forEach((part, k) => {
+      let body = carry + part;
+      carry = '';
+      if (k < parts.length - 1) {
+        const last = Array.from(body).pop() || '';
+        body = body.slice(0, body.length - last.length);
+        if (body) wrap.appendChild(document.createTextNode(body));
+        const next = parts[k + 1], first = Array.from(next)[0] || '';
+        parts[k + 1] = next.slice(first.length);
+        const keep = document.createElement('span');
+        keep.className = 'ipn';
+        if (last) keep.appendChild(document.createTextNode(last));
+        const s = document.createElement('span'); s.className = 'ip'; s.textContent = '·';
+        keep.appendChild(s);
+        if (first) keep.appendChild(document.createTextNode(first));
+        wrap.appendChild(keep);
+      } else if (body) wrap.appendChild(document.createTextNode(body));
+    });
+    n.parentNode.replaceChild(wrap, n);
+  }
+  fix(document.body);
+  new MutationObserver(list => list.forEach(m => {
+    if (m.type === 'characterData') fix(m.target);
+    else m.addedNodes.forEach(fix);
+  })).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+</script>
+</body>
+</html>

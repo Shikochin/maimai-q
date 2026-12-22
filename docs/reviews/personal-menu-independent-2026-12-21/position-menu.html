@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>位置菜单：按同一套层级重画</title>
+<style>
+:root {
+  --page:#F5F5F7; --card:#FFFFFF; --t1:#1D1D1F; --t2:#6E6E73; --t3:#8E8E93; --sep:#D2D2D7;
+  --blue:#007AFF; --soft:#EAF3FF; --red:#FF3B30; --redsoft:#FFEFEE;
+  --amber:#B85C00; --ambersoft:#FFF1DC; --teal:#087F73; --tealsoft:#E8F7F4; --dis:#E8E8ED;
+  --mark:#E8590C;
+  --doc-bg:#FFFFFF; --doc-fg:#1D1D1F; --doc-muted:#6E6E73; --doc-line:#E3E3E8; --doc-chip:#F2F2F5; --doc-on:#1D1D1F; --doc-on-fg:#FFFFFF;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+  }
+}
+:root[data-theme="dark"] {
+  --doc-bg:#18181A; --doc-fg:#F2F2F4; --doc-muted:#A1A1A8; --doc-line:#333338; --doc-chip:#26262A; --doc-on:#F2F2F4; --doc-on-fg:#18181A;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--doc-bg); color:var(--doc-fg);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:1.6; }
+.wrap { max-width:1240px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:24px; margin:0 0 6px; }
+h2 { font-size:18px; margin:36px 0 10px; }
+h3 { font-size:15px; margin:20px 0 6px; }
+p, li { font-size:14px; }
+.lead { color:var(--doc-muted); margin:0 0 18px; max-width:880px; }
+.controls { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; margin:0 0 14px; }
+.group { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.group > span { font-size:13px; color:var(--doc-muted); margin-right:2px; }
+.group button { font:inherit; font-size:13px; border:1px solid var(--doc-line); background:var(--doc-chip); color:var(--doc-fg);
+  border-radius:999px; padding:5px 12px; cursor:pointer; }
+.group button[aria-pressed="true"] { background:var(--doc-on); color:var(--doc-on-fg); border-color:var(--doc-on); }
+label.toggle { font-size:13px; display:flex; gap:6px; align-items:center; cursor:pointer; }
+.stage-wrap { width:100%; }
+.screen-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; box-shadow:0 0 0 1px var(--doc-line); }
+.screen { position:absolute; left:0; top:0; transform-origin:0 0; background:#ECECF0; overflow:hidden; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.measure { font-size:13px; color:var(--doc-muted); margin:8px 0 0; text-align:center; }
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+.notes > div { border:1px solid var(--doc-line); border-radius:12px; padding:12px 16px; }
+.notes h3 { margin:0 0 4px; }
+.notes p { margin:0; color:var(--doc-muted); }
+@media (max-width:760px) { .notes { grid-template-columns:1fr; } }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { border-bottom:1px solid var(--doc-line); padding:8px 10px; text-align:left; vertical-align:top; }
+th { font-weight:600; white-space:nowrap; }
+.muted { color:var(--doc-muted); }
+
+/* ---------- Home behind the dialog (simplified) ---------- */
+.home { position:absolute; inset:0; padding:28px 40px; }
+.home .top { display:flex; align-items:flex-end; gap:16px; }
+.home .top b { font-size:30px; }
+.home .top span { font-size:14px; color:var(--t2); }
+.home .addbtn { position:absolute; right:40px; top:28px; height:52px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  font-size:17px; display:flex; align-items:center; }
+.machine { position:absolute; left:40px; right:40px; height:270px; background:#fff; border-radius:24px; border:1px solid #E1E1E6; padding:20px 24px; }
+.machine .mt { font-size:24px; font-weight:600; color:#3A3A3C; }
+.machine .ms { font-size:14px; color:var(--t2); margin-top:4px; }
+.machine .tiles { display:flex; gap:16px; margin-top:18px; }
+.machine .tile { width:260px; height:150px; border-radius:16px; background:#F4F4F7; border:1px solid #E1E1E6; padding:14px; font-size:17px; }
+.machine .tile.playing { background:#EAF3FF; border-color:#C9DDF7; }
+.machine .tile small { display:block; color:var(--blue); font-size:13px; margin-bottom:12px; }
+.machine .end { position:absolute; right:24px; top:24px; height:56px; padding:0 22px; border-radius:16px; background:var(--blue); color:#fff;
+  display:flex; align-items:center; font-size:17px; }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.28); }
+
+/* ---------- Dialog, in dp = px ---------- */
+.dlg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; border-radius:20px;
+  border:1px solid rgba(210,210,215,.48); box-shadow:0 8px 24px rgba(0,0,0,.18); overflow-y:auto; padding:22px 24px; }
+.dlg svg { width:18px; height:18px; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none; flex:none; }
+.head { position:relative; display:flex; align-items:center; gap:8px; min-height:48px; }
+.head .name { font-size:22px; line-height:28px; font-weight:600; flex:1; min-width:0; }
+.head.centred { flex-direction:column; gap:8px; padding:0 48px; }
+.head.centred .name { text-align:center; }
+.pencil { width:48px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); flex:none; }
+.head.centred .pencil { position:absolute; right:0; top:0; }
+.dlg svg.avatar, .avatar { width:64px; height:64px; border-radius:50%; overflow:hidden; display:block; }
+.flow { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+.flow.centred { justify-content:center; }
+.pill { font-size:11px; line-height:15px; color:var(--t2); background:var(--page); border-radius:100px; padding:5px 9px; }
+.pill.amber { color:var(--amber); background:var(--ambersoft); }
+.pill.teal { color:var(--teal); background:var(--tealsoft); }
+.pill.f { color:#D63384; } .pill.m { color:#1C7ED6; }
+.apill { min-height:48px; display:flex; align-items:center; }
+.apill > span { display:flex; align-items:center; gap:6px; font-size:11px; line-height:15px; color:var(--t2); background:var(--page);
+  border-radius:100px; padding:5px 11px; }
+.apill i { width:1px; height:10px; background:var(--sep); }
+.apill b { color:var(--blue); font-weight:600; }
+.est { font-size:14px; line-height:20px; color:var(--t2); }
+.cap { font-size:12px; line-height:17px; color:var(--t2); }
+.cap.centred, .est.centred { text-align:center; }
+.status { font-size:12px; line-height:18px; color:var(--t2); }
+.facts { display:flex; align-items:center; gap:8px; }
+.facts .txt { flex:1; font-size:12px; line-height:17px; color:var(--t2); white-space:pre-line; }
+.log { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:12px; font-weight:500; padding:4px; flex:none; white-space:nowrap; }
+.log svg { width:14px; height:14px; }
+.rec { display:flex; flex-wrap:wrap; column-gap:24px; row-gap:2px; flex:1; }
+.rec span { font-size:12px; line-height:17px; color:var(--t2); white-space:nowrap; }
+.rec span em { font-style:normal; color:var(--t3); margin-right:8px; }
+.rec.centred { justify-content:center; }
+.circles { display:flex; justify-content:center; gap:8px; }
+.cb { display:flex; flex-direction:column; align-items:center; padding:4px 0; }
+.cb .c { width:56px; height:56px; border-radius:50%; background:var(--soft); color:var(--blue); display:flex; align-items:center; justify-content:center; }
+.cb .c svg { width:26px; height:26px; }
+.cb .l { margin-top:8px; font-size:13px; line-height:18px; font-weight:600; color:var(--blue); text-align:center; max-width:116px; }
+.cb .s { font-size:12px; line-height:16px; color:var(--t2); text-align:center; max-width:116px; }
+.cb.red .c { background:var(--redsoft); color:var(--red); } .cb.red .l { color:var(--red); }
+.panel { margin-top:16px; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:12px; display:flex; align-items:center; gap:12px; }
+.panel .ph { flex:1; min-width:0; }
+.panel .pt { font-size:14px; font-weight:600; line-height:20px; margin-bottom:4px; }
+.panel .pd { font-size:12px; line-height:17px; color:var(--t2); }
+.mb { min-height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:15px; font-weight:600;
+  background:#fff; color:var(--red); border:1px solid rgba(255,59,48,.30); padding:0 14px; }
+.panel .mb { width:220px; flex:none; }
+.mb.off { background:var(--dis); color:var(--t3); border-color:rgba(210,210,215,.65); }
+.mb.teal { background:var(--tealsoft); color:var(--teal); border-color:rgba(8,127,115,.24); }
+.notice { font-size:11px; line-height:17px; color:var(--teal); background:var(--tealsoft); border-radius:12px; padding:10px 13px; }
+.notice b { font-weight:600; }
+.row2 { display:flex; gap:8px; margin-top:14px; }
+.cancel { height:48px; display:flex; align-items:center; justify-content:center; color:var(--blue); font-size:14px; font-weight:500; margin-top:13px; }
+.c-align { text-align:center; }
+/* position menu and preference dialog for the tick box part */
+.card-stage { width:100%; }
+.card-outer { position:relative; margin:0 auto; overflow:hidden; border-radius:14px; background:#ECECF0; box-shadow:0 0 0 1px var(--doc-line); }
+.card-inner { position:absolute; left:0; top:0; transform-origin:0 0; padding:24px; color:var(--t1);
+  font-family:-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif; line-height:normal; }
+.card-inner .dlg { position:relative; left:auto; top:auto; transform:none; overflow:visible; margin:0 auto; }
+.ptitle { display:flex; align-items:baseline; gap:12px; }
+.ptitle b { font-size:22px; line-height:28px; font-weight:600; }
+.ptitle span { font-size:15px; color:var(--t2); }
+.pdesc { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.sechead { display:flex; align-items:center; gap:10px; font-size:12px; font-weight:600; color:var(--t2); min-height:48px; margin-top:8px; }
+.sechead .ln { flex:1; height:1px; background:var(--sep); }
+.sechead .rm { color:var(--red); display:flex; align-items:center; gap:4px; }
+.sechead .rm svg { width:14px; height:14px; }
+.regs { display:flex; gap:12px; }
+.reg { flex:1; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:16px; padding:10px 14px; display:flex; align-items:center; }
+.reg .n { flex:1; }
+.reg small { display:block; font-size:11px; color:var(--t3); }
+.reg b { display:block; font-size:17px; font-weight:400; line-height:24px; }
+.reg .n span { font-size:12px; color:var(--t2); }
+.reg svg { width:14px; height:14px; color:var(--t3); }
+.tick { margin-top:12px; border:1px solid var(--sep); border-radius:16px; padding:12px 16px 14px; display:flex; gap:14px; align-items:flex-start; }
+.tick .box { width:22px; height:22px; border:2px solid #C7C7CC; border-radius:6px; flex:none; margin-top:-1px; background:#fff; }
+.tick .tx { flex:1; min-width:0; }
+.tick .m { font-size:14px; line-height:20px; }
+.tick .h { font-size:13px; line-height:19px; color:var(--t2); margin-top:4px; }
+.qm { width:24px; height:24px; border:1.5px solid var(--blue); border-radius:50%; color:var(--blue); display:flex; align-items:center; justify-content:center;
+  font-size:14px; font-weight:600; flex:none; margin-top:-2px; }
+.ptitle2 { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:600; }
+.ptitle2 svg { width:24px; height:24px; }
+.lgroup { margin-top:14px; background:#fff; border:1px solid rgba(210,210,215,.8); border-radius:16px; overflow:hidden; }
+.lrow { display:flex; gap:16px; padding:12px 16px 12px; border-top:1px solid #E5E5EA; }
+.lrow:first-child { border-top:0; }
+.lrow.sel { background:#F5F9FF; }
+.radio { width:20px; height:20px; border-radius:50%; border:2px solid #C7C7CC; flex:none; margin-top:1px; }
+.radio.on { border:6px solid var(--blue); }
+.lrow .tt { font-size:15px; font-weight:500; line-height:21px; }
+.lrow .tt i { font-style:normal; font-size:11px; color:var(--blue); background:var(--soft); border-radius:6px; padding:2px 6px; margin-left:8px; vertical-align:2px; }
+.lrow .dd { font-size:12px; line-height:17px; color:var(--t2); margin-top:2px; }
+.nested { background:#F5F9FF; padding:0 16px 14px 52px; }
+.nested .hr { height:1px; background:#E1E8F3; margin-bottom:12px; }
+.nested .tick { margin:0; border:0; border-radius:0; padding:0; gap:10px; }
+/* change marks */
+body.show-chg .chg { outline:2px dashed var(--mark); outline-offset:2px; border-radius:6px; }
+.legend { display:none; font-size:12px; color:var(--mark); }
+body.show-chg .legend { display:inline; }
+/* ---------- Round three: layered by who uses each part ---------- */
+.gm { font-size:18px; margin-left:6px; font-weight:400; } .gm.f { color:#D63384; } .gm.m { color:#1C7ED6; }
+.hrow { display:flex; align-items:center; gap:14px; }
+.dlg .hrow svg.avatar { width:56px; height:56px; }
+.hrow .nm { font-size:22px; line-height:28px; font-weight:600; }
+.hrow .idl { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info { display:flex; flex-direction:column; }
+.info.centred { align-items:center; text-align:center; }
+.info.centred svg.avatar { margin-bottom:10px; }
+.info .nm { font-size:22px; line-height:28px; font-weight:600; }
+.info .qq { font-size:13px; line-height:19px; color:var(--t2); margin-top:2px; }
+.info .gap { height:18px; }
+.st1 { font-size:17px; line-height:24px; font-weight:600; color:var(--t1); }
+.st1.amber { color:var(--amber); } .st1.teal { color:var(--teal); }
+.l2 { font-size:14px; line-height:20px; color:var(--t2); margin-top:2px; }
+.nt { font-size:12px; line-height:17px; color:var(--t2); margin-top:6px; }
+.nt.teal { color:var(--teal); } .nt b { font-weight:600; }
+.info.centred .nt { max-width:440px; }
+.l3 { font-size:12px; line-height:17px; color:var(--t3); margin-top:10px; }
+.l3.tight { margin-top:2px; }
+.zone-line { height:1px; background:#E5E5EA; margin:20px 0 18px; }
+.tbrow { display:flex; gap:8px; margin-top:8px; }
+.tb { flex:1; min-width:0; min-height:48px; display:flex; align-items:center; justify-content:center; gap:6px; color:var(--blue);
+  font-size:15px; font-weight:500; white-space:nowrap; }
+.tb svg { width:18px; height:18px; }
+.band { margin:20px -24px 0; background:var(--page); border-top:1px solid #E1E1E6; border-bottom:1px solid #E1E1E6; display:grid; }
+.band.cols1 { grid-template-columns:1fr; } .band.cols2 { grid-template-columns:1fr 1fr; }
+.band .cell { padding:16px 24px 18px; display:flex; flex-direction:column; min-width:0; }
+.band.cols2 .cell:first-child { padding-right:16px; } .band.cols2 .cell + .cell { padding-left:16px; }
+.band .cell + .cell { border-left:1px solid #E1E1E6; }
+.band .pt { font-size:14px; font-weight:600; line-height:20px; }
+.band .pd { font-size:12px; line-height:17px; color:var(--t2); margin:4px 0 12px; }
+.band .mb { margin-top:auto; }
+.band.cols1 .mb { align-self:flex-start; width:231px; }
+ul.tight { margin:6px 0 0; padding-left:20px; } ul.tight li { margin:4px 0; }
+.zone-line + .row2 { margin-top:0; }
+.facts { display:grid; grid-template-columns:auto 1fr; column-gap:16px; row-gap:2px; margin-top:12px;
+  font-size:13px; line-height:19px; }
+.facts .fk { color:var(--t3); } .facts .fv { color:var(--t2); }
+.info.centred .facts { grid-template-columns:1fr 1fr; width:100%; }
+.info.centred .facts .fk { text-align:right; } .info.centred .facts .fv { text-align:left; }
+.sbrow { display:flex; gap:12px; margin-top:16px; }
+.sbrow .mb { flex:1; min-width:0; padding:0 10px; white-space:nowrap; }
+.mb.sb { color:var(--blue); border-color:rgba(0,122,255,.30); }
+.mb.sb svg { width:18px; height:18px; }
+.av { display:block; flex:none; border-radius:50%; line-height:0; }
+.info.centred .av { margin-bottom:10px; }
+.nick.edit { border-bottom:1.5px dashed rgba(60,60,67,.40); padding-bottom:1px; }
+.lk { display:inline-flex; align-items:center; gap:4px; color:var(--blue); font-size:14px; line-height:20px; font-weight:500; margin-top:3px; }
+.lk svg { width:16px; height:16px; }
+.loglink { margin-top:10px; }
+.info .lk, .hrow .lk { align-self:flex-start; } .info.centred .lk { align-self:center; }
+.nmw { display:inline-block; }
+.info.centred .nmw { position:relative; }
+.info.centred .nmw .gm { position:absolute; left:100%; top:0; white-space:nowrap; }
+.stats { display:flex; flex-wrap:wrap; column-gap:28px; row-gap:8px; margin-top:12px; }
+.info.centred .stats { justify-content:center; }
+.info.centred .si { text-align:center; }
+.sk { font-size:12px; line-height:17px; color:var(--t3); }
+.sv { font-size:14px; line-height:20px; color:var(--t2); margin-top:1px; white-space:nowrap; }
+.foot { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; min-height:48px; margin-top:13px; }
+.foot .lk { margin:0; min-height:48px; }
+.foot .lk:first-child { justify-self:start; } .foot .lk:last-child { justify-self:end; }
+.foot .fc { color:var(--blue); font-size:15px; font-weight:500; padding:0 24px; }
+.hdr { position:relative; display:flex; flex-direction:column; align-items:center; width:100%; }
+.chev { color:#C7C7CC; display:flex; align-items:center; }
+.chev svg { width:22px; height:22px; stroke-width:2.2; }
+.hdr .chev { position:absolute; right:0; top:50%; transform:translateY(-50%); }
+.hrow .chev { margin-left:auto; }
+.taprow { border-radius:12px; }
+.info.centred .hdr .av, .info.centred .hdr svg.avatar { margin-bottom:10px; }
+
+/* ---------- 12-21 revision: left only, the facts row opens the log, the temporary card ---------- */
+.srow { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.srow .stats { margin-top:0; flex:1; min-width:0; }
+.srow .chev { margin-left:auto; }
+.band.cols1 .mb { align-self:stretch; width:auto; }
+.tcard { display:flex; align-items:center; gap:16px; margin-top:18px; padding:13px 14px 13px 16px; border:1px solid #E1E1E6; border-radius:12px; background:#fff; }
+.tcard .tx { flex:1; min-width:0; }
+.tcard .tt { font-size:15px; line-height:21px; font-weight:600; color:var(--t1); }
+.tcard .td { font-size:12px; line-height:18px; color:var(--t2); margin-top:3px; }
+.tcard .mb { flex:none; min-height:48px; padding:0 18px; white-space:nowrap; }
+/* The claim page, after the join flow's first page as finalised in docs/mockups/join-flow-redesign-2026-12.html */
+.claim-stage { margin-top:14px; }
+.claim-outer { position:relative; overflow:hidden; border-radius:10px; box-shadow:0 0 0 1px #C7C7CC; }
+.claim-inner { position:absolute; left:0; top:0; width:1280px; height:720px; transform-origin:0 0; }
+.claimframe { position:relative; width:1280px; height:720px; background:#F5F5F7; color:var(--t1); overflow:hidden; }
+.claimframe svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.claimframe .v3top { position:absolute; left:32px; right:32px; top:20px; height:48px; display:flex; align-items:center; gap:14px; }
+.claimframe .back { display:flex; align-items:center; gap:4px; color:var(--blue); font-size:16px; font-weight:500; height:48px; }
+.claimframe .back svg { width:24px; height:24px; }
+.claimframe .ttl { font-size:26px; font-weight:600; line-height:34px; }
+.claimframe .stepline { font-size:13px; color:var(--t3); display:flex; align-items:center; gap:6px; margin-left:6px; }
+.claimframe .stepline b { color:var(--blue); font-weight:600; }
+.claimframe .grow { flex:1; }
+.claimframe .clock { font-size:15px; color:var(--t2); font-weight:500; }
+.claimframe .v3sub { position:absolute; left:32px; right:32px; top:76px; font-size:14px; line-height:20px; color:var(--t2); }
+.claimframe .v3bar { position:absolute; left:32px; right:32px; top:110px; height:48px; display:flex; align-items:center; gap:12px; }
+.claimframe .search { flex:0 0 520px; height:48px; border-radius:14px; background:#fff; border:1px solid var(--sep); box-sizing:border-box;
+  display:flex; align-items:center; gap:10px; padding:0 16px; color:var(--t3); font-size:15px; }
+.claimframe .v3link { height:48px; padding:0 16px; border-radius:14px; color:var(--blue); font-size:15px; font-weight:600; display:flex; align-items:center; gap:6px;
+  background:#fff; border:1px solid var(--sep); box-sizing:border-box; }
+.claimframe .v3link svg { width:18px; height:18px; }
+.claimframe .v3link.soft { background:var(--soft); border-color:var(--soft); }
+.claimframe .v3list { position:absolute; left:32px; right:32px; top:172px; bottom:0; overflow:hidden; }
+.claimframe .v3label { font-size:13px; font-weight:600; color:var(--t2); margin:2px 0 10px; line-height:18px; }
+.claimframe .v3grid { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+.claimframe .v3card { background:#fff; border-radius:16px; height:76px; padding:0 14px; display:flex; align-items:center; gap:12px; box-sizing:border-box;
+  box-shadow:0 1px 2px rgba(0,0,0,.05); min-width:0; }
+.claimframe .av { width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:600; font-size:18px; flex:none; }
+.claimframe .txt { flex:1; min-width:0; }
+.claimframe .pn { display:flex; align-items:center; gap:6px; font-size:17px; line-height:22px; min-width:0; }
+.claimframe .pn .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.claimframe .pn .g { flex:none; font-size:14px; } .claimframe .g.f { color:#E04B87; } .claimframe .g.m { color:#1479D1; }
+.claimframe .pm { font-size:12px; margin-top:3px; color:var(--t2); }
+.claimframe .v3fade { position:absolute; left:0; right:0; bottom:0; height:40px; background:linear-gradient(rgba(245,245,247,0),#F5F5F7); }
+.claimframe .v3card.q { opacity:.45; }
+
+/* The hint on the row that opens the log */
+.lh { display:flex; align-items:center; gap:4px; font-size:13px; line-height:18px; font-weight:500; white-space:nowrap; flex:none; margin-left:auto; }
+.lh > svg { width:15px; height:15px; }
+.lh .chev { margin-left:2px; }
+.lh.grey { color:var(--t2); } .lh.grey .chev { color:#C7C7CC; }
+.lh.blue { color:var(--blue); } .lh.blue .chev { color:var(--blue); }
+.info + .tcard { margin-top:16px; }
+
+/* ---------- the facts row as a log ---------- */
+.logbox { border:1px solid var(--sep); border-radius:12px; margin-top:12px; }
+.logbox .chev svg { width:18px; height:18px; }
+.logbox.i1a { display:flex; align-items:center; gap:14px; padding:10px 12px 10px 14px; }
+.i1a .lbl { display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--t2); font-size:11px; line-height:14px; font-weight:600; flex:none;
+  padding-right:14px; border-right:1px solid #E5E5EA; }
+.i1a .lbl svg { width:18px; height:18px; }
+.i1a .stats, .i1b .stats { margin:0; flex:1; justify-content:space-evenly; }
+.i1a .si, .i1b .si { text-align:center; }
+.logbox.i1b { padding:9px 12px 11px 14px; }
+.i1b .lbh { display:flex; align-items:center; gap:5px; color:var(--t2); font-size:12px; line-height:17px; font-weight:600; margin-bottom:7px; }
+.i1b .lbh > svg { width:15px; height:15px; }
+.i1b .all { margin-left:auto; display:flex; align-items:center; gap:1px; font-weight:500; color:var(--t3); }
+.i1b .all .chev svg { width:15px; height:15px; }
+.logbox.i2a { overflow:hidden; }
+.i2a .lr { position:relative; display:flex; align-items:center; gap:8px; padding:10px 12px 10px 14px; }
+.i2a .lr.dv::before { content:''; position:absolute; left:84px; right:0; top:0; height:1px; background:#E5E5EA; }
+.i2a .ck { width:42px; flex:none; font-size:11px; line-height:20px; color:var(--t3); font-weight:500; }
+.i2a .li { width:22px; height:20px; flex:none; display:flex; align-items:center; color:var(--t1); }
+.i2a .li svg { width:18px; height:18px; }
+.i2a .lt { flex:1; font-size:15px; line-height:20px; font-weight:600; color:var(--t1); white-space:nowrap; }
+.i2a .lm { font-size:12px; line-height:16px; color:var(--t3); white-space:nowrap; }
+.i2a .chev svg { width:14px; height:14px; }
+.tl { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tl .tlr { flex:1; }
+.tle { position:relative; display:flex; align-items:center; gap:10px; height:26px; }
+.tle .ck { width:38px; flex:none; font-size:12px; color:var(--t3); font-weight:500; }
+.tle .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; position:relative; z-index:1; }
+.tle:not(.last)::after { content:''; position:absolute; left:51px; top:17px; height:26px; width:1px; background:#D2D2D7; }
+.tle .lt { font-size:14px; color:var(--t1); font-weight:500; }
+.tle .lm { font-size:12px; color:var(--t3); margin-left:auto; }
+.tlh { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.tlh .track { flex:1; display:flex; }
+.tlh .te { flex:0 0 auto; min-width:150px; }
+.tlh .te:last-child { flex:1; }
+.tlh .tk { display:flex; align-items:center; height:9px; margin-bottom:5px; }
+.tlh .tk .dot { width:7px; height:7px; border-radius:50%; background:#AEAEB2; flex:none; }
+.tlh .tk .ln { flex:1; height:1px; background:#D2D2D7; margin:0 4px; }
+.tlh .te:last-child .tk .ln { display:none; }
+.tlh .ck, .tlh .lt { padding-right:28px; }
+.tlh .ck { font-size:12px; line-height:17px; color:var(--t3); }
+.tlh .lt { font-size:14px; line-height:20px; color:var(--t1); font-weight:500; white-space:nowrap; margin-top:1px; }
+
+/* Other entries lie between two shown rows: the line between them is dashed, as an ellipsis. */
+.i2a .lr.gp::before { background:none; height:0; border-top:1.5px dashed #C7C7CC; top:-1px; left:84px; }
+.tle.gp::after { width:0; background:none; border-left:1.5px dashed #AEAEB2; left:51px; }
+.tlh .te.gp .tk .ln { height:0; background:none; border-top:1.5px dashed #AEAEB2; }
+
+/* Skips and no-shows in their colours; as the headline they share its line, spaced, without punctuation. */
+.cnt.amber { color:var(--amber); font-weight:600; } .cnt.red { color:var(--red); font-weight:600; }
+.st1.row { display:flex; flex-wrap:wrap; column-gap:16px; }
+.st1.row .amber { color:var(--amber); } .st1.row .red { color:var(--red); } .st1.row .teal { color:var(--teal); }
+
+/* The top in the colour of the registration's tile (maintainer 2026-12-21). Under a tinted top the line is the
+   colour's edge and runs edge to edge; under a white top it stops at the margins (maintainer 2026-12-22). */
+.toparea { margin:-22px -24px 0; padding:22px 24px 20px; }
+.toparea.tone-teal { background:#E8F7F4; } .toparea.tone-red { background:#FFEFEE; }
+.zone-line.full { margin:0 -24px 18px; }
+.zone-line.full.inset { margin-left:0; margin-right:0; }
+
+/* The counts as the player app's tags (PillRow: 12 sp there, 13 px here beside the 17 px line). */
+.st1.row.al-right { flex-wrap:nowrap; align-items:center; justify-content:space-between; }
+.st1.row.al-center { align-items:center; justify-content:center; column-gap:10px; }
+.ctags { display:flex; gap:6px; flex:none; }
+.ctag { font-size:13px; line-height:18px; font-weight:500; border-radius:6px; padding:3px 9px; }
+.ctag.red { background:#FFEFEE; color:#C9342C; } .ctag.amber { background:#FFF1DC; color:#B85C00; }
+/* On a tinted top the tag would vanish into the same colour: white there, as the names on a tinted home tile. */
+.toparea.tone-red .ctag, .toparea.tone-teal .ctag { background:rgba(255,255,255,.92); }
+
+/* One Chinese character for the interpunct and its room (parts_common.js). */
+.ip { display:inline-block; width:1em; text-align:center; text-indent:0; letter-spacing:0; }
+.ipn { white-space:nowrap; }
+.screen.orig .ip { width:auto; padding:0 .15em; }
+
+/* ---------- position menu ---------- */
+.ptitle .pw { font-size:12px; color:var(--t2); }
+.warnbox { margin-top:10px; border-radius:12px; background:var(--ambersoft); color:var(--amber); font-size:12px; line-height:19px; padding:11px 13px; }
+.oregs { display:flex; gap:8px; }
+.oreg { flex:1; min-width:0; background:var(--page); border:1px solid rgba(210,210,215,.8); border-radius:12px; padding:11px 11px 11px 14px; display:flex; align-items:center; gap:10px; }
+.oreg .n { flex:1; min-width:0; }
+.oreg small { display:block; font-size:11px; line-height:14px; color:var(--t3); font-weight:500; }
+.oreg b { display:block; font-size:15px; line-height:20px; font-weight:500; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.oreg .n span { display:block; font-size:11px; line-height:14px; color:var(--t2); }
+.oreg.teal { background:rgba(8,127,115,.07); border-color:rgba(8,127,115,.20); } .oreg.teal .n span { color:var(--teal); font-weight:500; }
+.oreg.red { background:rgba(255,59,48,.06); border-color:rgba(255,59,48,.18); } .oreg.red .n span { color:var(--red); font-weight:500; }
+.oreg > svg { width:14px; height:14px; color:var(--t3); flex:none; }
+.circles.left { justify-content:flex-start; }
+.circles.centre { justify-content:center; }
+.pnm { font-size:22px; line-height:28px; font-weight:600; }
+.dlg.pos .gap { height:8px; }
+.nt.amber { color:var(--amber); }
+.plist { margin-top:14px; border:1px solid var(--sep); border-radius:12px; overflow:hidden; }
+.prow { display:flex; align-items:center; gap:10px; min-height:48px; padding:0 12px 0 16px; }
+.prow + .prow { border-top:1px solid #E5E5EA; }
+.prow .pn { font-size:16px; line-height:22px; font-weight:500; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.prow .ps { font-size:13px; color:var(--t2); white-space:nowrap; }
+.prow .ps.teal { color:var(--teal); font-weight:500; } .prow .ps.red { color:var(--red); font-weight:500; }
+.prow .chev svg { width:14px; height:14px; color:#C7C7CC; display:block; }
+.dlg.pos .tick { margin-top:16px; }
+.band.nolead { margin-top:20px; }
+
+.prow .po { width:46px; flex:none; font-size:12px; color:var(--t3); font-weight:500; }
+.mb.pri { background:var(--blue); color:#fff; border-color:var(--blue); }
+.mb.pri.solo { margin-top:14px; }
+.band.rows { display:block; }
+.band.rows .brow { display:grid; }
+.brow.cols1 { grid-template-columns:1fr; } .brow.cols2 { grid-template-columns:1fr 1fr; }
+.brow + .brow { border-top:1px solid #E1E1E6; }
+.brow.cols2 .cell:first-child { padding-right:16px; } .brow.cols2 .cell + .cell { padding-left:16px; }
+.brow.cols1 .mb { align-self:stretch; width:auto; }
+.tbtn { display:flex; align-items:center; gap:5px; min-height:40px; margin-top:6px; font-size:13px; font-weight:500; align-self:flex-start; }
+.tbtn svg { width:15px; height:15px; }
+.tbtn.red { color:var(--red); }
+.band .cell .mb + .tbtn { margin-bottom:-8px; }
+/* 移除: the lesser choice under 未到场, centred under it (maintainer 2026-12-21). */
+.tbtn.red { align-self:center; }
+
+/* Rows in the colour of the registration's tile on the home screen (maintainer 2026-12-21). */
+.prow.tone-teal { background:#E8F7F4; } .prow.tone-red { background:#FFEFEE; }
+
+/* No tinted area above in the position menu: the edge-to-edge line keeps its own space above (the list ends right before it). */
+.zone-line.full.spaced { margin-top:20px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-edit" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 16.8V21h4.2L18 10.2 13.8 6zm12-12 4.2 4.2 1.9-1.9a1.3 1.3 0 0 0 0-1.8l-2.4-2.4a1.3 1.3 0 0 0-1.8 0z"/></symbol>
+    <symbol id="ic-transfer" viewBox="0 0 24 24"><rect x="1.5" y="11" width="6" height="10" rx="1.6" opacity=".45"/><rect x="16.5" y="11" width="6" height="10" rx="1.6"/><path d="M4.5 8.2c1.7-3.4 4.3-5 7.5-5s5.6 1.4 7 4.4M16.4 6.6l2.8 1.6 1-3"/></symbol>
+    <symbol id="ic-absent" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2.4m6.8-3.8a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.9-1.1 1.6v.5m0 3.8v.1"/></symbol>
+    <symbol id="ic-pref" viewBox="0 0 24 24"><path d="M3.5 6 h9.5 M17 6 h3.5 M3.5 12 h2.5 M10 12 h10.5 M3.5 18 h11.5 M19 18 h1.5"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="ic-log" viewBox="0 0 24 24"><path d="M7 3 h8 l4 4 v12 a2 2 0 0 1 -2 2 H7 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M15 3 v4 h4 M9 12 h6 M9 16 h4"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><path d="M20.5 12 a8.5 8.5 0 1 1 -2.5 -6 M20.5 3.5 v4.4 h-4.4 M12 8 v4.2 l2.8 1.7"/></symbol>
+    <symbol id="ic-out" viewBox="0 0 24 24"><path d="M10 4 H6 a2 2 0 0 0 -2 2 v12 a2 2 0 0 0 2 2 h4 M15 8 l4 4 l-4 4 M19 12 H9"/></symbol>
+    <symbol id="ic-join" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 6 h5.5 M6 3.5 L8.5 6 L6 8.5"/></symbol>
+    <symbol id="ic-remove" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M17 11h5"/></symbol>
+    <symbol id="ic-end" viewBox="0 0 24 24"><path d="M20.2 4.4 v12 H3.4 M8.7 11.1 l-5.3 5.3 l5.3 5.3"/></symbol>
+    <symbol id="ic-unlink" viewBox="0 0 24 24"><path d="M14.6 9.4 l1.4 -1.4 a3.3 3.3 0 0 1 4.7 4.7 l-1.4 1.4 M9.4 14.6 L8 16 a3.3 3.3 0 0 1 -4.7 -4.7 l1.4 -1.4 M4 4 l16 16"/></symbol>
+    <symbol id="ic-angle" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="ic-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M7.5 4.8 v14.4 a1 1 0 0 0 1.5 0.86 l11.2 -7.2 a1 1 0 0 0 0 -1.72 L9 3.94 a1 1 0 0 0 -1.5 0.86 z"/></symbol>
+    <symbol id="ic-pair" viewBox="0 0 24 24"><path d="M10 14 a4 4 0 0 0 5.66 0 l3 -3 a4 4 0 0 0 -5.66 -5.66 l-1 1 M14 10 a4 4 0 0 0 -5.66 0 l-3 3 a4 4 0 0 0 5.66 5.66 l1 -1"/></symbol>
+    <symbol id="ic-return" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 12 h5.5 M6 9.5 L8.5 12 L6 14.5"/></symbol>
+    <symbol id="ic-advance" viewBox="0 0 24 24"><path d="M5.5 5.8 v12.4 a0.8 0.8 0 0 0 1.25 0.66 l8.6 -6.2 a0.8 0.8 0 0 0 0 -1.32 L6.75 5.14 A0.8 0.8 0 0 0 5.5 5.8 z M18.5 5 v14"/></symbol>
+    <symbol id="ic-checkin" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M15.8 10.8l2.3 2.3 4.1-4.6"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <h1>位置菜单：按同一套层级重画</h1>
+  <p class="lead">2026 年 12 月 21 日，第二稿。按个人登记菜单第三稿的做法重画位置菜单：信息靠左，不加卡片；按谁使用分层，区分自己的操作和现场玩家的操作；按钮都有容器；取消单独一行。第二稿按你的意见在昵称前加整条等待顺序的编号，并把结束本轮、进入游玩位置和移除移出圆钮。原版按当前源码绘制。示意只展示外观，按钮不能操作。<a href="index.html">个人登记菜单的对照页</a>　<a href="dialogs.html">其他弹窗的对照页</a>　<a href="confirmations.html">其他确认弹窗</a>　<a href="info-dialogs.html">说明与详情弹窗</a>　<a href="screens.html">菜单和整页</a></p>
+
+  <div class="controls" style="margin-top:18px">
+    <div class="group"><span>方案</span>
+      <button type="button" data-v="orig">原版</button>
+      <button type="button" data-v="n">新稿</button>
+    </div>
+    <div class="group"><span>示例</span>
+      <button type="button" data-s="plain">两份登记共同游玩</button>
+      <button type="button" data-s="fixed">固定组合</button>
+      <button type="button" data-s="single">单人，还没有轮到</button>
+      <button type="button" data-s="advance">可以推进至此位置</button>
+      <button type="button" data-s="pending">待签到的线上登记</button>
+      <button type="button" data-s="playing">游玩位置，一人</button>
+      <button type="button" data-s="overtime">游玩位置，超过 20 分钟</button>
+      <button type="button" data-s="empty">空的游玩位置</button>
+    </div>
+    <div class="group"><span>界面大小</span>
+      <button type="button" data-z="100">100%</button>
+      <button type="button" data-z="121">121%</button>
+    </div>
+    <div class="group"><span>结束本轮、进入游玩位置</span>
+      <button type="button" data-ro="band">现场区域第一行（推荐）</button>
+      <button type="button" data-ro="list">登记下方的主按钮</button>
+      <button type="button" data-ro="circle">圆钮（上一稿）</button>
+    </div>
+    <div class="group"><span>移除</span>
+      <button type="button" data-rm="band">未到场一栏，居中的次级按钮（已同意）</button>
+      <button type="button" data-rm="circle">圆钮（上一稿）</button>
+    </div>
+    <div class="group"><span>圆钮排法</span>
+      <button type="button" data-a="centre">居中（推荐）</button>
+      <button type="button" data-a="left">按四格靠左</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="chg"> 标出改动的文字 <span class="legend">橙色虚线</span></label>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap"><div class="screen-outer" id="outer"><div class="screen" id="screen"></div></div></div>
+  <p class="measure" id="measure"></p>
+
+  <div class="notes">
+    <div><h3 id="vTitle"></h3><p id="vNote"></p></div>
+    <div><h3 id="sTitle"></h3><p id="sNote"></p></div>
+  </div>
+
+  <h2>各部分给谁用</h2>
+  <table>
+    <tr><th>部分</th><th>给谁用</th><th>内容</th><th>怎样分开</th></tr>
+    <tr><td>信息</td><td>所有人看</td><td>位置名；预计时间，游玩位置写已游玩多久；固定组合；超过 20 分钟的提醒</td><td>不加卡片。与个人登记菜单相同：位置名 22 号，最重要的一句 17 号粗体，其余依次变小、变浅</td></tr>
+    <tr><td>此位置中的登记</td><td>所有人看，点按进入单份登记</td><td>每份登记一行：等待顺序的编号、昵称，行尾写这份登记自己的情况和“›”</td><td>一组带细边框的列表，与日志页、勾选框的边框相同</td></tr>
+    <tr><td>自己的操作</td><td>这个位置中的玩家</td><td>圆钮：转至另一机台、组成或解除固定组合；固定组合的勾选框</td><td>上方一条细线，白底</td></tr>
+    <tr><td>现场玩家的操作</td><td>在现场的任何玩家，可以是这个位置中的玩家，也可以是其他人</td><td>第一行：结束本轮或进入游玩位置；下一行：屏幕记录与现场不一致时、玩家不在现场时；移除在未到场一栏里</td><td>横贯弹窗的浅灰区域，每栏有条件标题</td></tr>
+    <tr><td>取消</td><td></td><td>关闭弹窗</td><td>单独一行</td></tr>
+  </table>
+  <p>个人登记菜单的浅灰区域是同一层：补入至游玩位置和记录未到场，同样不限于玩家本人。</p>
+
+  <h2>登记列表</h2>
+  <p>原版每份登记是一张浅灰卡片，写“登记 1”“登记 2”、昵称和游玩偏好，两张并排。新稿改成一组列表，每份登记一行：</p>
+  <ul class="tight">
+    <li><b>昵称前写“顺序 3”。</b>按你的意见，这是这份登记在这台机台整条等待顺序中的位置，不是位置内的序号。写法沿用“调整等待顺序”里登记卡上的“顺序 N”，灰色小字。游玩位置不属于等待顺序，那里的登记不写编号。后方的登记越过单人游玩的登记时，同一位置里的编号可能不连续，例如“顺序 1”和“顺序 3”，正好说明真实的等待顺序没有变。原版的“登记 1”“登记 2”只是位置内的序号，删去。</li>
+    <li><b>行尾只写这份登记自己的情况。</b>待签到用青色，暂时离开、将暂缓一次、将轮空一次用琥珀色，未到场次数用红色，与原版卡片的颜色相同。两份登记共同游玩时，游玩偏好必然都是“允许他人加入”，固定组合已写在上方，所以不再逐行重复。只有一份登记时写出它的游玩偏好，因为这说明了它为什么独占一个位置。</li>
+    <li><b>每行占满宽度。</b>昵称再长也不会被省略。原版两张卡片并排，长昵称会被截断。</li>
+    <li><b>不加头像。</b>有的登记有头像、有的没有，昵称会对不齐；你此前也不同意加默认头像。</li>
+    <li><b>有颜色的登记整行着色。</b>按你对登记菜单的想法，待签到的一行为青绿色底，有未到场次数的一行为浅红色底，与首页登记卡片同色。自己的操作上方的分隔线也改为通栏，与登记菜单相同。</li>
+    <li><b>不加“此位置中的登记”标题和横线。</b>上方的位置名和下方的细线已经把这一块分开，列表本身就说明了这是哪些登记。</li>
+  </ul>
+
+  <h2>结束本轮、进入游玩位置和移除放在哪里</h2>
+  <p>你指出，结束本轮和进入游玩位置不一定是这个位置的玩家自己点按，而是推进机台轮次的操作，两者性质相同；移除也可能由别人点按。新稿据此只把转至和固定组合留在圆钮里，其余三项移到现场玩家的区域。上方可以切换比较：</p>
+  <ul class="tight">
+    <li><b>结束本轮、进入游玩位置放在现场区域第一行，推荐。</b>与其他各栏一样，有条件标题“游玩结束时”“下一组玩家开始游玩时”和源码原有的说明；按钮用整宽的蓝色主按钮，是整个弹窗唯一的主按钮，所以仍是最醒目的一项。下一行才是两种例外情况。这样白底只有自己的操作，浅灰区域只有现场玩家的操作，正好按使用者分开。代价是弹窗变高，首个等待位置在 100% 时也要稍微滚动；游玩位置没有自己的操作，登记列表下面直接就是浅灰区域。</li>
+    <li><b>放在登记列表下方的主按钮。</b>最紧凑，一打开就看到。但它夹在信息和自己的操作之间，又回到了不按使用者分层的排法。</li>
+    <li><b>圆钮。</b>上一稿的写法，作对照。</li>
+  </ul>
+  <p><b>移除放在未到场一栏里，你已同意。</b>按你的意见，作为次级按钮居中放在“这名玩家未到场”下方：红色小字，带移除图标，不加容器。你此前提过移除这类小按钮可以放进现场区域。放在这里也符合已定的做法：替别人移除时，应优先记录未到场，所以未到场是有容器的按钮，移除是小字。还没有轮到时未到场按钮为灰色，移除仍可使用。玩家自己要离开，从自己的登记菜单“退出排队”。上一稿的最后一个红色圆钮仍可切换比较。</p>
+
+  <h2>首页的“结束本轮”是这个按钮的快捷方式</h2>
+  <p>按你的意见，这样设计之后，位置菜单里的“结束本轮”“进入游玩位置”才是本体，首页机台卡右侧的同名按钮是它们的快捷方式。逻辑上，两处应当是同一个按钮：同名、同图标、在同样的情况下可以使用、不能使用时说明同样的原因、点按后进入同一个弹窗。按源码核对：</p>
+  <table>
+    <tr><th>对照项</th><th>结束本轮</th><th>进入游玩位置</th></tr>
+    <tr><td>点按后</td><td>两处都打开同一个“结束本轮”弹窗，一致</td><td>两处都按同一个计划执行：需要确认时打开同一个确认弹窗，否则直接进入，一致</td></tr>
+    <tr><td>什么时候可以使用</td><td>首页在机台停止使用时不显示，改为“恢复正常使用”；位置菜单显示为灰色，说明原因。实质一致</td><td><b>不一致。</b>首页按“有一个等待位置中的登记都可以进入游玩位置”判断，不能使用时写“当前没有可以进入游玩位置的登记。”；位置菜单按排队规则实际选出的下一组判断，不能使用时没有说明原因。源码的注释指出，判断下一组应当用后一种</td></tr>
+    <tr><td>提示音</td><td>一致</td><td><b>不一致。</b>不需要确认、直接进入时，首页播放队列变化的提示音，位置菜单不播放</td></tr>
+  </table>
+  <p>所以实际行为基本不变，只有进入游玩位置的两处细节需要统一：可以使用的条件都按下一组判断，不能使用时两处都写同一句原因；直接进入时两处都播放提示音。若采用，实现时把这两个操作的名称、图标、条件、原因和点按后的处理各写一份，首页和位置菜单共用，以后就不会再分开。本次没有修改应用。</p>
+
+  <h2>圆钮的排法</h2>
+  <p>个人登记菜单始终有四个圆钮，靠左还是居中没有区别。位置菜单按推荐的放法只剩一至两个（转至、组成或解除固定组合），游玩位置没有。推荐居中：每个圆钮仍占四分之一宽；只有一两个时居中，右侧不会留下像是缺了按钮的空位。“按四格靠左”可以在上方切换比较。</p>
+
+  <h2>每种情况下有哪些部分</h2>
+  <p>按源码核对。新稿只调整排列和文字，每种情况下出现的操作与原版相同；移除原来在标题行上，现在是一个圆钮。</p>
+  <table>
+    <tr><th>示例</th><th>自己的操作</th><th>勾选框</th><th>现场玩家的操作</th></tr>
+    <tr><td>两份登记共同游玩，首个等待位置</td><td>转至、组成固定组合</td><td>无</td><td>游玩结束时；玩家不在现场时，含移除这组登记</td></tr>
+    <tr><td>固定组合，首个等待位置</td><td>转至、解除固定组合</td><td>有</td><td>游玩结束时；玩家不在现场时，含移除这组登记</td></tr>
+    <tr><td>单人，还没有轮到</td><td>转至</td><td>无，单人游玩的登记才有</td><td>玩家不在现场时，按钮灰色，移除登记可用</td></tr>
+    <tr><td>可以推进至此位置</td><td>转至</td><td>无</td><td>屏幕记录与现场不一致时；玩家不在现场时，按钮灰色，移除登记可用</td></tr>
+    <tr><td>待签到的线上登记</td><td>无</td><td>无</td><td>无</td></tr>
+    <tr><td>游玩位置</td><td>无</td><td>无</td><td>游玩结束时；屏幕记录与现场不一致时；玩家不在现场时，含移除登记</td></tr>
+    <tr><td>空的游玩位置</td><td>无</td><td>无</td><td>下一组玩家开始游玩时</td></tr>
+  </table>
+  <p class="muted">条件：等待位置里的“结束本轮”只在它是下一组、游玩位置中有人时出现；“推进至此位置”只在每轮两人、游玩位置已超过 20 分钟、不是首个等待位置时出现；“撤回至等待顺序”只在有人的游玩位置出现；位置中有待签到的线上登记时，不提供转至、移除、组合和未到场。</p>
+
+  <h2>内容取舍</h2>
+  <table>
+    <tr><th>原版内容</th><th>新稿</th><th>理由</th></tr>
+    <tr><td>位置名后的“·固定组合”</td><td>位置名只写“位置 A1”，“固定组合”写在预计时间下方</td><td>少一个间隔号。固定组合是这两份登记的关系，不是位置的名称。首页位置卡的标签不变。</td></tr>
+    <tr><td>位置名右侧的 12 号预计时间</td><td>移到位置名下方，17 号粗体</td><td>12 月 18 日你认为合理；与个人登记菜单的预计时间同一写法。</td></tr>
+    <tr><td>“这个位置包含 1 份登记。”“这是一个由 2 份登记组成的共同游玩位置。以下操作会作用于整组登记。”</td><td>删去；空位置仍写“这个位置当前没有登记。”</td><td>12 月 18 日你认为删去合理。列表已经显示有几份登记；“以下操作会作用于整组登记”还会误导，点按昵称进入的是单份登记的菜单。</td></tr>
+    <tr><td>游玩位置不写时间</td><td>写“已游玩 16 分钟”，17 号粗体；超过 20 分钟时为琥珀色</td><td>与首页游玩位置上的写法相同，也与等待位置的预计时间对应。</td></tr>
+    <tr><td>超过 20 分钟的琥珀色提示框</td><td>保留原句，改为琥珀色文字，不加框</td><td>与个人登记菜单待签到提示去框的做法相同。</td></tr>
+    <tr><td>预计时间的补充说明（最快约几分钟、比前方更早等）</td><td>不变，写在预计时间下方</td><td>示例中没有画出。</td></tr>
+    <tr><td>“此位置中的登记”标题行、登记卡</td><td>改为列表，昵称前写等待顺序的编号</td><td>见上文。</td></tr>
+    <tr><td>“登记 1”“登记 2”</td><td>改为“顺序 1”“顺序 2”，按整条等待顺序编号</td><td>你的意见；位置内的序号没有用处。</td></tr>
+    <tr><td>勾选框</td><td>按此前选定的写法，正文一句、小字一句</td><td>见个人登记菜单对照页末尾。</td></tr>
+  </table>
+
+  <h2>与已定规则的差别</h2>
+  <table>
+    <tr><th>已定的做法</th><th>新稿</th></tr>
+    <tr><td>位置名写“位置 A1·固定组合”，与首页位置卡一致</td><td>位置名只写“位置 A1”，“固定组合”写在下一行</td></tr>
+    <tr><td>移除入口在“此位置中的登记”标题行的行尾，红色小字</td><td>未到场按钮下方，居中的红色小字次级按钮</td></tr>
+    <tr><td>普通操作是一排圆钮，不加标题，11 月 28 日；结束本轮、进入游玩位置也在其中</td><td>圆钮只留转至和固定组合；结束本轮、进入游玩位置作为主按钮，放在现场区域第一行，有条件标题</td></tr>
+    <tr><td>登记卡写“登记 1”“登记 2”</td><td>改为整条等待顺序的“顺序 N”</td></tr>
+    <tr><td>现场操作每类一块圆角浅色区域，按钮在说明右侧</td><td>与个人登记菜单第三稿相同：一条横贯弹窗的浅灰区域，按钮在说明下方</td></tr>
+  </table>
+
+  <h2>说明文字的改动</h2>
+  <table>
+    <tr><th>位置</th><th>原文</th><th>新稿</th><th>理由</th></tr>
+    <tr><td>推进至此位置</td><td>如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。</td><td>现场已轮到这个位置的玩家游玩时，可补记之前已完成的游玩轮次，将这个位置中的登记移入游玩位置 A。</td><td>条件标题已经说明屏幕与现场不一致，正文只写是哪一种不一致和点按后的结果；写明是游玩位置 A。</td></tr>
+    <tr><td>未到场，可以使用</td><td>即将（已经）轮到的这组玩家不在现场。现场其他玩家应将其记录为未到场，并选择如何处理这组登记。</td><td>由在场的其他玩家记录未到场，再选择如何处理这组登记。</td><td>与个人登记菜单的改法相同：应用不能断定玩家不在现场，条件标题已经写出这个假设。</td></tr>
+    <tr><td>结束本轮、进入游玩位置</td><td>说明在圆钮里，点按前看不到</td><td>新加条件标题“游玩结束时”“下一组玩家开始游玩时”；说明照用源码原文</td><td>与同一区域其他各栏的写法一致。</td></tr>
+    <tr><td>撤回至等待顺序</td><td colspan="2">不变</td><td></td></tr>
+    <tr><td>未到场，还没有轮到</td><td colspan="2">不变</td><td></td></tr>
+  </table>
+
+  <h2>想请你决定的事</h2>
+  <ul class="tight">
+    <li>结束本轮、进入游玩位置放在现场区域第一行，以及两个条件标题。</li>
+    <li>登记列表：昵称前写“顺序 N”，行尾只写各自的情况。</li>
+    <li>圆钮居中还是按四格靠左。</li>
+    <li>“固定组合”从位置名移到下一行；游玩位置写“已游玩 N 分钟”。</li>
+    <li>说明文字的改动。</li>
+  </ul>
+  <p class="muted">若采用，管理端（<code>ManagementQueueFlows.kt</code>）和网页端（<code>public-site/src/manage/queue/position/PositionMenu.vue</code>）的位置菜单按同一套改，网页端跟随终端。本次没有修改应用、测试或规范；对照图已用 WebKit 渲染核对八种情况的原版和新稿、两种圆钮排法和 121% 显示，尚未在终端上核对。</p>
+
+  <h2>接下来重画的弹窗</h2>
+  <p>你同意其他弹窗也可以重新设计。终端里另有二十多个弹窗，按玩家用到的频率，建议依次重画：结束本轮（含签到的选择）；未到场的处理；延后游玩；移除和退出排队（含选择操作者）；各项确认，即转至、进入游玩位置、撤回、推进、补入和解除固定组合；机台详情等只显示内容的弹窗；最后是更多菜单和应用设置。“更改游玩偏好”和加入排队流程按你的意见保持原样。</p>
+
+</div>
+
+<script>
+(function () {
+  /* Position menus: the original from the current source (QueueTerminalUi.kt, PositionActionMenu), and the
+     same layering as the personal menu's third draft. */
+  const ic = id => `<svg aria-hidden="true"><use href="#ic-${id}"/></svg>`;
+  const chg = on => on ? ' chg' : '';
+  const R = (n, pref, st, cls, o) => ({ n, pref, st, cls, o });
+  const PS = {
+    plain: {
+      title: '两份登记共同游玩', label: '位置 A1', wait: '约 13 分钟后游玩',
+      regs: [R('迷路的企鹅', '允许他人加入', null, null, 1), R('安静的音符', '允许他人加入', null, null, 2)],
+      ends: true, transfer: true, pair: 'form', removable: true, correction: null, noShow: 'ok',
+      note: '首个等待位置，两份登记都允许他人加入，尚未组成固定组合。可以结束本轮、转至另一机台、组成固定组合；即将轮到，可以记录未到场。'
+    },
+    fixed: {
+      title: '固定组合', label: '位置 A1', fixed: true, wait: '预计很快可以游玩',
+      regs: [R('晚睡的汽水', '与朋友共同游玩', null, null, 1), R('发光的音符', '与朋友共同游玩', null, null, 2)],
+      ends: true, transfer: true, pair: 'dissolve', removable: true, tick: true, correction: null, noShow: 'ok',
+      note: '首个等待位置中的固定组合，带“允许后方的登记越过”的勾选框。勾选框按此前选定的写法：正文一句，小字一句。'
+    },
+    single: {
+      title: '单人，还没有轮到', label: '位置 A2', wait: '约 29 分钟后游玩',
+      regs: [R('路过的汽水', '允许他人加入', null, null, 3)],
+      transfer: true, removable: true, correction: null, noShow: 'notyet',
+      note: '最常见的情况：后方的单人等待位置。只有转至另一机台和移除登记两个圆钮；还没有轮到，未到场一栏为灰色，说明写原因。'
+    },
+    advance: {
+      title: '可以推进至此位置', label: '位置 A2', wait: '约 9 分钟后游玩',
+      regs: [R('北川', '允许他人加入', '未到场 1 次', 'red', 3)],
+      transfer: true, removable: true, correction: 'advance', noShow: 'notyet',
+      note: '游玩位置 A 本轮已超过 20 分钟时，第二个及以后的等待位置可以“推进至此位置”。这份登记曾未到场一次，行内用红色写出。'
+    },
+    pending: {
+      title: '待签到的线上登记', label: '位置 A2', wait: '约 13 分钟后游玩',
+      regs: [R('发光的音符', '单人游玩', '待签到', 'teal', 3)],
+      pending: true, correction: null, noShow: null,
+      note: '位置中有待签到的线上登记时，源码不提供转至、移除和未到场：签到要由这名玩家本人扫码完成。菜单里只有登记本身。'
+    },
+    playing: {
+      title: '游玩位置，一人', label: '游玩位置 A', playing: true, played: 16,
+      regs: [R('认真的汽水', '允许他人加入')],
+      ends: true, removable: true, correction: 'return', noShow: 'playing',
+      note: '游玩位置中只有一份登记，已游玩 16 分钟。两栏现场操作都可用。'
+    },
+    overtime: {
+      title: '游玩位置，超过 20 分钟', label: '游玩位置 A', playing: true, played: 23, over: true,
+      regs: [R('认真的汽水', '允许他人加入'), R('悠闲的云朵', '允许他人加入')],
+      ends: true, removable: true, correction: 'return', noShow: 'playing',
+      note: '两人共同游玩，已超过 20 分钟。原版用一个琥珀色提示框请玩家确认是否已结束。'
+    },
+    empty: {
+      title: '空的游玩位置', label: '游玩位置 B', playing: true, empty: true, enter: true, regs: [],
+      correction: null, noShow: null,
+      note: '游玩位置空着，等待顺序中有人时可以“进入游玩位置 B”。'
+    }
+  };
+  const VARIANTS = {
+    orig: { title: '原版', note: '按当前源码绘制。原版的结构：位置名，右侧小字写预计时间；一句说明；“此位置中的登记”标题行，行尾红色“移除”；登记卡；圆钮；勾选框；两块现场操作。' },
+    n: { title: '新稿：与个人登记菜单同一套层级', note: '信息靠左，不加卡片；位置中的登记列成一组，点按一行打开这份登记的菜单；这个位置的操作是一排圆钮，“移除”成为最后一个红色圆钮；在场其他玩家的操作在横贯弹窗的浅灰区域。' }
+  };
+  const SIZES = { '100': { w: 1184, h: 720, s: 1 }, '121': { w: 978, h: 595, s: 1.21 } };
+  const state = { v: 'n', s: 'plain', z: '100', ca: 'centre', ro: 'band', rm: 'band' };
+  const ORIG_MAIN = '前方的登记允许他人加入，却因这组固定组合排在其后而独自占用一个等待位置时，允许后方的登记越过这组固定组合与前方的登记共同游玩。';
+  const ORIG_HINT = '后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。';
+  const N1_MAIN = '允许后方的登记越过这组固定组合，与前方的登记共同游玩。';
+  const N1_HINT = '越过不会推迟这组固定组合的游玩轮次。';
+  const tick = (m, h, c) => `<div class="tick"><span class="box"></span><div class="tx"><div class="m${chg(c)}">${m}</div><div class="h${chg(c)}">${h}</div></div><span class="qm">?</span></div>`;
+  const group = p => p.regs.length > 1;
+
+  /* The actions of the position itself, in the source's order: play, arrangement, then removal. */
+  function ownActions(p, withRound = true) {
+    const a = [];
+    if (withRound && p.enter) a.push(['play', '进入游玩位置 B', '']);
+    if (withRound && p.ends) a.push(['end', '结束本轮', '']);
+    if (p.transfer) a.push(['transfer', '转至 右侧·机台 B', '']);
+    if (p.pair === 'form') a.push(['pair', '组成固定组合', '']);
+    if (p.pair === 'dissolve') a.push(['unlink', '解除固定组合', '']);
+    return a;
+  }
+  const removeLabel = p => group(p) ? '移除这组登记' : '移除登记';
+  const circleRow = (items, cls) => `<div class="circles ${cls}">` + items.map(([i, l, c, x]) =>
+    `<div class="cb ${c}${x ? ' chg' : ''}" style="width:122px"><div class="c">${ic(i)}</div><div class="l">${l}</div></div>`).join('') + `</div>`;
+
+  function correction(p, rewritten) {
+    if (p.correction === 'advance') return { t: '屏幕记录与现场不一致时',
+      d: rewritten ? '将这个位置中的登记移入游玩位置 A，补记之前已完成的游玩轮次。'
+        : '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。',
+      l: '推进至此位置', i: 'advance', off: false, c: rewritten };
+    if (p.correction === 'return') return { t: '屏幕记录与现场不一致时',
+      d: rewritten ? (group(p) ? '将整组按原顺序撤回至等待顺序最前，游玩位置 A 会保持空缺。' : '将这份登记撤回至等待顺序最前，游玩位置 A 会保持空缺。')
+        : (group(p) ? '将整组按原顺序撤回等待顺序，游玩位置 A 会保持空缺。' : '将这份登记撤回等待顺序，游玩位置 A 会保持空缺。'),
+      l: '撤回至等待顺序', i: 'return', off: false, c: rewritten };
+    return null;
+  }
+  function noShow(p, rewritten) {
+    if (!p.noShow) return null;
+    const who = group(p) ? '这组玩家' : '这名玩家', what = group(p) ? '这组登记' : '这份登记';
+    const l = who + '未到场';
+    if (p.noShow === 'notyet') return { t: '玩家不在现场时', d: rewritten ? `还没有轮到${who}，因此现场其他玩家暂时不能处理${what}。` : `现在还没有轮到${who}，即使其不在现场，现场其他玩家也不能处理${what}。`, l, i: 'absent', off: true, c: rewritten };
+    const d = rewritten ? '由现场其他玩家记录未到场，再选择处理方式。'
+      : `${p.noShow === 'playing' ? '已经' : '即将'}轮到的${who}不在现场。现场其他玩家应将其记录为未到场，并选择如何处理${what}。`;
+    return { t: '玩家不在现场时', d, l, i: 'absent', off: false, c: rewritten };
+  }
+
+  function renderOrig(p) {
+    let h = `<div class="ptitle"><b>${p.label}${p.fixed ? '·固定组合' : ''}</b>${p.wait ? `<span class="pw">${p.wait}</span>` : ''}</div>`;
+    const desc = p.empty ? '这个位置当前没有登记。' : group(p) ? `这是一个由 ${p.regs.length} 份登记组成的共同游玩位置。以下操作会作用于整组登记。` : '这个位置包含 1 份登记。';
+    h += `<div class="pdesc">${desc}</div>`;
+    if (p.over) h += `<div class="warnbox">本轮已超过 20 分钟，请确认游玩是否已结束。</div>`;
+    if (p.regs.length) {
+      h += `<div class="sechead">此位置中的登记<span class="ln"></span>${p.removable ? `<span class="rm">${ic('remove')}${removeLabel(p)}</span>` : ''}</div>`;
+      h += `<div class="oregs">` + p.regs.map((r, k) => {
+        const sub = r.st ? (r.cls === 'teal' ? '线上登记·待签到' : r.st) : r.pref;
+        return `<div class="oreg ${r.cls || ''}"><div class="n"><small>登记 ${k + 1}</small><b>${r.n}</b><span>${sub}</span></div>${ic('angle')}</div>`;
+      }).join('') + `</div>`;
+    }
+    const acts = ownActions(p).map(a => [a[0], a[1], '']);
+    if (acts.length) h += `<div style="height:20px"></div>` + circleRow(acts, 'centre');
+    if (p.tick) h += tick(ORIG_MAIN, ORIG_HINT, false);
+    for (const c of [correction(p, false), noShow(p, false)].filter(Boolean)) {
+      h += `<div class="panel"><div class="ph"><div class="pt">${c.t}</div><div class="pd">${c.d}</div></div><div class="mb${c.off ? ' off' : ''}">${ic(c.i)}${c.l}</div></div>`;
+    }
+    return h;
+  }
+
+  function roundCell(p) {
+    if (p.enter) return { t: '下一组玩家开始游玩时', d: '将下一组可以游玩的登记移入游玩位置 B。', l: '进入游玩位置 B', i: 'play' };
+    if (!p.ends) return null;
+    return p.playing
+      ? { t: '游玩结束时', d: '结束游玩位置 A 的本轮游玩，再选择结束方式。', l: '结束本轮', i: 'end' }
+      : { t: '游玩结束时', d: '结束游玩位置 A 的本轮游玩，再选择结束方式。', l: '结束本轮', i: 'end' };
+  }
+  function renderN(p) {
+    let h = `<div class="pnm">${p.label}</div><div class="gap"></div>`;
+    if (p.empty) h += `<div class="l2" style="margin-top:0">这个位置当前没有登记。</div>`;
+    else if (p.playing) {
+      h += `<div class="st1${p.over ? ' amber' : ''} chg">已游玩 ${p.played} 分钟</div>`;
+      if (p.over) h += `<div class="nt amber chg">本轮已超过 20 分钟，请确认游玩是否已结束。</div>`;
+    } else h += `<div class="st1 chg">${p.wait}</div>`;
+    if (p.fixed) h += `<div class="l2 chg">固定组合</div>`;
+    if (p.regs.length) {
+      h += `<div class="plist chg">` + p.regs.map(r => {
+        const sub = r.st || (p.regs.length === 1 ? r.pref : '');
+        return `<div class="prow${r.cls ? ' tone-' + r.cls + ' chg' : ''}">${r.o ? `<span class="po chg">顺序 ${r.o}</span>` : ''}<span class="pn">${r.n}</span><span class="ps ${r.cls || ''}">${sub}</span><span class="chev">${ic('angle')}</span></div>`;
+      }).join('') + `</div>`;
+    }
+    const round = roundCell(p);
+    if (round && state.ro === 'list') h += `<div class="mb pri solo chg">${ic(round.i)}${round.l}</div>`;
+    const acts = ownActions(p, state.ro === 'circle').map(a => [a[0], a[1], '']);
+    if (p.removable && state.rm === 'circle') acts.push(['remove', removeLabel(p), 'red', true]);
+    if (acts.length || p.tick) h += `<div class="zone-line full inset spaced"></div>`;
+    if (acts.length) h += circleRow(acts, state.ca === 'left' ? 'left' : 'centre');
+    if (p.tick) h += tick(N1_MAIN, N1_HINT, true);
+    const cells = [correction(p, true), noShow(p, true)].filter(Boolean);
+    const cellHtml = c => `<div class="cell"><div class="pt">${c.t}</div><div class="pd${chg(c.c)}">${c.d}</div>` +
+      `<div class="mb${c.off ? ' off' : ''}${c.pri ? ' pri' : ''}">${ic(c.i)}${c.l}</div>` +
+      (c.rm ? `<div class="tbtn red chg">${ic('remove')}${removeLabel(p)}</div>` : c.pad ? `<div class="tbtn" aria-hidden="true"></div>` : '') + `</div>`;
+    const ns = cells.find(c => c.i === 'absent');
+    if (ns && p.removable && state.rm === 'band') { ns.rm = true; cells.forEach(c => { if (c !== ns) c.pad = true; }); }
+    const rows = [];
+    if (round && state.ro === 'band') rows.push(`<div class="brow cols1 chg">${cellHtml({ ...round, pri: true, off: false })}</div>`);
+    if (cells.length) rows.push(`<div class="brow cols${cells.length}">${cells.map(cellHtml).join('')}</div>`);
+    if (rows.length) h += `<div class="band rows${acts.length || p.tick ? '' : ' nolead'}">${rows.join('')}</div>`;
+    return h;
+  }
+
+  function homeHtml(p) {
+    const bPlaying = p.empty ? `<div class="tile playing"><small>游玩位置 B</small><span style="color:#8E8E93">暂无登记</span></div>` : `<div class="tile playing"><small>游玩位置 B</small>晚睡的猫咪</div>`;
+    return `<div class="home"><div class="top"><b>排队登记</b><span>2 台机台·当前共 6 份登记</span></div>` +
+      `<div class="addbtn">＋ 加入排队</div>` +
+      `<div class="machine" style="top:110px"><div class="mt">左侧·机台 A</div><div class="ms">2 个等待位置·5 份登记</div>` +
+      `<div class="tiles"><div class="tile playing"><small>游玩位置 A</small>认真的汽水</div><div class="tile"><small>位置 A1</small>迷路的企鹅<br>安静的音符</div><div class="tile"><small>位置 A2</small>路过的汽水</div></div><div class="end">结束本轮</div></div>` +
+      `<div class="machine" style="top:400px"><div class="mt">右侧·机台 B</div><div class="ms">0 个等待位置·1 份登记</div>` +
+      `<div class="tiles">${bPlaying}</div><div class="end">结束本轮</div></div></div><div class="scrim"></div>`;
+  }
+
+  function render() {
+    const p = PS[state.s], v = VARIANTS[state.v], z = SIZES[state.z];
+    const body = state.v === 'orig' ? renderOrig(p) : renderN(p);
+    const screen = document.getElementById('screen');
+    screen.style.width = z.w + 'px';
+    /* The original draws the dot as the app does today (0.15 em on each side); the drafts one character wide. */
+    screen.classList.toggle('orig', state.v === 'orig');
+    screen.style.height = z.h + 'px';
+    screen.innerHTML = homeHtml(p) + `<div class="dlg pos v-${state.v}" style="width:560px;max-height:${z.h - 36}px">${body}<div class="cancel">取消</div></div>`;
+    const avail = document.getElementById('stageWrap').clientWidth;
+    const k = Math.min(1, avail / 1184);
+    const outer = document.getElementById('outer');
+    outer.style.width = (1184 * k) + 'px';
+    outer.style.height = (720 * k) + 'px';
+    screen.style.transform = `scale(${z.s * k})`;
+    const dlg = screen.querySelector('.dlg');
+    const full = dlg.scrollHeight, shown = dlg.clientHeight;
+    document.getElementById('measure').textContent =
+      `维护者终端在 ${state.z}% 时版面为 ${z.w} × ${z.h}，弹窗宽 560。` +
+      (full > shown + 1 ? `内容高 ${full}，需要上下滚动。` : `内容高 ${full}，不需要滚动。`);
+    document.getElementById('vTitle').textContent = v.title;
+    document.getElementById('vNote').textContent = v.note;
+    document.getElementById('sTitle').textContent = '示例：' + p.title;
+    document.getElementById('sNote').textContent = p.note;
+    document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.v)));
+    document.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === state.s)));
+    document.querySelectorAll('[data-z]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.z === state.z)));
+    document.querySelectorAll('[data-a]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === state.ca)));
+    document.querySelectorAll('[data-ro]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ro === state.ro)));
+    document.querySelectorAll('[data-rm]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rm === state.rm)));
+  }
+  document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { state.v = b.dataset.v; render(); }));
+  document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { state.s = b.dataset.s; render(); }));
+  document.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { state.z = b.dataset.z; render(); }));
+  document.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => { state.ca = b.dataset.a; if (state.v === 'orig') state.v = 'n'; render(); }));
+  document.querySelectorAll('[data-ro]').forEach(b => b.addEventListener('click', () => { state.ro = b.dataset.ro; if (state.v === 'orig') state.v = 'n'; render(); }));
+  document.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => { state.rm = b.dataset.rm; if (state.v === 'orig') state.v = 'n'; render(); }));
+  document.getElementById('chg').addEventListener('change', e => document.body.classList.toggle('show-chg', e.target.checked));
+  window.addEventListener('resize', render);
+  window.__set = (v, s, z, c, a, ro, rm) => { state.v = v; state.s = s; state.z = z; if (a) state.ca = a; if (ro) state.ro = ro; if (rm) state.rm = rm; document.body.classList.toggle('show-chg', !!c); render(); return 'ok'; };
+  window.__opt = () => 'ok';
+  render();
+})();
+
+/* The interpunct with the room on its two sides takes the width of one Chinese character (maintainer 2026-12-21:
+   “间隔号·本身及两侧空隙占用一个汉字的宽度”). The font draws U+00B7 narrow, so every “·” on the page is put in a box
+   1 em wide with the dot in its middle; the text around it goes into one inline span, so that a flex parent
+   still sees one item. Rendered content is fixed as it appears. */
+(() => {
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'OPTION']);
+  const wants = n => n.nodeValue.includes('·') && n.parentNode && !SKIP.has(n.parentNode.nodeName) &&
+    !(n.parentNode.classList && n.parentNode.classList.contains('ip')) && !(n.parentNode.closest && n.parentNode.closest('svg'));
+  function fix(root) {
+    if (root.nodeType === 3) { if (wants(root)) swap(root); return; }
+    if (root.nodeType !== 1) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => wants(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const nodes = [];
+    while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(swap);
+  }
+  /* The dot never starts or ends a line: it is kept with the character on each side of it in a span that does not break. */
+  function swap(n) {
+    const wrap = document.createElement('span');
+    wrap.className = 'ipw';
+    const parts = n.nodeValue.split('·');
+    let carry = '';
+    parts.forEach((part, k) => {
+      let body = carry + part;
+      carry = '';
+      if (k < parts.length - 1) {
+        const last = Array.from(body).pop() || '';
+        body = body.slice(0, body.length - last.length);
+        if (body) wrap.appendChild(document.createTextNode(body));
+        const next = parts[k + 1], first = Array.from(next)[0] || '';
+        parts[k + 1] = next.slice(first.length);
+        const keep = document.createElement('span');
+        keep.className = 'ipn';
+        if (last) keep.appendChild(document.createTextNode(last));
+        const s = document.createElement('span'); s.className = 'ip'; s.textContent = '·';
+        keep.appendChild(s);
+        if (first) keep.appendChild(document.createTextNode(first));
+        wrap.appendChild(keep);
+      } else if (body) wrap.appendChild(document.createTextNode(body));
+    });
+    n.parentNode.replaceChild(wrap, n);
+  }
+  fix(document.body);
+  new MutationObserver(list => list.forEach(m => {
+    if (m.type === 'characterData') fix(m.target);
+    else m.addedNodes.forEach(fix);
+  })).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+</script>
+</body>
+</html>

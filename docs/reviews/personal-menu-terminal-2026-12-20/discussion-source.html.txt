@@ -1,0 +1,588 @@
+<div id="mqLocal20" lang="zh-CN">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
+    <defs>
+      <symbol id="mql20-edit" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 16.8V21h4.2L18 10.2 13.8 6zm12-12 4.2 4.2 1.9-1.9a1.3 1.3 0 0 0 0-1.8l-2.4-2.4a1.3 1.3 0 0 0-1.8 0z"/></symbol>
+      <symbol id="mql20-log" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h5"/></symbol>
+      <symbol id="mql20-pref" viewBox="0 0 24 24"><path d="M3 5h3m4 0h11M3 12h10m4 0h4M3 19h5m4 0h9"/><circle cx="8" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></symbol>
+      <symbol id="mql20-transfer" viewBox="0 0 24 24"><rect x="1.5" y="11" width="6" height="10" rx="1.6" opacity=".45"/><rect x="16.5" y="11" width="6" height="10" rx="1.6"/><path d="M4.5 8.2c1.7-3.4 4.3-5 7.5-5s5.6 1.4 7 4.4M16.4 6.6l2.8 1.6 1-3"/></symbol>
+      <symbol id="mql20-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2-5M16 7h5V2M12 7v5l3 2"/></symbol>
+      <symbol id="mql20-out" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m-1-9h12m-5-5 5 5-5 5"/></symbol>
+      <symbol id="mql20-join" viewBox="0 0 24 24"><path d="M2 6h6M6 3.5 8.5 6 6 8.5M11 6h10m-10 6h10m-10 6h10"/></symbol>
+      <symbol id="mql20-absent" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2.4m6.8-3.8a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1.1.9-1.1 1.6v.5m0 3.8v.1"/></symbol>
+      <symbol id="mql20-angle" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="mql20-minus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M17 11h5"/></symbol>
+      <symbol id="mql20-native-pref" viewBox="0 0 24 24"><path d="M3.5 6 h9.5 M17 6 h3.5 M3.5 12 h2.5 M10 12 h10.5 M3.5 18 h11.5 M19 18 h1.5"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+      <symbol id="mql20-native-log" viewBox="0 0 24 24"><path d="M7 3 h8 l4 4 v12 a2 2 0 0 1 -2 2 H7 a2 2 0 0 1 -2 -2 V5 a2 2 0 0 1 2 -2 z M15 3 v4 h4 M9 12 h6 M9 16 h4"/></symbol>
+      <symbol id="mql20-native-clock" viewBox="0 0 24 24"><path d="M20.5 12 a8.5 8.5 0 1 1 -2.5 -6 M20.5 3.5 v4.4 h-4.4 M12 8 v4.2 l2.8 1.7"/></symbol>
+      <symbol id="mql20-native-out" viewBox="0 0 24 24"><path d="M10 4 H6 a2 2 0 0 0 -2 2 v12 a2 2 0 0 0 2 2 h4 M15 8 l4 4 l-4 4 M19 12 H9"/></symbol>
+      <symbol id="mql20-native-join" viewBox="0 0 24 24"><path d="M11 6 h10 M11 12 h10 M11 18 h10 M2.5 6 h5.5 M6 3.5 L8.5 6 L6 8.5"/></symbol>
+      <symbol id="mql20-checkin" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20v-.8A5.2 5.2 0 0 1 8 14h2a5.2 5.2 0 0 1 5.2 5.2v.8M15.8 10.8l2.3 2.3 4.1-4.6"/></symbol>
+    </defs>
+  </svg>
+  <div class="viz-controls" role="group" aria-label="登记示例">
+    <button type="button" class="btn" data-sample="profile" aria-pressed="true">玩家资料</button>
+    <button type="button" class="btn" data-sample="temp" aria-pressed="false">临时登记</button>
+    <button type="button" class="btn" data-sample="away" aria-pressed="false">暂时离开</button>
+    <button type="button" class="btn" data-sample="online" aria-pressed="false">待签到</button>
+  </div>
+  <div class="viz-carousel viz-dotted-background" aria-label="个人登记菜单的两版分栏设计" data-previous-label="上一稿" data-next-label="下一稿">
+    <section data-variant="沿用终端控件" aria-label="分栏布局，沿用终端的圆钮和独立灰块"><div class="t19-stage" data-layout="native"></div></section>
+    <section data-variant="上次分栏稿" aria-label="上次的蓝色侧栏和四个方块按钮" hidden><div class="t19-stage" data-layout="side"></div></section>
+  </div>
+  <div class="sr-only" data-live aria-live="polite"></div>
+  <template>
+    <article class="t19-dialog" aria-label="个人登记">
+      <div class="t19-home">
+        <div class="t19-profile">
+          <div class="b19-head">
+            <svg class="b19-avatar" role="img" aria-label="示例头像" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="32" class="b19-field"/>
+              <path class="b19-hill" d="M0 35Q14 26 27 39T64 34V64H0Z"/>
+              <path class="b19-note" d="M27 39V22L46 17V34" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path class="b19-note" d="M27 27l19-5" fill="none" stroke-width="3.5"/>
+              <ellipse class="b19-disc" cx="22" cy="41" rx="6.9" ry="5.3" transform="rotate(-18 22 41)"/>
+              <ellipse class="b19-disc" cx="41" cy="36" rx="6.9" ry="5.3" transform="rotate(-18 41 36)"/>
+              <path class="b19-disc" d="M16 12l1.7 5 5.3 1.9-5.3 1.8L16 26l-1.8-5.3L9 18.9l5.2-1.9Z"/>
+            </svg>
+            <h2 data-name>发光的音符</h2>
+            <button type="button" aria-label="修改昵称" data-pencil disabled><svg aria-hidden="true"><use href="#mql20-edit"/></svg></button>
+          </div>
+          <div class="b19-rail">
+            <div class="b19-tags b19-profile-tags">
+              <button type="button" class="b19-source" data-source disabled>
+                <span class="b19-chip"><span data-kind>玩家资料</span><b data-kind-action>查看</b></span>
+              </button>
+              <span class="b19-chip b19-gender" data-gender aria-label="女">♀</span>
+              <span class="b19-chip b19-qq" data-contact>QQ：0000000000</span>
+            </div>
+            <div class="b19-tags b19-state-tags">
+              <span class="b19-chip b19-state" data-state>暂时离开 · 已轮空 2 次</span>
+              <span class="b19-chip b19-play" data-play>与“晚睡的汽水”共同游玩</span>
+            </div>
+          </div>
+          <div class="t19-spot"><strong data-place>位置 A1</strong><span data-wait>预计很快可以游玩</span></div>
+          <dl class="t19-past">
+            <div><dt>创建时间</dt><dd data-created>28 分钟前</dd></div>
+            <div><dt>上次游玩</dt><dd data-last>17 分钟前</dd></div>
+          </dl>
+          <button type="button" class="t19-log cursor-interaction" data-page="log"><svg aria-hidden="true"><use href="#mql20-log"/></svg>查看日志<svg class="t19-arrow" aria-hidden="true"><use href="#mql20-angle"/></svg></button>
+        </div>
+        <div class="t19-main">
+          <div class="t19-self">
+            <button type="button" disabled><span class="t19-sign"><svg aria-hidden="true"><use href="#mql20-pref"/></svg></span><span>更改游玩偏好</span><span class="t19-pref">与朋友共同游玩</span><svg class="t19-arrow" aria-hidden="true"><use href="#mql20-angle"/></svg></button>
+            <button type="button" disabled><span class="t19-sign"><svg aria-hidden="true"><use href="#mql20-transfer"/></svg></span><span>转至 <span class="m20-dest">右侧 · 机台 B</span></span><svg class="t19-arrow" aria-hidden="true"><use href="#mql20-angle"/></svg></button>
+            <button type="button" disabled><span class="t19-sign"><svg aria-hidden="true"><use href="#mql20-clock"/></svg></span><span data-delay>延后游玩</span><svg class="t19-arrow" aria-hidden="true"><use href="#mql20-angle"/></svg></button>
+            <button type="button" class="t19-exit" disabled><span class="t19-sign"><svg aria-hidden="true"><use href="#mql20-out"/></svg></span><span>退出排队</span><svg class="t19-arrow" aria-hidden="true"><use href="#mql20-angle"/></svg></button>
+          </div>
+          <div class="b19-online" hidden>
+            <p>请在创建线上登记后的 45 分钟内完成现场签到，超过时限仍未签到的登记会自动移除。<strong>这份登记已轮空一次。即使未满 45 分钟，再次轮到进入游玩位置时仍未签到，登记将自动移除。</strong></p>
+            <div>
+              <button type="button" disabled><svg aria-hidden="true"><use href="#mql20-checkin"/></svg>扫码签到</button>
+              <button type="button" disabled><svg aria-hidden="true"><use href="#mql20-out"/></svg>退出排队</button>
+            </div>
+          </div>
+          <div class="t19-situations">
+            <section data-situation="correct">
+              <h3>屏幕记录与现场不一致时</h3>
+              <p>如果现场已有两名玩家共同游玩，但屏幕上的游玩位置 A 中只有一份登记，可补入另一名玩家的登记。</p>
+              <button type="button" class="t19-special cursor-interaction" data-page="correct"><svg aria-hidden="true"><use href="#mql20-join"/></svg>补入至游玩位置</button>
+            </section>
+            <section data-situation="absent">
+              <h3>玩家不在现场时</h3>
+              <p data-report-note>请由在场的其他玩家报告。固定组合中的两份登记将一并处理。</p>
+              <button type="button" class="t19-special cursor-interaction" data-page="absent"><svg aria-hidden="true"><use href="#mql20-absent"/></svg>这组玩家未到场</button>
+            </section>
+          </div>
+          <button type="button" class="t19-cancel" disabled>取消</button>
+        </div>
+      </div>
+      <div class="t19-detail" data-detail="log" hidden>
+        <h2><svg aria-hidden="true"><use href="#mql20-log"/></svg><span>“<span data-name>发光的音符</span>”的登记日志</span></h2>
+        <div class="t19-timeline">
+          <div data-played><span>上次游玩</span><strong data-last>17 分钟前</strong></div>
+          <div><span>创建登记</span><strong data-created>28 分钟前</strong></div>
+        </div>
+        <button type="button" class="t19-cancel cursor-interaction" data-return>返回</button>
+      </div>
+      <div class="t19-detail" data-detail="correct" hidden>
+        <h2><svg aria-hidden="true"><use href="#mql20-join"/></svg>补入至游玩位置？</h2>
+        <p>“认真的汽水”和“<span data-name>发光的音符</span>”是否已在共同游玩？确认后，“<span data-name>发光的音符</span>”的登记将从首个等待位置移入游玩位置 A。</p>
+        <p>“<span data-name>发光的音符</span>”当前与“晚睡的汽水”组成固定组合。补入后，系统会解除该组合。“晚睡的汽水”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。</p>
+        <button disabled type="button" class="t19-confirm"><svg aria-hidden="true"><use href="#mql20-join"/></svg>确认共同游玩</button>
+        <button type="button" class="t19-cancel cursor-interaction" data-return>取消</button>
+      </div>
+      <div class="t19-detail" data-detail="absent" hidden>
+        <h2><svg aria-hidden="true"><use href="#mql20-absent"/></svg>记录这组玩家未到场</h2>
+        <p>“<span data-name>发光的音符</span>”与“晚睡的汽水”已组成固定组合。以下操作会同时作用于两份登记。</p>
+        <div class="t19-choices">
+          <button disabled type="button">暂缓一次</button>
+          <button disabled type="button">移至队尾</button>
+          <button disabled type="button" class="t19-remove"><svg aria-hidden="true"><use href="#mql20-minus"/></svg>移除这组登记</button>
+        </div>
+        <button type="button" class="t19-cancel cursor-interaction" data-return>取消</button>
+      </div>
+    </article>
+  </template>
+</div>
+<style>
+#mqLocal20 .t19-stage {
+  --paper:light-dark(#fff,#202126); --ink:light-dark(#192536,#f1f4fa); --soft:light-dark(#576579,#bfc8d6);
+  --faint:light-dark(#788698,#96a4b8); --rule:light-dark(#dce3ec,#424852); --wash:light-dark(#f4f6fa,#2a2d34);
+  --sky:light-dark(#edf4ff,#20334c); --blueq:light-dark(#1463d9,#76b5ff); --inkblue:light-dark(#18478f,#a3cbff);
+  --rose:light-dark(#fff2f1,#40292d); --danger:light-dark(#cf372e,#ff8b80);
+  --ticket:light-dark(#2158bf,#1d478e); --reverse:light-dark(#fff,#f7faff);
+  --lift:0 2px 4px light-dark(#16254309,#0003),0 10px 34px light-dark(#1c33501c,#0006);
+  --unit:20px;
+  display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:23px 9px 14px;
+  container-type:inline-size;color:var(--ink);text-align:left;
+  font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  letter-spacing:normal;
+}
+#mqLocal20 .t19-stage * { box-sizing:border-box;min-width:0; }
+#mqLocal20 .t19-dialog { grid-area:1/1; width:min(100%,690px);overflow-wrap:anywhere;background:var(--paper);border-radius:23px;box-shadow:var(--lift); }
+#mqLocal20 .t19-dialog[aria-hidden="true"] { visibility:hidden;pointer-events:none; }
+#mqLocal20 .t19-dialog [hidden] { display:none!important; }
+#mqLocal20 .t19-dialog :is(h2,h3,dl,dt,dd,p,button) { margin:0;padding:0;letter-spacing:normal;text-align:left;font:inherit;color:inherit; }
+#mqLocal20 .t19-dialog button { border:0;background:none;appearance:none;opacity:1;display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;line-height:1.4; }
+#mqLocal20 .t19-dialog button:disabled { cursor:default; }
+#mqLocal20 .t19-dialog button:not(:disabled):active { opacity:.64; }
+#mqLocal20 .t19-dialog svg { display:inline-block;width:18px;height:18px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none;vertical-align:middle;flex:none; }
+#mqLocal20 .t19-dialog .t19-arrow { width:16px;height:16px;stroke-width:2;color:var(--faint); }
+#mqLocal20 .t19-dialog h2 { font-size:23px;font-weight:650;line-height:1.32; }
+#mqLocal20 .t19-name { display:flex;align-items:center;gap:1px; }
+#mqLocal20 .t19-name button { flex:none;width:44px;min-height:44px;color:var(--blueq); }
+#mqLocal20 .t19-source { display:inline-flex;align-items:center;min-height:29px;gap:0;justify-self:start;font-size:12px;background:var(--paper);padding-left:11px;border:1px solid var(--rule);border-radius:9px;color:var(--soft); }
+#mqLocal20 .t19-source button { border-left:1px solid var(--rule);margin-left:10px;font-size:12px;color:var(--blueq);font-weight:600;padding:0 10px;min-height:17px; }
+#mqLocal20 .t19-pair { display:flex;align-items:center;gap:7px;font-size:13px;line-height:1.6;color:var(--soft); }
+#mqLocal20 .t19-pair svg { width:17px;height:17px; }
+#mqLocal20 .t19-dialog .t19-log { font-size:13px;font-weight:550;color:var(--blueq);min-height:44px; }
+#mqLocal20 .t19-log svg { width:16px;height:16px; }
+#mqLocal20 .t19-self { display:grid; }
+#mqLocal20 .t19-self button { font-size:14px;font-weight:550; }
+#mqLocal20 .t19-self .t19-exit,#mqLocal20 .t19-exit .t19-sign { color:var(--danger); }
+#mqLocal20 .t19-sign { display:grid;place-items:center;color:var(--blueq);flex:none; }
+#mqLocal20 .t19-sign svg { width:25px;height:25px; }
+#mqLocal20 .t19-self .t19-arrow,#mqLocal20 .t19-pref,#mqLocal20 .t19-situations h3 button,#mqLocal20 .t19-log .t19-arrow { display:none; }
+#mqLocal20 .t19-situations h3 { font-size:14px;line-height:1.45;font-weight:600; }
+#mqLocal20 .t19-situations p { font-size:12.5px;line-height:1.58;color:var(--soft); }
+#mqLocal20 .t19-dialog .t19-special { font-weight:550;min-height:46px;padding:8px 11px;border-radius:11px;line-height:20px;color:var(--danger);font-size:14px; }
+#mqLocal20 .t19-dialog .t19-cancel { min-height:48px;width:100%;color:var(--blueq);font-weight:500;font-size:15px;margin-top:7px; }
+#mqLocal20 .t19-side .t19-home { display:grid;grid-template-columns:36% minmax(0,1fr); }
+#mqLocal20 .t19-side .t19-profile {
+  background:linear-gradient(160deg,var(--sky),color-mix(in srgb,var(--sky) 40%,var(--wash)) 70%);
+  border-radius:23px 0 0 23px;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(26px,1fr) auto auto minmax(26px,1fr) auto auto;
+  border-right:1px solid var(--rule);padding:21px 22px 19px;
+}
+#mqLocal20 .t19-side .t19-name { justify-content:space-between;margin-right:-8px; }
+#mqLocal20 .t19-side .t19-source { margin-top:7px; }
+#mqLocal20 .t19-side .t19-spot { grid-row:4;display:grid;gap:4px; }
+#mqLocal20 .t19-side .t19-spot strong { font-weight:650;line-height:1.3;font-size:24px;color:var(--inkblue); }
+#mqLocal20 .t19-side .t19-spot span { font-size:15px;color:var(--inkblue);font-weight:500; }
+#mqLocal20 .t19-side .t19-pair { grid-row:5;margin-top:15px; }
+#mqLocal20 .t19-side .t19-past { grid-row:7;display:grid;gap:10px;font-size:13px;border-top:1px solid var(--rule);padding:17px 0 10px;font-variant-numeric:tabular-nums; }
+#mqLocal20 .t19-side .t19-past div { display:flex;align-items:baseline;justify-content:space-between;gap:10px; }
+#mqLocal20 .t19-side dt { color:var(--soft); }
+#mqLocal20 .t19-side dd { font-weight:500; }
+#mqLocal20 .t19-side .t19-log { grid-row:8;justify-content:flex-start;width:100%; }
+#mqLocal20 .t19-side .t19-log .t19-arrow { display:block;width:14px;height:14px;margin-left:auto;color:var(--blueq); }
+#mqLocal20 .t19-side .t19-main { padding:22px 21px 7px; }
+#mqLocal20 .t19-side .t19-self { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+#mqLocal20 .t19-side .t19-self button { min-height:83px;padding:11px 6px;flex-direction:column;border-radius:14px;background:color-mix(in srgb,var(--sky) 70%,var(--paper));gap:8px; }
+#mqLocal20 .t19-side .t19-self .t19-exit { background:var(--rose); }
+#mqLocal20 .t19-side .t19-situations { margin-top:var(--unit);border-top:1px solid var(--rule); }
+#mqLocal20 .t19-side .t19-situations section { display:grid;grid-template-columns:minmax(0,1fr) 148px;grid-template-rows:auto 1fr;gap:5px 14px;padding:16px 0; }
+#mqLocal20 .t19-side .t19-situations section+section { border-top:1px solid var(--rule); }
+#mqLocal20 .t19-side .t19-situations p { grid-area:2/1; }
+#mqLocal20 .t19-side .t19-special { grid-area:1/2/3/3;align-self:center;background:var(--paper);border:1px solid color-mix(in srgb,var(--danger) 34%,var(--paper));padding:10px 5px; }
+#mqLocal20 .t19-side .t19-cancel { margin:0;border-top:1px solid var(--rule); }
+#mqLocal20 .t19-dialog.t19-inner { width:min(100%,478px);background:var(--paper);padding:23px 23px 8px; }
+#mqLocal20 .t19-detail h2 { font-size:21px;display:flex;align-items:center;gap:9px; }
+#mqLocal20 .t19-detail h2 svg { width:22px;height:22px; }
+#mqLocal20 .t19-detail p { margin-top:12px;color:var(--soft);line-height:1.6; }
+#mqLocal20 .t19-dialog .t19-confirm { margin-top:20px;width:100%;min-height:50px;background:var(--ticket);color:var(--reverse);border-radius:12px;font-size:15px; }
+#mqLocal20 .t19-timeline,#mqLocal20 .t19-choices { margin-top:20px;background:var(--wash);border-radius:14px;padding:0 15px; }
+#mqLocal20 .t19-timeline div { display:flex;align-items:center;justify-content:space-between;padding:15px 0; }
+#mqLocal20 .t19-timeline strong { font-weight:500;color:var(--soft); }
+#mqLocal20 .t19-timeline div:not([hidden])+div,#mqLocal20 .t19-choices button+button { border-top:1px solid var(--rule); }
+#mqLocal20 .t19-choices button { min-height:50px;width:100%;color:var(--blueq); }
+#mqLocal20 .t19-choices .t19-remove { color:var(--danger); }
+@container (max-width:638px) {
+  #mqLocal20 .t19-side .t19-profile { padding:16px; }
+  #mqLocal20 .t19-side .t19-main { padding:16px 14px 6px; }
+  #mqLocal20 .t19-side .t19-situations section { grid-template-columns:minmax(0,1fr) 140px;column-gap:10px; }
+  #mqLocal20 .t19-side .t19-name h2 { font-size:21px; }
+  #mqLocal20 .t19-side .t19-special { font-size:13px; }
+}
+@container (max-width:553px) {
+  #mqLocal20 .t19-side .t19-home { display:block; }
+  #mqLocal20 .t19-side .t19-profile { grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto;grid-template-areas:"name source" "spot pair" "past log";gap:11px 12px;align-items:center;border-radius:23px 23px 0 0;border-right:0;border-bottom:1px solid var(--rule);padding:13px 17px; }
+  #mqLocal20 .t19-side .t19-name { grid-area:name;justify-content:flex-start; }
+  #mqLocal20 .t19-side .t19-source { grid-area:source;justify-self:end;margin:0; }
+  #mqLocal20 .t19-side .t19-spot { grid-area:spot;gap:1px; }
+  #mqLocal20 .t19-side .t19-spot strong { font-size:18px; }
+  #mqLocal20 .t19-side .t19-spot span { font-size:13px; }
+  #mqLocal20 .t19-side .t19-pair { grid-area:pair;margin:0; }
+  #mqLocal20 .t19-side .t19-past { grid-area:past;padding:9px 0 1px;gap:4px;font-size:12px; }
+  #mqLocal20 .t19-side .t19-log { grid-area:log;justify-self:end;width:auto; }
+  #mqLocal20 .t19-side .t19-self button { min-height:68px;flex-direction:row; }
+  #mqLocal20 .t19-side .t19-sign svg { width:21px;height:21px; }
+}
+@container (max-width:458px) {
+  #mqLocal20 .t19-side .t19-self button { flex-direction:column; }
+  #mqLocal20 .t19-side .t19-profile { grid-template-areas:"name source" "spot spot" "pair pair" "past log";gap:7px 12px; }
+  #mqLocal20 .t19-side .t19-spot { display:flex;align-items:baseline;gap:10px;flex-wrap:wrap; }
+}
+@container (max-width:395px) {
+  #mqLocal20 .t19-side .t19-situations section { display:flex;flex-direction:column;gap:6px;padding:13px 0;align-items:stretch; }
+  #mqLocal20 .t19-side .t19-special { width:100%;background:var(--wash);border:0;min-height:44px;margin-top:3px; }
+  #mqLocal20 .t19-side .t19-self button { font-size:13px; }
+  #mqLocal20 .t19-side .t19-profile { padding-inline:13px; }
+  #mqLocal20 .t19-source { padding-left:7px; }
+  #mqLocal20 .t19-source button { padding:0 7px;margin-left:7px; }
+}
+#mqLocal20 .t19-stage {
+  --b19-tag:light-dark(#f2f4f8,#343740);
+  --b19-bg:light-dark(#fff,#282d36);
+  --b19-amber:light-dark(#894605,#ffd290);
+  --b19-orangebg:light-dark(#ffebcd,#4c3519);
+  --b19-teal:light-dark(#006a65,#70e0d2);
+  --b19-cyanbg:light-dark(#d9f5f1,#163e3c);
+}
+#mqLocal20 .b19-head { display:flex;align-items:center;position:relative;gap:6px;justify-content:space-between;min-height:48px; }
+#mqLocal20 .b19-head [data-pencil] { color:var(--blueq);height:48px;width:48px;flex:none;margin-right:-8px; }
+#mqLocal20 .b19-head .b19-avatar { width:60px;height:60px;border-radius:50%;overflow:hidden;stroke:none; }
+#mqLocal20 .b19-avatar .b19-field { fill:light-dark(#326ac7,#366fc9); }
+#mqLocal20 .b19-avatar .b19-hill { fill:light-dark(#244c95,#244782); }
+#mqLocal20 .b19-avatar .b19-note { stroke:var(--reverse); }
+#mqLocal20 .b19-avatar .b19-disc { fill:var(--reverse); }
+#mqLocal20 .b19-photo .b19-head { flex-direction:column;align-items:center;gap:7px;padding:0; }
+#mqLocal20 .b19-photo .b19-head h2 { text-align:center; }
+#mqLocal20 .b19-photo .b19-head [data-pencil] { position:absolute;right:0;top:-8px; }
+#mqLocal20 .b19-rail { display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px; }
+#mqLocal20 .b19-tags { display:flex;align-items:center;flex-wrap:wrap;gap:6px;max-width:100%; }
+#mqLocal20 .b19-photo :is(.b19-tags,.b19-rail) { justify-content:center; }
+#mqLocal20 .b19-chip {
+  display:inline-flex;align-items:center;max-width:100%;min-height:28px;border-radius:14px;
+  padding:5px 10px;background:var(--b19-tag);font-size:12px;line-height:18px;color:var(--soft);font-weight:450;
+  overflow-wrap:anywhere;text-align:start;flex:0 0 auto;
+}
+#mqLocal20 .b19-tags .b19-source { min-height:48px;flex:none;white-space:nowrap;max-width:100%; }
+#mqLocal20 .b19-source b { padding-left:7px;margin-left:7px;border-left:1px solid var(--rule);color:var(--blueq);font-weight:600;line-height:15px; }
+#mqLocal20 .b19-chip.b19-gender { padding-inline:6px;min-width:28px;justify-content:center;color:light-dark(#c73878,#ff91bc);font-size:16px;font-family:system-ui,sans-serif; }
+#mqLocal20 .b19-chip.b19-qq { font-variant-numeric:tabular-nums;white-space:nowrap; }
+#mqLocal20 .b19-chip.b19-state { background:var(--b19-orangebg);color:var(--b19-amber);font-weight:550; }
+#mqLocal20 .b19-pending .b19-state { color:var(--b19-teal);background:var(--b19-cyanbg); }
+#mqLocal20 .b19-chip.b19-play { line-break:strict; }
+#mqLocal20 .t19-dialog .t19-special:disabled { background:var(--wash);color:var(--soft);border-color:var(--rule); }
+#mqLocal20 .b19-away .t19-situations [data-situation="absent"] { border-top:0; }
+#mqLocal20 .t19-side .t19-profile {
+  display:flex;flex-direction:column;padding:19px;align-items:stretch;gap:0;
+}
+#mqLocal20 .t19-side .b19-rail { display:contents; }
+#mqLocal20 .t19-side .b19-profile-tags { order:1;margin-top:2px; }
+#mqLocal20 .t19-side .t19-spot { order:2;margin-top:auto;padding-top:17px; }
+#mqLocal20 .t19-side .b19-state-tags { order:3;padding:10px 0 18px; }
+#mqLocal20 .t19-side .t19-past { order:4;margin-top:auto; }
+#mqLocal20 .t19-side .t19-log { order:5; }
+#mqLocal20 .t19-side .b19-chip:not(.b19-state) { background:var(--b19-bg); }
+#mqLocal20 .t19-side.b19-photo .t19-spot { text-align:center; }
+#mqLocal20 .t19-side.b19-photo .b19-play { text-align:center; }
+#mqLocal20 .t19-side .t19-main { display:flex;flex-direction:column; }
+#mqLocal20 .t19-side .t19-cancel { margin-top:auto; }
+#mqLocal20 .t19-side .b19-online { margin-block:auto;padding-block:10px 24px; }
+#mqLocal20 .t19-side.b19-away .t19-situations { padding-top:4px; }
+#mqLocal20 .b19-online { margin-top:16px; }
+#mqLocal20 .b19-online p { padding:14px 15px;color:var(--b19-teal);background:var(--b19-cyanbg);border-radius:14px;font-size:13px;line-height:1.65; }
+#mqLocal20 .b19-online p strong { font-weight:600; }
+#mqLocal20 .b19-online>div { display:grid;grid-template-columns:2fr 1fr;gap:9px;margin-top:14px; }
+#mqLocal20 .b19-online button { min-height:58px;border-radius:13px;font-size:15px;font-weight:550;line-height:20px;color:var(--reverse);background:light-dark(#007b72,#006c63); }
+#mqLocal20 .b19-online button:last-child { background:var(--rose);color:var(--danger); }
+@container (max-width:638px) {
+  #mqLocal20 .t19-side .t19-profile { padding:15px; }
+  #mqLocal20 .b19-chip { font-size:11.5px;padding-inline:8px; }
+}
+@container (max-width:553px) {
+  #mqLocal20 .t19-side .t19-profile {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"top top" "rail rail" "spot spot" "past log";gap:7px 12px;
+  }
+  #mqLocal20 .t19-side .b19-head { grid-area:top; }
+  #mqLocal20 .t19-side .b19-rail { grid-area:rail;display:flex;gap:4px 10px; }
+  #mqLocal20 .t19-side .b19-profile-tags { margin:0; }
+  #mqLocal20 .t19-side .b19-state-tags { order:0;padding:0; }
+  #mqLocal20 .t19-side .t19-spot { margin-top:0;padding:6px 0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px; }
+  #mqLocal20 .t19-side.b19-photo .t19-spot { justify-content:center; }
+  #mqLocal20 .t19-side .t19-past { width:100%; }
+  #mqLocal20 .t19-side .b19-online { padding-block:0 13px; }
+}
+@container (max-width:458px) {
+  #mqLocal20 .t19-dialog .b19-head h2 { font-size:20px; }
+  #mqLocal20 .b19-online>div { grid-template-columns:minmax(0,1fr) 106px; }
+  #mqLocal20 .b19-online button { font-size:14px; }
+}
+@container (max-width:365px) {
+  #mqLocal20 .t19-side .t19-profile { padding-inline:13px; }
+  #mqLocal20 .t19-dialog .b19-pair { gap:4px; }
+}
+/* 终端分栏稿。两栏共用一张白底弹窗。 */
+#mqLocal20 .t19-native {
+  --paper:light-dark(#fff,#1c1c1e); --ink:light-dark(#1d1d1f,#f5f5f7); --soft:light-dark(#6e6e73,#c7c7cc);
+  --rule:light-dark(#d2d2d7,#49494c); --wash:light-dark(#f5f5f7,#2c2c2e); --sky:light-dark(#eaf3ff,#17304d);
+  --blueq:light-dark(#007aff,#64b3ff); --danger:light-dark(#ff3b30,#ff8076); --rose:light-dark(#ffefee,#492423);
+  --b19-tag:var(--wash); --b19-amber:light-dark(#b85c00,#ffbb71); --b19-orangebg:light-dark(#fff1dc,#47321a);
+  --b19-teal:light-dark(#087f73,#70d9ca); --b19-cyanbg:light-dark(#e8f7f4,#153933);
+  --unavailable:light-dark(#e8e8ed,#353538); --gutter:clamp(16px,2.8cqi,24px);
+  width:min(100%,864px); color:var(--ink); border:1px solid color-mix(in srgb,var(--rule) 48%,transparent);
+  border-radius:20px; box-shadow:0 4px 14px light-dark(#00000020,#0006),0 1px 4px light-dark(#0000000d,#0004);
+}
+#mqLocal20 .t19-native .t19-home {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,min(64%,512px));
+  column-gap:var(--gutter);padding:22px 24px 12px;
+}
+#mqLocal20 .t19-native .t19-profile {
+  display:flex;flex-direction:column;padding-right:var(--gutter);border-right:1px solid var(--rule);
+}
+#mqLocal20 .t19-native h2 { font-size:22px;font-weight:600;line-height:28px; }
+#mqLocal20 .t19-native svg:not(.b19-avatar) { stroke-width:2; }
+#mqLocal20 .t19-native .b19-head [data-pencil] { margin-right:-6px; }
+#mqLocal20 .t19-native .b19-head .b19-avatar { width:64px;height:64px; }
+#mqLocal20 .t19-native.b19-photo .b19-head { gap:8px; }
+#mqLocal20 .t19-native .b19-tags { gap:7px; }
+#mqLocal20 .t19-native .b19-chip {
+  min-height:25px;line-height:15px;font-size:11px;font-weight:400;padding:5px 9px;
+  text-align:center;border-radius:16px;
+}
+#mqLocal20 .t19-native .b19-source .b19-chip { padding-inline:11px; }
+#mqLocal20 .t19-native .b19-source b { padding-left:6px;margin-left:6px;line-height:12px; }
+#mqLocal20 .t19-native .b19-chip.b19-gender { font-size:15px;padding-inline:6px;min-width:25px; }
+#mqLocal20 .t19-native .b19-state-tags { padding:9px 0 16px; }
+#mqLocal20 .t19-native .t19-spot { display:grid;gap:3px;padding-top:16px; }
+#mqLocal20 .t19-native .t19-spot strong { font-size:17px;font-weight:600;line-height:23px; }
+#mqLocal20 .t19-native .t19-spot span { font-size:14px;line-height:20px;color:var(--soft); }
+#mqLocal20 .t19-native.b19-photo .t19-spot { text-align:center; }
+#mqLocal20 .t19-native .m20-history {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px;
+  margin-top:auto;border-top:1px solid var(--rule);padding-top:9px;
+}
+#mqLocal20 .t19-native .t19-past { display:grid;gap:4px;line-height:17px;font-size:12px;font-variant-numeric:tabular-nums; }
+#mqLocal20 .t19-native .t19-past div { display:flex;align-items:baseline;gap:10px; }
+#mqLocal20 .t19-native .t19-past dt { color:var(--soft); }
+#mqLocal20 .t19-native .t19-log { gap:5px;min-height:48px;font-weight:500;font-size:12px; }
+#mqLocal20 .t19-native .t19-log svg { width:14px;height:14px; }
+#mqLocal20 .t19-native .t19-main { display:flex;flex-direction:column; }
+#mqLocal20 .t19-native .t19-self { grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:start; }
+#mqLocal20 .t19-native .t19-self button {
+  flex-direction:column;gap:0;padding:4px 0;font-size:13px;line-height:18px;font-weight:600;color:var(--blueq);
+}
+#mqLocal20 .t19-native .t19-self .t19-sign {
+  width:56px;height:56px;background:var(--sky);border-radius:50%;margin-bottom:8px;
+}
+#mqLocal20 .t19-native .t19-sign svg { width:26px;height:26px; }
+#mqLocal20 .t19-native .t19-self .t19-exit { color:var(--danger); }
+#mqLocal20 .t19-native .t19-exit .t19-sign { background:var(--rose); }
+#mqLocal20 .t19-native .m20-dest { white-space:nowrap; }
+#mqLocal20 .t19-native .t19-self .t19-pref { display:block;color:var(--soft);font-size:12px;line-height:16px;font-weight:400; }
+#mqLocal20 .t19-native .t19-situations { display:grid;gap:var(--unit);margin-top:var(--unit); }
+#mqLocal20 .t19-native .t19-situations section {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(45.3%,220px));gap:4px 12px;
+  grid-template-rows:auto auto;align-content:center;
+  background:var(--wash);border-radius:16px;padding:12px;
+  border:1px solid color-mix(in srgb,var(--rule) 80%,var(--wash));
+}
+#mqLocal20 .t19-native .t19-situations h3 { align-self:end;font-size:14px;line-height:20px;font-weight:600; }
+#mqLocal20 .t19-native .t19-situations p { grid-area:2/1;line-height:17px;font-size:12px;line-break:strict; }
+#mqLocal20 .t19-native .t19-special, #mqLocal20 .t19-native .b19-online button {
+  min-height:52px; line-height:20px;gap:8px; border-radius:12px;
+  font-size:15px;font-weight:600;padding:8px; color:var(--danger);background:var(--paper);
+  border:1px solid color-mix(in srgb,var(--danger) 38%,var(--paper));
+}
+#mqLocal20 .t19-native .t19-special { grid-area:1/2/3/3;align-self:center; }
+#mqLocal20 .t19-native .t19-special:disabled { background:var(--unavailable);color:var(--soft);border-color:var(--rule); }
+#mqLocal20 .t19-native .t19-cancel { grid-column:1/-1;font-size:14px;margin-top:12px; }
+#mqLocal20 .t19-native .b19-online { margin:0; }
+#mqLocal20 .t19-native .b19-online>div { gap:8px; }
+#mqLocal20 .t19-native .b19-online p { font-size:11px;line-height:17px;padding:10px 13px;border-radius:12px; }
+#mqLocal20 .t19-native .b19-online button:first-child {
+  background:var(--b19-cyanbg);color:var(--b19-teal); border-color:color-mix(in srgb,var(--b19-teal) 38%,var(--b19-cyanbg));
+}
+#mqLocal20 .t19-native .t19-detail h2 { font-size:22px; }
+#mqLocal20 .t19-native .t19-confirm { background:var(--blueq);color:light-dark(#fff,#141416);font-weight:600; }
+@container (max-width:765px) {
+  #mqLocal20 .t19-native { --gutter:16px; }
+  #mqLocal20 .t19-native .t19-home { padding-inline:18px; }
+  #mqLocal20 .t19-native .t19-situations section { grid-template-columns:minmax(0,1fr) 42%; }
+  #mqLocal20 .t19-native .t19-special { padding-inline:5px; }
+}
+@container (max-width:652px) {
+  #mqLocal20 .t19-native { max-width:560px; }
+  #mqLocal20 .t19-native .t19-home { display:block;padding:18px 18px 9px; }
+  #mqLocal20 .t19-native .t19-profile {
+    padding:0;border-right:none;display:grid;grid-template-columns:minmax(0,1fr) 42%;
+    grid-template-areas:"identity queue" "past past";column-gap:16px;
+  }
+  #mqLocal20 .t19-native .m20-identity { grid-area:identity;align-self:center; }
+  #mqLocal20 .t19-native .m20-queue { grid-area:queue;align-self:center; }
+  #mqLocal20 .t19-native .t19-spot { text-align:center;padding-top:0; }
+  #mqLocal20 .t19-native .b19-state-tags { justify-content:center;padding-bottom:0; }
+  #mqLocal20 .t19-native .m20-history { grid-area:past;margin-top:12px;padding:4px 0 12px; }
+  #mqLocal20 .t19-native .t19-past { display:flex;flex-wrap:wrap;gap:4px 22px; }
+}
+@container (max-width:470px) {
+  #mqLocal20 .t19-native .t19-home { padding:14px 14px 6px; }
+  #mqLocal20 .t19-native .t19-profile { display:flex; }
+  #mqLocal20 .t19-native .m20-identity,#mqLocal20 .t19-native .m20-queue { align-self:stretch; }
+  #mqLocal20 .t19-native .t19-spot { text-align:left;padding-top:10px; }
+  #mqLocal20 .t19-native:not(.b19-photo) .b19-state-tags { justify-content:flex-start; }
+  #mqLocal20 .t19-native .t19-past { display:grid; }
+  #mqLocal20 .t19-native .t19-self { grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 8px; }
+  #mqLocal20 .t19-native .t19-situations section { display:flex;flex-direction:column; }
+  #mqLocal20 .t19-native .t19-situations h3 { align-self:start; }
+  #mqLocal20 .t19-native .t19-situations .t19-special { width:100%;margin-top:6px; }
+}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('mqLocal20');
+  const sample = root.querySelector('template').content.firstElementChild;
+  const layouts = ['native','side'];
+  const sampleButtons = [...root.querySelectorAll('[data-sample]')];
+  const choices = sampleButtons.map(b=>b.dataset.sample);
+  let scenario = 'profile';
+  const labels = {home:'个人登记', log:'登记日志', correct:'补入确认', absent:'整组处理'};
+  const decks = [];
+  for (const stage of root.querySelectorAll('.t19-stage')) {
+    const copies = [];
+    for (const kind of layouts) {
+      const dialog = sample.cloneNode(true);
+      dialog.classList.add('t19-'+kind);
+      if (kind==='native') {
+        for (const icon of dialog.querySelectorAll('use')) {
+          const ref = icon.getAttribute('href');
+          const name = ref.slice('#mql20-'.length);
+          if (['pref','log','clock','out','join'].includes(name)) icon.setAttribute('href','#mql20-native-'+name);
+        }
+        const profile = dialog.querySelector('.t19-profile');
+        const block = (name,...selectors)=>{
+          const box = document.createElement('div');
+          box.className = 'm20-'+name;
+          for (const selector of selectors) box.append(profile.querySelector(selector));
+          return box;
+        };
+        profile.replaceChildren(
+          block('identity','.b19-head','.b19-profile-tags'),
+          block('queue','.t19-spot','.b19-state-tags'),
+          block('history','.t19-past','.t19-log')
+        );
+        dialog.querySelector('.t19-home').append(dialog.querySelector('.t19-main .t19-cancel'));
+      }
+      const paddingOnly = kind!==stage.dataset.layout;
+      if (paddingOnly) {
+        dialog.setAttribute('aria-hidden','true');
+        dialog.inert = true;
+      }
+      stage.append(dialog);
+      copies.push({dialog,kind,paddingOnly});
+    }
+    decks.push({stage,copies,config:{space:stage.dataset.layout==='native'?16:20,avatar:true,contact:true,gender:true,longName:false}});
+  }
+  let page = 'home';
+  function draw() {
+    const away = scenario==='away';
+    const online = scenario==='online';
+    const profile = scenario!=='temp';
+    for (const b of sampleButtons) b.setAttribute('aria-pressed',String(b.dataset.sample===scenario));
+    for (const {copies} of decks) {
+      for (const {dialog,kind} of copies) {
+        const {config}=decks.find(d=>d.stage.dataset.layout===kind);
+        dialog.style.setProperty('--unit',config.space+'px');
+        const find = selector=>dialog.querySelector(selector);
+        const photo = profile && config.avatar;
+        dialog.classList.toggle('b19-photo',photo);
+        dialog.classList.toggle('b19-pending',online);
+        dialog.classList.toggle('b19-away',away);
+        find('.b19-avatar').toggleAttribute('hidden',!photo);
+        find('[data-pencil]').hidden = online;
+        find('[data-kind]').textContent = profile?'玩家资料':'临时登记';
+        find('[data-kind-action]').textContent = profile?'查看':'认领';
+        find('[data-gender]').hidden = !profile || !config.gender;
+        find('[data-contact]').hidden = !profile || !config.contact;
+        find('[data-state]').hidden = !away && !online;
+        find('[data-state]').textContent = online?'线上登记 · 待签到（已轮空 1 次）':away?'暂时离开 · 已轮空 2 次':'';
+        find('[data-play]').textContent = online?'单人游玩':'与“晚睡的汽水”共同游玩';
+        find('[data-place]').textContent = online?'位置 A3':'位置 A1';
+        find('[data-wait]').hidden = away;
+        find('[data-wait]').textContent = online?'约 13 分钟后游玩':away?'':'预计很快可以游玩';
+        find('.b19-online').hidden = !online;
+        find('.t19-self').hidden = online;
+        find('.t19-situations').hidden = online;
+        find('[data-situation="correct"]').hidden = away || online;
+        find('[data-delay]').textContent = away?'取消暂时离开':'延后游玩';
+        find('[data-page="absent"]').disabled = away || online;
+        find('[data-report-note]').textContent = away?'这组玩家处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。':'请由在场的其他玩家报告。固定组合中的两份登记将一并处理。';
+        dialog.classList.toggle('t19-inner',page!=='home');
+        dialog.querySelector('.t19-home').hidden = page!=='home';
+        for (const item of dialog.querySelectorAll('[data-detail]')) item.hidden = item.dataset.detail !== page;
+        for (const item of dialog.querySelectorAll('[data-name]')) item.textContent = config.longName?'星期五去机厅的发光音符':'发光的音符';
+        for (const item of dialog.querySelectorAll('[data-created]')) item.textContent = away?'52 分钟前':'28 分钟前';
+        for (const item of dialog.querySelectorAll('[data-last]')) item.textContent = online?'尚未游玩':away?'36 分钟前':'17 分钟前';
+        dialog.querySelector('[data-played]').hidden = online;
+      }
+    }
+    root.querySelector('[data-live]').textContent = sampleButtons[choices.indexOf(scenario)].textContent+'，'+labels[page];
+  }
+  function restore(saved) {
+    const data = saved?.privateContent;
+    scenario = choices.includes(data?.scenario) ? data.scenario : 'profile';
+    page = Object.hasOwn(labels,data?.page) ? data.page : 'home';
+    if(scenario==='online' || scenario==='away') {
+      if(page!=='log') page='home';
+    }
+    draw();
+  }
+  function remember() {
+    const chosen = sampleButtons[choices.indexOf(scenario)].textContent;
+    window.openai?.setWidgetState?.({modelContent:{example:chosen,review:labels[page]},privateContent:{scenario,page}})?.catch(()=>{});
+  }
+  root.addEventListener('click',e=>{
+    const button = e.target.closest('button');
+    if (!button || button.disabled) return;
+    if(button.hasAttribute('data-sample')) {
+      scenario=button.dataset.sample;
+      page='home';
+      draw();
+      remember();
+      return;
+    }
+    const dialog = button.closest('.t19-dialog');
+    if (!dialog) return;
+    const former = page;
+    if (button.hasAttribute('data-page')) {
+      page = button.dataset.page;
+    } else if (button.hasAttribute('data-return')) {
+      page='home';
+    } else return;
+    draw();
+    if (page!=='home') dialog.querySelector('[data-detail="'+page+'"] [data-return]')?.focus({preventScroll:true});
+    else if (former!=='home') {
+      const origin = dialog.querySelector('[data-page="'+former+'"]');
+      origin?.focus({preventScroll:true});
+    }
+    remember();
+  });
+  restore(window.openai?.widgetState);
+  window.addEventListener('openai:set_globals',e=>{
+    const g=e.detail?.globals;
+    if(g && Object.hasOwn(g,'widgetState')) restore(g.widgetState);
+  });
+  if (globalThis.Tweak) {
+    for (const {copies,config} of decks) {
+      const tweak = new Tweak({container:copies.find(c=>!c.paddingOnly).dialog,onChange:draw});
+      tweak.addToggle(config,'avatar',{label:'资料有头像'});
+      tweak.addToggle(config,'contact',{label:'资料有 QQ 号'});
+      tweak.addToggle(config,'gender',{label:'资料已公开性别'});
+      tweak.addToggle(config,'longName',{label:'较长的昵称'});
+      tweak.addSlider(config,'space',{label:'分组间距',min:14,max:30,step:2,unit:'px'});
+    }
+  }
+})();
+</script>

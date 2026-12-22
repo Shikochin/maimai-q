@@ -53,6 +53,8 @@
 | --- | --- |
 | [usability-review-2026-11.md](reviews/usability-review-2026-11.md) | 使用细节：维护者的要求和发现的问题 |
 | [copy-review-2026-11.md](reviews/copy-review-2026-11.md)、[copy-fixes-2026-11-28.md](reviews/copy-fixes-2026-11-28.md) | 文案审查与修改对照 |
+| [copy-recheck-2026-12-21.md](reviews/copy-recheck-2026-12-21.md) | 2026-12 文案修订的独立复核：认同、改回、补漏和待决定事项（2026-12-21） |
+| [copy-consistency-2026-12-21.md](reviews/copy-consistency-2026-12-21.md) | 各端文案一致性检查：操作者的写法、同一操作各端统一、与行为不符的修正、未处理项和待决定事项（2026-12-21） |
 | [tap-verb-2026-12.md](reviews/tap-verb-2026-12.md) | 触屏动词统一为“点按”“长按”的逐句对照（2026-12-14） |
 | [type-radius-review-2026-11.md](reviews/type-radius-review-2026-11.md) | 字号与圆角对照 |
 | [review-2026-11-27.md](reviews/review-2026-11-27.md) | 1.0.0 发布前的整体审查 |
