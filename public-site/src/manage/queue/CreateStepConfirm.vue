@@ -133,7 +133,7 @@ function submit() {
       <SectionLabel text="本次排队使用的昵称" />
       <InputField :model-value="name" placeholder="例如：Rin" :error="taken" autofocus label="本次排队使用的昵称"
         @update:model-value="onName" />
-      <FieldHelp :text="taken ? '这个昵称已有一份有效登记。' : '最多 18 个字符，不能与当前队列中的登记重复。'" :error="taken" />
+      <FieldHelp :text="taken ? '这个昵称已有一份有效登记。' : '最多 18 个字符，不能与其他登记的昵称重复。'" :error="taken" />
     </template>
 
     <SectionLabel text="机台" />
@@ -148,7 +148,7 @@ function submit() {
           <span>{{ createMachineReason(candidate) ?? machineSummary(candidate) }}</span>
         </div>
         <div v-if="createMachineReason(candidate) === null" class="q-cf-machine-wait">
-          <small>预计等待</small><b>{{ newRegistrationWait(candidate) }}</b>
+          <small>新登记预计等待</small><b>{{ newRegistrationWait(candidate) }}</b>
         </div>
       </button>
     </RowGroup>

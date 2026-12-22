@@ -32,7 +32,7 @@ function onInput(value) {
 
 function next() {
   const name = text.value.trim()
-  if (!name) error.value = '请先填写朋友的登记名称。'
+  if (!name) error.value = '请先填写朋友本次排队使用的昵称。'
   else if (taken.value) error.value = '这个昵称已有一份有效登记。'
   else emit('next', name)
 }
@@ -40,10 +40,10 @@ function next() {
 
 <template>
   <SheetTitle title="创建临时登记" />
-  <SectionLabel text="朋友的登记名称" />
-  <InputField :model-value="text" placeholder="例如：Rin" :error="Boolean(error) || taken" autofocus label="朋友的登记名称"
+  <SectionLabel text="朋友本次排队使用的昵称" />
+  <InputField :model-value="text" placeholder="例如：Rin" :error="Boolean(error) || taken" autofocus label="朋友本次排队使用的昵称"
     @update:model-value="onInput" />
-  <FieldHelp :text="error || (taken ? '这个昵称已有一份有效登记。' : '最多 18 个字符，不能与当前队列中的登记重复。')" :error="Boolean(error) || taken" />
+  <FieldHelp :text="error || (taken ? '这个昵称已有一份有效登记。' : '最多 18 个字符，不能与其他登记的昵称重复。')" :error="Boolean(error) || taken" />
   <SheetPrimary text="下一步" @click="next" />
   <SheetTextButton text="返回" @click="emit('back')" />
 </template>

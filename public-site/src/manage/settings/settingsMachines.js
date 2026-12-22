@@ -169,13 +169,13 @@ export function stopReasonText(reason, detail) {
   return STOP_REASONS.find(([value]) => value === reason)?.[1] ?? reason
 }
 
-/** 停止使用 or 恢复使用 [machine], its own command. */
+/** 停止使用 or 恢复正常使用 [machine], its own command. */
 export function sendMachineStatus(machine, operational, reason, detail) {
   const current = state.overview
   if (!current) return
   track(
     {
-      operation: operational ? '恢复使用' : '停止使用',
+      operation: operational ? '恢复正常使用' : '停止使用',
       subject: machine.name,
       success: operational ? `${machine.name} 已恢复正常使用。` : `${machine.name} 已停止使用。`
     },

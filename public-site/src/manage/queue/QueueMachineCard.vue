@@ -31,7 +31,7 @@ const props = defineProps({
 
 const playingSub = computed(() => {
   if (!props.machine.playing.length) return null
-  if (!props.overview.terminalOnline) return '状态待更新'
+  if (!props.overview.terminalOnline) return '待更新'
   if (!props.machine.operational) return '已暂停'
   return playingTime(props.machine, props.nowMillis)
 })

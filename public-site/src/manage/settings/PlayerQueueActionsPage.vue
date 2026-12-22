@@ -50,7 +50,7 @@ function save() {
   <FullPage :title="PLAYER_QUEUE_ACTIONS_TITLE" :subtitle="subtitle">
     <div v-if="!settings && playerQueueActionsLoading" class="s-pqa-wait"><Spinner :size="40" /></div>
     <template v-else-if="!settings">
-      <PageNote :text="playerQueueActionsLoadError || '暂时无法连接服务器。'" centred class="s-pqa-top" />
+      <PageNote :text="playerQueueActionsLoadError || '暂时无法连接服务端。'" centred class="s-pqa-top" />
       <SettingsActionRow text="重新获取" centred @click="loadPlayerQueueActions" />
     </template>
     <template v-else-if="draft">

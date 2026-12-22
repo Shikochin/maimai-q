@@ -42,7 +42,7 @@ function save() {
   if (!name) {
     error.value = '请先填写新的登记昵称。'
   } else if (taken.value) {
-    error.value = '当前队列中已经有相同昵称的登记。'
+    error.value = '这个昵称已有一份有效登记。'
   } else if (name !== props.registration.displayId) {
     props.scope.send(
       {
@@ -50,7 +50,7 @@ function save() {
         machine: props.machine,
         registrationIds: [props.registration.registrationId],
         displayId: name,
-        reason: '管理端修改登记名称'
+        reason: '管理端修改登记昵称'
       },
       '修改登记昵称',
       // The banners name the registration as it is called once renamed.
@@ -62,7 +62,7 @@ function save() {
 
 <template>
   <SheetTitle title="修改登记昵称" />
-  <SheetText text="只修改这份登记显示的昵称，不会修改玩家资料。昵称应当能够让现场玩家确认这份登记对应的人。" />
+  <SheetText text="只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。" />
   <SectionLabel text="昵称" />
   <InputField :model-value="text" placeholder="例如：Rin" :error="Boolean(error) || taken" autofocus label="昵称"
     @update:model-value="onInput" />

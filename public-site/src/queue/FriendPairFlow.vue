@@ -88,8 +88,8 @@ function confirm() {
       </div>
     </template>
     <template v-else>
-      <!-- No icon on this title, as on the terminal. -->
-      <h1 class="q-page-title">{{ FRIEND_PAIR_TEXT.confirmTitle }}</h1>
+      <!-- The question and its icon, as on the terminal. -->
+      <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="form-pair" :size="22" /></span>{{ FRIEND_PAIR_TEXT.confirmTitle }}</h1>
       <div v-if="selectedRow" class="q-list">
         <div class="q-li" :class="selectedRow.reason ? 'is-off' : 'is-on'">
           <span class="q-li-main"><b>{{ selectedRow.name }}</b><span>{{ selectedRow.description }}</span></span>

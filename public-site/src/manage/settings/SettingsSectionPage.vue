@@ -52,7 +52,7 @@ const component = computed(() => SECTIONS[section.value] || null)
     <FullPage v-if="waiting" title="">
       <div class="s-wait">
         <span v-if="state.loading" class="s-wait-spinner"><Spinner :size="40" /></span>
-        <PageNote v-else text="暂时无法连接服务器。" centred />
+        <PageNote v-else text="暂时无法连接服务端。" centred />
       </div>
     </FullPage>
     <MachinePage v-else-if="section === 'machines' && itemId != null" :key="itemId" :item-id="String(itemId)" />

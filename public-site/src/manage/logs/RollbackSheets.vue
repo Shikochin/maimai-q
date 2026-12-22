@@ -12,11 +12,12 @@ import QueuePanel from '../components/QueuePanel.vue'
 import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import Spinner from '../components/Spinner.vue'
+import QueueLogFacts from '../../queue/QueueLogFacts.vue'
 import QueueLogEntryLayout from '../../queue/QueueLogEntryLayout.vue'
 import { logEntryTimeText, logOperationIcon } from '../../queue/queueSnapshot.js'
 import * as api from '../api.js'
 import { TERMINAL_NOT_UPDATED } from '../model.js'
-import { canOperate, isPending, joinDetail, open, state } from '../store.js'
+import { canOperate, isPending, open, state } from '../store.js'
 import { logMachineWord, logSourceWord } from './logsTab.js'
 import { logEntryIsQueueEvent, rollbackPointOf } from './rollback.js'
 import RollbackConfirmSheet from './RollbackConfirmSheet.vue'
@@ -58,12 +59,11 @@ const sentence = computed(() => {
 })
 // The terminal's own records (settings, profiles) are no operations on the queue: no panel.
 const showsPanel = computed(() => !blockedKind.value || logEntryIsQueueEvent(entry.value))
-// 今天 22:41·左侧·机台 A·现场终端 (M2), without a machine where the entry has none.
-const facts = computed(() => joinDetail(
-  logEntryTimeText(entry.value.occurredAtMillis, state.now),
-  logMachineWord(entry.value),
-  logSourceWord(entry.value.operationSource)
-))
+const facts = computed(() => ({
+  time: logEntryTimeText(entry.value.occurredAtMillis, state.now),
+  machine: logMachineWord(entry.value),
+  source: logSourceWord(entry.value.operationSource)
+}))
 const icon = computed(() => {
   const operation = logOperationIcon(entry.value.operation)
   return operation ? operation.toLowerCase().replace(/_/g, '-') : null
@@ -107,16 +107,16 @@ function read() {
       :preview="flow.preview" :after-apply="afterApply" />
     <AppSheet v-else :label="entry.title" @close="flow.close()">
       <SheetTitle :title="entry.title" :icon="icon" />
-      <p class="m-rb-facts">{{ facts }}</p>
+      <QueueLogFacts class="m-rb-facts" v-bind="facts" />
       <p v-if="actorParts" class="m-rb-detail">{{ actorParts[0] }}<button type="button" class="m-rb-actor"
         @click="openActor">{{ actorParts[1] }}</button>{{ actorParts[2] }}</p>
       <p v-else-if="entry.detail.trim()" class="m-rb-detail">{{ entry.detail }}</p>
       <QueueLogEntryLayout :event="entry" :load="loadLayout" />
       <QueuePanel v-if="showsPanel" title="回溯排队状态" :description="sentence" :top="14">
-        <!-- .rbp span: white, blue; the spinner and 正在向现场终端读取 while it reads. -->
+        <!-- .rbp span: white, blue; the spinner and 正在读取回溯后的变化 while it reads. -->
         <button type="button" class="m-rb-read" :class="{ 'is-off': !readable && !flow.reading }"
           :disabled="!readable || flow.reading" @click="read">
-          <Spinner v-if="flow.reading" :size="12" class="m-rb-spinner" />{{ flow.reading ? '正在向现场终端读取' : '查看回溯后的变化' }}
+          <Spinner v-if="flow.reading" :size="12" class="m-rb-spinner" />{{ flow.reading ? '正在读取回溯后的变化' : '查看回溯后的变化' }}
         </button>
       </QueuePanel>
       <SheetTextButton text="关闭" @click="flow.close()" />

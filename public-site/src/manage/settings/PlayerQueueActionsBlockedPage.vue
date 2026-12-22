@@ -81,7 +81,7 @@ function add(profile) {
   <FullPage :title="BLOCKED_TITLE" :subtitle="BLOCKED_INTRO">
     <div v-if="!playerQueueActions && playerQueueActionsLoading" class="s-pqa-wait"><Spinner :size="40" /></div>
     <template v-else-if="!playerQueueActions">
-      <PageNote :text="playerQueueActionsLoadError || '暂时无法连接服务器。'" centred class="s-pqa-top" />
+      <PageNote :text="playerQueueActionsLoadError || '暂时无法连接服务端。'" centred class="s-pqa-top" />
       <SettingsActionRow text="重新获取" centred @click="loadPlayerQueueActions" />
     </template>
     <PageNote v-else-if="!rows.length" text="还没有不允许操作的玩家" centred class="s-pqa-top" />

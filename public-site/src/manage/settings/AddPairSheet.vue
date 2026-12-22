@@ -42,7 +42,7 @@ function add() {
   <AppSheet @close="emit('close')">
     <template v-if="confirmingDifference && selected.length === 2">
       <SheetTitle :title="`将 ${selected[0].name} 与 ${selected[1].name} 设为一对机台？`" />
-      <SheetText :text="`两台机台的游戏类型或服务器不同：${selected[0].name} 为 ${pairedMachineKindLabel(selected[0].configuration)}，` +
+      <SheetText :text="`两台机台的游戏类型或游戏服务器不同：${selected[0].name} 为 ${pairedMachineKindLabel(selected[0].configuration)}，` +
         `${selected[1].name} 为 ${pairedMachineKindLabel(selected[1].configuration)}。确认后，登记可能自动转至另一机台。` +
         '请仅在玩家可以在两台机台游玩时继续。'" />
       <SheetPrimary text="仍然添加" @click="add" />

@@ -77,7 +77,7 @@ export function fixedPairRetention(registration) {
   if (registration.deferredOnce) return '两份登记的暂缓一次不会因解除固定组合而取消。'
   if (registration.skipsOneTurn) return '两份登记的轮空一次不会因解除固定组合而取消。'
   if (registration.temporarilyAway) {
-    return `两份登记当前的暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次不会因解除组合而清除。`
+    return `两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。`
   }
   return ''
 }

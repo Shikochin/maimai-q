@@ -13,7 +13,7 @@ export const PUSH_LINES = {
   IOS_NOT_INSTALLED: 'iPhone 需要先将网页端管理端添加到主屏幕，并从主屏幕打开后才能开启通知。',
   DENIED: '这台设备已关闭网页端管理端的通知权限，请在系统设置中允许后再开启。',
   UNSUPPORTED: '当前浏览器不支持推送通知。',
-  NOT_CONFIGURED: '机厅实例服务端未配置网页推送，暂时不能开启通知。',
+  NOT_CONFIGURED: '服务端尚未配置网页推送，暂不能开启通知。',
   // The key or this browser's subscription could not be read; read again on reconnecting.
   READ_FAILED: '暂时无法读取通知设置，请稍后重试。'
 }

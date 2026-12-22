@@ -91,7 +91,7 @@ function onNickname(value) {
 function saveNickname() {
   const current = profile.value
   const trimmed = nickname.value.trim()
-  if (!trimmed) nicknameError.value = '请填写玩家昵称。'
+  if (!trimmed) nicknameError.value = '请填写昵称。'
   else if (trimmed === current.nickname && gender.value === current.gender) leave()
   else submitProfile(current, { nickname: trimmed, gender: gender.value }, leave)
 }
@@ -115,7 +115,7 @@ const qqHelp = computed(() => {
   if (qqRejection.value) return qqRejection.value
   if (profile.value?.webAccountBound) return QQ_ONLY_IN_PLAYER_ACCOUNT
   if (!qqEditable.value) return TERMINAL_NOT_UPDATED
-  return shownQqProblem.value || 'QQ 号为 5 至 12 位数字。'
+  return shownQqProblem.value || '5 至 12 位数字。'
 })
 const qqChanged = computed(() => Boolean(profile.value) &&
   (qq.value.trim() !== savedQq.value || visibility.value !== profile.value.qqVisibility))
@@ -195,11 +195,11 @@ function savePassword() {
   <ProfileGonePage v-if="!profile" />
 
   <ProfileFullPage v-else-if="field === PROFILE_FIELD_NICKNAME" title="填写昵称和性别"
-    subtitle="昵称应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。">
-    <SectionLabel text="玩家昵称" />
-    <InputField :model-value="nickname" placeholder="输入现场容易辨认的昵称" label="玩家昵称" :error="Boolean(nicknameError)"
+    subtitle="昵称会显示在排队登记中，应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。">
+    <SectionLabel text="昵称" />
+    <InputField :model-value="nickname" placeholder="输入现场容易辨认的昵称" label="昵称" :error="Boolean(nicknameError)"
       @update:model-value="onNickname" />
-    <FieldHelp :text="nicknameError || '昵称会显示在排队登记中，最多 18 个字符。'" :error="Boolean(nicknameError)" />
+    <FieldHelp :text="nicknameError || '最多 18 个字符。'" :error="Boolean(nicknameError)" />
     <SectionLabel text="性别" />
     <ProfileGenderCells v-model="gender" />
     <template #bottom>
@@ -209,17 +209,17 @@ function savePassword() {
 
   <ProfileFullPage v-else-if="field === PROFILE_FIELD_QQ" title="填写 QQ 号"
     :subtitle="profile.webAccountBound
-      ? 'QQ 号用于登录玩家账户、QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。'
-      : 'QQ 号会与玩家资料绑定，用于 QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。'">
+      ? 'QQ 号用于登录玩家账户，也会显示在登记详情中，供现场联系。'
+      : 'QQ 号会与这份玩家资料绑定，并显示在登记详情中，供现场联系。'">
     <SectionLabel text="QQ 号" />
     <InputField :model-value="qq" placeholder="输入 QQ 号" label="QQ 号" inputmode="numeric" :enabled="qqEditable"
       :error="Boolean(qqRejection) || (qqChecked && Boolean(currentQqProblem))" @update:model-value="onQq" />
     <FieldHelp :text="qqHelp" :error="Boolean(shownQqProblem)" />
     <SectionLabel text="QQ 显示范围" />
-    <PageNote text="终端登记详情始终可以查看 QQ；网页端只会按照这里的选择显示。" style="margin-top: 6px" />
+    <PageNote text="现场终端的登记详情始终显示 QQ 号。请选择是否也在移动设备上显示。" style="margin-top: 6px" />
     <RowGroup style="--m-divider-inset: 48px">
-      <RadioRow :selected="visibility === 'TERMINAL_ONLY'" title="仅终端显示" description="网页端登记详情不会显示 QQ。" @click="visibility = 'TERMINAL_ONLY'" />
-      <RadioRow :selected="visibility === 'PUBLIC_WEBSITE'" title="允许网页端显示" description="网页端登记详情可以显示 QQ，便于现场联系。" @click="visibility = 'PUBLIC_WEBSITE'" />
+      <RadioRow :selected="visibility === 'TERMINAL_ONLY'" title="仅现场终端显示" description="移动设备上的登记详情不显示 QQ 号。" @click="visibility = 'TERMINAL_ONLY'" />
+      <RadioRow :selected="visibility === 'PUBLIC_WEBSITE'" title="在所有设备上显示" description="移动设备上的登记详情也会显示 QQ 号。" @click="visibility = 'PUBLIC_WEBSITE'" />
     </RowGroup>
     <template #bottom>
       <BarButton :text="pending ? '正在保存' : '保存玩家资料'" :enabled="saveEnabled(qqChanged)" @click="saveQq" />
@@ -227,7 +227,7 @@ function savePassword() {
   </ProfileFullPage>
 
   <ProfileFullPage v-else-if="field === PROFILE_FIELD_PREFERENCE" title="选择默认游玩偏好"
-    subtitle="使用这份资料创建登记时，默认采用这里的选择。已经创建的登记不会因此改变游玩偏好。">
+    subtitle="使用这份资料创建登记时，默认采用这里的选择。已有登记的本次游玩偏好不会改变。">
     <RowGroup :top="16" style="--m-divider-inset: 48px">
       <RadioRow :selected="preference === 'SOLO'" title="单人游玩" description="创建的登记将独自占用一个等待位置。" @click="preference = 'SOLO'" />
       <RadioRow :selected="preference === 'OPEN_TO_JOIN'" title="允许他人加入" description="创建的登记接受系统分配的共同游玩，以缩短等待时间。" @click="preference = 'OPEN_TO_JOIN'" />
@@ -238,7 +238,7 @@ function savePassword() {
     </template>
   </ProfileFullPage>
 
-  <ProfileFullPage v-else-if="field === PROFILE_FIELD_PASSWORD" title="修改密码" subtitle="修改密码后，这名玩家在网页端和移动端的登录会立即退出。">
+  <ProfileFullPage v-else-if="field === PROFILE_FIELD_PASSWORD" title="修改密码" subtitle="修改密码后，这名玩家在所有设备上的登录状态将立即失效。">
     <SectionLabel text="新密码" />
     <InputField :model-value="password" placeholder="至少 8 个字符" label="新密码" password autofocus autocomplete="new-password"
       @update:model-value="onPassword" />

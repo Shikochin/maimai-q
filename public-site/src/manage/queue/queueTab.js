@@ -8,14 +8,25 @@ import { clock } from '../format.js'
 import { QUEUE_MACHINE_STOPPED_REASON, QUEUE_NO_EDIT_REASON } from './sheetScope.js'
 import { fixedPartner } from './queueSheets.js'
 import { formatWaitAmount } from './queueTexts.js'
+import { settingsAccess } from '../settings/settingsTab.js'
 
 /** MANAGEMENT_QUEUE_NO_EDIT_REASON: why every queue operation is grey without the right to change the queue. */
 export { QUEUE_NO_EDIT_REASON }
 
+/**
+ * Where a closed 登记排队 can be opened again: 设置 only offers the switch when the terminal has
+ * been taken over and the token may control registration (settingsAccess).
+ */
+export function registrationReopenPlace(overview) {
+  return settingsAccess(overview).can(overview.capabilities.registrationControl)
+    ? '可在现场终端或管理端的“设置”中开启。'
+    : '请在现场终端开启。'
+}
+
 /** Why 创建登记 is grey, or an empty string. */
 export function createRegistrationReason(overview) {
   if (!overview.capabilities.queueEditAll) return QUEUE_NO_EDIT_REASON
-  if (!overview.registrationOpen) return '登记排队已经关闭；现场手动开启后，可以继续使用登记排队。'
+  if (!overview.registrationOpen) return `登记排队已关闭。${registrationReopenPlace(overview)}`
   if (!overview.machines.some((machine) => machine.operational)) return '当前没有正常使用的机台。'
   return ''
 }
@@ -70,7 +81,9 @@ export function tileLine(registration, names, arrangement = null) {
  * 固定组合 as on the terminal; a state such as 将暂缓一次 keeps its own tag before it.
  */
 export function menuTags(registration, names, arrangement, partnerTag) {
-  const state = tileLine(registration, names, arrangement)
+  // The menu says what the last no-show did, as the terminal's menu does (2026-12-21).
+  const tile = tileLine(registration, names, arrangement)
+  const state = tile === plainTileLine(registration) && registration.noShowCount > 0 ? noShowResultLabel(registration) : tile
   if (partnerTag === null || partnerTag === undefined) return [state]
   const plain = registration.noShowCount === 0 && state === plainTileLine(registration)
   return plain ? [partnerTag] : [state, partnerTag]
@@ -99,6 +112,11 @@ export function partnerTag(overview, machine, registration) {
   const previewId = commonPlayPreviewId(position.commonPlayPreview)
   const preview = previewId ? everyone.find((item) => item.registrationId === previewId) : null
   return preview ? `预计与“${preview.displayId}”共同游玩` : null
+}
+
+/** 未到场 N 次，上次为暂缓一次 (or 移至队尾), as the terminal's registration menu says it. */
+export function noShowResultLabel(registration) {
+  return `未到场 ${registration.noShowCount} 次，上次为${registration.lastNoShowActionWasDefer ? '暂缓一次' : '移至队尾'}`
 }
 
 /** The rest of the order: an earlier no-show, then 固定组合, then the play preference. */
@@ -216,12 +234,12 @@ export function removalNoShowReason(machine, registrations) {
  * terminal's words (unavailableNoShowExplanation); empty when nothing stands in the way.
  */
 export function noShowUnavailableReason(registrations) {
-  const subject = registrations.length > 1 ? '这组玩家' : '这名玩家'
+  const subject = registrations.length > 1 ? '这组登记' : '这份登记'
   const away = registrations.some((registration) => registration.temporarilyAway)
   const deferred = registrations.some((registration) => registration.deferredOnce)
   const skips = registrations.some((registration) => registration.skipsOneTurn)
   if (registrations.some((registration) => registration.pendingCheckIn)) {
-    return `${subject}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。`
+    return `${registrations.length > 1 ? subject : '这份线上登记'}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。`
   }
   if ([away, deferred, skips].filter(Boolean).length > 1) {
     return '这组登记中有暂缓一次、轮空一次或暂时离开的登记，本次不会进入游玩位置，不能记录为未到场。'
@@ -323,10 +341,10 @@ export function playedMinutes(machine, nowMillis) {
   return Math.max(0, Math.trunc((nowMillis - started) / 60000))
 }
 
-/** N 个等待位置·M 份登记, 当前空闲, with ·已停止使用 on a stopped machine. */
+/** N 个等待位置·M 份登记, 当前空闲, with （已停止使用） on a stopped machine. */
 export function machineSummary(machine) {
   const summary = `${machine.waitingPositions.filter((position) => position.registrations.length).length} 个等待位置·${machine.registrationCount} 份登记`
-  if (!machine.operational) return `${summary}·已停止使用`
+  if (!machine.operational) return `${summary}（已停止使用）`
   return machine.registrationCount > 0 ? summary : '当前空闲'
 }
 

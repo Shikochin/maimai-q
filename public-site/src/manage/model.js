@@ -63,17 +63,17 @@ export const MACHINE_ONLY_ACTIONS = new Set([
 export function queueActionDetail(action, machineId) {
   switch (action) {
     case 'ADD_TEMPORARY_REGISTRATION': return `已在 机台 ${machineId} 创建临时登记。`
-    case 'ADD_PROFILE_REGISTRATION': return `已在 机台 ${machineId} 创建玩家登记。`
-    case 'FINISH_ROUND': return '已结束本轮并开始下一轮。'
-    case 'END_ROUND_ONLY': return '已仅结束本轮，游玩位置保持空缺。'
-    case 'REMOVE_CURRENT_ROUND_AND_START_NEXT': return '已移除本轮登记并开始下一轮。'
-    case 'ENTER_PLAYING_POSITION': return '等待位置已进入游玩位置。'
-    case 'RESTART_PLAYING_TIMER': return '已重新开始本轮游玩计时。'
+    case 'ADD_PROFILE_REGISTRATION': return `已在 机台 ${machineId} 使用玩家资料创建登记。`
+    case 'FINISH_ROUND': return '本轮已结束，下一轮已开始。'
+    case 'END_ROUND_ONLY': return `游玩位置 ${machineId} 已空出，本轮玩家的登记已回到队尾。`
+    case 'REMOVE_CURRENT_ROUND_AND_START_NEXT': return '本轮玩家的登记已移除，下一轮已开始。'
+    case 'ENTER_PLAYING_POSITION': return '等待位置中的登记已进入游玩位置。'
+    case 'RESTART_PLAYING_TIMER': return '已重新开始游玩计时。'
     case 'RESTART_PENDING_CHECK_IN_TIMERS': return '已重新开始待签到计时。'
-    case 'RESTART_MACHINE_TIMERS': return '已重新开始机台全部计时。'
-    case 'RETURN_PLAYING_TO_WAITING_FRONT': return '游玩登记已撤回至等待顺序。'
-    case 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND': return '等待登记已补入至游玩位置。'
-    case 'ADVANCE_TO_WAITING_POSITION': return '指定等待位置已进入游玩位置。'
+    case 'RESTART_MACHINE_TIMERS': return '已重新开始全部计时。'
+    case 'RETURN_PLAYING_TO_WAITING_FRONT': return '游玩位置中的登记已撤回至等待顺序。'
+    case 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND': return '等待中的登记已补入至游玩位置。'
+    case 'ADVANCE_TO_WAITING_POSITION': return '指定等待位置中的登记已进入游玩位置。'
     case 'DEFER_ONE_ROUND': return '登记将暂缓一次。'
     case 'CANCEL_DEFER_ONE_ROUND': return '已取消暂缓一次。'
     case 'SKIP_ONE_TURN': return '登记将轮空一次。'
@@ -86,14 +86,14 @@ export function queueActionDetail(action, machineId) {
     case 'RELEASE_FIXED_PAIR': return '已解除固定组合。'
     case 'RENAME_REGISTRATION': return '登记昵称已修改。'
     case 'CLAIM_WITH_PLAYER_PROFILE': return '已将临时登记与玩家资料关联。'
-    case 'MARK_NO_SHOW': return '已完成未到场处理。'
-    case 'CHECK_IN': return '已立即完成现场签到。'
+    case 'MARK_NO_SHOW': return '已记录未到场。'
+    case 'CHECK_IN': return '管理端已为这份线上登记完成签到。'
     case 'REMOVE_REGISTRATIONS': return '已移除所选登记。'
     case 'MOVE_WAITING_POSITION':
     case 'REPLACE_WAITING_POSITIONS':
     case 'REPLACE_REGISTRATION_ORDER': return '已调整等待顺序。'
     case 'TRANSFER_REGISTRATIONS': return '已将所选登记转至其他机台。'
-    case 'SET_PAIRED_MACHINE_QUEUEING': return '已更改是否允许系统在两台机台之间安排。'
+    case 'SET_PAIRED_MACHINE_QUEUEING': return '已更改本次游玩偏好。'
     default: return '队列已更新。'
   }
 }
@@ -367,6 +367,7 @@ function parseRegistrations(source, position, waitingPosition) {
     onlineCheckInStartedAtMillis: optionalLong(registration, 'online_check_in_started_at'),
     allowsPassing: optBoolean(registration, 'allows_passing', false),
     noShowCount: Math.max(0, optInt(registration, 'no_show_count', 0)),
+    lastNoShowActionWasDefer: optBoolean(registration, 'last_no_show_action_was_defer', false),
     nextGroup: Object.prototype.hasOwnProperty.call(registration, 'next_group') ? registration.next_group === true : null,
     pairedArrangementAnnounced: optBoolean(registration, 'paired_arrangement_announced', false),
     pairedArrangementNotBeforeMillis: optionalLong(registration, 'paired_arrangement_not_before'),

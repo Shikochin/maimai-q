@@ -53,7 +53,7 @@ export function sendQueueMachineStatus(machine, operational, reason, detail) {
   if (!current) return null
   return track(
     {
-      operation: operational ? '恢复使用' : '停止使用',
+      operation: operational ? '恢复正常使用' : '停止使用',
       subject: machine.name,
       success: operational ? `${machine.name} 已恢复正常使用。` : `${machine.name} 已停止使用。`
     },

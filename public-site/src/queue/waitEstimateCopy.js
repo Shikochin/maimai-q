@@ -65,7 +65,6 @@ export function newRegistrationWaitTextWithPaired(minutes, pairedEarliestMinutes
 }
 
 export const NEW_REGISTRATION_WAIT_LABEL = '新登记预计等待'
-export const NEW_REGISTRATION_WAIT_NOTE = '按当前队列估算，实际以轮到时为准。'
 
 // What waits at a machine, as the terminal's machine lists say it: [emptyText] for a machine
 // without registrations, otherwise the waiting positions and the registrations. The count of
@@ -83,7 +82,7 @@ export function machineQueueSummary({ registrationCount, waitingPositionCount = 
 // wait of a new registration, counted from now, ends later than the closing time of the business
 // hours in force. The online join and the phone page share it.
 export const CLOSING_WARNING_TITLE = '可能无法在闭店前游玩'
-export const CLOSING_WARNING_CONFIRM = '仍然继续'
+export const CLOSING_WARNING_CONFIRM = '加入排队'
 
 // [closesAtMillis] is null where no business hours are in force.
 export function waitExtendsPastClosing(minutes, closesAtMillis, nowMillis = Date.now()) {
@@ -95,12 +94,11 @@ export function waitExtendsPastClosing(minutes, closesAtMillis, nowMillis = Date
 // The sentence of the warning for one machine. [closingTime] is the closing time as HH:mm, or
 // null. [alternativeMachineNames] are the machines the player could choose instead; the sentence
 // about them is left out when there are none.
-export function closingWarningText({ machineName, minutes, closingTime, alternativeMachineNames = [] }) {
-  const estimateText = minutes === null || minutes === undefined
-    ? '游玩时间'
-    : `${formatWaitAmount(minutes)}后才能游玩，`
-  const alternativeText = alternativeMachineNames.length
-    ? `也可以取消并改选${alternativeMachineNames.join('、')}；按照当前队列估算，改选后更可能在闭店前游玩。`
-    : ''
-  return `加入 ${machineName} 后，${estimateText}可能晚于 ${closingTime || '今日闭店时间'}。${alternativeText}现场进度仍可能变化，是否继续创建登记？`
+export function closingWarningText({ machineName, minutes, closingTime, alternativeMachineNames = [], submitting = true }) {
+  const closing = closingTime ? ` ${closingTime} 闭店前` : '闭店前'
+  const amount = minutes == null ? '' : formatWaitAmount(minutes)
+  // 2 小时以上 starts with a digit and takes a space after 等待.
+  const estimate = minutes == null ? '' : `预计需要等待${/^\d/.test(amount) ? ' ' : ''}${amount}，`
+  const alternative = alternativeMachineNames.length ? `也可以改选 ${alternativeMachineNames.join('、')}。` : ''
+  return `在 ${machineName} 排队，${estimate}可能无法在${closing}游玩。${alternative}${submitting ? '是否仍要加入排队？' : ''}`
 }

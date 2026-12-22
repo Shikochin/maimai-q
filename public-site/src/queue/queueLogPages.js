@@ -1,7 +1,10 @@
 // The startup restore names everyone. A rollback names only the registrations it changed.
+// The server gives it as 回溯排队状态 (1.4.0); older servers gave the stored 排队状态已回溯.
+const ROLLBACK_TITLES = ['回溯排队状态', '排队状态已回溯']
+
 export function concernsRegistration(event, id) {
   return event.registrationIds.includes(id) && (
-    event.type !== 'QUEUE_RESTORED' || Boolean(event.machineId) || event.title === '排队状态已回溯'
+    event.type !== 'QUEUE_RESTORED' || Boolean(event.machineId) || ROLLBACK_TITLES.includes(event.title)
   )
 }
 

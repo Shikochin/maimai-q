@@ -60,15 +60,15 @@ const PREFERENCE_LABELS = { SOLO: '单人游玩', OPEN_TO_JOIN: '允许他人加
 // titles.
 const COMPLETED_OPERATION_TITLES = {
   DEFER_ONE_ROUND: '登记将暂缓一次',
-  CANCEL_DEFER_ONE_ROUND: '暂缓一次已取消',
+  CANCEL_DEFER_ONE_ROUND: '登记已取消暂缓一次',
   SKIP_ONE_TURN: '登记将轮空一次',
-  CANCEL_SKIP_ONE_TURN: '轮空一次已取消',
+  CANCEL_SKIP_ONE_TURN: '登记已取消轮空一次',
   TEMPORARILY_LEAVE: '登记已设为暂时离开',
-  CANCEL_TEMPORARY_LEAVE: '暂时离开已取消',
+  CANCEL_TEMPORARY_LEAVE: '登记已取消暂时离开',
   TRANSFER_MACHINE: '登记已转至其他机台',
   CHANGE_PLAY_PREFERENCE: '游玩偏好已更改',
-  LEAVE_QUEUE: '登记已退出排队',
-  SET_PAIRED_MACHINE_QUEUEING: '两台机台之间的安排已更改',
+  LEAVE_QUEUE: '已退出排队',
+  SET_PAIRED_MACHINE_QUEUEING: '游玩偏好已更改',
   SET_ALLOWS_PASSING: '游玩偏好已更改',
   CREATE_FIXED_PAIR: '固定组合已建立',
   RENAME_REGISTRATION: '登记昵称已修改'

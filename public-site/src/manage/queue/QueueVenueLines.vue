@@ -13,7 +13,7 @@ const props = defineProps({
 
 const online = computed(() => props.overview.terminalOnline && !props.serverUnreachable)
 const line = computed(() => {
-  if (props.serverUnreachable) return '暂时无法连接服务器。'
+  if (props.serverUnreachable) return '暂时无法连接服务端。'
   const registrations = props.overview.machines.reduce((sum, machine) => sum + machine.registrationCount, 0)
   return joinDetail(
     props.overview.terminalOnline ? '现场终端在线' : '现场终端离线',

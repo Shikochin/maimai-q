@@ -1,6 +1,6 @@
 <script setup>
 // A machine's page, or 添加机台 (ManagementMachinePage; mockup m_machine_edit): its remark,
-// capacity, game and planned rounds saved on their own; 停止使用 / 恢复使用 as their own command;
+// capacity, game and planned rounds saved on their own; 停止使用 / 恢复正常使用 as their own command;
 // 删除机台 for the last machine only (the letters stay continuous from A).
 import { computed, onBeforeUnmount, ref } from 'vue'
 import AppSheet from '../components/AppSheet.vue'
@@ -79,7 +79,7 @@ const isLast = computed(() => Boolean(live.value) && overview.value.machines.len
   overview.value.machines[overview.value.machines.length - 1]?.id === live.value.id)
 const deleteReason = computed(() => {
   if (overview.value.registrationOpen) return CLOSE_REGISTRATION_FIRST
-  if (live.value && !live.value.operational) return '请先恢复使用这台机台，再删除。'
+  if (live.value && !live.value.operational) return '请先恢复正常使用这台机台，再删除。'
   return null
 })
 const partner = computed(() => (original ? brokenPairPartner(overview.value, original, configuration.value.capacity) : null))
@@ -185,7 +185,7 @@ function remove() {
     <SectionLabel text="游戏" />
     <RowGroup>
       <DetailRow label="游戏类型" :value="gameTypeValue(configuration)" @click="openIfEditable('gameType')" />
-      <DetailRow v-if="supportsServerConfiguration(configuration.gameType)" label="服务器" :value="serverValue(configuration)"
+      <DetailRow v-if="supportsServerConfiguration(configuration.gameType)" label="游戏服务器" :value="serverValue(configuration)"
         @click="openIfEditable('server')" />
       <DetailRow label="游戏版本" :value="gameVersionValue(configuration)" @click="openIfEditable('version')" />
     </RowGroup>
@@ -208,7 +208,7 @@ function remove() {
         <SettingsActionRow v-if="live.operational" text="停止使用" danger :enabled="statusEditable" @click="openSettingsSheet('stop')" />
         <template v-else>
           <SettingsKeyValueRow label="停止原因" :value="stopReasonText(live.stopReason, live.stopReasonDetail)" value-color="var(--warn)" />
-          <SettingsActionRow text="恢复使用" :enabled="statusEditable" @click="openSettingsSheet('resume')" />
+          <SettingsActionRow text="恢复正常使用" :enabled="statusEditable" @click="openSettingsSheet('resume')" />
         </template>
       </RowGroup>
       <!-- Only the last machine can go: the letters stay continuous from A. -->
@@ -244,14 +244,14 @@ function remove() {
       <SheetTextButton text="关闭" @click="closeSheet" />
     </AppSheet>
     <AppSheet v-else-if="sheet === 'server'" @close="closeSheet">
-      <SheetTitle title="服务器" />
+      <SheetTitle title="游戏服务器" />
       <RowGroup :top="14" style="--m-divider-inset: 48px">
         <RadioRow v-for="server in SERVERS" :key="server" :selected="configuration.server === server" :title="machineServerLabel(server)"
           @click="set({ server })" />
       </RowGroup>
       <template v-if="configuration.server === 'OTHER'">
-        <SectionLabel text="自定义服务器" />
-        <InputField :model-value="configuration.customServer" placeholder="其他" label="自定义服务器"
+        <SectionLabel text="自定义游戏服务器" />
+        <InputField :model-value="configuration.customServer" placeholder="其他" label="自定义游戏服务器"
           @update:model-value="set({ customServer: limitSettingsCodePoints($event, MAX_MACHINE_SERVER_CHARACTERS) })"
           @input="showKept($event, configuration.customServer)" @compositionend="showKept($event, configuration.customServer)" />
       </template>
@@ -274,9 +274,9 @@ function remove() {
     </AppSheet>
     <StopMachineSheet v-else-if="sheet === 'stop' && live" :machine="live" @close="closeSheet" />
     <AppSheet v-else-if="sheet === 'resume' && live" @close="closeSheet">
-      <SheetTitle :title="`恢复使用 ${live.name}`" />
-      <SheetText text="恢复后，现场终端会保留当前队列；该机台的本轮游玩计时和线上登记的签到计时会从头开始。" />
-      <SheetPrimary text="确认恢复使用" @click="resume" />
+      <SheetTitle :title="`恢复正常使用 ${live.name}？`" />
+      <SheetText text="恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。" />
+      <SheetPrimary text="确认恢复正常使用" @click="resume" />
       <SheetTextButton text="取消" @click="closeSheet" />
     </AppSheet>
     <AppSheet v-else-if="sheet === 'delete' && live" @close="closeSheet">

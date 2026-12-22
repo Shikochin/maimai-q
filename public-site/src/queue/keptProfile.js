@@ -22,7 +22,7 @@ export const KEEP_SCAN_ACTION = '扫描现场终端上的二维码'
 export const KEEP_REPLACES_MARK = '记住这份资料后，当前浏览器中的“我的排队”标记将被取消。'
 // W2.
 export const BIND_ACCOUNT = '绑定玩家账户'
-export const KEPT_CARD_FOOT = '绑定玩家账户后，可以在这里更改游玩偏好、转至、延后游玩或退出排队。'
+export const KEPT_CARD_FOOT = '绑定玩家账户后，可以在这里更改游玩偏好、转至其他机台、延后游玩或退出排队。'
 // The join pages' note under the profile's default preference: without an account, 我的排队
 // cannot change it, the terminal's menu can.
 export const KEPT_PREFERENCE_NOTE = '这是玩家资料中的默认游玩偏好；加入排队以后，可以在现场终端点按这份登记更改游玩偏好。'
@@ -30,30 +30,30 @@ export const KEPT_PREFERENCE_NOTE = '这是玩家资料中的默认游玩偏好�
 export const KEPT_ACCOUNT_LINE = '玩家账户·未绑定'
 export const KEPT_PROFILE_NOTE = '此设备已记住这份玩家资料。修改资料或更改登记前，需要先绑定玩家账户。'
 export const FORGET_KEPT = '取消记住'
-export const KEPT_NOTIFICATIONS_NOTE = '绑定玩家账户后，可以在这里更改排队通知的设置。'
+export const KEPT_NOTIFICATIONS_NOTE = '绑定玩家账户后，可以在这里修改排队通知设置。'
 // The binding guide (A5), from the terminal's home page; ⋮ is drawn as the button (MoreIconText).
-export const KEPT_BINDING_FOOT = '完成后，此设备将改为登录这份资料的玩家账户；其他设备上记住的这份资料将被取消。'
+export const KEPT_BINDING_FOOT = '完成后，此设备将改为登录这份资料的玩家账户；其他设备将不再记住这份玩家资料。'
 export function keptBindingSteps(nickname) {
   return [
     '点按现场终端右上角的 ⋮。',
     '点按“玩家资料库”。',
     `在玩家资料库中点按“${nickname}”。`,
     '点按“绑定玩家账户”。',
-    '用此设备扫描终端上显示的二维码，并设置密码。'
+    '用此设备扫描现场终端上显示的二维码，并设置密码。'
   ]
 }
 // The forgetting (A6).
 export const FORGET_KEPT_TITLE = '取消记住这份玩家资料？'
 export function forgetKeptText(nickname) {
-  return `此设备将不再显示“${nickname}”的登记，也不再接收排队通知。玩家资料和登记不受影响。`
+  return `此设备的“我的排队”将不再显示“${nickname}”的登记，也不再接收排队通知。玩家资料和登记不受影响。`
 }
 // The profile was bound elsewhere, or is gone (A7).
 export const KEPT_BOUND_TITLE = '这份玩家资料已绑定玩家账户'
-export const KEPT_BOUND_TEXT = '请使用 QQ 和密码登录。此设备记住的资料已取消。'
-export const KEPT_ENDED_TEXT = '此设备记住的玩家资料已取消。'
+export const KEPT_BOUND_TEXT = '请使用 QQ 和密码登录。此设备不再记住这份玩家资料。'
+export const KEPT_ENDED_TEXT = '此设备不再记住这份玩家资料。'
 // The card for the other ends: the profile changed its QQ or is gone, or it was forgotten (by the
 // management app, another keeping on this device, the time limit).
-export const KEPT_ENDED_TITLE = '此设备记住的玩家资料已取消'
+export const KEPT_ENDED_TITLE = '此设备不再记住这份玩家资料'
 export const KEPT_UNUSABLE_TITLE = '此设备记住的玩家资料已不可用'
 export const KEPT_UNUSABLE_TEXT = '请重新输入 QQ 号。'
 
@@ -142,7 +142,7 @@ export async function readKeptQueue() {
 export async function rememberProfile(qq) {
   const { response, payload } = await request('', { method: 'POST', body: JSON.stringify({ qq }) })
   if (!response.ok) {
-    const failure = new Error(payload.error || '暂时无法连接服务器，请稍后重试。')
+    const failure = new Error(payload.error || '暂时无法连接服务端，请稍后重试。')
     failure.code = payload.code || null
     throw failure
   }
@@ -153,6 +153,6 @@ export async function rememberProfile(qq) {
 export async function forgetKeptProfile(csrfToken = '') {
   const { response, payload } = await request('', { method: 'DELETE', headers: keptCsrfHeaders(csrfToken) })
   if (!response.ok && response.status !== 401) {
-    throw new Error(payload.error || '暂时无法连接服务器，请稍后重试。')
+    throw new Error(payload.error || '暂时无法连接服务端，请稍后重试。')
   }
 }

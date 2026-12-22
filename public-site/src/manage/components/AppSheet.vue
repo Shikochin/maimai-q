@@ -2,13 +2,16 @@
 // A bottom sheet over the page (AppSheet); from 900 px wide a dialog in the middle of the screen
 // with the same content (B3). [dismissible] false while it must not be closed by a tap beside it
 // or Escape.
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, provide, ref, useId } from 'vue'
 
 const props = defineProps({
   dismissible: { type: Boolean, default: true },
   label: { type: String, default: null }
 })
 const emit = defineEmits(['close'])
+// Nested steps change the visible heading while the same dialog remains open.
+const titleId = useId()
+provide('managementSheetTitleId', titleId)
 const panel = ref(null)
 let lastFocus = null
 
@@ -39,9 +42,9 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div class="m-scrim" @click.self="dismissible && emit('close')">
-      <div ref="panel" class="m-sheet" role="dialog" aria-modal="true" :aria-label="label" tabindex="-1">
+      <div ref="panel" class="m-sheet" role="dialog" aria-modal="true" :aria-labelledby="titleId" :aria-label="label" tabindex="-1">
         <div class="m-sheet-handle"></div>
-        <slot />
+        <slot :title-id="titleId" />
       </div>
     </div>
   </Teleport>

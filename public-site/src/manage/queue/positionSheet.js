@@ -35,7 +35,7 @@ export function positionRules(scope, machine, index, registrations) {
   let transferReason = null
   if (!playing && others.length && registrations.length) {
     if (!scope.canEdit) transferReason = QUEUE_NO_EDIT_REASON
-    else if (pending) transferReason = '此位置中有待签到的线上登记，完成现场签到后才能转至其他机台。'
+    else if (pending) transferReason = '这个位置中有待签到的线上登记，签到后才能转至其他机台。'
     else if (others.length === 1) transferReason = transferTargetReason(others[0], registrations)
     else if (others.every((target) => transferTargetReason(target, registrations))) {
       transferReason = group ? '其他机台当前都不能接收这些登记。' : '其他机台当前都不能接收这份登记。'
@@ -47,7 +47,7 @@ export function positionRules(scope, machine, index, registrations) {
   if (!playing && machine.capacity > 1 && isPair) {
     if (!scope.canEdit) releaseReason = QUEUE_NO_EDIT_REASON
     else if (!machine.operational) releaseReason = stopped
-    else if (pending) releaseReason = '此位置中有待签到的线上登记，完成现场签到后才能解除固定组合。'
+    else if (pending) releaseReason = '这个位置中有待签到的线上登记，签到后才能解除固定组合。'
     else releaseReason = ''
   }
 

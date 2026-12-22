@@ -47,7 +47,7 @@ function apply() {
   const onApplied = props.afterApply
   props.flow.close()
   track(
-    { operation: '回溯排队状态', subject: `撤回 ${count} 项操作`, success: `排队状态已回溯到 ${shownTime}。` },
+    { operation: '回溯排队状态', subject: `所选操作之后的 ${count} 项操作`, success: `排队状态已回溯到 ${shownTime}。` },
     [ROLLBACK_KEY],
     () => onApplied?.(),
     () => api.requestRollback({ queueId, eventId, expectedLatestEventId: latestEventId }),
@@ -61,7 +61,7 @@ function apply() {
     <SheetTitle :title="`将排队状态回溯到 ${time}？`" />
     <p class="m-rb-what">{{ what }}</p>
 
-    <SectionLabel :text="`将撤回的操作（${preview.undoneCount} 项）`" style="margin-top: 14px" />
+    <SectionLabel :text="`此后的操作（${preview.undoneCount} 项）`" style="margin-top: 14px" />
     <RowGroup :top="8" class="m-rb-group">
       <div v-for="(operation, index) in preview.undone" :key="operation.eventId || `undone-${index}`" class="m-rb-row">
         <span class="m-rb-time">{{ clock(operation.timeMillis) }}</span>
@@ -93,8 +93,8 @@ function apply() {
       </RowGroup>
     </template>
 
-    <p class="m-rb-note">{{ time }} 之后创建的登记将保留，并按创建顺序排在所在机台等待顺序的末尾。确认前如果排队状态有新的变动，现场终端不会执行本次回溯。</p>
-    <SheetPrimary text="回溯排队状态" danger :enabled="!isPending(ROLLBACK_KEY) && canOperate()" @click="apply" />
+    <p class="m-rb-note">{{ time }} 之后创建的登记将保留，并按创建先后排在各自所在机台的队尾。确认前如果排队状态有新的变动，现场终端不会执行本次回溯。</p>
+    <SheetPrimary text="确认回溯排队状态" danger :enabled="!isPending(ROLLBACK_KEY) && canOperate()" @click="apply" />
     <SheetTextButton text="取消" @click="flow.close()" />
   </AppSheet>
 </template>

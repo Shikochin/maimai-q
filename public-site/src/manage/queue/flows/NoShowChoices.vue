@@ -37,7 +37,7 @@ const view = computed(() => {
   const allowDefer = props.scope.overview.terminalPolicy.allowDeferOneRound
   const label = positionNameOf(props.machine, null)
   const fixedPair = group && registrations.length === 2 && registrations.every((registration) => registration.fixedPair)
-  // The terminal's titles: 第 N 次未到场 for one registration, 记录这组玩家未到场 for a group.
+  // The terminal's titles: 记录这名玩家未到场 for one registration (the count opens the text), 记录这组玩家未到场 for a group.
   const occurrence = (registrations.length === 1 ? registrations[0].noShowCount : 0) + 1
   const anyPreviousNoShow = registrations.some((registration) => registration.noShowCount > 0)
 
@@ -54,16 +54,17 @@ const view = computed(() => {
   } else if (group && !anyPreviousNoShow) {
     intro = '以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。'
   } else if (group && !allowDefer) {
-    intro = '组内已有登记曾被记录为未到场。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
+    intro = '这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
   } else if (group) {
-    intro = '组内已有登记曾被记录为未到场。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
+    intro = '这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
   } else if (occurrence === 1) {
     intro = '请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。'
   } else if (!allowDefer) {
-    intro = '这是再次未到场。系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
+    intro = '系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
   } else {
-    intro = '这是再次未到场。确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
+    intro = '确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
   }
+  if (!group) intro = `这是这名玩家第 ${occurrence} 次未到场。${intro}`
 
   const players = group ? '这组玩家' : '玩家'
   const registrationWord = group ? '这组登记' : '这份登记'
@@ -75,18 +76,18 @@ const view = computed(() => {
 
   return {
     group,
-    title: group ? '记录这组玩家未到场' : `第 ${occurrence} 次未到场`,
+    title: group ? '记录这组玩家未到场' : '记录这名玩家未到场',
     playingNotice: group
-      ? `这组登记当前处于${label}。确认处理后，整组会离开游玩位置，该位置将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`
-      : `这份登记当前处于${label}。确认处理后，它会离开游玩位置；如果该位置因此无人游玩，将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`,
+      ? `处理后，两份登记都将离开${label}。该位置将保持空缺，请核对现场情况后手动开始下一轮。`
+      : `处理后，这份登记将离开${label}。如果游玩位置空出，请核对现场情况后手动开始下一轮。`,
     intro,
     defer: {
-      summary: `${whole}跳过本次机会，位置不变`,
+      summary: `${whole}跳过一次游玩机会`,
       facts: [
-        ['适用', `${players}暂时不在，但很快就会回来。`],
+        ['适用', `${players}暂时不在现场，预计很快回来。`],
         ['处理后', playing
           ? `${whole}离开${label} 并回到队首，跳过本次机会。`
-          : `${whole}跳过本次机会，${registrationWord}保持当前顺序；本轮由其余在场的登记重新组合。`],
+          : `${whole}跳过本次机会，${registrationWord}的等待顺序不变。`],
         ['之后', `跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。`]
       ],
       reason: deferReason
@@ -97,19 +98,19 @@ const view = computed(() => {
       facts: [
         // As the terminal (noShowMoveToTailFits): the first time, also a player not known to come back.
         ['适用', noShowMoveToTailFits(players, anyPreviousNoShow)],
-        ['处理后', playing ? `${whole}离开${label} 并移至当前队尾。` : `${registrationWord}移至当前队尾。`],
+        ['处理后', playing ? `${whole}离开${label} 并移至队尾。` : `${registrationWord}移至队尾。`],
         ['之后', '按正常轮换再次轮到，不需要再操作。']
       ],
       reason: removalOnly ? ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE : ''
     },
     remove: {
-      title: group ? '移除整组' : '移除登记',
-      summary: `${whole}退出本次排队`,
+      title: group ? '移除整组登记' : '移除登记',
+      summary: `${whole}从队列中移除`,
       facts: [
         // The first time only a player surely gone; later (or when removing is the only choice) also one not known to come back.
         ['适用', noShowRemoveFits(players, anyPreviousNoShow || removalOnly)],
         ['处理后', `从队列中移除${registrationWord}。`],
-        ['之后', '继续游玩时需要重新加入排队。']
+        ['之后', '玩家如需继续游玩，须重新加入排队。']
       ]
     },
     pairedNotice: registrations.some((registration) => registration.alsoQueuesAtPairedMachine)
@@ -122,7 +123,7 @@ const view = computed(() => {
   <NoticeBox v-if="playing" :text="view.playingNotice" tone="info" class="q-notice-10" />
   <SheetText :text="view.intro" />
   <SheetNotice v-if="view.pairedNotice" :text="PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE" />
-  <QueueChoiceCard title="暂缓一次" :summary="view.defer.summary" :facts="view.defer.facts" :reason="view.defer.reason"
+  <QueueChoiceCard :title="view.group ? '整组暂缓一次' : '暂缓一次'" :summary="view.defer.summary" :facts="view.defer.facts" :reason="view.defer.reason"
     @click="emit('select', view.group ? NO_SHOW_DEFER_GROUP : NO_SHOW_DEFER)" />
   <QueueChoiceCard :title="view.tail.title" :summary="view.tail.summary" :facts="view.tail.facts" :reason="view.tail.reason"
     @click="emit('select', NO_SHOW_MOVE_TO_TAIL)" />

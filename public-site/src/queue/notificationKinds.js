@@ -11,7 +11,7 @@ export const NOTIFICATION_KINDS = [
   { field: 'notify_venue', title: '机台和登记排队', line: '所在机台停止、恢复使用，登记排队关闭，以及现场终端离线。' }
 ]
 
-export const NOTIFICATIONS_LINE = '排队通知显示在移动端上；QQ Bot 恢复后，也会以私信发送。'
+export const NOTIFICATIONS_LINE = '排队通知会显示在移动端。开启网页推送后，也可以在网页端接收部分通知。'
 export const NOTIFICATIONS_SWITCH_TITLE = '接收排队通知'
 export const NOTIFICATIONS_OFF_LINE = '关闭后，不会向这名玩家发送下列通知。'
 

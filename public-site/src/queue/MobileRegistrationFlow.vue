@@ -45,7 +45,6 @@ import {
   CLOSING_WARNING_CONFIRM,
   CLOSING_WARNING_TITLE,
   NEW_REGISTRATION_WAIT_LABEL,
-  NEW_REGISTRATION_WAIT_NOTE,
   closingWarningText,
   formatWaitAmount,
   newRegistrationWaitText,
@@ -152,7 +151,7 @@ const ON_SITE_SYNC_RETRY_DELAY = 2000
 let onSiteCheckInRetried = false
 let signInReturnStep = 'SELECT'
 // The warning that the new registration may not play before closing time, asked once before
-// the registration is submitted; 仍然继续 is not asked again.
+// the registration is submitted. The warning is shown only once.
 const closingWarningVisible = ref(false)
 const closingWarningAcknowledged = ref(false)
 const draftMode = ref(null)
@@ -502,10 +501,10 @@ async function initialize() {
   } catch (error) {
     if (isTemporaryRequestError(error)) {
       step.value = 'ERROR'
-      errorDetail.value = error?.message || '无法打开这次移动设备登记。'
+      errorDetail.value = error?.message || '暂时无法读取这张二维码的信息。'
     } else {
       step.value = 'REJECTED'
-      resultDetail.value = error?.message || '这次移动设备登记已经结束。'
+      resultDetail.value = error?.message || '这张二维码已经失效。'
     }
   }
 }
@@ -567,10 +566,10 @@ async function continueWithProfiles() {
   } catch (error) {
     if (isTemporaryRequestError(error)) {
       step.value = 'ERROR'
-      errorDetail.value = error?.message || '无法打开这次移动设备登记。'
+      errorDetail.value = error?.message || '暂时无法读取这张二维码的信息。'
     } else {
       step.value = 'REJECTED'
-      resultDetail.value = error?.message || '这次移动设备登记已经结束。'
+      resultDetail.value = error?.message || '这张二维码已经失效。'
     }
   }
 }
@@ -859,7 +858,7 @@ function applyCommandResult(result) {
     return
   }
   step.value = 'ERROR'
-  errorDetail.value = '这次移动设备登记的状态无法识别，请在终端重新打开。'
+  errorDetail.value = '这张二维码的状态无法识别，请重新扫描现场终端上正在显示的二维码。'
 }
 
 // A reading that gets no answer is made again, a little later each time, while the page says the
@@ -879,7 +878,7 @@ async function pollResult() {
       resultDetail.value = error?.message || '暂时无法读取终端处理结果。'
     } else {
       step.value = 'REJECTED'
-      resultDetail.value = error?.message || '这次移动设备登记已经结束。'
+      resultDetail.value = error?.message || '这张二维码已经失效。'
     }
   }
 }
@@ -1086,7 +1085,7 @@ async function openOnSiteCode(syncAttempt = 0) {
       leaveConfirmScan(JOIN_REFUSAL_CODES.has(error?.code) ? null : onSiteConfirmationError(error?.message))
       return
     }
-    errorDetail.value = error?.message || '无法打开这次移动设备登记。'
+    errorDetail.value = error?.message || '暂时无法读取这张二维码的信息。'
     // Nobody signed in and no new registration possible: the code still checks in (server
     // 1.2.0, CHECK_IN_ONLY), so the page offers 登录并签到 under the reason.
     if (error?.code === 'CHECK_IN_ONLY') {
@@ -1273,14 +1272,12 @@ const waitingDetail = computed(() => {
   if (step.value === 'LOADING') return '请稍候。'
   if (step.value === 'CHECKING_IN') return '请保持页面打开。'
   if (confirming.value) return CONFIRMING_REGISTRATION_DETAIL
-  return step.value === 'SUBMITTING'
-    ? '请保持页面打开，重复提交不会创建多份登记。'
-    : '请保持页面打开。现场终端会再次检查机台状态、玩家资料和重复登记，完成后会显示最终结果。'
+  return '请保持页面打开。'
 })
 
 const failureTitle = computed(() => ({
-  ERROR: '无法继续移动设备登记',
-  ON_SITE_ERROR: '无法继续移动设备登记',
+  ERROR: '无法继续使用这张二维码',
+  ON_SITE_ERROR: '无法继续使用这张二维码',
   SUBMIT_ERROR: '暂时无法确认提交结果',
   RESULT_ERROR: '暂时无法读取处理结果',
   CHECK_IN_FAILED: checkInFailureTitle.value,
@@ -1339,7 +1336,8 @@ const alreadyQueuedStatus = computed(() => {
       : Number.isFinite(minutes) ? (minutes <= 0 ? '很快可以游玩' : `${formatWaitAmount(minutes)}后游玩`) : '正在排队'
   return {
     title,
-    line: formatMiddleDots([registration.machine_name, place, together].filter(Boolean).join('·'))
+    line: registration.machine_name ? `${formatMiddleDots(registration.machine_name)} 的${place}` : place,
+    together: formatMiddleDots(together)
   }
 })
 
@@ -1423,7 +1421,7 @@ onBeforeUnmount(() => {
         <form v-else-if="step === 'NEW'" @submit.prevent="continueNewProfile">
           <h1 class="q-page-title">创建玩家资料</h1>
           <p class="q-intro">所有设置会保存到现场玩家资料库。</p>
-          <label class="q-label" for="scan-new-nickname">玩家昵称</label>
+          <label class="q-label" for="scan-new-nickname">昵称</label>
           <input id="scan-new-nickname" v-model="newProfileDraft.nickname" class="q-input" maxlength="18" autocomplete="off" placeholder="输入现场容易辨认的昵称" />
           <p class="q-label">性别</p>
           <div class="q-seg" role="radiogroup" aria-label="性别">
@@ -1568,6 +1566,7 @@ onBeforeUnmount(() => {
           <div v-if="alreadyQueuedStatus" class="q-status t-blue">
             <b>{{ alreadyQueuedStatus.title }}</b>
             <span>{{ alreadyQueuedStatus.line }}</span>
+            <span v-if="alreadyQueuedStatus.together">{{ alreadyQueuedStatus.together }}</span>
           </div>
           <p v-if="profileKept && alreadyQueuedRegistration?.online_registration_pending_check_in" class="q-hint">{{ KEPT_PROFILE_CHECK_IN }}</p>
           <div class="q-fixed"><div>
@@ -1594,7 +1593,7 @@ onBeforeUnmount(() => {
             <input id="scan-sign-in-password" v-model="signInForm.password" class="q-input" type="password" maxlength="128" autocomplete="current-password"
               placeholder="输入账户密码" autofocus />
             <p class="q-hint"><button class="q-link" type="button" @click="signInForm.forgotVisible = !signInForm.forgotVisible">忘记密码？</button></p>
-            <p v-if="signInForm.forgotVisible" class="q-hint">忘记密码时，请联系管理员核验身份后重置。网页端暂不支持仅凭 QQ 自行重置密码。</p>
+            <p v-if="signInForm.forgotVisible" class="q-hint">忘记密码时，请联系管理员核验身份并重置密码。</p>
             <p v-if="signInForm.error" class="q-hint is-red" role="alert">{{ signInForm.error }}</p>
             <div class="q-fixed"><div>
               <button class="q-primary" :class="{ 'is-off': !signInForm.password }" type="submit" :disabled="signInForm.submitting">
@@ -1637,7 +1636,7 @@ onBeforeUnmount(() => {
             <span>{{ ['ERROR', 'ON_SITE_ERROR'].includes(step) ? errorDetail : resultDetail }}</span>
           </div>
           <div v-if="step === 'SUBMIT_ERROR'" class="q-note"><p>重新提交不会创建重复的登记。</p></div>
-          <p v-if="step === 'REJECTED'" class="q-hint">这次移动设备登记已经结束。如需重新登记，请在现场终端重新打开“使用移动设备登记”。</p>
+          <p v-if="step === 'REJECTED' && !(resultDetail || '').includes('请重新扫描')" class="q-hint">如需继续，请重新扫描现场终端上正在显示的二维码。</p>
           <div v-if="['REJECTED', 'ON_SITE_ERROR'].includes(step) && onSiteCode && !signedIn && profileKept" class="q-card">
             <h4>已有线上登记</h4>
             <p>{{ KEPT_PROFILE_CHECK_IN }}</p>

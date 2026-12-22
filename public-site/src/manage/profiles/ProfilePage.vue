@@ -199,7 +199,7 @@ function unbind() {
       <RowGroup>
         <ProfileDetailRow label="在所有设备上取消记住" :value="`${keptOn} 台设备`" :enabled="accountEditable" @click="showSheet('forget', accountEditable)" />
       </RowGroup>
-      <PageNote :text="`当前有 ${keptOn} 台设备记住了这份玩家资料。取消后，这些设备不再显示这份资料的登记，也不再接收排队通知。`" class="m-profile-kept-note" />
+      <PageNote :text="`当前有 ${keptOn} 台设备记住了这份玩家资料。取消后，这些设备上的“我的排队”将不再显示这份资料的登记，也不再接收这份资料的排队通知。`" class="m-profile-kept-note" />
     </template>
 
     <RowGroup>
@@ -218,13 +218,13 @@ function unbind() {
 
   <AppSheet v-if="profile && sheet === 'signOut'" label="在所有设备上退出登录？" @close="sheet = null">
     <SheetTitle title="在所有设备上退出登录？" />
-    <SheetText :text="`确认后，“${profile.nickname}”在网页端和移动端的登录会立即退出。`" />
+    <SheetText :text="`确认后，“${profile.nickname}”在所有设备上的登录状态将立即失效。`" />
     <SheetPrimary text="在所有设备上退出登录" :enabled="accountEditable" @click="signOutEverywhere" />
     <SheetTextButton text="取消" @click="sheet = null" />
   </AppSheet>
 
-  <AppSheet v-if="profile && sheet === 'forget'" label="在所有设备上取消记住？" @close="sheet = null">
-    <SheetTitle title="在所有设备上取消记住？" />
+  <AppSheet v-if="profile && sheet === 'forget'" label="在所有设备上取消记住这份玩家资料？" @close="sheet = null">
+    <SheetTitle title="在所有设备上取消记住这份玩家资料？" />
     <SheetText :text="`确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。`" />
     <SheetPrimary text="在所有设备上取消记住" :enabled="accountEditable" @click="forgetEverywhere" />
     <SheetTextButton text="取消" @click="sheet = null" />

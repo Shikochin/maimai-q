@@ -59,7 +59,7 @@ function save() {
     <RowGroup :top="14">
       <SwitchRow title="设置营业时间" :checked="hours.enabled" :enabled="editable"
         :description="hours.enabled
-          ? '营业时间属于当前机厅，并与服务端同步。闭店后停止接收新登记，并为现有队列保留最多 20 分钟的收尾时间；到开店时间时，登记排队不会自动重新开启。'
+          ? '营业时间属于当前机厅，并与服务端同步。闭店后停止接收新登记。所有机台均无登记时，登记排队会自动关闭。如果闭店 20 分钟后仍有登记，剩余的登记会自动移除，登记排队随之关闭。开店时不会自动开启登记排队。'
           : '营业时间属于当前机厅，并与服务端同步。不开启时，登记排队不会受到营业时间影响。'"
         @change="hours = { ...hours, enabled: $event }" />
     </RowGroup>

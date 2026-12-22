@@ -127,9 +127,12 @@ export function onSiteConfirmationError(message) {
   return { ok: false, title: NOT_DONE_TITLE, text: text || UNAVAILABLE_TEXT }
 }
 
-/** The line every confirmation adds (plan 七). */
+/**
+ * The line every confirmation adds (plan 七). Every operation here sends the affected players a
+ * notice that names the operator (PlayerNotices.kt), so the line says so (copy consistency 2026-12-21).
+ */
 export function operatorNote(name) {
-  return `操作日志会写明由“${name}”操作。`
+  return affectedOperatorNote(name)
 }
 
 /** The line of a removal's confirmation; the group's wording is this site's (plan 七 asks for 这组玩家). */
@@ -146,15 +149,15 @@ export function affectedOperatorNote(name) {
 // sheetScope.js keep them.
 export const CORRECTION_SECTION_TITLE = '屏幕记录与现场不一致时'
 export const NO_SHOW_SECTION_TITLE = '玩家不在现场时'
-export const QUEUE_MACHINE_STOPPED_REASON = '当前机台已停止使用，恢复正常使用前只能移除登记或转至其他机台。'
+export const QUEUE_MACHINE_STOPPED_REASON = '当前机台已停止使用，恢复正常使用前只能移除登记。'
 const DEFER_ONE_ROUND_USED_REASON = '这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。'
 const ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY = '线上登记第一次轮到时未到场，只能移除登记。'
 const ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = '线上登记第一次轮到时不提供。'
 export const PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE =
-  '自动转至当前机台的登记未到场时，不按所选方式处理：' +
-  '登记会回到原机台原来的等待顺序，未到场记录不会增加，系统在两台机台之间的安排同时取消。'
+  '自动转至当前机台后未到场的登记，能返回原机台时将恢复原来的等待顺序。' +
+  '返回后，未到场记录不会增加，系统在两台机台之间的安排同时取消。其余登记按所选方式处理。'
 export const CLOSING_GRACE_END_ROUND_NOTICE =
-  '闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。'
+  '闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。'
 
 /** The reminder on removing other players' registrations (maintainer, 2026-12-13/14). */
 export function removalReminder(group) {
@@ -186,18 +189,26 @@ export function playingPositionName(machine) {
   return `游玩位置 ${machine.id}`
 }
 
+/**
+ * The confirmation of 推进至此位置, in the terminal's words without its count of positions
+ * (copy consistency 2026-12-21). position is 所选位置, or the position's name and a space.
+ */
+export function advanceConfirmationText(position, names, playingPosition) {
+  return `请确认现场已轮到${position}中的${names}游玩。确认后，系统将从本轮开始，按轮换规则补记游玩轮次；` +
+    '每补记一轮，该轮玩家的登记会回到队尾。暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，' +
+    `不记为已经游玩。补记完成后，${names}的登记将进入${playingPosition}。`
+}
+
 /** The names of what an outcome did, as the terminal's banner titles them (QueueTerminalUi.kt). */
-export function successTitle(action, { startsNext = false, resolution = null } = {}) {
+export function successTitle(action, { startsNext = false } = {}) {
   switch (action) {
     case 'FINISH_ROUND': return startsNext ? '本轮已结束，下一轮已开始' : '本轮已结束'
     case 'END_ROUND_ONLY': return '本轮已结束'
     case 'REMOVE_CURRENT_ROUND_AND_START_NEXT': return '本轮登记已移除'
-    case 'MARK_NO_SHOW':
-      if (resolution === NO_SHOW_REMOVE) return '未到场，登记已移除'
-      if (resolution === NO_SHOW_MOVE_TO_TAIL) return '未到场，已移至队尾'
-      return '未到场，已暂缓一次'
+    // Only the terminal knows which registrations actually returned to the original machine.
+    case 'MARK_NO_SHOW': return '已记录未到场'
     case 'REMOVE_REGISTRATIONS': return '登记已移除'
-    case 'ADVANCE_TO_WAITING_POSITION': return '游玩位置已校正'
+    case 'ADVANCE_TO_WAITING_POSITION': return '游玩轮次已补记'
     case 'RETURN_PLAYING_TO_WAITING_FRONT': return '登记已撤回至等待顺序'
     case 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND': return '登记已补入至游玩位置'
     default: return '操作已完成'
@@ -352,12 +363,12 @@ function canMarkNoShow(machine, registration, extras) {
 
 /** Why [registrations] cannot be recorded as absent because of their own state; empty when nothing stands in the way. */
 function noShowStateReason(registrations) {
-  const subject = registrations.length > 1 ? '这组玩家' : '这名玩家'
+  const subject = registrations.length > 1 ? '这组登记' : '这份登记'
   const away = registrations.some((registration) => registration.temporarilyAway)
   const deferred = registrations.some((registration) => registration.deferredOnce)
   const skips = registrations.some((registration) => registration.skipsOneTurn)
   if (registrations.some((registration) => registration.onlineRegistrationPendingCheckIn)) {
-    return `${subject}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。`
+    return `${registrations.length > 1 ? subject : '这份线上登记'}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。`
   }
   if ([away, deferred, skips].filter(Boolean).length > 1) {
     return '这组登记中有暂缓一次、轮空一次或暂时离开的登记，本次不会进入游玩位置，不能记录为未到场。'
@@ -487,7 +498,7 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
   } else if (machine.playing.length && isNextGroup(machine, registrations, extras)) {
     endRound = {
       ...endRoundPart(access, machine, nowMillis, open, closingGrace),
-      description: `结束${playingPositionName(machine)} 中的本轮游玩，并选择本轮登记与下一轮的处理方式。此位置中的登记不会被视为本轮玩家。`
+      description: `结束${playingPositionName(machine)} 中的本轮游玩，并选择本轮玩家的登记与下一轮的处理方式。这个位置中的登记不属于本轮玩家。`
     }
   }
 
@@ -513,7 +524,7 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
       action: 'ADVANCE_TO_WAITING_POSITION',
       title: '推进至此位置',
       icon: 'advance-to-position',
-      description: '现场已经轮到此位置、此前未及时结束轮次时，按实际进度补记轮次并调整整个队列。',
+      description: '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。',
       enabled: open && !stopped && !own
     }
   }
@@ -528,7 +539,7 @@ export function positionActions({ access, machine, registrations, isPlaying, ext
     const reason = own && !stopped ? OWN_NO_SHOW_TEXT : noShowReason(machine, registrations, extras)
     noShow = {
       title: group ? '这组玩家未到场' : '这名玩家未到场',
-      description: open && reason ? reason : group ? '由在场的其他玩家报告这组玩家未到场。' : '由在场的其他玩家报告这名玩家未到场。',
+      description: open && reason ? reason : group ? '由现场其他玩家报告这组玩家未到场。' : '由现场其他玩家报告这名玩家未到场。',
       enabled: open && !reason
     }
   }
@@ -604,7 +615,7 @@ export function registrationActions({ access, machine, registration, isPlaying, 
       action: MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
       title: '补入至游玩位置',
       icon: 'move-into-playing',
-      description: `现场实际为共同游玩时，将这份登记移入${playingPositionName(machine)}，并同步修正相关游玩偏好。`,
+      description: `如果现场已有两名玩家共同游玩，但屏幕上的${playingPositionName(machine)} 中只有一份登记，可将这份登记补入其中。`,
       enabled: open && !stopped
     }
   }
@@ -615,9 +626,11 @@ export function registrationActions({ access, machine, registration, isPlaying, 
     const reported = noShowRegistrationsOf(machine, registration)
     const own = reported.some((item) => item.registrationId === access.registrationId)
     const reason = own && !stopped ? OWN_NO_SHOW_TEXT : noShowReason(machine, reported, extras)
+    // A fixed pair is reported together (noShowRegistrationsOf), so it is named as a group.
+    const group = reported.length > 1
     noShow = {
-      title: '这名玩家未到场',
-      description: open && reason ? reason : '由在场的其他玩家报告这名玩家未到场。',
+      title: group ? '这组玩家未到场' : '这名玩家未到场',
+      description: open && reason ? reason : group ? '由现场其他玩家报告这组玩家未到场。' : '由现场其他玩家报告这名玩家未到场。',
       enabled: open && !reason
     }
   }
@@ -672,16 +685,18 @@ export function noShowChoices({ machine, registrations, playing, extras, allowDe
   } else if (group && !anyPreviousNoShow) {
     intro = '以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。'
   } else if (group && !allowDefer) {
-    intro = '组内已有登记曾被记录为未到场。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
+    intro = '这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。'
   } else if (group) {
-    intro = '组内已有登记曾被记录为未到场。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
+    intro = '这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。'
   } else if (occurrence === 1) {
     intro = '请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。'
   } else if (!allowDefer) {
-    intro = '这是再次未到场。系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
+    intro = '系统规则不允许暂缓一次，请选择移至队尾或移除登记。'
   } else {
-    intro = '这是再次未到场。确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
+    intro = '确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。'
   }
+  // The title names the operation; the count opens the text (maintainer, 2026-12-22).
+  if (!group) intro = `这是这名玩家第 ${occurrence} 次未到场。${intro}`
 
   const players = group ? '这组玩家' : '玩家'
   const registrationWord = group ? '这组登记' : '这份登记'
@@ -693,22 +708,22 @@ export function noShowChoices({ machine, registrations, playing, extras, allowDe
 
   return {
     group,
-    title: group ? '记录这组玩家未到场' : `第 ${occurrence} 次未到场`,
+    title: group ? '记录这组玩家未到场' : '记录这名玩家未到场',
     playingNotice: !playing ? '' : group
-      ? `这组登记当前处于${label}。确认处理后，整组会离开游玩位置，该位置将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`
-      : `这份登记当前处于${label}。确认处理后，它会离开游玩位置；如果该位置因此无人游玩，将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。`,
+      ? `这组登记当前处于${label}。如果游玩位置因此空出，系统会自动开始下一轮。`
+      : `这份登记当前处于${label}。如果游玩位置因此空出，系统会自动开始下一轮。`,
     intro,
     pairedNotice: registrations.some((registration) => registration.alsoQueuesAtPairedMachine) ? PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE : '',
     cards: [
       {
         resolution: group ? NO_SHOW_DEFER_GROUP : NO_SHOW_DEFER,
-        title: '暂缓一次',
-        summary: `${whole}跳过本次机会，位置不变`,
+        title: group ? '整组暂缓一次' : '暂缓一次',
+        summary: `${whole}跳过一次游玩机会`,
         facts: [
-          ['适用', `${players}暂时不在，但很快就会回来。`],
+          ['适用', `${players}暂时不在现场，预计很快回来。`],
           ['处理后', playing
             ? `${whole}离开${label} 并回到队首，跳过本次机会。`
-            : `${whole}跳过本次机会，${registrationWord}保持当前顺序；本轮由其余在场的登记重新组合。`],
+            : `${whole}跳过本次机会，${registrationWord}的等待顺序不变。`],
           ['之后', `跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。`]
         ],
         reason: deferReason,
@@ -720,7 +735,7 @@ export function noShowChoices({ machine, registrations, playing, extras, allowDe
         summary: `保留登记，${whole}移至队尾`,
         facts: [
           ['适用', noShowMoveToTailFits(players, anyPreviousNoShow)],
-          ['处理后', playing ? `${whole}离开${label} 并移至当前队尾。` : `${registrationWord}移至当前队尾。`],
+          ['处理后', playing ? `${whole}离开${label} 并移至队尾。` : `${registrationWord}移至队尾。`],
           ['之后', '按正常轮换再次轮到，不需要再操作。']
         ],
         reason: removalOnly ? ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE : '',
@@ -728,12 +743,12 @@ export function noShowChoices({ machine, registrations, playing, extras, allowDe
       },
       {
         resolution: NO_SHOW_REMOVE,
-        title: group ? '移除整组' : '移除登记',
-        summary: `${whole}退出本次排队`,
+        title: group ? '移除整组登记' : '移除登记',
+        summary: `${whole}从队列中移除`,
         facts: [
           ['适用', noShowRemoveFits(players, anyPreviousNoShow || removalOnly)],
           ['处理后', `从队列中移除${registrationWord}。`],
-          ['之后', '继续游玩时需要重新加入排队。']
+          ['之后', '玩家如需继续游玩，须重新加入排队。']
         ],
         reason: '',
         destructive: true
@@ -742,51 +757,63 @@ export function noShowChoices({ machine, registrations, playing, extras, allowDe
   }
 }
 
-/** 确认暂缓一次？ and the others of a no-show (the console's NoShowConfirm, the terminal's sentences). */
+/** 暂缓一次？ and the others of a no-show (the console's NoShowConfirm, the terminal's sentences). */
 export function noShowConfirmation({ machine, registrations, playing, resolution }) {
   const group = registrations.length > 1
   const subject = quotedNames(registrations)
   const label = playingPositionName(machine)
-  const frontLabel = `位置 ${machine.id}1`
   const isDefer = resolution === NO_SHOW_DEFER || resolution === NO_SHOW_DEFER_GROUP
   const remove = resolution === NO_SHOW_REMOVE
   let actionLabel
-  if (isDefer) actionLabel = '暂缓一次'
+  if (isDefer) actionLabel = group ? '整组暂缓一次' : '暂缓一次'
   else if (resolution === NO_SHOW_MOVE_TO_TAIL) actionLabel = group ? '整组移至队尾' : '移至队尾'
-  else actionLabel = group ? '移除整组' : '移除登记'
+  else actionLabel = group ? '移除这组登记' : '移除这份登记'
   let text
   if (playing && isDefer) {
-    text = `${subject}会离开${label} 并回到${frontLabel}。未到场记录会增加一次；暂缓状态会在下一次安排游玩位置时处理，玩家不会立即重新进入本轮。`
+    text = `${subject}的登记将离开${label}，回到队首，未到场记录将增加一次。登记不会立即重新进入游玩位置，跳过这次游玩机会后会自动解除暂缓。`
   } else if (playing && resolution === NO_SHOW_MOVE_TO_TAIL) {
-    text = `${subject}会离开${label}并移至队尾。未到场记录会增加一次；如果游玩位置因此无人游玩，将保持空缺，需要手动让下一组进入游玩位置。`
+    text = `${subject}的登记将离开${label} 并移至队尾，未到场记录将增加一次。如果游玩位置因此空出，系统会自动开始下一轮，刚移至队尾的登记本次不会重新进入游玩位置。`
   } else if (playing) {
-    text = `${subject}会离开${label}，登记会从队列中移除。如果游玩位置因此无人游玩，将保持空缺。`
+    text = `${subject}的登记将从队列中移除，并记为未到场。如果游玩位置因此空出，系统会自动开始下一轮。`
   } else if (isDefer) {
-    text = `${subject}的未到场记录会增加一次，本次机会会被跳过；登记保持真实顺序，并在跳过后自动解除暂缓。`
+    text = `${subject}的未到场记录将增加一次，登记的等待顺序不变。系统跳过这次游玩机会后会自动解除暂缓。`
   } else if (resolution === NO_SHOW_MOVE_TO_TAIL) {
-    text = `${subject}的未到场记录会增加一次，登记会移至队尾，之后按正常轮换参与游玩。`
+    text = `${subject}的登记将移至队尾，未到场记录将增加一次。`
   } else {
-    text = `${subject}的本次未到场会被记录，登记会从队列中移除。`
+    text = `${subject}的登记将从队列中移除，并记为未到场。`
   }
-  return { title: `确认${actionLabel}？`, confirm: `确认${actionLabel}`, text, remove }
+  // The general sentence about registrations moved here from the paired machine is added to the
+  // outcome, not put in its place: the flag only says the player allowed such moves.
+  if (playing && registrations.some((registration) => registration.alsoQueuesAtPairedMachine)) {
+    text += PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE
+  }
+  return { title: `${actionLabel}？`, confirm: remove ? '确认移除' : `确认${actionLabel}`, text, remove }
 }
 
 /** The sentences of 结束本轮游玩 (the console's EndRoundSheet; W3). [nextName] names where the next group waits. */
 export function endRoundTexts({ machine, next, nextName, closingGrace }) {
   const label = playingPositionName(machine)
   let main
-  if (closingGrace) main = '闭店收尾期间，请确认如何结束当前玩家的排队登记。'
-  else if (!next.length) main = `本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，结束本轮后，${label} 会保持空缺。`
-  else main = `本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，将立即由${nextName} 的玩家进入游玩位置，后续等待位置将依次前移。如果不希望其立即进入游玩位置，请选择“仅结束本轮”。`
+  if (closingGrace) main = '结束本轮后，本轮玩家的登记不会回到队尾。'
+  // Nobody else can enter: this round's players go to the end and come straight back
+  // (RoundPlanner.create), as the terminal says it (copy consistency 2026-12-21).
+  else if (!next.length) {
+    main = `${machine.waitingPositions?.length ? '当前没有可以进入游玩位置的其他登记。' : '当前没有其他登记在等待。'}如果结束本轮并开始下一轮，游玩位置中的登记将保持不变，系统将重新开始计时。如需空出游玩位置，请选择“仅结束本轮”。`
+  }
+  else {
+    const subject = nextName ? `${nextName} 中的登记` : '下方的登记'
+    main = `本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，${subject}将立即进入游玩位置。如需空出游玩位置，请选择“仅结束本轮”。`
+  }
   let remove = `${quotedNames(machine.playing)}的登记会从 ${machine.name} 队列中移除，不会回到队尾。`
   remove += next.length
-    ? `随后，${quotedNames(next)}将进入${label} 并开始下一轮。`
+    ? `随后，${quotedNames(next)}的登记将立即进入${label}。`
     : `当前没有可以进入下一轮的登记，${label} 将保持空缺。`
-  remove += '被移除的玩家之后仍要游玩时，需要重新加入排队。'
+  remove += '本轮玩家如需继续游玩，须重新加入排队。'
   return {
     main,
     remove,
-    endOnly: `确认后，${machine.name} 本轮玩家的登记会回到队尾，${label} 会保持空缺，需要手动开始下一轮。`
+    // A player cannot start the next round from a phone (no 进入游玩位置 among these operations).
+    endOnly: `确认后，${machine.name} 本轮玩家的登记会回到队尾，${label} 会保持空缺，需要在现场终端开始下一轮。`
   }
 }
 
@@ -795,13 +822,43 @@ export function endRoundTexts({ machine, next, nextName, closingGrace }) {
  * what it does to that one alone.
  */
 export function withdrawConfirmationText(machine, registrations) {
-  if (registrations.length === 1 && machine.playing.length > 1) return withdrawRegistrationText(machine, registrations[0])
-  return '所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。'
+  // The terminal's sentences (ReturnPlayingToWaitingConfirmation and its one-registration
+  // counterpart): the round is not recorded, and what the fixed pair and preferences become
+  // (copy consistency 2026-12-21). A phone cannot reorder, so that half-sentence is left out.
+  const label = playingPositionName(machine)
+  if (registrations.length === 1 && machine.playing.length > 1) {
+    const registration = registrations[0]
+    const remaining = machine.playing.find((item) => item.registrationId !== registration.registrationId)
+    if (registration.fixedPair) {
+      return `“${registration.displayId}”和“${remaining.displayId}”当前为固定组合。确认后，固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”。` +
+        `“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在${label}。`
+    }
+    return `确认后，“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在${label}。两份登记的本次游玩偏好仍为“允许他人加入”。`
+  }
+  return `如果这些登记对应的玩家均未参加本轮游玩，可撤回${label} 中的全部登记。撤回后，这些登记将按原有顺序回到队首，系统不会记录本轮游玩。` +
+    `${label} 会保持空缺，系统不会自动开始下一轮。`
 }
 
-/** The sentence of 补入至游玩位置？ (the management app's, ManagementQueueSheets.kt). */
-export const MOVE_INTO_PLAYING_CONFIRMATION_TEXT =
-  '确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。'
+/**
+ * The sentences of 补入至游玩位置？ for [registration], the terminal's (MoveIntoPlayingConfirmation):
+ * whose preference changes, and the fixed pair it leaves (copy consistency 2026-12-21).
+ */
+export function moveIntoPlayingText(machine, registration) {
+  const label = playingPositionName(machine)
+  const current = machine.playing.filter((item) => item.registrationId !== registration.registrationId)
+  let text = `确认后，“${registration.displayId}”的登记将进入${label}` + (current.length ? `，与${quotedNames(current)}共同游玩。` : '。')
+  const solo = [...current, registration].filter((item) => !item.fixedPair && item.preference === 'SOLO')
+  if (solo.length) text += `${quotedNames(solo)}的本次游玩偏好将改为“允许他人加入”。`
+  const partner = registration.fixedPairId
+    ? ownWaitingPositions(machine).flatMap((position) => position.registrations)
+      .find((other) => other.registrationId !== registration.registrationId && other.fixedPairId === registration.fixedPairId)
+    : null
+  if (partner) {
+    text += `“${registration.displayId}”当前与“${partner.displayId}”组成固定组合。补入后，这组固定组合将解除。` +
+      `“${partner.displayId}”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。`
+  }
+  return text
+}
 
 /**
  * What removing one registration of a fixed pair adds (1.4.1, the management app's 移除这份登记？);
@@ -809,7 +866,7 @@ export const MOVE_INTO_PLAYING_CONFIRMATION_TEXT =
  */
 export function removalFixedPairNotice(registrations) {
   return registrations.length === 1 && registrations[0].fixedPair
-    ? '固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。'
+    ? '固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。'
     : ''
 }
 
@@ -958,7 +1015,10 @@ export async function sendPlayerQueueAction({ accountApiUrl, commandApiBase, csr
         // Another failed reading says nothing about the command; it is read again.
       }
     }
-    if (status === 'APPLIED') return publish({ kind: 'success', title, detail: '现场终端已完成这次操作。' })
+    if (status === 'APPLIED') {
+      const result = body.action === 'MARK_NO_SHOW' && detail.trim() ? detail : '现场终端已完成这次操作。'
+      return publish({ kind: 'success', title, detail: result })
+    }
     if (status === 'PENDING') return publish({ kind: 'pending', title: '等待现场终端处理', detail: '操作仍在等待现场终端处理，请稍后刷新查看。' })
     return publish({ kind: 'error', title: NOT_DONE_TITLE, detail: detail || '现场终端没有执行这次操作。' })
   } finally {

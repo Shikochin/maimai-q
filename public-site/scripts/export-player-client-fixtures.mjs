@@ -243,8 +243,10 @@ for (const minutes of [null, -1, 0, 30, 31]) {
 for (const minutes of [null, 45, 130]) {
   for (const closingTime of [null, '23:00']) {
     for (const alternatives of [[], ['机台 B'], ['机台 B', '机台 C']]) {
-      add('wait.closingWarningText', { machineName: '机台 A', minutes, closingTime, alternatives },
-        wait.closingWarningText({ machineName: '机台 A', minutes, closingTime, alternativeMachineNames: alternatives }))
+      for (const submitting of [false, true]) {
+        const args = { machineName: '机台 A', minutes, closingTime, alternatives, submitting }
+        add('wait.closingWarningText', args, wait.closingWarningText({ ...args, alternativeMachineNames: alternatives }))
+      }
     }
   }
 }
@@ -540,7 +542,6 @@ const constants = {
   'wait.LONG_WAIT_MINUTES': wait.LONG_WAIT_MINUTES,
   'wait.LONG_WAIT_TEXT': wait.LONG_WAIT_TEXT,
   'wait.NEW_REGISTRATION_WAIT_LABEL': wait.NEW_REGISTRATION_WAIT_LABEL,
-  'wait.NEW_REGISTRATION_WAIT_NOTE': wait.NEW_REGISTRATION_WAIT_NOTE,
   'wait.CLOSING_WARNING_TITLE': wait.CLOSING_WARNING_TITLE,
   'wait.CLOSING_WARNING_CONFIRM': wait.CLOSING_WARNING_CONFIRM,
   'paired.TICK_BOX_NOTE': paired.PAIRED_QUEUE_TICK_BOX_NOTE,

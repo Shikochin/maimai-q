@@ -85,13 +85,13 @@ async function initialize() {
     session.value = await requestJson(sessionEndpoint.value)
     if (session.value.status !== 'OPEN') {
       step.value = 'ERROR'
-      errorDetail.value = '这次玩家资料创建已经完成，请直接使用 QQ 和密码登录。'
+      errorDetail.value = '玩家账户已创建。请使用 QQ 和密码登录。'
       return
     }
     step.value = 'FORM'
   } catch (error) {
     step.value = error?.status >= 500 ? 'ERROR' : 'REJECTED'
-    errorDetail.value = error?.message || '无法打开玩家资料创建页面。'
+    errorDetail.value = error?.message || '暂时无法打开创建玩家账户页面。'
   }
 }
 
@@ -178,8 +178,8 @@ onBeforeUnmount(() => {})
 
         <form v-else-if="step === 'FORM'" @submit.prevent="submit">
           <h1 class="q-page-title">创建玩家账户</h1>
-          <p class="q-intro">玩家账户包含玩家资料和登录密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 和密码登录账户，自行修改资料。</p>
-          <label class="q-label" for="creation-nickname">玩家昵称</label>
+          <p class="q-intro">玩家账户包含玩家资料和账户密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 和密码登录账户，自行修改资料。</p>
+          <label class="q-label" for="creation-nickname">昵称</label>
           <input id="creation-nickname" v-model="draft.nickname" class="q-input" maxlength="18" autocomplete="nickname" placeholder="输入现场容易辨认的昵称" />
           <p class="q-label">性别</p>
           <div class="q-seg" role="radiogroup" aria-label="性别">
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {})
           <p class="q-hint">请设置本人能够记住的密码；忘记密码时，需要联系管理员重置。</p>
           <label class="q-label" for="creation-password-again">再次输入密码</label>
           <input id="creation-password-again" v-model="draft.password_confirmation" class="q-input" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="再次输入账户密码" />
-          <p class="q-hint">创建玩家账户后，QQ 号会显示在网页端的登记详情中，现场终端默认不能编辑这份玩家资料；之后可以登录账户更改这两项设置。</p>
+          <p class="q-hint">创建玩家账户后，QQ 显示范围默认为“在所有设备上显示”。在现场终端编辑玩家资料前，默认须由玩家本人扫码认证。登录后可以修改这两项设置。</p>
           <MobileProfileSettings :settings="draft" :show-visibility="false" @change="updateSetting" />
           <p v-if="errorDetail" class="q-hint is-red" role="alert"><MoreIconText :text="errorDetail" /></p>
           <div class="q-fixed"><div>

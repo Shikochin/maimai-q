@@ -4,13 +4,12 @@
 import { onMounted, ref } from 'vue'
 import PageNote from '../../components/PageNote.vue'
 import RowGroup from '../../components/RowGroup.vue'
-import SheetText from '../../components/SheetText.vue'
 import SheetTextButton from '../../components/SheetTextButton.vue'
 import SheetTitle from '../../components/SheetTitle.vue'
 import TextLink from '../../components/TextLink.vue'
 import * as api from '../../api.js'
 import { logClock } from '../queueFlows.js'
-import { REGISTRATION_LOG_INTRO } from '../queueTexts.js'
+import { registrationLogTitle } from '../../../queue/queueSnapshot.js'
 
 const props = defineProps({
   scope: { type: Object, required: true },
@@ -51,8 +50,7 @@ function more() {
 </script>
 
 <template>
-  <SheetTitle :title="registration.displayId" />
-  <SheetText :text="REGISTRATION_LOG_INTRO" />
+  <SheetTitle :title="registrationLogTitle(registration.displayId)" />
   <PageNote v-if="loading && !logs.length" text="正在读取日志" centred class="q-note-18" />
   <template v-else-if="failed && !logs.length">
     <PageNote text="暂时无法读取日志" centred class="q-note-18" />

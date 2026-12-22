@@ -11,7 +11,7 @@ export const SOLO_PASSING_CHOICE =
 
 /** The small text under SOLO_PASSING_CHOICE. */
 export const SOLO_PASSING_HINT =
-  '后方的登记也允许他人加入时，可以越过这份登记与前方的登记组成共同游玩，使队列加速推进。' +
+  '后方的登记也允许他人加入时，可以越过这份登记，与前方的登记共同游玩。' +
   '越过不会推迟这份登记及其他登记的游玩轮次，但这份登记可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
 
 const SOLO_PASSING_CANCEL = '可以在“更改游玩偏好”中取消。'
@@ -22,7 +22,7 @@ export const FIXED_PAIR_PASSING_CHOICE =
 
 /** The small text under FIXED_PAIR_PASSING_CHOICE. */
 export const FIXED_PAIR_PASSING_HINT =
-  '后方的登记也允许他人加入时，可以越过这组固定组合与前方的登记组成共同游玩，使队列加速推进。' +
+  '后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。' +
   '越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
 
 const FIXED_PAIR_PASSING_CANCEL = '可以在位置菜单或“更改游玩偏好”中取消。'
@@ -34,7 +34,7 @@ export const PASSING_DETAILS_TITLE = '允许后方的登记越过'
 export function passingDetails(fixedPair) {
   const subject = fixedPair ? '这组固定组合' : '这份登记'
   return [
-    `开启后，${subject}仍在原来的位置排队，真实的等待顺序不变。`,
+    `开启后，${subject}真实的等待顺序不变。`,
     `前方的登记允许他人加入，却因${subject}而独自占用一个等待位置时，` +
       `后方同样允许他人加入的登记可以越过${subject}，与前方的登记共同游玩。`,
     `越过不会使${subject}晚一轮游玩；系统在每次越过前都会核对，会使任何登记晚一轮时不会越过。` +
@@ -128,8 +128,8 @@ export function pairedMachineTransferNotice(displayIds, sourceMachineName, paire
 
 /** Added to the no-show choices when the screen cannot tell which registrations the system arranged here. */
 export const PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE =
-  '自动转至当前机台的登记未到场时，不按所选方式处理：' +
-  '登记会回到原机台原来的等待顺序，未到场记录不会增加，系统在两台机台之间的安排同时取消。'
+  '自动转至当前机台后未到场的登记，能返回原机台时将恢复原来的等待顺序。' +
+  '返回后，未到场记录不会增加，系统在两台机台之间的安排同时取消。其余登记按所选方式处理。'
 
 // --- the menus of the terminal (QueueTerminalUi.kt) ----------------------------------------------
 
@@ -141,7 +141,6 @@ export const NO_SHOW_SECTION_TITLE = '玩家不在现场时'
 export const MOVE_INTO_PLAYING_ACTION = '补入至游玩位置'
 
 export const REGISTRATION_LOG_ACTION = '查看日志'
-export const REGISTRATION_LOG_INTRO = '这份登记从创建到现在的日志，最新的在前。'
 
 /** When 移至队尾 fits a no-show: the first time, also when it is not known whether the player comes back. */
 export function noShowMoveToTailFits(players, repeated) {
@@ -207,10 +206,20 @@ export const DEFER_ONE_ROUND_USED_REASON = '这份登记已暂缓过一次，游
 export const ONLINE_REGISTRATION_POSTPONE_REASON = '已签到的线上登记在游玩一轮之前不能延后。'
 
 /** Told by the management app, which names no single registration. */
-export const FIXED_PAIR_WHILE_POSTPONED_REASON = '将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消该状态。'
+export const FIXED_PAIR_WHILE_POSTPONED_REASON = '将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消暂缓一次、轮空一次或暂时离开。'
 
 /** Why a no-show of a checked-in online registration that has not played yet offers one outcome. */
 export const ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY = '线上登记第一次轮到时未到场，只能移除登记。'
 
 /** Under the two outcomes that are not offered in that case. */
 export const ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = '线上登记第一次轮到时不提供。'
+
+/**
+ * The confirmation of 推进至此位置, in the terminal's words without its count of positions; the
+ * player clients say the same (advanceConfirmationText, copy consistency 2026-12-21).
+ */
+export function advanceConfirmText(position, names, playingPosition) {
+  return `请确认现场已轮到${position}中的${names}游玩。确认后，系统将从本轮开始，按轮换规则补记游玩轮次；` +
+    '每补记一轮，该轮玩家的登记会回到队尾。暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，' +
+    `不记为已经游玩。补记完成后，${names}的登记将进入${playingPosition}。`
+}

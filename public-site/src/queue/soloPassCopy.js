@@ -8,7 +8,7 @@
 export const SOLO_PASS_TICK_BOX_LABEL =
   '前方的登记允许他人加入，却因这份登记单人游玩而独自占用一个等待位置时，允许后方的登记越过这份登记与前方的登记共同游玩。'
 export const SOLO_PASS_TICK_BOX_NOTE =
-  '后方的登记也允许他人加入时，可以越过这份登记与前方的登记组成共同游玩，使队列加速推进。越过不会推迟这份登记及其他登记的游玩轮次，但这份登记可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
+  '后方的登记也允许他人加入时，可以越过这份登记，与前方的登记共同游玩。越过不会推迟这份登记及其他登记的游玩轮次，但这份登记可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
 
 // A fixed pair may let the registrations behind pass as well (maintainer, 2026-11-27;
 // docs/plans/fixed-pair-pass-plan-2026-11.md, sections 四 and 五). One choice for both
@@ -17,7 +17,7 @@ export const SOLO_PASS_TICK_BOX_NOTE =
 export const FIXED_PAIR_PASS_TICK_BOX_LABEL =
   '前方的登记允许他人加入，却因这组固定组合排在其后而独自占用一个等待位置时，允许后方的登记越过这组固定组合与前方的登记共同游玩。'
 export const FIXED_PAIR_PASS_TICK_BOX_NOTE =
-  '后方的登记也允许他人加入时，可以越过这组固定组合与前方的登记组成共同游玩，使队列加速推进。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
+  '后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。'
 
 // Whether the terminal lets a fixed pair allow passing, and so accepts SET_ALLOWS_PASSING from
 // a member of one (capabilities.fixed_pair_passing_supported of the status API). Older servers
@@ -40,7 +40,7 @@ export const PASSING_DETAILS_TITLE = '允许后方的登记越过'
 export function passingDetailsBlocks({ fixedPair = false } = {}) {
   const subject = fixedPair ? '这组固定组合' : '这份登记'
   return [
-    `开启后，${subject}仍在原来的位置排队，真实的等待顺序不变。`,
+    `开启后，${subject}真实的等待顺序不变。`,
     `前方的登记允许他人加入，却因${subject}而独自占用一个等待位置时，后方同样允许他人加入的登记可以越过${subject}，与前方的登记共同游玩。`,
     `越过不会使${subject}晚一轮游玩；系统在每次越过前都会核对，会使任何登记晚一轮时不会越过。前方一轮由一人游玩改为两人游玩，${subject}进入游玩位置的时间可能稍晚。`,
     `越过${subject}的登记会显示“将越过”。可以随时在“更改游玩偏好”中取消。`

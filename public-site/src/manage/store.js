@@ -24,7 +24,7 @@ export const QUEUE_WAITING_REASON = `${WAITING_TITLE}。`
 export const PREFERENCE_CHANGED = '游玩偏好已更改。'
 /** Said when the terminal carried out a command but its queue did not reach the server in time. */
 export const CHAIN_NOT_SYNCED = '现场终端尚未同步更改后的队列，请稍后刷新查看。'
-export const SEND_FAILED = '请求没有送达服务器，请稍后再试。'
+export const SEND_FAILED = '请求没有送达服务端，请稍后再试。'
 export const QUEUE_CHANGED_REASON = '确认期间现场队列或登记已经变化，请重新查询后再操作。'
 const TERMINAL_DID_NOT_EXECUTE = '现场终端没有执行这次操作。'
 const RESULT_UNKNOWN_CHECK = '请在网络恢复后刷新查看登记的最新状态。'
@@ -504,12 +504,12 @@ export async function refresh({ pulled = false } = {}) {
     await readOverview()
   } catch (error) {
     if (error instanceof ManageNetworkError) {
-      // The header says 暂时无法连接服务器。 already; no banner on every automatic refresh.
+      // The header says 暂时无法连接服务端。 already; no banner on every automatic refresh.
       state.serverUnreachable = true
     } else if (isTestEnded(error)) {
       // The page goes back to the venue's data, and says so (leaveTest).
     } else if (!(error instanceof ManageApiError && error.status === 401) && !state.pending.length && !state.banner) {
-      fail(failureText(error, '暂时无法连接服务器。'), NOT_DONE_TITLE)
+      fail(failureText(error, '暂时无法连接服务端。'), NOT_DONE_TITLE)
     }
   } finally {
     state.loading = false
@@ -601,7 +601,7 @@ export class ChainStopped extends Error {
  */
 export function track(label, keys, onDone, send, { reasonOnlyWhenRefused = false } = {}) {
   if (!canOperate()) {
-    fail(joinDetail(label.operation, label.subject, '暂时无法连接服务器。'), NOT_DONE_TITLE)
+    fail(joinDetail(label.operation, label.subject, '暂时无法连接服务端。'), NOT_DONE_TITLE)
     return null
   }
   const operation = { commandId: null, label, keys: [...(keys || [])], sentAtMillis: Date.now(), id: Math.random() }
@@ -690,7 +690,7 @@ export function track(label, keys, onDone, send, { reasonOnlyWhenRefused = false
 /** An operation that does not wait for the terminal (修改密码): green at once. */
 export function direct(label, send, { onDone = null, onFinished = null } = {}) {
   if (!canOperate()) {
-    fail(joinDetail(label.operation, label.subject, '暂时无法连接服务器。'), NOT_DONE_TITLE)
+    fail(joinDetail(label.operation, label.subject, '暂时无法连接服务端。'), NOT_DONE_TITLE)
     onFinished?.()
     return
   }
@@ -710,18 +710,59 @@ export function direct(label, send, { onDone = null, onFinished = null } = {}) {
 }
 
 /**
- * The green banner's title for a terminal action (managementQueueActionSuccess): the terminal's
- * sentence, naming machines by their full name.
+ * The green banner's title for a terminal action (managementQueueActionSuccess): the title the
+ * terminal's own banner gives the same operation, naming machines by their full name. Creating a
+ * registration and the timers keep their sentences.
  */
+/** The reason 清空全部登记 sends with REMOVE_REGISTRATIONS; the server names the command after it. */
+export const MANAGEMENT_CLEAR_MACHINE_REASON = '管理端清空本机全部登记'
+
 export function queueActionSuccess(request) {
   switch (request.action) {
-    case 'ADD_TEMPORARY_REGISTRATION': return `已在 ${request.machine.name} 创建临时登记。`
-    case 'ADD_PROFILE_REGISTRATION': return `已在 ${request.machine.name} 创建玩家登记。`
+    case 'ADD_TEMPORARY_REGISTRATION':
+    case 'ADD_PROFILE_REGISTRATION': return '已加入排队'
     case 'TRANSFER_REGISTRATIONS':
       if (request.targetMachine) {
         return `${(request.registrationIds || []).length > 1 ? '多份登记已转至 ' : '登记已转至 '}${request.targetMachine.name}。`
       }
-      return queueActionDetail(request.action, request.machine.id)
+      return '登记已转至其他机台'
+    case 'FINISH_ROUND': return '本轮已结束，下一轮已开始'
+    case 'END_ROUND_ONLY': return '本轮已结束'
+    case 'REMOVE_CURRENT_ROUND_AND_START_NEXT': return '本轮登记已移除'
+    case 'ENTER_PLAYING_POSITION': return '登记已进入游玩位置'
+    // Named as the machine menu's buttons (copy consistency 2026-12-21).
+    case 'RESTART_PLAYING_TIMER': return '游玩计时已重新开始'
+    case 'RESTART_PENDING_CHECK_IN_TIMERS': return '待签到计时已重新开始'
+    case 'RESTART_MACHINE_TIMERS': return '全部计时已重新开始'
+    case 'RETURN_PLAYING_TO_WAITING_FRONT': return '登记已撤回至等待顺序'
+    case 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND': return '登记已补入至游玩位置'
+    case 'ADVANCE_TO_WAITING_POSITION': return '游玩轮次已补记'
+    case 'DEFER_ONE_ROUND': return '登记将暂缓一次'
+    case 'CANCEL_DEFER_ONE_ROUND': return '登记已取消暂缓一次'
+    case 'SKIP_ONE_TURN': return '登记将轮空一次'
+    case 'CANCEL_SKIP_ONE_TURN': return '登记已取消轮空一次'
+    case 'TEMPORARILY_LEAVE': return '登记已设为暂时离开'
+    case 'CANCEL_TEMPORARY_LEAVE': return '登记已取消暂时离开'
+    case 'CHANGE_PREFERENCE':
+    case 'SET_PAIRED_MACHINE_QUEUEING': return '游玩偏好已更改'
+    case 'CREATE_FIXED_PAIR':
+    case 'CREATE_FIXED_PAIR_WITH_REGISTRATION': return '固定组合已建立'
+    case 'RELEASE_FIXED_PAIR': return '固定组合已解除'
+    case 'MARK_NO_SHOW':
+      switch (request.noShowResolution) {
+        case 'DEFER_ONE_ROUND':
+        case 'DEFER_GROUP_ONE_ROUND': return '未到场，登记将暂缓一次'
+        case 'MOVE_TO_TAIL': return '未到场，登记已移至队尾'
+        case 'REMOVE': return '未到场，登记已移除'
+        default: return '已记录未到场'
+      }
+    case 'CHECK_IN': return '线上登记已签到'
+    case 'REMOVE_REGISTRATIONS':
+      return request.reason === MANAGEMENT_CLEAR_MACHINE_REASON ? `${request.machine.name} 的全部登记已移除` : '登记已移除'
+    case 'MOVE_WAITING_POSITION':
+    case 'REPLACE_WAITING_POSITIONS':
+    case 'REPLACE_REGISTRATION_ORDER': return '等待顺序已调整'
+    case 'BATCH_CREATE_TEMPORARY_REGISTRATIONS': return '临时登记已批量创建'
     default: return queueActionDetail(request.action, request.machine.id)
   }
 }

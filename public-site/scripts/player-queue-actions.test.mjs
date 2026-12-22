@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CLOSING_WARNING_CONFIRM, closingWarningText } from '../src/queue/waitEstimateCopy.js'
+import { leaveConfirmation, postponeConfirmation } from '../src/queue/queueActionAvailability.js'
+import { endRoundTexts, noShowConfirmation, sendPlayerQueueAction, successTitle } from '../src/queue/playerQueueActions.js'
+import { queueSelfStatusTitle, queueSelfStatusDetail, staleNoticeText } from '../src/queue/queueSnapshot.js'
+
+test('closing warnings distinguish selecting a machine from submitting a registration', () => {
+  const warning = { machineName: '机台 A', minutes: 45, closingTime: '22:00', alternativeMachineNames: ['机台 B'] }
+  const select = closingWarningText({ ...warning, submitting: false })
+  assert.match(select, /机台 A.*45 分钟.*22:00.*机台 B/)
+  assert.doesNotMatch(select, /加入排队？/)
+  assert.equal(closingWarningText(warning), select + '是否仍要加入排队？')
+  assert.equal(CLOSING_WARNING_CONFIRM, '加入排队')
+})
+
+test('postponement and no-show confirmations identify the affected registrations', () => {
+  for (const [mode, action] of [['defer', '暂缓一次'], ['skip_one_turn', '轮空一次'], ['temporary_leave', '暂时离开']]) {
+    for (const pair of [true, false]) {
+      const copy = postponeConfirmation({ display_id: '北川', fixed_pair: pair }, mode)
+      const label = (pair ? '整组' : '') + action
+      assert.equal(copy.title, label + '？')
+      assert.equal(copy.confirm, '确认' + label)
+    }
+  }
+  const machine = { id: 'A', name: '机台 A' }
+  const registrations = [{ displayId: '北川' }]
+  const single = noShowConfirmation({ machine, registrations, playing: true, resolution: 'REMOVE' })
+  assert.equal(single.title, '移除这份登记？')
+  assert.equal(single.confirm, '确认移除')
+  assert.match(single.text, /系统会自动开始下一轮/)
+  const group = noShowConfirmation({ machine, registrations: [...registrations, { displayId: '小林' }], playing: true, resolution: 'MOVE_TO_TAIL' })
+  assert.equal(group.title, '整组移至队尾？')
+  assert.match(group.text, /本次不会重新进入游玩位置/)
+})
+
+test('the third missed turn moves the registration, the following missed turn removes it', () => {
+  for (const mode of ['skip_one_turn', 'temporary_leave']) {
+    for (const fixed_pair of [true, false]) {
+      const registration = { display_id: '北川', fixed_pair, temporary_away_skipped_turns: 2 }
+      const third = postponeConfirmation(registration, mode)
+      assert.match(third.detail, /移至队尾/)
+      const next = postponeConfirmation({ ...registration, temporary_away_skipped_turns: 3 }, mode)
+      const copy = [next.detail, next.limitNotice, next.note].join('')
+      // Only the guide's own denial (而不会移至队尾) may name the tail (copy consistency 2026-12-21).
+      assert.doesNotMatch(copy, /(?<!不会)移至队尾/)
+      assert.match(copy, /下一次轮到.*登记会(被)?自动移除/)
+      assert.equal(copy.match(/自动移除/g).length, 1)
+    }
+  }
+})
+
+test('leaving ends a registration while finishing a round normally keeps it', () => {
+  const player = { displayId: '北川' }
+  const machine = { id: 'A', name: '机台 A', playing: [player] }
+  const next = [{ displayId: '甲' }]
+  assert.equal(leaveConfirmation(player).detail, '“北川”退出排队后，这份登记将立即失效。仍需游玩时，请重新加入排队。')
+  const round = endRoundTexts({ machine, next, nextName: '位置 A1', closingGrace: false })
+  assert.match(round.main, /位置 A1 中的登记将立即进入游玩位置/)
+  assert.match(round.remove, /“甲”的登记将立即进入游玩位置 A/)
+  assert.match(endRoundTexts({ machine, next, nextName: '', closingGrace: false }).main, /下方的登记将立即进入游玩位置/)
+  assert.equal(endRoundTexts({ machine, next, closingGrace: true }).main, '结束本轮后，本轮玩家的登记不会回到队尾。')
+})
+
+test('only a stale snapshot suspends estimates, even if the connection drops', () => {
+  assert.equal(staleNoticeText('今天 20:10:05', true, false), '队列状态更新于今天 20:10:05，暂不显示预计等待时间。')
+  assert.equal(staleNoticeText('20:30', false, true), '队列状态更新于 20:30，恢复连接后会自动刷新。')
+  assert.equal(staleNoticeText('12 月 1 日 10:00:00', true, true),
+    '队列状态更新于 12 月 1 日 10:00:00，暂不显示预计等待时间。恢复连接后会自动刷新。')
+  assert.equal(staleNoticeText('', true, false), '暂不显示预计等待时间。')
+})
+
+test('offline status only refers to a position when the last snapshot has one', () => {
+  const offline = { terminalOnline: false, accountSessionActive: true }
+  assert.equal(queueSelfStatusTitle(offline), '队列状态待更新')
+  assert.equal(queueSelfStatusDetail(offline), '现场终端已离线，暂时无法确认本人的排队状态。恢复同步后，请重新确认队列状态。')
+  assert.equal(queueSelfStatusDetail({ ...offline, snapshotStale: true }),
+    '队列状态已长时间未更新，暂时无法确认本人的排队状态。恢复同步后，请重新确认队列状态。')
+  assert.equal(queueSelfStatusDetail({ ...offline, location: { label: '位置 A2' } }),
+    '上次同步时，本人的登记在位置 A2。现场终端恢复同步后，请重新确认排队位置。')
+})
+
+test('setting temporary absence is distinct from being absent from the queue', () => {
+  const state = { terminalOnline: true, queueId: 'q', identity: { queueId: 'q' } }
+  const location = { machine: { operational: true }, registration: { temporarilyAway: true } }
+  assert.equal(queueSelfStatusTitle({ ...state, location }), '已设置“暂时离开”')
+  assert.equal(queueSelfStatusTitle(state), '本人的登记当前不在队列中')
+})
+
+test('a no-show reports the terminal result even when the requested action was removal', async (t) => {
+  const detail = '“甲”的登记已回到 机台 B 原来的等待顺序，未到场记录未增加。“乙”的登记已移除。'
+  const replies = [
+    { status: 'PENDING', command_id: 'one' },
+    { status: 'APPLIED', result_detail: detail },
+    { status: 'APPLIED' }
+  ]
+  const original = globalThis.window
+  globalThis.window = { setTimeout, clearTimeout }
+  t.after(() => { globalThis.window = original })
+  t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()))
+  const body = { request_id: 'one', action: 'MARK_NO_SHOW', no_show_resolution: 'REMOVE' }
+  const send = () => sendPlayerQueueAction({
+    accountApiUrl: '/account', commandApiBase: '/commands', csrfHeaders: () => ({}),
+    body, title: successTitle(body.action)
+  })
+  const mixed = await send()
+  assert.equal(mixed.title, '已记录未到场')
+  assert.equal(mixed.detail, detail)
+  const older = await send()
+  assert.equal(older.title, '已记录未到场')
+  assert.equal(older.detail, '现场终端已完成这次操作。')
+})

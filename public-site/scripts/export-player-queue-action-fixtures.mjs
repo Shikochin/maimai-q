@@ -221,6 +221,7 @@ for (const name of SNAPSHOT_NAMES) {
         }
         if (isPlaying) add('withdrawRegistrationText', single, actions.withdrawRegistrationText(machine, registration))
         add('withdrawConfirmationText', single, actions.withdrawConfirmationText(machine, [registration]))
+        if (!isPlaying) add('moveIntoPlayingText', single, actions.moveIntoPlayingText(machine, registration))
         add('removalFixedPairNotice', single, actions.removalFixedPairNotice([registration]))
         add('noShowReason', single, actions.noShowReason(machine, [registration], extras))
         add('noShowChoices', { ...single, allowDefer: true }, actions.noShowChoices({ machine, registrations: [registration], playing: isPlaying, extras, allowDefer: true }))
@@ -280,11 +281,8 @@ for (const name of SNAPSHOT_NAMES) {
   }
 }
 
-for (const action of ['FINISH_ROUND', 'END_ROUND_ONLY', 'REMOVE_CURRENT_ROUND_AND_START_NEXT', 'REMOVE_REGISTRATIONS', 'ADVANCE_TO_WAITING_POSITION', 'RETURN_PLAYING_TO_WAITING_FRONT', 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', 'OTHER']) {
-  for (const startsNext of [false, true]) add('successTitle', { action, startsNext, resolution: null }, actions.successTitle(action, { startsNext }))
-}
-for (const resolution of ['DEFER_ONE_ROUND', 'DEFER_GROUP_ONE_ROUND', 'MOVE_TO_TAIL', 'REMOVE']) {
-  add('successTitle', { action: 'MARK_NO_SHOW', startsNext: false, resolution }, actions.successTitle('MARK_NO_SHOW', { resolution }))
+for (const action of ['FINISH_ROUND', 'END_ROUND_ONLY', 'REMOVE_CURRENT_ROUND_AND_START_NEXT', 'REMOVE_REGISTRATIONS', 'ADVANCE_TO_WAITING_POSITION', 'RETURN_PLAYING_TO_WAITING_FRONT', 'MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', 'MARK_NO_SHOW', 'OTHER']) {
+  for (const startsNext of [false, true]) add('successTitle', { action, startsNext }, actions.successTitle(action, { startsNext }))
 }
 for (const [name, group] of [['北川', false], ['北川', true]]) {
   add('copy', { name, group }, [
@@ -315,10 +313,9 @@ for (const [key, answer] of Object.entries(ON_SITE_ANSWERS)) {
 for (const access of Object.keys(ACCESS)) {
   add('onSiteConfirmationOutcome', { answer: null, access }, actions.onSiteConfirmationOutcome(null, accessOf(access)))
 }
-for (const message of ['这张二维码已经更换，请扫描终端上正在显示的二维码。', '  ', null]) {
+for (const message of ['这张二维码已经更换，请扫描现场终端上正在显示的二维码。', '  ', null]) {
   add('onSiteConfirmationError', { message }, actions.onSiteConfirmationError(message))
 }
-add('copy', { name: 'moveIntoPlaying' }, [actions.MOVE_INTO_PLAYING_CONFIRMATION_TEXT])
 
 const hash = createHash('sha256').update(readFileSync(resolve(queueDirectory, SOURCE))).digest('hex')
 const lines = (items) => `[\n${items.map((item) => JSON.stringify(item)).join(',\n')}\n]`

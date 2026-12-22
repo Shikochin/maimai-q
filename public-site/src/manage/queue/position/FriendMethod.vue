@@ -18,7 +18,7 @@ const emit = defineEmits(['step', 'back'])
 
 const candidates = computed(() => friendCandidates(props.machine, props.registration))
 const createReason = computed(() => {
-  if (!props.scope.overview.registrationOpen) return '当前不接收新的排队登记。'
+  if (!props.scope.overview.registrationOpen) return '未使用登记排队，请按照现场顺序排队。'
   if (props.machine.registrationCount >= 20) return '当前机台已有 20 份登记，不能继续创建登记。'
   return ''
 })
@@ -26,7 +26,7 @@ const createReason = computed(() => {
 
 <template>
   <SheetTitle title="与朋友共同游玩" icon="form-pair" />
-  <SheetText text="请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。" />
+  <SheetText text="请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。" />
   <RowGroup :top="14">
     <QueueChoiceRow title="选择现有登记"
       :description="candidates.length ? '从当前机台的等待登记中选择朋友。' : '当前没有可用于组成固定组合的其他等待登记。'"

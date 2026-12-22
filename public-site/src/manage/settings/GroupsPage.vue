@@ -144,7 +144,7 @@ function save() {
           :value="groups.find((group) => group.id === groupOf(machine))?.name ?? ''" @click="choose(machine)" />
       </RowGroup>
       <NoticeBox v-for="[first, second] in acrossGroups" :key="`${first.id}-${second.id}`" tone="absence"
-        :text="`机台 ${first.id} 和机台 ${second.id} 是一对机台，但分在不同分组。玩家在一个分组的页面上看不到另一台机台的队列，建议放在同一分组。`" />
+        :text="`机台 ${first.id} 和机台 ${second.id} 是一对机台，但分在不同分组。玩家在一个分组的页面上看不到另一机台的队列，建议放在同一分组。`" />
       <template v-if="shownFirst.length > 1">
         <SectionLabel text="默认显示" />
         <RowGroup style="--m-divider-inset: 48px">

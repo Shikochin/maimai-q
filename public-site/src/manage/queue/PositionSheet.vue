@@ -17,8 +17,8 @@ import SheetTitle from '../components/SheetTitle.vue'
 import { canOperate, joinDetail } from '../store.js'
 import QueueSheetChanged from './QueueSheetChanged.vue'
 import { friendCandidates, positionRules, positionStepAllowed } from './positionSheet.js'
-import { MOVE_INTO_PLAYING_ACTION, pairedMachinePlaceGivenUpNotice, removalReminder } from './queueTexts.js'
-import { pinnedPosition, positionName as namePosition } from './queueTab.js'
+import { MOVE_INTO_PLAYING_ACTION, advanceConfirmText, pairedMachinePlaceGivenUpNotice, removalReminder } from './queueTexts.js'
+import { pinnedPosition, positionName as namePosition, positionNameOf } from './queueTab.js'
 import NoShowChoices from './flows/NoShowChoices.vue'
 import NoShowConfirm from './flows/NoShowConfirm.vue'
 import QueueProfileChooser from './flows/QueueProfileChooser.vue'
@@ -28,6 +28,7 @@ import FriendMethod from './position/FriendMethod.vue'
 import FriendTemporaryName from './position/FriendTemporaryName.vue'
 import PositionMenu from './position/PositionMenu.vue'
 import RemovalNoShowPanel from './registration/RemovalNoShowPanel.vue'
+import { moveIntoPlayingText, withdrawConfirmText } from './registration/registrationRules.js'
 
 const props = defineProps({
   sheet: { type: Object, required: true },
@@ -140,7 +141,7 @@ function pairWithProfile() {
       registrationIds: [single.value.registrationId],
       friendProfileId: profile.id,
       preference: profile.defaultPreference === 'ASK_EVERY_TIME' ? 'OPEN_TO_JOIN' : null,
-      reason: '管理端创建玩家登记并组成固定组合'
+      reason: '管理端为朋友加入排队'
     },
     '组成固定组合',
     joinDetail(`${single.value.displayId}、${profile.nickname}`, machine.value.name)
@@ -183,7 +184,7 @@ function transferBack() {
     <template v-else-if="chosen.kind === 'pairConfirm'">
       <template v-if="registrations.length === 2">
         <SheetTitle title="组成固定组合？" icon="form-pair" />
-        <SheetText :text="`“${registrations[0].displayId}”与“${registrations[1].displayId}”会组成固定组合，作为一个等待位置共同游玩。`" />
+        <SheetText :text="`“${registrations[0].displayId}”和“${registrations[1].displayId}”的登记将组成固定组合。两份登记的游玩轮次不变，其他玩家的游玩轮次也不会推迟。`" />
         <SheetPrimary text="确认组成固定组合" icon="form-pair" @click="send('CREATE_FIXED_PAIR', '管理端组成固定组合', '组成固定组合')" />
         <SheetTextButton text="取消" @click="toMenu" />
       </template>
@@ -191,19 +192,19 @@ function transferBack() {
 
     <template v-else-if="chosen.kind === 'release'">
       <SheetTitle title="解除固定组合？" icon="dissolve-pair" />
-      <SheetText text="两份登记会恢复为允许他人加入，等待位置将重新划分。" />
-      <SheetPrimary text="确认解除" icon="dissolve-pair" @click="send('RELEASE_FIXED_PAIR', '管理端解除固定组合', '解除固定组合')" />
+      <SheetText :text="`确认后，${registrations.map((registration) => `“${registration.displayId}”`).join('和')}的固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”，${props.sheet.index == null ? '本轮游玩结束后生效。' : '等待位置将重新划分。'}`" />
+      <SheetPrimary text="确认解除固定组合" icon="dissolve-pair" @click="send('RELEASE_FIXED_PAIR', '管理端解除固定组合', '解除固定组合')" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
 
     <template v-else-if="chosen.kind === 'remove'">
       <template v-if="single">
         <SheetTitle title="移除这份登记？" icon="remove-registration" />
-        <SheetText :text="`“${single.displayId}”会从当前队列中移除。`" />
+        <SheetText :text="`确认后将移除“${single.displayId}”的登记。玩家如需继续游玩，须重新加入排队。`" />
       </template>
       <template v-else>
         <SheetTitle title="移除这组登记？" icon="remove-registration" />
-        <SheetText :text="`确认后会同时移除这个位置中的 ${registrations.length} 份登记；玩家如需继续游玩，需要重新加入队尾。`" />
+        <SheetText :text="`确认后将同时移除这个位置中的 ${registrations.length} 份登记。玩家如需继续游玩，须重新加入排队。`" />
       </template>
       <SheetNotice :text="removalReminder(registrations.length > 1)" />
       <RemovalNoShowPanel :scope="scope" :machine="machine" :registrations="registrations" @no-show="go('noShow')" />
@@ -214,25 +215,25 @@ function transferBack() {
 
     <template v-else-if="chosen.kind === 'advance'">
       <SheetTitle title="推进至此位置？" icon="advance-to-position" />
-      <SheetText text="确认后，系统会按正常轮换规则连续处理，直到这个位置进入游玩位置；之前能够正常进入游玩位置的登记会按已经完成游玩处理，并按实际游玩顺序回到队尾。" />
-      <SheetPrimary text="确认并补记轮次" danger icon="advance-to-position"
-        @click="send('ADVANCE_TO_WAITING_POSITION', '管理端推进至指定等待位置', '推进至此位置')" />
+      <SheetText :text="advanceConfirmText(`${name} `, registrations.map((registration) => `“${registration.displayId}”`).join('和'), positionNameOf(machine, null))" />
+      <SheetPrimary text="确认并补记轮次" icon="advance-to-position"
+        @click="send('ADVANCE_TO_WAITING_POSITION', '管理端推进至指定等待位置', '推进至指定等待位置')" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
 
     <template v-else-if="chosen.kind === 'withdraw'">
       <SheetTitle title="撤回至等待顺序？" icon="return-to-waiting" />
-      <SheetText text="所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。" />
+      <SheetText :text="withdrawConfirmText(machine, registrations, true)" />
       <SheetNotice v-if="withdrawNotice" :text="withdrawNotice" />
-      <SheetPrimary text="确认撤回" danger icon="return-to-waiting"
+      <SheetPrimary text="确认撤回" icon="return-to-waiting"
         @click="send('RETURN_PLAYING_TO_WAITING_FRONT', '管理端将游玩登记退回队首', '撤回至等待顺序')" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
 
     <template v-else-if="chosen.kind === 'moveIntoPlaying'">
       <SheetTitle title="补入至游玩位置？" icon="move-into-playing" />
-      <SheetText text="确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。" />
-      <SheetPrimary text="确认补入" danger icon="move-into-playing"
+      <SheetText :text="single ? moveIntoPlayingText(machine, single) : `确认后，所选登记将进入${positionNameOf(machine, null)}。`" />
+      <SheetPrimary text="确认补入" icon="move-into-playing"
         @click="send('MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND', '管理端补入至游玩位置', MOVE_INTO_PLAYING_ACTION)" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
@@ -259,7 +260,7 @@ function transferBack() {
 
     <template v-else-if="chosen.kind === 'friendExistingConfirm' && single && friend">
       <SheetTitle title="组成固定组合？" icon="form-pair" />
-      <SheetText :text="`“${single.displayId}”与“${friend.displayId}”会组成固定组合，作为一个等待位置共同游玩。`" />
+      <SheetText :text="`“${single.displayId}”和“${friend.displayId}”的登记将组成固定组合。`" />
       <SheetPrimary text="确认组成固定组合" icon="form-pair" @click="pairWithExisting" />
       <SheetTextButton text="返回" @click="go('friendExisting')" />
     </template>
@@ -281,9 +282,9 @@ function transferBack() {
     </template>
 
     <template v-else-if="chosen.kind === 'friendProfileConfirm' && single && friendProfile">
-      <SheetTitle :title="`为“${friendProfile.nickname}”创建朋友登记？`" icon="form-pair" />
-      <SheetText :text="`新登记会与“${single.displayId}”组成固定组合。`" />
-      <SheetPrimary text="确认创建并组合" icon="form-pair" @click="pairWithProfile" />
+      <SheetTitle :title="`为“${friendProfile.nickname}”创建登记并组成固定组合？`" icon="form-pair" />
+      <SheetText :text="`新登记将与“${single.displayId}”组成固定组合。`" />
+      <SheetPrimary text="确认创建并组成固定组合" icon="form-pair" @click="pairWithProfile" />
       <SheetTextButton text="返回" @click="go('friendProfile')" />
     </template>
 
@@ -291,9 +292,9 @@ function transferBack() {
       @next="(friendName) => go('friendTemporaryConfirm', { name: friendName })" @back="go('friendCreate')" />
 
     <template v-else-if="chosen.kind === 'friendTemporaryConfirm' && single">
-      <SheetTitle title="创建朋友临时登记？" icon="form-pair" />
-      <SheetText :text="`“${chosen.name}”会作为新登记与“${single.displayId}”组成固定组合。`" />
-      <SheetPrimary text="确认创建并组合" icon="form-pair" @click="pairWithTemporary" />
+      <SheetTitle title="为朋友创建临时登记并组成固定组合？" icon="form-pair" />
+      <SheetText :text="`系统将以“${chosen.name}”为昵称创建临时登记，并与“${single.displayId}”的登记组成固定组合。`" />
+      <SheetPrimary text="确认创建并组成固定组合" icon="form-pair" @click="pairWithTemporary" />
       <SheetTextButton text="返回" @click="go('friendTemporary')" />
     </template>
   </AppSheet>

@@ -40,8 +40,8 @@ const next = computed(() => {
   const group = nextWaitingGroup(machine.value)
   return group.length ? group : null
 })
-// The position its first registration stands at (the terminal's group need not be one position on
-// screen, where a pass it refuses is shown).
+// The position its first registration stands at, named as the terminal names it in this sentence:
+// the group may also take one of the round's players back, so it is not listed by name.
 const nextIndex = computed(() => {
   const first = next.value?.[0]
   if (!first) return null
@@ -50,18 +50,22 @@ const nextIndex = computed(() => {
 })
 
 const mainText = computed(() => {
-  if (grace.value) return '闭店收尾期间，请确认如何结束当前玩家的排队登记。'
-  if (!next.value) return `本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，结束本轮后，${label.value} 会保持空缺。`
-  return `本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，将立即由${positionName(props.scope.overview, machine.value, nextIndex.value)} 的玩家进入游玩位置，后续等待位置将依次前移。如果不希望其立即进入游玩位置，请选择“仅结束本轮”。`
+  if (grace.value) return '结束本轮后，本轮玩家的登记不会回到队尾。'
+  // Nobody else can enter: this round's players go to the end and come straight back
+  // (RoundPlanner.create), as the terminal says it (copy consistency 2026-12-21).
+  if (!next.value) {
+    return `${machine.value.waitingPositions.length ? '当前没有可以进入游玩位置的其他登记。' : '当前没有其他登记在等待。'}如果结束本轮并开始下一轮，游玩位置中的登记将保持不变，系统将重新开始计时。如需空出游玩位置，请选择“仅结束本轮”。`
+  }
+  return `本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，${positionName(props.scope.overview, machine.value, nextIndex.value)} 中的登记将立即进入游玩位置。如需空出游玩位置，请选择“仅结束本轮”。`
 })
 
 const removeText = computed(() => {
   const name = machine.value.name
   let text = `${quotedNames(machine.value.playing)}的登记会从 ${name} 队列中移除，不会回到队尾。`
   text += next.value
-    ? `随后，${quotedNames(next.value)}将进入${label.value} 并开始下一轮。`
+    ? `随后，${quotedNames(next.value)}的登记将立即进入${label.value}。`
     : `当前没有可以进入下一轮的登记，${label.value} 将保持空缺。`
-  return `${text}被移除的玩家之后仍要游玩时，需要重新加入排队。`
+  return `${text}本轮玩家如需继续游玩，须重新加入排队。`
 })
 
 // Machine-level actions name no registration: the server refuses registration IDs for them. The
@@ -99,7 +103,7 @@ function send(action, reason, operation) {
       <SheetTitle title="结束本轮游玩" icon="end-round" />
       <SheetText :text="mainText" />
       <template v-if="grace">
-        <SheetNotice text="闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。" />
+        <SheetNotice text="闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。" />
         <SheetPrimary text="移除本轮玩家的登记并开始下一轮" danger icon="remove-registration" @click="step = 2" />
       </template>
       <template v-else>

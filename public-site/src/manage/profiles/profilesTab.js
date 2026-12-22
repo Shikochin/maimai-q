@@ -21,7 +21,7 @@ export const PROFILE_EDITED = '玩家资料已修改。'
 const CURRENT_PLAYER_PROFILE_SETUP_VERSION = 1
 
 export const QQ_TAKEN = '这个 QQ 已绑定另一份玩家资料。'
-export const QQ_ONLY_IN_PLAYER_ACCOUNT = '这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。'
+export const QQ_ONLY_IN_PLAYER_ACCOUNT = '这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。'
 const QQ_FORMAT = 'QQ 号应为 5 至 12 位数字。'
 
 /**
@@ -105,8 +105,8 @@ export function preferenceWord(preference) {
 }
 
 export function qqVisibilityWord(visibility) {
-  if (visibility === 'PUBLIC_WEBSITE') return '允许网页端显示'
-  if (visibility === 'TERMINAL_ONLY') return '仅终端显示'
+  if (visibility === 'PUBLIC_WEBSITE') return '在所有设备上显示'
+  if (visibility === 'TERMINAL_ONLY') return '仅现场终端显示'
   return null
 }
 

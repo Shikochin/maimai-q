@@ -17,7 +17,7 @@ export const VALIDITY_HELP = '在现场扫码、在现场终端上用玩家资�
 const INTRO_WHO = '已登录玩家账户、正在排队并且在现场确认过的玩家'
 // 不限 needs no confirmation on site (mockup M2's note).
 const INTRO_WHO_UNLIMITED = '已登录玩家账户、正在排队的玩家'
-const INTRO_REST = '，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。'
+const INTRO_REST = '，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定等待位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。'
 
 /** The sentence under the page's title. */
 export function playerQueueActionsIntro(validity) {
@@ -32,7 +32,7 @@ export const VALIDITY_OPTIONS = [
   { value: 'HOURS_5', title: '5 小时' },
   // As the server counts it and the manual words it (1.4.2; it said 到当天营业结束为止).
   { value: 'TODAY', title: '当天', description: '营业时间内到本次营业结束；营业时间外到下一次营业开始。' },
-  { value: 'UNLIMITED', title: '不限', description: '正在排队的玩家都可以操作，不需要在现场确认。' }
+  { value: 'UNLIMITED', title: '不限', description: '不需要在现场确认。' }
 ]
 
 /** The value of the row in 设置 (M1): 已开启·2 小时, or 未开启. */
@@ -86,7 +86,7 @@ export async function loadPlayerQueueActions() {
     playerQueueActionsLoadError.value = ''
     return read
   } catch (error) {
-    if (generation === dataGeneration()) playerQueueActionsLoadError.value = failureText(error, '暂时无法连接服务器。')
+    if (generation === dataGeneration()) playerQueueActionsLoadError.value = failureText(error, '暂时无法连接服务端。')
     return null
   } finally {
     if (generation === dataGeneration()) playerQueueActionsLoading.value = false

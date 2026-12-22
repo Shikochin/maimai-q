@@ -3,7 +3,7 @@
 // that only it can read (an HttpOnly cookie), so the token is never kept in the browser.
 // 在此设备上保持登录 30 天 keeps the session for 30 days; without it the session ends when the
 // browser closes or after 12 hours (plan 二, decision 2). Narrow screens draw it as the app's
-// first page (连接服务器), wide screens as the card of B1.
+// first page (连接服务端), wide screens as the card of B1.
 import { computed, onMounted, ref } from 'vue'
 import BarButton from './components/BarButton.vue'
 import FieldHelp from './components/FieldHelp.vue'
@@ -44,7 +44,7 @@ async function submit() {
     await signIn(token.value.trim(), remember.value)
     token.value = ''
   } catch (failure) {
-    error.value = failureText(failure, '请求没有送达服务器，请稍后再试。')
+    error.value = failureText(failure, '请求没有送达服务端，请稍后再试。')
   } finally {
     busy.value = false
   }

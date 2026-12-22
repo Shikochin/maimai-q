@@ -52,9 +52,9 @@ const SECTION_FIELDS = {
 }
 const GENDER_OPTIONS = [['MALE', '男'], ['FEMALE', '女'], ['UNDISCLOSED', '不愿透露']]
 const PREFERENCE_OPTIONS = [['SOLO', '单人游玩'], ['OPEN_TO_JOIN', '允许他人加入'], ['ASK_EVERY_TIME', '每次询问']]
-// In the terminal's order (QueueTerminalUi: 仅终端显示 first), as the profile forms.
-const QQ_VISIBILITY_OPTIONS = [['TERMINAL_ONLY', '仅终端显示'], ['PUBLIC_WEBSITE', '允许网页端显示']]
-const UNSAVED_LEAVE_CONFIRMATION = '当前页面有未保存的内容，确定离开吗？'
+// In the terminal's order (QueueTerminalUi: 仅现场终端显示 first), as the profile forms.
+const QQ_VISIBILITY_OPTIONS = [['TERMINAL_ONLY', '仅现场终端显示'], ['PUBLIC_WEBSITE', '在所有设备上显示']]
+const UNSAVED_LEAVE_CONFIRMATION = '离开后，未保存的修改将丢失。是否离开？'
 
 const QUEUE_API_URL = import.meta.env.VITE_QUEUE_STATUS_API_URL ||
   (typeof window !== 'undefined' ? `${window.location.origin}/api/queue-status` : '/api/queue-status')
@@ -195,7 +195,7 @@ async function accountRequest(path = '', options = {}) {
   })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const requestError = new Error(payload.error || '暂时无法连接服务器，请稍后重试。')
+    const requestError = new Error(payload.error || '暂时无法连接服务端，请稍后重试。')
     requestError.code = payload.code
     throw requestError
   }
@@ -737,7 +737,7 @@ onMounted(() => {
             maxlength="128" placeholder="输入账户密码" required autofocus />
           <button type="button" class="q-link account-forgot" :aria-expanded="forgotPasswordVisible ? 'true' : 'false'"
             @click="forgotPasswordVisible = !forgotPasswordVisible">忘记密码？</button>
-          <p v-if="forgotPasswordVisible" class="q-hint">忘记密码时，请联系管理员核验身份后重置。网页端暂不支持仅凭 QQ 自行重置密码。</p>
+          <p v-if="forgotPasswordVisible" class="q-hint">忘记密码时，请联系管理员核验身份并重置密码。</p>
           <p v-if="error" class="q-hint account-error" role="alert">{{ error }}</p>
           <div class="q-fixed"><div>
             <button class="q-primary" type="submit" :disabled="submitting">{{ submitting ? '正在登录' : '登录' }}</button>
@@ -819,7 +819,7 @@ onMounted(() => {
             <ChevronRight class="account-chev" :size="16" aria-hidden="true" />
           </button>
         </div>
-        <p class="q-hint account-note">玩家账户绑定的是当前机厅的玩家资料。跨端同步可能需要终端下一次连接服务端后才会完成。</p>
+        <p class="q-hint account-note">玩家账户绑定的是当前机厅的玩家资料。修改将在现场终端下一次连接服务端后生效。</p>
         <p v-if="error" class="q-hint account-error" role="alert">{{ error }}</p>
         <button class="q-secondary" type="button" :disabled="submitting || avatarSubmitting" @click="logout">
           {{ submitting ? '正在退出' : '退出登录' }}
@@ -937,13 +937,13 @@ onMounted(() => {
           <button class="q-li account-switch-row" type="button" role="switch"
             :aria-checked="profileDraft.terminal_editing_allowed ? 'true' : 'false'"
             @click="profileDraft.terminal_editing_allowed = !profileDraft.terminal_editing_allowed">
-            <span class="q-li-main"><b>允许现场终端编辑资料</b><span>关闭后，在终端上编辑资料前，须由本人扫码认证；QQ 始终只能在网页修改。</span></span>
+            <span class="q-li-main"><b>允许现场终端编辑资料</b><span>关闭后，在现场终端编辑资料前，须由本人扫码认证。如需修改 QQ 号，请在移动设备上登录玩家账户。</span></span>
             <span class="q-switch" :class="{ 'is-on': profileDraft.terminal_editing_allowed }" aria-hidden="true"></span>
           </button>
           <button v-if="profileDraft.terminal_operation_allowed !== undefined" class="q-li account-switch-row" type="button" role="switch"
             :aria-checked="profileDraft.terminal_operation_allowed ? 'true' : 'false'"
             @click="profileDraft.terminal_operation_allowed = !profileDraft.terminal_operation_allowed">
-            <span class="q-li-main"><b>允许现场终端操作登记</b><span>关闭后，在终端上更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证。</span></span>
+            <span class="q-li-main"><b>允许现场终端操作登记</b><span>关闭后，在现场终端更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证，固定组合中的任一名玩家均可认证。现场终端无法连接服务端时，仍可直接操作登记。</span></span>
             <span class="q-switch" :class="{ 'is-on': profileDraft.terminal_operation_allowed }" aria-hidden="true"></span>
           </button>
         </div>
@@ -957,7 +957,7 @@ onMounted(() => {
       <!-- 修改密码 -->
       <form v-else-if="page === 'password'" @submit.prevent="changePassword">
         <h1 class="q-page-title">修改密码</h1>
-        <p class="q-intro">修改密码后，这个账户在其他设备上的登录会立即退出；当前页面会保持登录。</p>
+        <p class="q-intro">修改密码后，此设备保持登录，其他设备上的登录将立即退出。</p>
         <label class="q-label" for="account-password-current">当前密码</label>
         <input id="account-password-current" v-model="passwordForm.current" class="q-input" type="password"
           autocomplete="current-password" maxlength="128" placeholder="输入当前密码" required />

@@ -174,7 +174,7 @@ export function pairedQueuePreviewIntro({ homeMachineName, previewMachineName })
   return `这份登记在 ${homeMachineName} 排队。${previewMachineName} 能够更早安排这份登记游玩，因此在此显示预览。`
 }
 
-export const PAIRED_QUEUE_PREVIEW_HOME_LABEL = '目前排队'
+export const PAIRED_QUEUE_PREVIEW_HOME_LABEL = '当前排队'
 export const PAIRED_QUEUE_PREVIEW_DESTINATION_LABEL = '可能转至'
 export const PAIRED_QUEUE_PREVIEW_MOVE_SECTION = '自动转至'
 // Opens the details of the registration itself.

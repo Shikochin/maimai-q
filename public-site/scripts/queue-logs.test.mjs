@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fetchApiResponse } from '../src/queue/fetchApiResponse.js'
 import { concernsRegistration, refreshLogPages } from '../src/queue/queueLogPages.js'
-import { normalizeLogLayout } from '../src/queue/queueSnapshot.js'
+import { normalizeLogLayout, registrationLogTitle } from '../src/queue/queueSnapshot.js'
+
+test('a registration log title identifies the registration by its display name', () => {
+  assert.equal(registrationLogTitle('北川'), '“北川”的登记日志')
+})
 
 test('a cached HTML page at a log detail URL is retried once, keeping the queue and timeout', async (t) => {
   globalThis.window = { location: { href: 'https://example.test/' } }
@@ -58,4 +62,6 @@ test('one registration shows an affected rollback and a machine restore but not 
   const rollback = { ...startup, title: '排队状态已回溯' }
   assert.equal(concernsRegistration(rollback, 'a'), true)
   assert.equal(concernsRegistration(rollback, 'b'), false)
+  // As the server gives it since 1.4.0 (review 2026-12-21: it was left out).
+  assert.equal(concernsRegistration({ ...startup, title: '回溯排队状态' }, 'a'), true)
 })

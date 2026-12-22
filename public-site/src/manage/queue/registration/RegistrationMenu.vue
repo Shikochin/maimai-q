@@ -3,7 +3,7 @@
 // m_reg_sheet_checkin): the name with the pencil, the pills, the terminal's status lines, the
 // facts with 查看日志, 立即签到 for a pending online registration, the round buttons (only what
 // applies; grey ones say why) and the two panels. Emits `step` with the step chosen.
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import Icon from '../../components/Icon.vue'
 import MenuCircleRow from '../../components/MenuCircleRow.vue'
 import QueuePanel from '../../components/QueuePanel.vue'
@@ -14,7 +14,7 @@ import SheetTextButton from '../../components/SheetTextButton.vue'
 import { factPieces } from '../../format.js'
 import { QUEUE_WAITING_REASON, isPending, joinDetail, open } from '../../store.js'
 import { QUEUE_NO_EDIT_REASON } from '../sheetScope.js'
-import { checkInMinutesLeft, lastPlayedFactOf, registrationTime, transferLabel, transferTargetReason } from '../queueSheets.js'
+import { checkInMinutesLeft, fixedPartner, lastPlayedFactOf, registrationTime, transferLabel, transferTargetReason } from '../queueSheets.js'
 import {
   CORRECTION_SECTION_TITLE,
   MOVE_INTO_PLAYING_ACTION,
@@ -40,6 +40,7 @@ import {
 import MenuStatusLine from './MenuStatusLine.vue'
 import { withdrawDescription } from './registrationRules.js'
 
+const titleId = inject('managementSheetTitleId', null)
 const props = defineProps({
   scope: { type: Object, required: true },
   machine: { type: Object, required: true },
@@ -205,7 +206,7 @@ const actions = computed(() => {
   }
   if (!playing.value && !registration.pendingCheckIn) {
     let cancel = null
-    if (registration.deferredOnce) cancel = ['取消暂缓一次', 'CANCEL_DEFER_ONE_ROUND', '管理端取消暂缓一轮']
+    if (registration.deferredOnce) cancel = ['取消暂缓一次', 'CANCEL_DEFER_ONE_ROUND', '管理端取消暂缓一次']
     else if (registration.skipsOneTurn) cancel = ['取消轮空一次', 'CANCEL_SKIP_ONE_TURN', '管理端取消轮空一次']
     else if (registration.temporarilyAway) cancel = ['取消暂时离开', 'CANCEL_TEMPORARY_LEAVE', '管理端取消暂时离开']
     if (cancel) {
@@ -247,7 +248,7 @@ const correction = computed(() => (playing.value
     title: MOVE_INTO_PLAYING_ACTION,
     icon: 'move-into-playing',
     next: 'moveIntoPlaying',
-    description: `现场实际为共同游玩时，将这份登记移入${positionNameOf(props.machine, null)}，并同步修正相关游玩偏好。`
+    description: `如果现场已有两名玩家共同游玩，但屏幕上的${positionNameOf(props.machine, null)} 中只有一份登记，可将这份登记补入其中。`
   }))
 const correctionReason = computed(() => (props.scope.canEdit ? stopped.value : QUEUE_NO_EDIT_REASON))
 function correctionTap() {
@@ -257,9 +258,12 @@ function correctionTap() {
 }
 
 // 玩家不在现场时: while it plays or is in the group that enters next (the terminal's canMarkNoShow).
+// A fixed pair is recorded together, as on the terminal, so it is named as a group.
+const noShowWho = computed(() =>
+  (fixedPartner(props.registration, [...props.machine.playing, ...props.machine.waiting]) ? '这组玩家' : '这名玩家'))
 function noShowTap() {
   const reason = props.rules.noShowReason
-  if (reason) props.scope.explain('这名玩家未到场', reason, 'no-show')
+  if (reason) props.scope.explain(`${noShowWho.value}未到场`, reason, 'no-show')
   else step('noShow')
 }
 </script>
@@ -267,7 +271,7 @@ function noShowTap() {
 <template>
   <!-- Name with the pencil at the top right. -->
   <div class="q-reg-head">
-    <h2 class="q-reg-name">{{ registration.displayId }}</h2>
+    <h2 :id="titleId" class="q-reg-name">{{ registration.displayId }}</h2>
     <QueuePencil v-if="scope.canEdit" @click="pencil" />
   </div>
   <div class="m-pills">
@@ -293,9 +297,9 @@ function noShowTap() {
   <QueuePanel v-if="correctionShown" :title="CORRECTION_SECTION_TITLE" :description="correction.description" :top="8">
     <QueuePanelButton :text="correction.title" :icon="correction.icon" danger :enabled="!correctionReason" @click="correctionTap" />
   </QueuePanel>
-  <QueuePanel v-if="rules.noShowReason !== null" :title="NO_SHOW_SECTION_TITLE" description="现场确认这名玩家轮到时不在场时使用。"
+  <QueuePanel v-if="rules.noShowReason !== null" :title="NO_SHOW_SECTION_TITLE" :description="`${noShowWho}轮到时不在现场，可在此记录未到场。`"
     :top="correctionShown ? 12 : 8">
-    <QueuePanelButton text="这名玩家未到场" icon="no-show" danger :enabled="!rules.noShowReason" @click="noShowTap" />
+    <QueuePanelButton :text="`${noShowWho}未到场`" icon="no-show" danger :enabled="!rules.noShowReason" @click="noShowTap" />
   </QueuePanel>
   <div class="q-gap-4"></div>
   <SheetTextButton text="关闭" @click="scope.close()" />

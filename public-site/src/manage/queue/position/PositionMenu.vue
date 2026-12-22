@@ -3,7 +3,7 @@
 // position's name and wait, the round buttons (结束本轮 or 进入游玩位置, 转至, 组成 or 解除固定
 // 组合), 允许后方的登记越过, its registrations (each opens its own sheet), and the two panels.
 // Emits `step` with the step chosen.
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import Icon from '../../components/Icon.vue'
 import MenuCircleRow from '../../components/MenuCircleRow.vue'
 import QueuePanel from '../../components/QueuePanel.vue'
@@ -27,6 +27,7 @@ import {
 } from '../queueTab.js'
 import PassingTick from '../flows/PassingTick.vue'
 
+const titleId = inject('managementSheetTitleId', null)
 const props = defineProps({
   scope: { type: Object, required: true },
   machine: { type: Object, required: true },
@@ -160,8 +161,8 @@ const correction = computed(() => {
   let description
   if (rules.canWithdraw && group.value) description = `将整组按原顺序撤回等待顺序，${label} 会保持空缺。`
   else if (rules.canWithdraw) description = `将这份登记撤回等待顺序，${label} 会保持空缺。`
-  else if (rules.canAdvance) description = '现场已经轮到此位置、此前未及时结束轮次时，按实际进度补记轮次并调整整个队列。'
-  else description = `现场实际为共同游玩时，将这份登记移入${label}，并同步修正相关游玩偏好。`
+  else if (rules.canAdvance) description = '如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。'
+  else description = `如果现场已有两名玩家共同游玩，但屏幕上的${label} 中只有一份登记，可将这份登记补入其中。`
   if (rules.canWithdraw) return { description, title: '撤回至等待顺序', icon: 'return-to-waiting', next: 'withdraw' }
   if (rules.canAdvance) return { description, title: '推进至此位置', icon: 'advance-to-position', next: 'advance' }
   return { description, title: MOVE_INTO_PLAYING_ACTION, icon: 'move-into-playing', next: 'moveIntoPlaying' }
@@ -182,7 +183,7 @@ function noShowTap() {
 </script>
 
 <template>
-  <h2 class="q-pos-name">{{ name }}</h2>
+  <h2 :id="titleId" class="q-pos-name">{{ name }}</h2>
   <p v-if="sub" class="q-pos-sub">{{ sub }}</p>
   <!-- The mockup's 18 above the circles: their row keeps 4 of its own. -->
   <MenuCircleRow v-if="actions.length" :actions="actions" class="q-circles" @select="(action) => action.run()"
@@ -213,7 +214,7 @@ function noShowTap() {
     <QueuePanelButton :text="correction.title" :icon="correction.icon" danger :enabled="!rules.playReason" @click="correctionTap" />
   </QueuePanel>
   <QueuePanel v-if="rules.noShowReason !== null" :title="NO_SHOW_SECTION_TITLE"
-    :description="group ? '现场确认这组玩家轮到时不在场时使用。' : '现场确认这名玩家轮到时不在场时使用。'">
+    :description="group ? '这组玩家轮到时不在现场，可在此记录未到场。' : '这名玩家轮到时不在现场，可在此记录未到场。'">
     <QueuePanelButton :text="noShowTitle" icon="no-show" danger :enabled="!rules.noShowReason" @click="noShowTap" />
   </QueuePanel>
   <div class="q-gap-4"></div>

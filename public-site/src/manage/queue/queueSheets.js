@@ -44,7 +44,7 @@ export function fixedPartner(registration, registrations) {
 export function remainingPartnerNotice(partner) {
   if (partner.deferredOnce) return '另一份登记仍将暂缓一次，并会在下一次轮到后自动解除。'
   if (partner.skipsOneTurn) return '另一份登记仍将轮空一次，并会在下一次轮到时移至队尾。'
-  if (partner.temporarilyAway) return `另一份登记仍保持暂时离开和已轮空 ${partner.temporaryAwaySkippedTurns} 次，返回后需要手动取消。`
+  if (partner.temporarilyAway) return `另一份登记仍为暂时离开，并保留此前的轮空次数和共同轮空的次数，返回后需要手动取消。`
   return ''
 }
 
@@ -60,9 +60,9 @@ export function transferTargetReason(target, registrations) {
     return `${target.name} 仅能容纳一人游玩，请先解除固定组合再转入。`
   }
   if (target.registrationCount + registrations.length > 20 && registrations.length > 1) {
-    return `${target.name} 的登记将超过 20 份，无法接收这些登记。`
+    return `${target.name} 的登记将超过 20 份，暂不能转入。`
   }
-  if (target.registrationCount + registrations.length > 20) return `${target.name} 的登记将超过 20 份，无法接收这份登记。`
+  if (target.registrationCount + registrations.length > 20) return `${target.name} 的登记将超过 20 份，暂不能转入。`
   return ''
 }
 

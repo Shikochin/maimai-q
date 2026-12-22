@@ -76,7 +76,7 @@ function toggle(row) {
           </div>
         </template>
       </div>
-      <p class="q-hint">移动端安装包、QQ Bot 恢复等说明点按对应一行查看。</p>
+      <p class="q-hint">点按各项可查看详情，移动端安装包也可在其中下载。</p>
       <button v-if="error" class="q-secondary" style="margin-top: 12px" type="button" :disabled="loading" @click="emit('reload')">重新获取</button>
     </template>
 

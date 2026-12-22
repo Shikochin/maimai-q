@@ -74,15 +74,15 @@ function remarkParts(name) {
         </div>
         <div v-if="!machine.operational" class="q-m-msg t-warn">
           <b>机台已停止使用</b>
-          <span>登记仍可退出排队或转至其他机台。</span>
+          <span>玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。</span>
         </div>
         <div v-else-if="text.closingGrace()" class="q-m-msg t-warn">
           <b>今日营业时间已结束</b>
-          <span>不再接收新登记。现有队列处理完毕后将关闭，最迟保留 20 分钟。</span>
+          <span>所有机台均无登记时，登记排队会自动关闭。如果闭店 20 分钟后仍有登记，剩余的登记会自动移除，登记排队随之关闭。</span>
         </div>
         <div v-else-if="text.closingSoon()" class="q-m-msg t-warn">
           <b>将在 30 分钟内闭店</b>
-          <span>请留意后续队列安排。</span>
+          <span>请确认是否能在闭店前轮到游玩。</span>
         </div>
         <div v-if="!machine.playing.length" class="q-pos-empty">暂无登记</div>
         <div v-else class="q-tiles">

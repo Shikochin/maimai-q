@@ -25,9 +25,9 @@ function update(key, value) {
     <p class="q-label">QQ 显示范围</p>
     <div class="q-seg" role="radiogroup" aria-label="QQ 显示范围">
       <button type="button" role="radio" :class="{ 'is-on': settings.qq_visibility === 'TERMINAL_ONLY' }"
-        :aria-checked="settings.qq_visibility === 'TERMINAL_ONLY'" @click="update('qq_visibility', 'TERMINAL_ONLY')">仅终端显示</button>
+        :aria-checked="settings.qq_visibility === 'TERMINAL_ONLY'" @click="update('qq_visibility', 'TERMINAL_ONLY')">仅现场终端显示</button>
       <button type="button" role="radio" :class="{ 'is-on': settings.qq_visibility === 'PUBLIC_WEBSITE' }"
-        :aria-checked="settings.qq_visibility === 'PUBLIC_WEBSITE'" @click="update('qq_visibility', 'PUBLIC_WEBSITE')">允许网页端显示</button>
+        :aria-checked="settings.qq_visibility === 'PUBLIC_WEBSITE'" @click="update('qq_visibility', 'PUBLIC_WEBSITE')">在所有设备上显示</button>
     </div>
   </template>
   <p v-if="showHeading" class="q-label">排队通知</p>

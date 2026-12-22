@@ -23,7 +23,7 @@ defineProps({
   sourceFilter: { type: String, required: true },
   allLogsCount: { type: Number, default: 0 },
   nowMillis: { type: Number, required: true },
-  // Functions of the page: rowMeta (左侧·机台 A·移动端), isSelf (与我有关), isSelfSubject (the blue
+  // Functions of the page: rowMeta (左侧·机台 A　移动端), isSelf (与我有关), isSelfSubject (the blue
   // outline of a name tile).
   text: { type: Object, required: true }
 })
@@ -37,7 +37,7 @@ const emit = defineEmits(['back', 'machine-filter', 'group-filter', 'source-filt
   </div>
   <div class="q-page">
     <h1 class="q-page-title"><span class="q-title-icon"><OperationIcon name="log" :size="22" /></span>操作日志</h1>
-    <p class="q-intro">仅显示与公开排队状态有关的变动，不包含联系方式或玩家资料。</p>
+    <p class="q-intro">操作日志记录加入排队、转至其他机台和结束本轮等操作，不显示联系方式或玩家资料。</p>
     <p class="q-group-label">机台</p>
     <div class="q-chip-row" role="group" aria-label="按机台筛选操作日志">
       <button v-for="filter in machineFilters" :key="filter.value" class="q-fchip" :class="{ 'is-on': machineFilter === filter.value }"

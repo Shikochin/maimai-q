@@ -9,7 +9,7 @@ import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
 import QueueSheetChanged from './QueueSheetChanged.vue'
 import { QUEUE_MACHINE_STOPPED_REASON, QUEUE_NO_EDIT_REASON } from './sheetScope.js'
-import { nextWaitingGroup, roundPin, sameRoundPin } from './queueTab.js'
+import { nextWaitingGroup, positionNameOf, quotedNames, roundPin, sameRoundPin } from './queueTab.js'
 
 const props = defineProps({ sheet: { type: Object, required: true }, scope: { type: Object, required: true } })
 
@@ -26,6 +26,17 @@ const refusal = computed(() => {
   return ''
 })
 
+const entryText = computed(() => {
+  const current = machine.value
+  const names = quotedNames(nextWaitingGroup(current))
+  const position = positionNameOf(current, null)
+  const target = current.name === `机台 ${current.id}` ? position : ` ${current.name} 的${position}`
+  // With a paired machine the round may take a registration listed under the other machine, which
+  // this machine's list does not show, so nobody is named.
+  if (current.pairedMachineId) return `下一轮的登记将进入${target}。`
+  return `${names}的登记将进入${target}。`
+})
+
 function send() {
   props.scope.send({ action: 'ENTER_PLAYING_POSITION', machine: machine.value, reason: '管理端开始下一轮' }, '进入游玩位置', machine.value.name)
 }
@@ -38,10 +49,10 @@ function send() {
     <SheetText :text="refusal" />
     <SheetPrimary text="我知道了" @click="scope.close()" />
   </AppSheet>
-  <AppSheet v-else label="进入游玩位置" @close="scope.close()">
+  <AppSheet v-else label="进入游玩位置？" @close="scope.close()">
     <SheetTitle title="进入游玩位置？" icon="enter-playing" />
-    <SheetText :text="`${machine.name} 当前可用的首个等待位置将进入游玩位置。`" />
-    <SheetPrimary text="确认进入游玩位置" icon="enter-playing" @click="send" />
+    <SheetText :text="entryText" />
+    <SheetPrimary text="确认" icon="enter-playing" @click="send" />
     <SheetTextButton text="取消" @click="scope.close()" />
   </AppSheet>
 </template>

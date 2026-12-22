@@ -28,7 +28,7 @@ export class ManageApiError extends Error {
 /** The request did not reach the server, or no answer came back (no network, server down, timeout). */
 export class ManageNetworkError extends Error {
   constructor(kind) {
-    super(kind === 'timeout' ? '连接服务器超时。' : '无法连接服务器。')
+    super(kind === 'timeout' ? '连接服务端超时。' : '无法连接服务端。')
     this.kind = kind
   }
 }
@@ -108,7 +108,7 @@ async function request(url, { method = 'GET', body, session = false, venue = fal
   }
   if (!response.ok) {
     const message = (typeof data.error === 'string' && data.error.trim()) ||
-      `服务器返回错误（HTTP ${response.status}），请稍后重试。`
+      `服务端返回错误（HTTP ${response.status}），请稍后重试。`
     const error = new ManageApiError(response.status, message, data.code || null, data)
     // An ended session anywhere but at the sign-in itself sends the page back to 登录.
     if (response.status === 401 && !session && unauthorizedHandler) unauthorizedHandler(message, error.code)

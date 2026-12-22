@@ -57,7 +57,7 @@ export function createSheetScope(explain) {
 }
 
 /** The terminal's sentence when what a sheet was opened on is gone (QueueSheetChanged.vue). */
-export const QUEUE_SHEET_CHANGED = '队列位置、组内登记或登记状态已发生变化，请按当前队列重新选择后再操作。'
+export const QUEUE_SHEET_CHANGED = '队列位置、组内登记或登记状态已发生变化，请重新选择后再操作。'
 /** The terminal's stopped-machine sentence of the position menu and the machine's operations. */
 export const QUEUE_MACHINE_STOPPED_REASON = '当前机台已停止使用，恢复正常使用前只能移除登记或转至其他机台。'
 /** 当前管理身份没有修改队列的权限。 */

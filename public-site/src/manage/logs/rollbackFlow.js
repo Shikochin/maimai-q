@@ -12,7 +12,7 @@ import { parseRollbackPreview } from './rollback.js'
 /** The key of a rollback in state.pending (isPending). */
 export const ROLLBACK_KEY = 'rollback'
 
-/** How long 正在向现场终端读取 waits for the terminal's answer before giving up. */
+/** How long 正在读取回溯后的变化 waits for the terminal's answer before giving up. */
 const ROLLBACK_PREVIEW_WAIT_MILLIS = 30000
 
 const delay = (millis) => new Promise((resolve) => setTimeout(resolve, millis))
@@ -55,15 +55,15 @@ export const ROLLBACK_BLOCKED_SENTENCES = {
   BEFORE_OPENING: '只能回溯到本次开启登记排队之后的操作。',
   NOT_SAVED: '现场终端没有保存这项操作时的排队状态，无法回溯。',
   // ROLLBACK_REGISTRATION_CLOSED of the terminal (the same reason it gives a rollback command).
-  REGISTRATION_CLOSED: '登记排队未开启，无法回溯。'
+  REGISTRATION_CLOSED: '当前未使用登记排队，无法回溯。'
 }
 
 /** What the panel of R2 says: why it cannot read (R2′), nothing to roll back, or what it would do. */
 export function rollbackSentence(online, after) {
   if (!online) return '现场终端离线，暂时无法读取回溯后的变化。'
   if (after === 0) return '当前排队状态与这项操作刚完成时相同，无需回溯。'
-  if (after === null || after === undefined) return '将排队状态恢复到这项操作刚完成时。'
-  return `将排队状态恢复到这项操作刚完成时，撤回此后的 ${after} 项操作。`
+  if (after === null || after === undefined) return '将排队状态回溯到这项操作刚完成时。'
+  return `将排队状态回溯到这项操作刚完成时，此后 ${after} 项操作对队列的改动将取消。`
 }
 
 function rollbackWaiting(result) {

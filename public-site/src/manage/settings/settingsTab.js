@@ -262,7 +262,7 @@ export function sendRegistrationOpen(open) {
     {
       operation: open ? '开启登记排队' : '关闭登记排队',
       subject: current.venueName,
-      success: open ? '登记排队已开启，并开始新的空队列。' : '登记排队已关闭，所有机台的登记已全部清空。'
+      success: open ? '登记排队已开启，并开始新的空队列。' : '登记排队已关闭，所有机台的登记已移除。'
     },
     [REGISTRATION_KEY],
     null,

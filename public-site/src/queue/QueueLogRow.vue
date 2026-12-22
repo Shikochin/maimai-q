@@ -3,7 +3,7 @@
 // icon of the operation (an empty place where the operation has none, so that the titles stay in
 // line); on the right the title, the name tiles (or the whole sentence where the entry names no
 // registration), the entries the operation caused (its outcomes, 二.4) one step in under a thin
-// line, and 机台·来源 with 与我有关 on the player's own; a “›” on the right, since every row opens
+// line, and machine and source with 与我有关 on the player's own; a “›” on the right, since every row opens
 // the entry. The type of the entry (登记变动 and the like) is no longer shown: the icon and the
 // title say what happened.
 import { computed } from 'vue'
@@ -14,7 +14,7 @@ import { logClockText, logOperationIcon } from './queueSnapshot.js'
 const props = defineProps({
   /** { event, outcomes } of nestLogEvents. */
   row: { type: Object, required: true },
-  /** 左侧·机台 A·移动端: the machine (机厅 where the entry has none) and the source. */
+  /** 左侧·机台 A　移动端: the machine (机厅 where the entry has none) and the source. */
   meta: { type: String, default: '' },
   /** 与我有关 after the meta (website). */
   mine: { type: Boolean, default: false },

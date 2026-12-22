@@ -1,5 +1,5 @@
 <script setup>
-// 确认暂缓一次？ / 确认移至队尾？ / 确认移除登记？ of a no-show (ManagementNoShowConfirm, the
+// 暂缓一次？ / 移至队尾？ / 移除这份登记？ of a no-show (ManagementNoShowConfirm, the
 // terminal's sentences).
 import { computed } from 'vue'
 import SheetPrimary from '../../components/SheetPrimary.vue'
@@ -23,27 +23,26 @@ const view = computed(() => {
   const group = props.registrations.length > 1
   const subject = quotedNames(props.registrations)
   const label = positionNameOf(props.machine, null)
-  const frontLabel = `位置 ${props.machine.id}1`
   const resolution = props.resolution
   const isDefer = resolution === NO_SHOW_DEFER || resolution === NO_SHOW_DEFER_GROUP
   const remove = resolution === NO_SHOW_REMOVE
   let actionLabel
-  if (isDefer) actionLabel = '暂缓一次'
+  if (isDefer) actionLabel = group ? '整组暂缓一次' : '暂缓一次'
   else if (resolution === NO_SHOW_MOVE_TO_TAIL) actionLabel = group ? '整组移至队尾' : '移至队尾'
-  else actionLabel = group ? '移除整组' : '移除登记'
+  else actionLabel = group ? '移除这组登记' : '移除这份登记'
   let text
   if (props.playing && isDefer) {
-    text = `${subject}会离开${label} 并回到${frontLabel}。未到场记录会增加一次；暂缓状态会在下一次安排游玩位置时处理，玩家不会立即重新进入本轮。`
+    text = `${subject}的登记将离开${label}，回到队首，未到场记录将增加一次。登记不会立即重新进入游玩位置，跳过这次游玩机会后会自动解除暂缓。`
   } else if (props.playing && resolution === NO_SHOW_MOVE_TO_TAIL) {
-    text = `${subject}会离开${label}并移至队尾。未到场记录会增加一次；如果游玩位置因此无人游玩，将保持空缺，需要手动让下一组进入游玩位置。`
+    text = `${subject}的登记将离开${label} 并移至队尾，未到场记录将增加一次。如果游玩位置空出，需要手动开始下一轮。`
   } else if (props.playing) {
-    text = `${subject}会离开${label}，登记会从队列中移除。如果游玩位置因此无人游玩，将保持空缺。`
+    text = `${subject}的登记将从队列中移除，并记为未到场。如果游玩位置空出，需要手动开始下一轮。`
   } else if (isDefer) {
-    text = `${subject}的未到场记录会增加一次，本次机会会被跳过；登记保持真实顺序，并在跳过后自动解除暂缓。`
+    text = `${subject}的未到场记录将增加一次，登记的等待顺序不变。系统跳过这次游玩机会后会自动解除暂缓。`
   } else if (resolution === NO_SHOW_MOVE_TO_TAIL) {
-    text = `${subject}的未到场记录会增加一次，登记会移至队尾，之后按正常轮换参与游玩。`
+    text = `${subject}的登记将移至队尾，未到场记录将增加一次。`
   } else {
-    text = `${subject}的本次未到场会被记录，登记会从队列中移除。`
+    text = `${subject}的登记将从队列中移除，并记为未到场。`
   }
   return { actionLabel, remove, text }
 })
@@ -58,15 +57,15 @@ function confirm() {
       startNextWhenPlayingBecomesEmpty: !props.playing,
       reason: '管理端处理未到场'
     },
-    '未到场处理',
+    '记录未到场',
     props.bannerSubject
   )
 }
 </script>
 
 <template>
-  <SheetTitle :title="`确认${view.actionLabel}？`" :icon="view.remove ? 'remove-registration' : null" />
+  <SheetTitle :title="`${view.actionLabel}？`" :icon="view.remove ? 'remove-registration' : null" />
   <SheetText :text="view.text" />
-  <SheetPrimary :text="`确认${view.actionLabel}`" :danger="view.remove" :icon="view.remove ? 'remove-registration' : null" @click="confirm" />
+  <SheetPrimary :text="view.remove ? '确认移除' : `确认${view.actionLabel}`" :danger="view.remove" :icon="view.remove ? 'remove-registration' : null" @click="confirm" />
   <SheetTextButton text="返回" @click="emit('back')" />
 </template>

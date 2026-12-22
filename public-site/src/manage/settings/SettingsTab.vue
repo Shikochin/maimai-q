@@ -47,6 +47,7 @@ watch(() => active.value && !state.pages.length && state.session === 'signedIn',
 })
 
 const registrationPending = computed(() => isPending(REGISTRATION_KEY))
+const hasRegistrations = computed(() => overview.value.machines.some((machine) => machine.registrationCount > 0))
 const registrationOpen = computed(() => (registrationPending.value && registrationTarget.value !== null
   ? registrationTarget.value
   : overview.value.registrationOpen))
@@ -121,7 +122,7 @@ async function leave() {
       <SectionLabel text="登记排队" />
       <RowGroup>
         <SwitchRow title="开启登记排队" :checked="registrationOpen"
-          :description="registrationOpen ? '关闭登记会清空当前全部登记，需要再次确认。' : '登记排队已关闭；重新开启后，现场终端会开始新的空队列。'"
+          :description="registrationOpen ? '关闭登记排队时，所有机台的登记都将移除。' : '登记排队已关闭，开启后将开始新的空队列。'"
           :enabled="access.can(access.capabilities.registrationControl) && !registrationPending && canOperate()"
           @change="changeRegistration" />
         <DetailRow label="营业时间" :value="businessHoursSummary(settings.businessHours)" @click="settingsPage('businessHours')" />
@@ -160,8 +161,10 @@ async function leave() {
 
   <AppSheet v-if="confirmingClose && overview" @close="closeSheet">
     <SheetTitle title="关闭登记排队？" />
-    <SheetText text="确认后，现场终端会清空所有机台的全部登记；重新开启登记排队时会开始新的空队列。此操作需要现场终端在线。" />
-    <SheetPrimary text="确认关闭" danger @click="confirmClose" />
+    <SheetText :text="hasRegistrations
+      ? '现场终端将移除所有机台的登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。'
+      : '当前没有登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。'" />
+    <SheetPrimary :text="hasRegistrations ? '清空并关闭登记排队' : '关闭登记排队'" danger @click="confirmClose" />
     <SheetTextButton text="取消" @click="closeSheet" />
   </AppSheet>
 </template>

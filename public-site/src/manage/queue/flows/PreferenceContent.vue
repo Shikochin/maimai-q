@@ -125,7 +125,7 @@ function confirm() {
   <template v-if="machine.capacity > 1">
     <SheetText :text="playing
       ? '新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。'
-      : '新的选择只用于本次排队，并会用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。'" />
+      : '新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。'" />
     <SheetNotice v-if="registration.fixedPair"
       :text="`当前属于固定组合。改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairRetention(registration)}`" />
     <!-- A fixed pair's own box, while the pair is kept (no preference chosen), as the player app's. -->

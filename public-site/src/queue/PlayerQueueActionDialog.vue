@@ -11,8 +11,11 @@ import { ChevronRight } from '@lucide/vue'
 import { computed } from 'vue'
 import OperationIcon from './OperationIcon.vue'
 import {
+  advanceConfirmationText,
+  playingPositionName,
+  quotedNames,
   CLOSING_GRACE_END_ROUND_NOTICE,
-  MOVE_INTO_PLAYING_CONFIRMATION_TEXT,
+  moveIntoPlayingText,
   OWN_REMOVAL_TEXT,
   affectedOperatorNote,
   endRoundTexts,
@@ -73,7 +76,7 @@ const title = computed(() => {
     case 'endRound': return '结束本轮游玩'
     case 'endOnly': return '仅结束本轮？'
     case 'removeCurrent': return '移除本轮玩家的登记并开始下一轮？'
-    case 'remove': return group.value ? '移除这组登记？' : '移除登记？'
+    case 'remove': return group.value ? '移除这组登记？' : '移除这份登记？'
     case 'noShow': return choices.value.title
     case 'noShowConfirm': return confirmation.value.title
     case 'advance': return '推进至此位置？'
@@ -95,7 +98,7 @@ function send(action, resolution = null) {
       <h2 class="q-dialog-title"><OperationIcon name="end-round" :size="22" />{{ title }}</h2>
       <p>{{ round.main }}</p>
       <div v-if="next.length && !closingGrace" class="pq-next">
-        <span class="pq-next-label">{{ nextName }}</span>
+        <span class="pq-next-label">{{ nextName || '下一轮' }}</span>
         <div class="pq-tiles">
           <div v-for="registration in next" :key="registration.registrationId" class="pq-tile">
             <b>{{ registration.displayId }}</b><span>{{ registrationLine(registration) }}</span>
@@ -144,8 +147,8 @@ function send(action, resolution = null) {
     <template v-else-if="step.kind === 'remove'">
       <h2 class="q-dialog-title"><OperationIcon name="remove-registration" :size="22" />{{ title }}</h2>
       <p>{{ group
-        ? `确认后会同时移除这个位置中的 ${registrations.length} 份登记；玩家如需继续游玩，需要重新加入队尾。`
-        : '确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。' }}</p>
+        ? `确认后将同时移除这个位置中的 ${registrations.length} 份登记。玩家如需继续游玩，须重新加入排队。`
+        : `确认后将移除“${registrations[0]?.displayId ?? ''}”的登记。玩家如需继续游玩，须重新加入排队。` }}</p>
       <div v-if="removalPairNotice" class="pq-amber">{{ removalPairNotice }}</div>
       <div class="pq-amber">{{ removalReminder(group) }}</div>
       <div v-if="removalNoShowShown" class="pq-panel">
@@ -159,7 +162,7 @@ function send(action, resolution = null) {
       </div>
       <p class="pq-note">{{ removalNote }}</p>
       <button class="q-danger" type="button" :disabled="busy" @click="send('REMOVE_REGISTRATIONS')">
-        <OperationIcon name="remove-registration" :size="18" />{{ group ? '移除这组登记' : '移除登记' }}
+        <OperationIcon name="remove-registration" :size="18" />确认移除
       </button>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
     </template>
@@ -177,14 +180,14 @@ function send(action, resolution = null) {
         <p class="q-pc-sum">{{ card.reason || card.summary }}</p>
         <dl><template v-for="[label, text] in card.facts" :key="label"><dt>{{ label }}</dt><dd>{{ text }}</dd></template></dl>
       </button>
-      <p class="pq-note">{{ operatorNote(name) }}</p>
+      <p class="pq-note">{{ removalNote }}</p>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
     </template>
 
     <template v-else-if="step.kind === 'noShowConfirm'">
       <h2 class="q-dialog-title"><OperationIcon v-if="confirmation.remove" name="remove-registration" :size="22" />{{ title }}</h2>
       <p>{{ confirmation.text }}</p>
-      <p class="pq-note">{{ confirmation.remove ? removalNote : operatorNote(name) }}</p>
+      <p class="pq-note">{{ removalNote }}</p>
       <button :class="confirmation.remove ? 'q-danger' : 'q-primary'" type="button" :disabled="busy" @click="send('MARK_NO_SHOW', step.resolution)">
         <OperationIcon v-if="confirmation.remove" name="remove-registration" :size="18" />{{ confirmation.confirm }}
       </button>
@@ -193,9 +196,9 @@ function send(action, resolution = null) {
 
     <template v-else-if="step.kind === 'advance'">
       <h2 class="q-dialog-title"><OperationIcon name="advance-to-position" :size="22" />{{ title }}</h2>
-      <p>确认后，系统会按正常轮换规则连续处理，直到这个位置进入游玩位置；之前能够正常进入游玩位置的登记会按已经完成游玩处理，并按实际游玩顺序回到队尾。</p>
+      <p>{{ advanceConfirmationText('所选位置', quotedNames(registrations), playingPositionName(machine)) }}</p>
       <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-danger" type="button" :disabled="busy" @click="send('ADVANCE_TO_WAITING_POSITION')">
+      <button class="q-primary" type="button" :disabled="busy" @click="send('ADVANCE_TO_WAITING_POSITION')">
         <OperationIcon name="advance-to-position" :size="18" />确认并补记轮次
       </button>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
@@ -206,7 +209,7 @@ function send(action, resolution = null) {
       <p>{{ withdrawConfirmationText(machine, registrations) }}</p>
       <div v-if="withdrawNotice" class="pq-amber">{{ withdrawNotice }}</div>
       <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-danger" type="button" :disabled="busy" @click="send('RETURN_PLAYING_TO_WAITING_FRONT')">
+      <button class="q-primary" type="button" :disabled="busy" @click="send('RETURN_PLAYING_TO_WAITING_FRONT')">
         <OperationIcon name="return-to-waiting" :size="18" />确认撤回
       </button>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>
@@ -214,9 +217,9 @@ function send(action, resolution = null) {
 
     <template v-else-if="step.kind === 'moveIntoPlaying'">
       <h2 class="q-dialog-title"><OperationIcon name="move-into-playing" :size="22" />{{ title }}</h2>
-      <p>{{ MOVE_INTO_PLAYING_CONFIRMATION_TEXT }}</p>
+      <p>{{ registrations.length === 1 ? moveIntoPlayingText(machine, registrations[0]) : '' }}</p>
       <p class="pq-note">{{ affectedOperatorNote(name) }}</p>
-      <button class="q-danger" type="button" :disabled="busy" @click="send('MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND')">
+      <button class="q-primary" type="button" :disabled="busy" @click="send('MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND')">
         <OperationIcon name="move-into-playing" :size="18" />确认补入
       </button>
       <div class="q-dialog-close"><button class="q-text-btn" type="button" @click="emit('back')">取消</button></div>

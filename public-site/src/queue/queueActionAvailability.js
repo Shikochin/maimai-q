@@ -78,10 +78,10 @@ export const SKIP_ONE_TURN_EXPLANATION =
 // nothing.
 export function skipOneTurnLimitNotice(skippedTurns, subject = '这份登记') {
   if (skippedTurns >= 3) {
-    return `${subject}已轮空 ${skippedTurns} 次。下一次轮到时，登记会被自动移除，而不会移至队尾。`
+    return `${subject}已轮空 ${skippedTurns} 次。下一次轮到时，登记会自动移除，而不会移至队尾。`
   }
   if (skippedTurns === 2) {
-    return `${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会被自动移除。`
+    return `${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。`
   }
   return ''
 }
@@ -90,7 +90,7 @@ export function skipOneTurnLimitNotice(skippedTurns, subject = '这份登记') {
 // counted on.
 export function temporaryLeaveRetainedTurnsNotice(skippedTurns, subject = '这份登记') {
   return skippedTurns > 0
-    ? `${subject}已轮空 ${skippedTurns} 次。再次暂时离开后，已轮空次数将继续累计。`
+    ? `${subject}已轮空 ${skippedTurns} 次。轮空一次和暂时离开期间的轮空次数合并计算。`
     : ''
 }
 
@@ -113,34 +113,34 @@ export function normalizeOnlineCheckIn(source) {
 // [skippedTurns]: the turns the registration has missed already.
 export function onlineCheckInTurnNotice(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, skippedTurns = 0) {
   if (skippedTurns > 0) {
-    return `这份登记已轮空一次。即使未满 ${rule.minutes} 分钟，再次轮到进入游玩位置时仍未签到，登记将自动移除。`
+    return `这份登记已轮空一次。即使未满 ${rule.minutes} 分钟，再次轮到进入游玩位置时仍未签到，登记会自动移除。`
   }
   return rule.skippedTurns > 0
-    ? `即使未满 ${rule.minutes} 分钟，轮到进入游玩位置时仍未签到，这份登记第一次将轮空一次并移至队尾，第二次将自动移除。`
+    ? `即使未满 ${rule.minutes} 分钟，首次轮到时仍未签到，登记也会轮空一次并移至队尾；再次轮到时仍未签到，登记会自动移除。`
     : `即使未满 ${rule.minutes} 分钟，轮到进入游玩位置时仍未签到，这份登记也会自动移除。`
 }
 
 // Where and how to check in, for a player who is not at the venue. [signedIn]: said to the player
 // in their own account, which the scan needs; otherwise to anybody.
 export function onlineCheckInHow(rule = ONLINE_CHECK_IN_BEFORE_1_1_0, signedIn = true, profileKept = false) {
-  if (!rule.scan) return '请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。'
+  if (!rule.scan) return '请到现场扫描现场终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。'
   if (profileKept) return KEPT_PROFILE_CHECK_IN
   return signedIn
-    ? '请到现场扫描终端首页的二维码完成签到。'
-    : '请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。'
+    ? '请到现场扫描现场终端首页的二维码完成签到。'
+    : '请到现场扫描现场终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。'
 }
 
 // A profile kept on this device without an account (1.4.0): the scan check-in is for bound
 // profiles only (2026-11-30), so the terminal binds first and checks in after (plan 第八章 A3).
 export const KEPT_PROFILE_CHECK_IN_TITLE = '签到前需要绑定玩家账户'
-export const KEPT_PROFILE_CHECK_IN_STEPS = '请在现场终端点按这份登记并选择“扫码签到”，再用此设备扫描终端上的二维码，绑定后自动完成签到。'
+export const KEPT_PROFILE_CHECK_IN_STEPS = '请在现场终端点按这份登记并选择“扫码签到”，再用此设备扫描现场终端上的二维码，绑定后自动完成签到。'
 export const KEPT_PROFILE_CHECK_IN = `${KEPT_PROFILE_CHECK_IN_TITLE}。${KEPT_PROFILE_CHECK_IN_STEPS}`
 
 // 为他人创建线上登记: who checks the registration in.
 export function onlineCheckInForOtherText(rule = ONLINE_CHECK_IN_BEFORE_1_1_0) {
   return rule.scan
-    ? '请先取得本人同意。登记创建后，必须由本人到现场登录自己的玩家账户完成签到；创建者不能代替签到，也不能代替他人操作登记。'
-    : '请先取得本人同意。登记创建后，必须由本人到现场完成签到；创建者不能代替签到，也不能代替他人操作登记。'
+    ? '请先取得这名玩家的同意。登记创建后，须由这名玩家本人到现场登录其玩家账户完成签到；创建登记的人不能代为签到，也不能代替这名玩家操作这份登记。'
+    : '请先取得这名玩家的同意。登记创建后，须由这名玩家本人到现场完成签到；创建登记的人不能代为签到，也不能代替这名玩家操作这份登记。'
 }
 
 // The title of the notice in the online join.
@@ -188,7 +188,7 @@ export function onlineCheckInLimitText(options) {
 
 // 线上登记·待签到, with the turn it has missed.
 export function onlineCheckInStateText(skippedTurns = 0) {
-  return skippedTurns > 0 ? `线上登记·待签到·已轮空 ${skippedTurns} 次` : '线上登记·待签到'
+  return skippedTurns > 0 ? `线上登记·待签到（已轮空 ${skippedTurns} 次）` : '线上登记·待签到'
 }
 
 // `registration` as the account API reports it; `mode` as in QUEUE_ACTION_MODE_BY_OPERATION;
@@ -257,10 +257,10 @@ export function postponeChoiceCards(rules, unavailableReason) {
     {
       mode: 'defer',
       title: '暂缓一次',
-      summary: '跳过一次，位置不变',
+      summary: '跳过一次，等待顺序不变',
       facts: [
         ['适用', '仍在现场，只是这一次轮到时还没有准备好。'],
-        ['轮到时', '跳过这一次进入游玩位置的机会，登记保持当前顺序；本轮由其余在场的登记重新组合。'],
+        ['轮到时', '跳过这一次进入游玩位置的机会，这份登记的等待顺序不变。'],
         ['结束', '跳过一次后自动解除，不需要再操作。']
       ],
       reason: rules?.allow_defer_one_round === false
@@ -272,8 +272,8 @@ export function postponeChoiceCards(rules, unavailableReason) {
       title: '轮空一次',
       summary: '轮到时移至队尾',
       facts: [
-        ['适用', '需要晚些再游玩，在重新排一次队的时间内可以回来。'],
-        ['轮到时', '下一次轮到时移至队尾，计一次轮空；本轮由其余在场的登记重新组合。'],
+        ['适用', '需要延后游玩，预计能在再次轮到前返回。'],
+        ['轮到时', '下一次轮到时移至队尾，计一次轮空。'],
         ['结束', '移至队尾后自动解除，不需要再操作；轮空次数与暂时离开合并计算。']
       ],
       reason: unavailableReason('skip_one_turn')
@@ -285,7 +285,7 @@ export function postponeChoiceCards(rules, unavailableReason) {
       facts: [
         ['适用', '需要离开现场一段时间。'],
         ['轮到时', '每次轮到都移至队尾，计一次轮空；离开期间不参与游玩组合。'],
-        ['结束', '返回后手动取消暂时离开；第 4 次轮到时，登记会被自动移除。']
+        ['结束', '返回后，请手动取消暂时离开。累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。']
       ],
       reason: rules?.allow_temporary_leave === false
         ? '系统规则不允许暂时离开。'
@@ -303,34 +303,40 @@ export function postponeConfirmation(registration, mode) {
   const skippedTurns = registration.temporary_away_skipped_turns || 0
   if (mode === 'defer') {
     return {
-      title: pair ? '确认整组暂缓一次？' : '确认暂缓一次？',
+      title: pair ? '整组暂缓一次？' : '暂缓一次？',
       detail: pair
-        ? `下一次轮到${subject}时，整组不会进入游玩位置。两份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。`
-        : `下一次轮到${subject}时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。`,
-      note: '暂缓的登记在跳过的这一轮不占用共同游玩位置；系统会按照其余在场登记的游玩偏好重新组合。',
-      confirm: '确认暂缓一次',
+        ? `下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。两份登记的等待顺序不变。`
+        : `下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。`,
+      note: '跳过的这一轮，系统会根据其余在场登记的游玩偏好安排共同游玩。',
+      confirm: pair ? '确认整组暂缓一次' : '确认暂缓一次',
       operation: 'DEFER_ONE_ROUND'
     }
   }
   if (mode === 'skip_one_turn') {
     return {
-      title: pair ? '确认整组轮空一次？' : '确认轮空一次？',
-      detail: pair
-        ? `下一次轮到${subject}时，整组不会进入游玩位置，而会一起按一次轮空移至当前队尾；轮空一次随即自动解除。`
-        : `下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；轮空一次随即自动解除。`,
+      title: pair ? '整组轮空一次？' : '轮空一次？',
+      detail: skippedTurns >= 3
+        ? '轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。'
+        : pair
+          ? `下一次轮到${subject}时，两份登记将一起移至队尾，各计一次轮空，轮空一次随即自动解除。`
+          : `下一次轮到${subject}时，这份登记将移至队尾，计一次轮空，轮空一次随即自动解除。`,
       limitNotice: skipOneTurnLimitNotice(skippedTurns, subject),
-      note: '轮空的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。轮到之前，可以从登记菜单取消轮空一次。',
-      confirm: '确认轮空一次',
+      note: '轮到之前，可以取消轮空一次。轮空时，系统会根据其余在场登记的游玩偏好安排共同游玩。',
+      confirm: pair ? '确认整组轮空一次' : '确认轮空一次',
       operation: 'SKIP_ONE_TURN'
     }
   }
   if (mode === 'temporary_leave') {
     return {
-      title: pair ? '确认整组暂时离开？' : '确认暂时离开？',
-      detail: `下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；之后每次轮到时仍会移至队尾。`,
+      title: pair ? '整组暂时离开？' : '暂时离开？',
+      detail: skippedTurns >= 3
+        ? `下一次轮到${subject}时，如果仍未取消暂时离开，登记会自动移除。`
+        : `下一次轮到${subject}时，登记将移至队尾，计一次轮空。暂时离开期间，轮空次数会继续累计。`,
       limitNotice: temporaryLeaveRetainedTurnsNotice(skippedTurns, subject),
-      note: '暂时离开的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。玩家返回后，需要从登记菜单手动取消暂时离开。累计轮空 3 次后，第 4 次轮到时仍未取消，登记会自动移除；已轮空次数会在游玩一轮后清零。',
-      confirm: '确认暂时离开',
+      note: '暂时离开期间，系统会根据其余在场登记的游玩偏好安排共同游玩。返回后，请手动取消暂时离开。' +
+        (skippedTurns < 3 ? '累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。' : '') +
+        '游玩一轮后，轮空次数会清零。',
+      confirm: pair ? '确认整组暂时离开' : '确认暂时离开',
       operation: 'TEMPORARILY_LEAVE'
     }
   }
@@ -360,7 +366,7 @@ export function transferTargetUnavailableReason(registration, machine) {
     return `${machine.name} 仅能容纳一人游玩，请先解除固定组合再转入。`
   }
   if ((machine.registration_count ?? 0) >= 20) {
-    return `${machine.name} 的登记将超过 20 份，无法接收这份登记。`
+    return `${machine.name} 的登记将超过 20 份，暂不能转入。`
   }
   return ''
 }
@@ -427,7 +433,7 @@ function fixedPairAbsenceRetention(registration) {
   if (registration.deferred_once) return '两份登记的暂缓一次不会因解除固定组合而取消。'
   if (registration.skips_one_turn) return '两份登记的轮空一次不会因解除固定组合而取消。'
   if (registration.temporarily_away) {
-    return `两份登记当前的暂时离开状态和已轮空 ${registration.temporary_away_skipped_turns || 0} 次不会因解除组合而清除。`
+    return `两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。`
   }
   return ''
 }
@@ -439,7 +445,7 @@ function remainingPartnerAbsence(registration) {
   if (registration.deferred_once) return '另一份登记仍将暂缓一次，并会在下一次轮到后自动解除。'
   if (registration.skips_one_turn) return '另一份登记仍将轮空一次，并会在下一次轮到时移至队尾。'
   if (registration.temporarily_away) {
-    return `另一份登记仍保持暂时离开和已轮空 ${registration.temporary_away_skipped_turns || 0} 次，返回后需要手动取消。`
+    return `另一份登记仍为暂时离开，并保留此前的轮空次数和共同轮空的次数，返回后需要手动取消。`
   }
   return ''
 }
@@ -461,14 +467,14 @@ export function releaseFixedPairConfirmation(registration, preference, partnerNa
   const own = registrationName(registration)
   const partner = partnerName ? `“${partnerName}”` : '另一份登记'
   const preferences = preference === 'OPEN_TO_JOIN'
-    ? '两份登记的游玩偏好都会改为允许他人加入'
-    : `${own}的游玩偏好会改为单人游玩，${partner}的游玩偏好会改为允许他人加入`
+    ? '两份登记的本次游玩偏好都将改为“允许他人加入”'
+    : `${own}的本次游玩偏好将改为“单人游玩”，${partner}的本次游玩偏好将改为“允许他人加入”`
   const effect = registration.position === 'PLAYING'
     ? '本轮游玩结束后生效'
-    : '系统会按照等待顺序重新组成等待位置'
+    : '等待位置将重新划分'
   return {
     title: '解除固定组合？',
-    detail: `确认后，${own}和${partner}的固定组合会解除。${preferences}，${effect}。${fixedPairAbsenceRetention(registration)}`,
+    detail: `确认后，${own}和${partner}的固定组合将解除，${preferences}，${effect}。${fixedPairAbsenceRetention(registration)}`,
     confirm: '确认解除固定组合'
   }
 }
@@ -487,7 +493,7 @@ export function preferenceChooserText(registration) {
     // like the tick box for two machines, as on the terminal (maintainer, 2026-11-26).
     intro: registration?.position === 'PLAYING'
       ? '新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。'
-      : '新的选择只用于本次排队，并会用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。',
+      : '新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。',
     fixedPairNote: registration?.fixed_pair
       ? `当前属于固定组合。改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairAbsenceRetention(registration)}`
       : '',
@@ -597,9 +603,9 @@ export function preferenceChangeCommands({
 // or an empty string.
 export function transferConfirmation(registration, target, pairedNotice = '') {
   if (!registration || !target) return null
-  const details = [`确认后，${registrationName(registration)}会从 ${registration.machine_name} 移出，并加入 ${target.name} 的队尾。`]
+  const details = [`${registrationName(registration)}的登记将从 ${registration.machine_name} 转至 ${target.name} 的队尾。`]
   if (registration.fixed_pair) {
-    details.push(`这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记都会恢复为允许他人加入。`)
+    details.push(`这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记，本次游玩偏好都将改为“允许他人加入”。`)
   }
   if (target.capacity === 1) {
     details.push(`${target.name} 仅能容纳一人游玩。转入后，这份登记会使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这份登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。`)
@@ -608,22 +614,22 @@ export function transferConfirmation(registration, target, pairedNotice = '') {
   if (registration.temporarily_away) {
     const skipped = registration.temporary_away_skipped_turns || 0
     details.push(registration.fixed_pair
-      ? `两份登记的暂时离开状态和已轮空 ${skipped} 次都会保留；转入后仍需手动取消。`
+      ? `两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。`
       : `暂时离开状态和已轮空 ${skipped} 次会保留；转入后仍需手动取消。`)
   } else if (registration.skips_one_turn) {
     // Arriving at the tail already does what 轮空一次 would.
     details.push(registration.fixed_pair
-      ? '转入登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。'
-      : '转入后已在队尾，不再轮空。')
+      ? '转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。'
+      : '这份登记转入后已在队尾，不再轮空。')
   } else if (registration.deferred_once) {
     details.push(registration.fixed_pair
-      ? '转入登记不再暂缓；留在原机台的登记仍将暂缓一次。'
-      : '转入后不再暂缓。')
+      ? '转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。'
+      : '这份登记转入后不再暂缓。')
   }
   return {
     title: `转至 ${target.name}？`,
     details,
-    warning: `原机台上的当前位置不会保留。即使之后再次转回 ${registration.machine_name}，也只能加入转回时的队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。`,
+    warning: `原来的排队位置不会保留。如果转回 ${registration.machine_name}，登记将排在队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。`,
     confirm: `确认转至 ${target.name}`
   }
 }
@@ -631,17 +637,17 @@ export function transferConfirmation(registration, target, pairedNotice = '') {
 export function leaveConfirmation(registration) {
   if (!registration) return null
   const name = registrationName(registration)
-  let detail = `${name}退出后，这份登记将立即失效。`
+  let detail = `${name}退出排队后，这份登记将立即失效。`
   if (registration.fixed_pair) {
-    detail += `固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。${remainingPartnerAbsence(registration)}`
+    detail += `固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。${remainingPartnerAbsence(registration)}`
   }
-  detail += '如需继续游玩，需要重新加入队尾。'
+  detail += '仍需游玩时，请重新加入排队。'
   return {
     title: '退出排队？',
     detail,
     // Somebody away from the venue cannot see the playing position; the terminal's players can.
     note: registration.position === 'PLAYING'
-      ? '游玩位置中的空缺不会自动由等待顺序中的下一组登记补入。'
+      ? '系统不会自动补入其他登记。如果游玩位置空出，需要手动开始下一轮。'
       : '',
     confirm: '确认退出',
     operation: 'LEAVE_QUEUE',
@@ -663,7 +669,7 @@ export function leaveConfirmation(registration) {
 
 export const FRIEND_PAIR_SECTION_LABEL = '也可以'
 export const FRIEND_PAIR_ENTRY_TITLE = '与朋友共同游玩'
-const FRIEND_PAIR_ENTRY_DESCRIPTION = '与朋友组成固定组合，不会延后其他登记应当取得的游玩机会。'
+const FRIEND_PAIR_ENTRY_DESCRIPTION = '与朋友组成固定组合，其他玩家不会因此延后。'
 const FRIEND_PAIR_PLAYING_POSITION_REASON =
   '这份登记处于游玩位置。请在本轮结束、这份登记回到等待顺序后，再组成固定组合。'
 const FRIEND_PAIR_NO_CANDIDATE_REASON = '当前没有可用于组成固定组合的其他等待登记。'
@@ -673,9 +679,10 @@ const FRIEND_PAIR_PENDING_CHECK_IN_REASON =
 export const FRIEND_PAIR_TEXT = {
   selectTitle: '选择朋友的登记',
   selectIntro: '系统会以较靠后的登记为基准安排固定组合，并先检查是否有其他玩家因此延后。',
-  confirmTitle: FRIEND_PAIR_ENTRY_TITLE,
-  rule: '组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。',
-  note: '固定组合建立后，系统不会再为这两份登记安排其他玩家共同游玩。为保持原有游玩轮次，其他允许他人加入的登记可能重新组合；游玩轮次没有推迟的登记不视为延后。',
+  // A confirm page asks, as on the terminal (copy consistency 2026-12-21).
+  confirmTitle: '组成固定组合？',
+  rule: '组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。',
+  note: '组成固定组合后，两名玩家将在同一轮游玩。其他允许他人加入的登记可能重新组合，这些登记的游玩轮次不会推迟。',
   consent: '双方已经明确同意组成固定组合。',
   consentMissing: '请先确认两位玩家都同意组成固定组合。',
   confirm: '确认组成固定组合',
@@ -755,13 +762,13 @@ export const REGISTRATION_RENAME_ENTRY_LABEL = '编辑登记昵称'
 export const REGISTRATION_RENAME_MAX_LENGTH = 18
 export const REGISTRATION_RENAME_TEXT = {
   title: '修改登记昵称',
-  intro: '只修改这份登记显示的昵称，不会修改玩家资料。昵称应当能够让现场玩家确认这份登记对应的人。',
+  intro: '只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。',
   label: '昵称',
   placeholder: '例如：Rin',
   hint: '请使用现场玩家能够认出的昵称。',
   takenHint: '这个昵称已有一份有效登记。',
   missing: '请先填写新的登记昵称。',
-  taken: '当前队列中已经有相同昵称的登记。',
+  taken: '这个昵称已有一份有效登记。',
   save: '保存昵称'
 }
 

@@ -77,13 +77,13 @@ function submit(bound) {
       <RowGroup :top="14">
         <SwitchRow title="允许线上登记" :checked="draft.allowOnlineRegistration" :enabled="editable && !pending"
           :description="draft.allowOnlineRegistration
-            ? '允许玩家通过网页端和 QQ Bot 创建线上登记；到场后仍需在终端完成签到。'
-            : '网页端和 QQ Bot 仍可查询队列、管理已有登记；不能创建新的线上登记。'"
+            ? '允许玩家在移动设备上创建线上登记，到场后须完成签到。'
+            : '玩家仍可在移动设备上查看队列和管理已有登记，但不能创建线上登记。'"
           @change="set('allowOnlineRegistration', $event)" />
-        <SwitchRow title="允许暂缓一次" description="允许玩家跳过一次游玩机会，并保留当前等待顺序。" :checked="draft.allowDeferOneRound"
+        <SwitchRow title="允许暂缓一次" description="开启后，玩家可以跳过一次游玩机会，并保留当前等待顺序。" :checked="draft.allowDeferOneRound"
           :enabled="editable && !pending" @change="set('allowDeferOneRound', $event)" />
         <SwitchRow title="允许暂时离开"
-          description="允许玩家暂时离开现场。暂时离开的登记每次轮到时移至队尾，直到玩家手动取消暂时离开；第 4 次轮到时，系统会将其移除。"
+          description="开启后，玩家可以暂时离开现场。暂时离开期间，每次轮到时登记会移至队尾，直到玩家手动取消。累计轮空 3 次后，再次轮到时仍为暂时离开，登记会自动移除。"
           :checked="draft.allowTemporaryLeave" :enabled="editable && !pending" @change="set('allowTemporaryLeave', $event)" />
         <SwitchRow title="QQ Bot 联动" :checked="draft.oneBotSyncEnabled" :enabled="editable && !pending"
           :description="draft.oneBotSyncEnabled

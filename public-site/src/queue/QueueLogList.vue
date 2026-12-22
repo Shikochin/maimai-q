@@ -11,7 +11,7 @@ const props = defineProps({
   /** The entries as normalizeLogEvent (or the console's parseLogs) gives them, newest first. */
   logs: { type: Array, required: true },
   nowMillis: { type: Number, required: true },
-  /** (event) → 左侧·机台 A·移动端. */
+  /** (event) → 左侧·机台 A　移动端. */
   meta: { type: Function, required: true },
   /** (event) → whether 与我有关 is shown; none in the console. */
   mine: { type: Function, default: null },

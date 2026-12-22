@@ -11,16 +11,16 @@
 // While a request is sent again: a command on the player's own registration (the account
 // dialog, the registration detail).
 export const CONFIRMING_OPERATION_NOTICE =
-  '暂时无法连接服务器，正在确认这次操作的结果；确认前暂不能提交其他操作。'
+  '暂时无法连接服务端，正在确认这次操作的结果；确认前暂不能提交其他操作。'
 // The same for a new registration (the online join, the phone registration page).
 export const CONFIRMING_RESULT_TITLE = '正在确认提交结果'
-export const CONFIRMING_REGISTRATION_DETAIL = '暂时无法连接服务器，正在确认这次登记的结果。请保持页面打开。'
+export const CONFIRMING_REGISTRATION_DETAIL = '暂时无法连接服务端，正在确认这次登记的结果。请保持页面打开。'
 // When the server stays out of reach.
 export const UNKNOWN_OPERATION_TITLE = '暂时无法确认操作结果'
 export const UNKNOWN_OPERATION_CHECK = '请在网络恢复后刷新查看登记的最新状态。'
 export const UNKNOWN_OPERATION_DETAIL = `暂时无法确认这次操作是否已经完成。${UNKNOWN_OPERATION_CHECK}`
 
-const CONNECTION_LOST_MESSAGE = '暂时无法连接服务器，请稍后重试。'
+const CONNECTION_LOST_MESSAGE = '暂时无法连接服务端，请稍后重试。'
 // A request without an answer after this long counts as lost.
 const REQUEST_TIMEOUT_MS = 15000
 // The waits before each new attempt, about a minute in all.

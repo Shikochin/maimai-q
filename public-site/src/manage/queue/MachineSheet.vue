@@ -14,7 +14,7 @@ import SheetPrimary from '../components/SheetPrimary.vue'
 import SheetText from '../components/SheetText.vue'
 import SheetTextButton from '../components/SheetTextButton.vue'
 import SheetTitle from '../components/SheetTitle.vue'
-import { QUEUE_WAITING_REASON, joinDetail, open, state } from '../store.js'
+import { MANAGEMENT_CLEAR_MACHINE_REASON, QUEUE_WAITING_REASON, joinDetail, open, state } from '../store.js'
 import QueueSheetChanged from './QueueSheetChanged.vue'
 import {
   MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS,
@@ -77,7 +77,7 @@ const buttons = computed(() => {
   // button does not offer it again (or its opposite) on the old state.
   let statusReason = ''
   if (!capabilities.machineStatusEdit) statusReason = '当前管理身份没有更改机台使用状态的权限。'
-  else if (state.pending.some((operation) => operation.keys.includes(current.id) && ['停止使用', '恢复使用'].includes(operation.label.operation))) {
+  else if (state.pending.some((operation) => operation.keys.includes(current.id) && ['停止使用', '恢复正常使用'].includes(operation.label.operation))) {
     statusReason = QUEUE_WAITING_REASON
   }
   const everyone = [...current.playing, ...current.waiting]
@@ -93,7 +93,7 @@ const buttons = computed(() => {
     },
     current.operational
       ? { title: '停止使用', reason: statusReason, action: () => { step.value = 'stop' } }
-      : { title: '恢复使用', reason: statusReason, action: () => { step.value = 'resume' } },
+      : { title: '恢复正常使用', reason: statusReason, action: () => { step.value = 'resume' } },
     {
       title: '重新开始游玩计时',
       reason: running || (current.playing.length ? '' : '当前没有正在游玩的登记。'),
@@ -132,21 +132,21 @@ const confirm = computed(() => {
   const current = machine.value
   switch (step.value) {
     case 'restartPlaying': return {
-      title: '重新开始游玩计时？', text: `${current.name} 当前一轮的计时会从现在重新开始。`, confirm: '确认重新计时',
+      title: '重新开始游玩计时？', text: `${current.name} 的游玩计时将从现在重新开始。`, confirm: '确认重新计时',
       action: 'RESTART_PLAYING_TIMER', reason: '管理端重新开始游玩计时', operation: '重新开始游玩计时'
     }
     case 'restartCheckIn': return {
-      title: '重新开始待签到计时？', text: `${current.name} 所有待签到登记的现场签到时限会从现在重新计算。`, confirm: '确认重新计时',
+      title: '重新开始待签到计时？', text: `${current.name} 所有待签到登记的现场签到时限将从现在重新计算。`, confirm: '确认重新计时',
       action: 'RESTART_PENDING_CHECK_IN_TIMERS', reason: '管理端重新开始待签到计时', operation: '重新开始待签到计时'
     }
     case 'restartAll': return {
-      title: '重新开始全部计时？', text: `${current.name} 的游玩计时和待签到计时都会从现在重新开始。`, confirm: '确认重新计时',
-      action: 'RESTART_MACHINE_TIMERS', reason: '管理端重新开始机台全部计时', operation: '重新开始全部计时'
+      title: '重新开始全部计时？', text: `${current.name} 的游玩计时和待签到计时都将从现在重新开始。`, confirm: '确认重新计时',
+      action: 'RESTART_MACHINE_TIMERS', reason: '管理端重新开始全部计时', operation: '重新开始全部计时'
     }
     case 'clear': return {
       title: `清空 ${current.name} 的全部登记？`,
-      text: `确认后，${current.name} 游玩位置和等待顺序中的 ${all.value.length} 份登记会被移除；其他机台和登记排队不受影响。此操作无法撤销。`,
-      confirm: '确认清空', action: 'REMOVE_REGISTRATIONS', reason: '管理端清空本机全部登记', operation: '清空全部登记',
+      text: `确认后，${current.name} 游玩位置和等待顺序中的 ${all.value.length} 份登记都将移除，其他机台的登记会保留，登记排队保持开启。此操作无法撤销。`,
+      confirm: '确认清空全部登记', action: 'REMOVE_REGISTRATIONS', reason: MANAGEMENT_CLEAR_MACHINE_REASON, operation: '清空全部登记',
       registrations: all.value, danger: true
     }
     default: return null
@@ -167,7 +167,7 @@ function sendConfirm() {
   )
 }
 
-// --- 停止使用 and 恢复使用 ------------------------------------------------------------------------
+// --- 停止使用 and 恢复正常使用 ------------------------------------------------------------------------
 
 const stopReason = ref('MAINTENANCE')
 const stopDetail = ref('')
@@ -180,11 +180,11 @@ function onDetail(value) {
 }
 
 function sendStop() {
-  if (stopReason.value === 'OTHER' && !stopDetail.value.trim()) return
   if (!props.scope.claimSend()) return
   const current = machine.value
   props.scope.close()
-  sendQueueMachineStatus(current, false, stopReason.value, stopReason.value === 'OTHER' ? stopDetail.value.trim() : null)
+  // An empty note sends 其他原因 itself (see StopMachineSheet.vue).
+  sendQueueMachineStatus(current, false, stopReason.value, stopReason.value === 'OTHER' ? (stopDetail.value.trim() || '其他原因') : null)
 }
 
 function sendResume() {
@@ -197,10 +197,10 @@ function sendResume() {
 
 <template>
   <QueueSheetChanged v-if="changed" :scope="scope" />
-  <AppSheet v-else :label="machine.name" @close="scope.close()">
+  <AppSheet v-else v-slot="{ titleId }" :label="machine.name" @close="scope.close()">
     <template v-if="step === 'menu'">
       <QueuePencil @click="editMachine" />
-      <div class="q-ms-name">{{ machine.name }}</div>
+      <div :id="titleId" class="q-ms-name">{{ machine.name }}</div>
       <div class="q-ms-sub">{{ joinDetail(`机台 ${machine.id}`, groupName) }}</div>
       <div class="m-pills">
         <QueuePill v-if="gameType.trim()" :text="gameType" />
@@ -235,9 +235,9 @@ function sendResume() {
     </template>
 
     <template v-else-if="step === 'stop'">
-      <SheetTitle :title="`停止使用 ${machine.name}`" />
+      <SheetTitle :title="`停止使用 ${machine.name}？`" />
       <SheetText :text="machine.registrationCount > 0
-        ? `现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，本轮计时从头开始。`
+        ? `现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，游玩计时从头开始。`
         : '恢复正常使用前，这台机台不能接收新的登记。'" />
       <SectionLabel text="停止原因" />
       <RowGroup class="q-ms-reasons">
@@ -245,17 +245,17 @@ function sendResume() {
           @click="stopReason = value" />
       </RowGroup>
       <template v-if="stopReason === 'OTHER'">
-        <SectionLabel text="补充说明" />
+        <SectionLabel text="原因说明（选填）" />
         <InputField :model-value="stopDetail" placeholder="例如：按钮失灵" label="补充说明" @update:model-value="onDetail" />
       </template>
-      <SheetPrimary text="确认停止使用" danger :enabled="stopReason !== 'OTHER' || Boolean(stopDetail.trim())" @click="sendStop" />
+      <SheetPrimary text="确认停止使用" danger @click="sendStop" />
       <SheetTextButton text="返回" @click="toMenu" />
     </template>
 
     <template v-else-if="step === 'resume'">
-      <SheetTitle :title="`恢复使用 ${machine.name}`" />
-      <SheetText text="恢复后，现场终端会保留当前队列；该机台的本轮游玩计时和线上登记的签到计时会从头开始。" />
-      <SheetPrimary text="确认恢复使用" @click="sendResume" />
+      <SheetTitle :title="`恢复正常使用 ${machine.name}？`" />
+      <SheetText text="恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。" />
+      <SheetPrimary text="确认恢复正常使用" @click="sendResume" />
       <SheetTextButton text="返回" @click="toMenu" />
     </template>
   </AppSheet>

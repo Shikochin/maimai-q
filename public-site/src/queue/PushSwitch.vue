@@ -21,7 +21,7 @@ const props = defineProps({
 })
 
 const PUSH_LINES = {
-  AVAILABLE: '开启后，上面选择的排队通知也会推送到这台设备。',
+  AVAILABLE: '开启后，上面选择的排队通知也会推送到这台设备。即将轮到和签到时限将到的提醒仅在移动端提供。',
   IOS_NOT_INSTALLED: 'iPhone 需要先将网页端添加到主屏幕，并从主屏幕打开后才能开启推送。',
   DENIED: '这台设备已关闭网页端的通知权限，请在系统设置中允许后再开启。',
   UNSUPPORTED: '当前浏览器不支持推送通知。'

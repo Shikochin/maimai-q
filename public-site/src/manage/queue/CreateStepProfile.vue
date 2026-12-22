@@ -96,7 +96,7 @@ function pick(profile) {
         @click="open({ kind: 'createRegistration', step: 2, temporary: true })" />
       <!-- C6 of management-additions. -->
       <QueueChoiceRow title="批量创建临时登记" :enabled="batchUpdated"
-        :description="batchUpdated ? '一次创建多份临时登记，昵称随机生成。' : TERMINAL_NOT_UPDATED" @click="open({ kind: 'batchCreate' })" />
+        :description="batchUpdated ? '现场已有多名玩家等待时，可以先按人数创建临时登记，再由玩家按到场先后分别认领。' : TERMINAL_NOT_UPDATED" @click="open({ kind: 'batchCreate' })" />
     </RowGroup>
   </FullPage>
   <AppSheet v-if="queuedProfile" :label="queuedProfile.nickname" @close="queuedProfile = null">

@@ -8,7 +8,7 @@
 // RollbackSheets.vue).
 // Since the visual log (docs/plans/log-visualisation-2026-12.md 二.8, mockups M1–M3) the rows are
 // those of the player app and the website (QueueLogList.vue: the time and the operation's icon,
-// the title, the name tiles, the outcomes under their entry, 机台·来源), under the heading of their
+// the title, the name tiles, the outcomes under their entry, machine and source), under the heading of their
 // day, and every row opens its entry: what it cannot be rolled back to, it says why (M3).
 import { computed, onActivated, onDeactivated, reactive, watch } from 'vue'
 import QueueLogList from '../../queue/QueueLogList.vue'
@@ -269,9 +269,9 @@ function afterEntry(entry) {
   return operationsAfter(list.logs, index, newestFirst, overview.value?.rollback?.latestEventId)
 }
 
-/** 机台·来源 of a row (M1): an entry of no machine is the venue's (机厅). */
+/** machine and source of a row (M1): an entry of no machine is the venue's (机厅). */
 function rowMeta(entry) {
-  return `${logMachineWord(entry) || '机厅'}·${logSourceRowWord(entry.operationSource)}`
+  return `${logMachineWord(entry) || '机厅'}　${logSourceRowWord(entry.operationSource)}`
 }
 
 /**

@@ -62,7 +62,7 @@ function create() {
 </script>
 
 <template>
-  <FullPage title="批量创建临时登记" subtitle="为现场排队的玩家一次创建多份临时登记。昵称将随机生成，创建后可以逐份修改。">
+  <FullPage title="批量创建临时登记" :subtitle="`这些登记将使用“${machine?.capacity === 1 ? '单人游玩' : '允许他人加入'}”，并按创建先后排列在队尾。创建后，玩家可以在各自登记的菜单中点按“认领”。`">
     <PageNote v-if="!overview" text="正在读取" centred style="margin-top: 40px" />
     <template v-else>
       <PageNote v-if="blocked" :text="blocked" color="var(--warn)" />

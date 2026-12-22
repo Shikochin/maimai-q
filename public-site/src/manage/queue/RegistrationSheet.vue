@@ -32,7 +32,7 @@ import ClaimPreferenceChoice from './registration/ClaimPreferenceChoice.vue'
 import RegistrationMenu from './registration/RegistrationMenu.vue'
 import RemovalNoShowPanel from './registration/RemovalNoShowPanel.vue'
 import RenameContent from './registration/RenameContent.vue'
-import { registrationRules, registrationStepAllowed, withdrawDescription } from './registration/registrationRules.js'
+import { moveIntoPlayingText, registrationRules, registrationStepAllowed, withdrawConfirmText } from './registration/registrationRules.js'
 
 const props = defineProps({
   sheet: { type: Object, required: true },
@@ -84,6 +84,18 @@ watch(() => canOperate(), (ok) => { if (!ok) props.scope.close() }, { immediate:
 // Named as the terminal's home screen names it (with the previews of a pair counted).
 const positionName = computed(() => (found.value ? registrationPositionName(props.scope.overview, machine.value, registration.value) : ''))
 const subject = computed(() => joinDetail(registration.value?.displayId, positionName.value))
+// A fixed pair is reported together, as at the terminal (openRegistrationNoShow): settling a
+// no-show acts on both registrations, so both are listed and both are sent.
+const noShowRegistrations = computed(() => {
+  if (!found.value) return []
+  const all = [...machine.value.playing, ...machine.value.waiting]
+  const partner = fixedPartner(registration.value, all)
+  if (!partner) return [registration.value]
+  return all.filter((item) => item.registrationId === registration.value.registrationId || item.registrationId === partner.registrationId)
+})
+const noShowSubject = computed(() => (noShowRegistrations.value.length > 1
+  ? joinDetail(noShowRegistrations.value.map((item) => item.displayId).join('、'), positionName.value)
+  : subject.value))
 
 function choose(step) {
   chosenAt.value = place.value
@@ -204,8 +216,8 @@ function transferBack() {
           :profile-preference="claimDecision.profilePreference" :partner="claimPartner"
           @keep="claim(null)" @use-default="claim(claimDecision.profilePreference)" />
         <template v-else>
-          <SheetTitle :title="`关联到“${claimProfile.nickname}”？`" />
-          <SheetText :text="`临时登记“${registration.displayId}”会改用这份玩家资料的昵称和资料信息。`" />
+          <SheetTitle :title="`关联“${claimProfile.nickname}”的玩家资料？`" />
+          <SheetText :text="`临时登记“${registration.displayId}”将改用这份玩家资料中的昵称和其他信息。`" />
           <SheetPrimary text="确认关联" @click="claim(claimDecision.kind === 'solo' ? 'SOLO' : null)" />
         </template>
         <SheetTextButton text="返回" @click="go('claim')" />
@@ -231,32 +243,32 @@ function transferBack() {
 
     <template v-else-if="chosen.kind === 'remove'">
       <SheetTitle title="移除这份登记？" icon="remove-registration" />
-      <SheetText :text="`“${registration.displayId}”会从当前队列中移除。`" />
-      <SheetNotice v-if="registration.fixedPair" text="固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。" />
-      <SheetNotice :text="removalReminder(false)" />
-      <RemovalNoShowPanel :scope="scope" :machine="machine" :registrations="[registration]" @no-show="go('noShow')" />
+      <SheetText :text="`确认后将移除“${registration.displayId}”的登记。玩家如需继续游玩，须重新加入排队。`" />
+      <SheetNotice v-if="registration.fixedPair" text="固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。" />
+      <SheetNotice :text="removalReminder(noShowRegistrations.length > 1)" />
+      <RemovalNoShowPanel :scope="scope" :machine="machine" :registrations="noShowRegistrations" @no-show="go('noShow')" />
       <SheetPrimary text="确认移除" danger icon="remove-registration" @click="remove" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
 
-    <NoShowChoices v-else-if="chosen.kind === 'noShow'" :scope="scope" :machine="machine" :registrations="[registration]"
+    <NoShowChoices v-else-if="chosen.kind === 'noShow'" :scope="scope" :machine="machine" :registrations="noShowRegistrations"
       :playing="playing" @select="(resolution) => go('noShowConfirm', { resolution })" @cancel="toMenu" />
 
-    <NoShowConfirm v-else-if="chosen.kind === 'noShowConfirm'" :scope="scope" :machine="machine" :registrations="[registration]"
-      :playing="playing" :resolution="chosen.resolution" :banner-subject="subject" @back="go('noShow')" />
+    <NoShowConfirm v-else-if="chosen.kind === 'noShowConfirm'" :scope="scope" :machine="machine" :registrations="noShowRegistrations"
+      :playing="playing" :resolution="chosen.resolution" :banner-subject="noShowSubject" @back="go('noShow')" />
 
     <template v-else-if="chosen.kind === 'withdraw'">
       <SheetTitle title="撤回至等待顺序？" icon="return-to-waiting" />
-      <SheetText :text="withdrawDescription(machine, registration)" />
+      <SheetText :text="withdrawConfirmText(machine, [registration], false)" />
       <SheetNotice v-if="withdrawNotice" :text="withdrawNotice" />
-      <SheetPrimary text="确认撤回" danger icon="return-to-waiting" @click="withdraw" />
+      <SheetPrimary text="确认撤回" icon="return-to-waiting" @click="withdraw" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
 
     <template v-else-if="chosen.kind === 'moveIntoPlaying'">
       <SheetTitle title="补入至游玩位置？" icon="move-into-playing" />
-      <SheetText text="确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。" />
-      <SheetPrimary text="确认补入" danger icon="move-into-playing" @click="moveIntoPlaying" />
+      <SheetText :text="moveIntoPlayingText(machine, registration)" />
+      <SheetPrimary text="确认补入" icon="move-into-playing" @click="moveIntoPlaying" />
       <SheetTextButton text="取消" @click="toMenu" />
     </template>
   </AppSheet>

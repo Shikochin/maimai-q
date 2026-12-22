@@ -647,6 +647,10 @@ export function logDayLabel(value, nowMillis) {
   return date.getFullYear() === now.getFullYear() ? text : `${date.getFullYear()} 年 ${text}`
 }
 
+export function registrationLogTitle(displayId) {
+  return `“${displayId}”的登记日志`
+}
+
 // The time of an opened entry: 今天 22:42, 昨天 21:00, 12 月 11 日 21:12 (without the weekday the
 // day heading has), 2025 年 12 月 31 日 23:59.
 export function logEntryTimeText(value, nowMillis) {
@@ -734,13 +738,20 @@ export function queueSnapshotStale(hasSnapshot, ageMillis) {
   )
 }
 
+// A connection error can occur while the last snapshot is still recent.
+export function staleNoticeText(capturedTime, stale, loadError) {
+  const space = /^[0-9]/.test(capturedTime) ? ' ' : ''
+  const time = capturedTime ? `队列状态更新于${space}${capturedTime}，` : ''
+  return time + (stale ? '暂不显示预计等待时间。' : '') + (loadError ? '恢复连接后会自动刷新。' : '')
+}
+
 export function queueTerminalOnline(hasSnapshot, snapshotStale, terminal) {
   return hasSnapshot && !snapshotStale && terminal?.online !== false
 }
 
 export function queueTerminalStatusLabel(hasSnapshot, snapshotStale, terminal) {
   if (!hasSnapshot) return '尚未接入'
-  if (snapshotStale) return '状态待更新'
+  if (snapshotStale) return '待更新'
   return terminal?.online === false ? '离线' : '在线'
 }
 
@@ -779,21 +790,22 @@ export function queueOnlineRegistrationAvailable(state) {
 export function queueOnlineRegistrationSummary(state) {
   if (state.snapshotStale) return '队列数据已过期，暂不能线上加入排队'
   if (!state.hasSnapshot || !state.terminalOnline) return '现场终端离线，暂不能线上加入排队'
-  if (state.closingGrace) return '闭店收尾期间不再接收新的排队登记'
-  if (state.capabilities?.online_registration !== true) return '现场暂未开放线上登记'
+  if (state.closingGrace) return '闭店收尾期间不再接收新登记'
+  // Said before the capability, which the server turns off with the queue (copy consistency 2026-12-21).
   if (state.registrationOpen === false) {
-    return state.outsideBusinessHours ? '当前不接收新的排队登记' : '当前采用现场自然排队'
+    return state.outsideBusinessHours ? '不在营业时间' : '未使用登记排队，请按照现场顺序排队'
   }
+  if (state.capabilities?.online_registration !== true) return '现场暂未开放线上登记'
   if (!state.machines.some((machine) => (
     machine.synced && machine.operational && machine.registrationCount < 20
   ))) return '当前没有可以接收新登记的机台'
   const { minutes } = state.onlineCheckIn ?? ONLINE_CHECK_IN_BEFORE_1_1_0
-  return `使用现场玩家资料加入；创建登记后须在 ${minutes} 分钟内、轮到游玩之前到现场签到`
+  return `使用现场玩家资料加入；创建线上登记后须在 ${minutes} 分钟内、轮到游玩之前到现场签到`
 }
 
 export function queueAvailability(state) {
   if (!state.hasSnapshot) {
-    return { label: state.loading ? '正在连接排队终端' : '现场终端暂未接入', tone: 'offline' }
+    return { label: state.loading ? '正在连接现场终端' : '现场终端暂未接入', tone: 'offline' }
   }
   if (state.snapshotStale) return { label: '队列数据已过期', tone: 'offline' }
   if (state.loadError) return { label: '连接暂时中断', tone: 'closed' }
@@ -801,7 +813,7 @@ export function queueAvailability(state) {
   if (state.businessHours.enabled && state.businessHours.outside) {
     return { label: '不在营业时间', tone: 'outside' }
   }
-  if (state.registrationOpen === false) return { label: '当前采用现场自然排队', tone: 'closed' }
+  if (state.registrationOpen === false) return { label: '未使用登记排队', tone: 'closed' }
   return null
 }
 
@@ -1006,7 +1018,7 @@ export function queueRegistrationLabel(registration, machine, machines, namesByI
 export function queuePlayingLabel(machine, terminalOnline, nowMillis) {
   const base = `游玩位置 ${machine.id}`
   if (!machine.playing.length) return base
-  if (!terminalOnline) return `${base}·状态待更新`
+  if (!terminalOnline) return `${base}·待更新`
   if (!machine.operational) return `${base}·已暂停`
   const startedAt = parseDate(machine.playingStartedAt)
   if (!startedAt) return base
@@ -1018,7 +1030,7 @@ export function queuePlayingLabel(machine, terminalOnline, nowMillis) {
 // 已游玩 N 分钟); the heading itself stays 游玩位置 A (1.2.0 redraw). Empty with nobody playing.
 export function queuePlayingStatus(machine, terminalOnline, nowMillis) {
   if (!machine.playing.length) return ''
-  if (!terminalOnline) return '状态待更新'
+  if (!terminalOnline) return '待更新'
   if (!machine.operational) return '已暂停'
   const startedAt = parseDate(machine.playingStartedAt)
   if (!startedAt) return ''
@@ -1037,8 +1049,8 @@ export function queuePlayingOvertime(machine, terminalOnline, nowMillis) {
 // holds snapshotStale and terminalOnline.
 export function queuePositionEstimateUnavailableText(minutes, registrations, machine, state) {
   if (state.snapshotStale) return '数据已过期，暂时无法估算'
-  if (!state.terminalOnline) return '终端恢复同步后重新估算'
-  if (machine?.operational === false) return '机台恢复使用后重新估算'
+  if (!state.terminalOnline) return '现场终端恢复同步后重新估算'
+  if (machine?.operational === false) return '机台恢复正常使用后重新估算'
   if (registrations.some((registration) => registration.temporarilyAway)) {
     return '暂时离开，无法估算'
   }
@@ -1098,12 +1110,12 @@ export function queueSelfPartnerText(location) {
 export function queueSelfStatusTitle(state) {
   const location = state.location
   const identity = state.identity
-  if (!state.terminalOnline) return '队列状态等待更新'
+  if (!state.terminalOnline) return '队列状态待更新'
   if (!location) {
     if (state.ambiguous) {
-      return state.accountSessionActive ? '当前账户有多份登记' : '发现多份同名登记'
+      return state.accountSessionActive ? '玩家账户关联了多份登记' : '发现多份同名登记'
     }
-    if (state.accountSessionActive) return '当前队列中没有本人的登记'
+    if (state.accountSessionActive) return '本人没有正在排队的登记'
     if (identity?.queueId !== state.queueId) return '当前队列中还没有本人的登记'
     if (state.lastEvent) return eventOutcomeTitle(state.lastEvent)
     return '本人的登记当前不在队列中'
@@ -1111,7 +1123,7 @@ export function queueSelfStatusTitle(state) {
   const registration = location.registration
   if (!location.machine.operational) return `${location.machine.name} 已停止使用`
   if (registration.onlineRegistrationPendingCheckIn) return '线上登记仍待现场签到'
-  if (registration.temporarilyAway) return '当前处于暂时离开状态'
+  if (registration.temporarilyAway) return '已设置“暂时离开”'
   if (registration.skipsOneTurn) return '将轮空一次'
   if (registration.deferredOnce) return '将暂缓一次'
   if (location.kind === 'PLAYING') return '现在轮到本人游玩'
@@ -1128,33 +1140,33 @@ export function queueSelfStatusDetail(state) {
   const location = state.location
   if (!state.terminalOnline) {
     return location
-      ? `最后一次同步时，本人的登记在${location.label}。终端恢复同步后，请再确认当前安排。`
-      : `${state.snapshotStale ? '队列长时间没有更新' : '现场终端暂时离线'}，暂时无法确认本人的当前状态。${state.accountSessionActive ? '恢复同步后会重新显示本人的登记。' : '标记会继续保留。'}`
+      ? `上次同步时，本人的登记在${location.label}。现场终端恢复同步后，请重新确认排队位置。`
+      : `${state.snapshotStale ? '队列状态已长时间未更新' : '现场终端已离线'}，暂时无法确认本人的排队状态。${state.accountSessionActive ? '恢复同步后，请重新确认队列状态。' : '标记会继续保留。'}`
   }
   if (!location) {
     if (state.ambiguous) {
       return state.accountSessionActive
-        ? '当前账户关联到多份登记，网页不会自动选择其中一份。请在现场终端处理。'
+        ? '此玩家账户关联了多份登记，请在现场终端核对本人的登记。'
         : `当前有多份昵称为“${state.markedSelf?.displayId}”的登记。请打开属于本人的登记，并再次选择“标记为自己”。`
     }
-    // The title says it already (当前队列中没有本人的登记).
+    // The title says it already (本人没有正在排队的登记).
     if (state.accountSessionActive) return ''
     if (state.markedSelf?.queueId !== state.queueId) {
-      return '标记会继续保留；使用相同昵称加入当前队列后，位置和预计时间会自动恢复更新。'
+      return '标记会继续保留。使用相同昵称加入当前队列后，位置和预计时间会自动恢复更新。'
     }
     const event = state.lastEvent
     if (event) {
-      return `${event.detail} 标记会继续保留；使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。`
+      return `${event.detail} 标记会继续保留。使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。`
     }
-    return '标记会继续保留；使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。'
+    return '标记会继续保留。使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。'
   }
   const registration = location.registration
   if (!location.machine.operational) {
     const playingTimerNotice = location.machine.playing.length
-      ? '本轮游玩计时会在恢复正常使用后从头开始。'
+      ? '游玩计时会在恢复正常使用后从头开始。'
       : ''
     const checkInTimerNotice = registration.onlineRegistrationPendingCheckIn
-      ? '机台停止使用期间，签到计时暂停；恢复正常使用后会从头开始。'
+      ? '机台停止使用期间，待签到计时暂停；恢复正常使用后会从头开始。'
       : ''
     return `停止原因：${stopReasonLabel(
       location.machine.stopReason,
@@ -1175,7 +1187,9 @@ export function queueSelfStatusDetail(state) {
   if (registration.temporarilyAway) {
     const skipped = registration.temporaryAwaySkippedTurns
     return skipped > 0
-      ? `这份登记每次轮到时都会移至队尾，当前已轮空 ${skipped} 次；第 4 次轮到时仍未取消暂时离开，登记会自动移除。`
+      ? (skipped >= 3
+        ? `这份登记已轮空 ${skipped} 次。下一次轮到时，如果仍未取消暂时离开，登记会自动移除。`
+        : `这份登记每次轮到时都会移至队尾，当前已轮空 ${skipped} 次。累计轮空 3 次后，再次轮到时仍未取消暂时离开，登记会自动移除。`)
       : '这份登记每次轮到时都会移至队尾；取消暂时离开后，才能再次进入游玩位置。'
   }
   if (registration.skipsOneTurn) {
@@ -1183,7 +1197,7 @@ export function queueSelfStatusDetail(state) {
       .filter(Boolean)
       .join('')
   }
-  if (registration.deferredOnce) return '下一次轮到这份登记时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。'
+  if (registration.deferredOnce) return '下一次轮到这份登记时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。'
   if (location.kind === 'PLAYING') return state.partnerText
   return state.partnerText
 }
@@ -1254,7 +1268,7 @@ export function machineSummary(machine) {
   const waitingPositionCount = machine.waitingPositions
     .filter((position) => position.registrations.length).length
   const queueSummary = `${waitingPositionCount} 个等待位置·${machine.registrationCount} 份登记`
-  if (!machine.operational) return formatMiddleDots(`${queueSummary}·已停止使用`)
+  if (!machine.operational) return formatMiddleDots(`${queueSummary}（已停止使用）`)
   return machine.registrationCount > 0 ? queueSummary : '当前空闲'
 }
 
@@ -1411,18 +1425,18 @@ export function noShowResultLabel(registration) {
 
 export function eventOutcomeTitle(event) {
   const labels = {
-    NO_SHOW_DEFERRED: '已被标记为未到场，并已暂缓一次',
-    NO_SHOW_MOVED_TO_TAIL: '已被标记为未到场，并已移至队尾',
-    NO_SHOW_REMOVED: '已被标记为未到场，登记已被移除',
+    NO_SHOW_DEFERRED: '已记录未到场，处理方式为暂缓一次',
+    NO_SHOW_MOVED_TO_TAIL: '已记录未到场，处理方式为移至队尾',
+    NO_SHOW_REMOVED: '已记录未到场，处理方式为移除登记',
     // Also the end of 轮空一次 at the limit (review 2026-12-16).
-    TEMPORARY_AWAY_EXPIRED: '已轮空 3 次，再次轮到时登记已自动移除',
+    TEMPORARY_AWAY_EXPIRED: '已轮空 3 次，再次轮到时仍设为轮空一次或暂时离开，登记已自动移除',
     ONLINE_REGISTRATION_ADDED: '线上登记已经创建，请按时到现场签到',
-    ONLINE_CHECK_IN_COMPLETED: '已完成现场签到',
+    ONLINE_CHECK_IN_COMPLETED: '线上登记已签到',
     ONLINE_CHECK_IN_TIMED_OUT: '超过签到时限仍未签到，登记已自动移除',
     ONLINE_CHECK_IN_MISSED: '轮到进入游玩位置时未签到，登记已自动移除',
     REGISTRATION_REMOVED: '这份登记已不在队列中',
-    REGISTRATION_CLOSED: '登记排队已经关闭',
-    QUEUE_RESET: '现场已经开始新的队列'
+    REGISTRATION_CLOSED: '登记排队已关闭',
+    QUEUE_RESET: '现场已开始新的队列'
   }
   return labels[event.type] || event.title
 }
@@ -1444,7 +1458,7 @@ export function eventTypeLabel(type) {
     ONLINE_CHECK_IN_MISSED: '轮到时未签到',
     ABSENCE_CHANGED: '暂缓一次、轮空一次或暂时离开',
     MACHINE_STOPPED: '机台停止使用',
-    MACHINE_RESTORED: '机台恢复使用',
+    MACHINE_RESTORED: '机台恢复正常使用',
     REGISTRATION_OPENED: '开启登记排队',
     REGISTRATION_CLOSED: '关闭登记排队',
     QUEUE_RESTORED: '恢复队列',
@@ -1489,9 +1503,9 @@ export function operationSourceRowLabel(source) {
  */
 export const LOG_GROUP_DEFINITIONS = [
   { value: 'JOIN_LEAVE', label: '加入和离开', description: '包括加入排队、签到、退出排队和移除登记。' },
-  { value: 'PLAYING', label: '游玩位置', description: '包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。' },
+  { value: 'PLAYING', label: '游玩位置', description: '包括结束本轮、进入游玩位置、推进至指定等待位置、撤回至等待顺序和补入至游玩位置。' },
   { value: 'POSTPONE_NO_SHOW', label: '延后游玩和未到场', description: '包括暂缓一次、轮空一次、暂时离开和记录未到场。' },
-  { value: 'TRANSFER_ADJUST', label: '转至和调整', description: '包括转至、调整等待顺序、组成固定组合和更改游玩偏好。' },
+  { value: 'TRANSFER_ADJUST', label: '转至和调整', description: '包括转至其他机台、调整等待顺序、组成固定组合和更改游玩偏好。' },
   { value: 'VENUE', label: '机厅', description: '包括开启和关闭登记排队，以及机台停止使用和恢复正常使用。' },
   { value: 'PLAYER_PROFILE', label: '玩家资料', description: '包括创建、修改和删除玩家资料。' }
 ]
@@ -1507,11 +1521,11 @@ export function logGroupDefinitions(withPlayerProfiles = false) {
  * them while the Bot is paused (maintainer 2026-12-15).
  */
 export const LOG_SOURCE_FILTER_DEFINITIONS = [
-  { value: 'ON_SITE_TERMINAL', label: '现场终端', description: '在现场终端上操作。' },
+  { value: 'ON_SITE_TERMINAL', label: '现场终端', description: '在现场终端执行的操作。' },
   // 网页端 and 移动端 as one (1.4.1, maintainer 2026-12-15).
-  { value: 'MOBILE_DEVICE', label: '移动设备', description: '在网页端或移动端上操作，包括扫描现场终端上的二维码加入排队。' },
-  { value: 'MANAGEMENT_APP', label: '管理端', description: '机厅管理员在管理端或网页端管理端上操作。' },
-  { value: 'SYSTEM_AUTOMATIC', label: '系统', description: '系统按排队规则自动完成。' }
+  { value: 'MOBILE_DEVICE', label: '移动设备', description: '在移动设备上执行的操作，包括扫码加入排队。' },
+  { value: 'MANAGEMENT_APP', label: '管理端', description: '管理员在管理端执行的操作。' },
+  { value: 'SYSTEM_AUTOMATIC', label: '系统', description: '系统按排队规则自动执行的操作。' }
 ]
 
 /** Whether an entry from operationSource is listed under the source filter (ALL is every one). */

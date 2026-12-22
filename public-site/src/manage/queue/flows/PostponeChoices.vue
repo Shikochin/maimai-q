@@ -27,20 +27,20 @@ const deferReason = computed(() => {
 <template>
   <SheetTitle title="延后游玩" icon="postpone" />
   <SheetText :text="registration.fixedPair ? '这组登记是固定组合，所选方式会同时作用于两份登记。' : '暂不能游玩时，请选择一种方式。三种方式的区别如下。'" />
-  <QueueChoiceCard title="暂缓一次" summary="跳过一次，位置不变" :reason="deferReason" :facts="[
+  <QueueChoiceCard title="暂缓一次" summary="跳过一次，等待顺序不变" :reason="deferReason" :facts="[
     ['适用', '仍在现场，只是这一次轮到时还没有准备好。'],
-    ['轮到时', '跳过这一次进入游玩位置的机会，登记保持当前顺序；本轮由其余在场的登记重新组合。'],
+    ['轮到时', '跳过这一次进入游玩位置的机会，这份登记的等待顺序不变。'],
     ['结束', '跳过一次后自动解除，不需要再操作。']
   ]" @click="emit('select', 'DEFER_ONE_ROUND')" />
   <QueueChoiceCard title="轮空一次" summary="轮到时移至队尾" reason="" :facts="[
-    ['适用', '需要晚些再游玩，在重新排一次队的时间内可以回来。'],
-    ['轮到时', '下一次轮到时移至队尾，计一次轮空；本轮由其余在场的登记重新组合。'],
+    ['适用', '需要延后游玩，预计能在再次轮到前返回。'],
+    ['轮到时', '下一次轮到时移至队尾，计一次轮空。'],
     ['结束', '移至队尾后自动解除，不需要再操作；轮空次数与暂时离开合并计算。']
   ]" @click="emit('select', 'SKIP_ONE_TURN')" />
   <QueueChoiceCard title="暂时离开" summary="离开期间轮空，返回后取消" :reason="policy.allowTemporaryLeave ? '' : '系统规则不允许暂时离开。'" :facts="[
     ['适用', '需要离开现场一段时间。'],
     ['轮到时', '每次轮到都移至队尾，计一次轮空；离开期间不参与游玩组合。'],
-    ['结束', '返回后手动取消暂时离开；第 4 次轮到时，登记会被自动移除。']
+    ['结束', '返回后，请手动取消暂时离开。累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。']
   ]" @click="emit('select', 'TEMPORARILY_LEAVE')" />
   <SheetTextButton text="返回" @click="emit('back')" />
 </template>
