@@ -450,7 +450,7 @@ export const Config: Schema<Config> = Schema.object({
   botToken: Schema.string()
     .role("secret")
     .required()
-    .description("服务器 QUEUE_BOT_TOKEN，不能与终端同步令牌相同。"),
+    .description("服务端 QUEUE_BOT_TOKEN，不能与终端同步令牌相同。"),
   oneBotSelfId: Schema.string()
     .description(
       "用于发送私信的 OneBot 机器人 QQ；留空时使用首个在线 OneBot。",
@@ -3425,7 +3425,7 @@ export function apiBaseValidationError(value: string): string | null {
   try {
     url = new URL(value);
   } catch {
-    return "apiBase 必须是有效的服务器地址。";
+    return "apiBase 必须是有效的服务端地址。";
   }
   if (url.username || url.password) return "apiBase 不能包含用户名或密码。";
   if (url.pathname !== "/" || url.search || url.hash) {
@@ -3507,7 +3507,7 @@ export function profileUpdateErrorMessage(
       if (!detail.startsWith("<") && detail.length <= 200) return detail;
     }
   }
-  return `服务器未接受这次资料修改（HTTP ${status}）。`;
+  return `服务端未接受这次资料修改（HTTP ${status}）。`;
 }
 
 function sleep(milliseconds: number): Promise<void> {

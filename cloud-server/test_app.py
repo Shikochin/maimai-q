@@ -3263,7 +3263,7 @@ class QueueStatusApiTest(unittest.TestCase):
 
         self.assertEqual(503, short_sync.status_code)
         self.assertEqual(
-            {"ok": False, "error": "服务器认证配置无效。"}, short_sync.get_json()
+            {"ok": False, "error": "服务端认证配置无效。"}, short_sync.get_json()
         )
         self.assertNotIn("s" * 31, short_sync.get_data(as_text=True))
         self.assertEqual(200, health.status_code)
@@ -3271,7 +3271,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(503, short_bot.status_code)
         self.assertEqual(503, missing_bot.status_code)
         self.assertEqual(
-            {"ok": False, "error": "服务器认证配置无效。"}, missing_bot.get_json()
+            {"ok": False, "error": "服务端认证配置无效。"}, missing_bot.get_json()
         )
         self.assertEqual(200, bot_with_missing_sync.status_code)
         self.assertEqual(503, missing_sync.status_code)
@@ -6658,6 +6658,25 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         logs = self.client.get(f"/api/queue-logs?registration_id={'a' * 24}").get_json()["logs"]
         self.assertEqual(["QUEUE_RESTORED", "REGISTRATION_ADDED"], [log["type"] for log in logs])
+
+    def test_a_rollback_stored_under_its_new_name_stays_in_the_registration_log(self):
+        # Review 2026-12-21: terminals from 1.4.0 store it as 回溯排队状态, which the check of the
+        # old title alone left out of every registration's log.
+        snapshot = self.snapshot(revision=6)
+        snapshot["schema_version"] = 2
+        mine = self.event("00000000-0000-0000-0000-000000000123", "REGISTRATION_ADDED", 1_000_100)
+        rollback = self.event("00000000-0000-0000-0000-000000000124", "QUEUE_RESTORED", 1_000_200)
+        rollback.update(machine_id=None, title="回溯排队状态", detail="排队状态已回溯到 21:30。")
+        startup = self.event("00000000-0000-0000-0000-000000000125", "QUEUE_RESTORED", 1_000_300)
+        startup.update(machine_id=None, title="恢复上次队列", detail="已恢复上次队列。")
+        snapshot["recent_events"] = [startup, rollback, mine]
+        self.assertEqual(
+            204,
+            self.client.post("/api/queue-status", json=snapshot, headers=self.headers).status_code,
+        )
+        logs = self.client.get(f"/api/queue-logs?registration_id={'a' * 24}").get_json()["logs"]
+        self.assertEqual(["QUEUE_RESTORED", "REGISTRATION_ADDED"], [log["type"] for log in logs])
+        self.assertEqual("回溯排队状态", logs[0]["title"])
 
     def test_visual_log_is_kept_once_and_one_entry_reads_with_its_layout(self):
         # docs/plans/log-visualisation-2026-12.md: operation, parent, name tiles in the list;
@@ -11880,7 +11899,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertIn("RENAME_REGISTRATION", capabilities["queue_operations"])
 
     def test_fixed_pair_is_refused_in_the_terminals_words_before_a_command_is_queued(self):
-        postponed = "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消该状态。"
+        postponed = "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消暂缓一次、轮空一次或暂时离开。"
         other_pair = {"fixed_pair": True, "fixed_pair_id": "9" * 24}
 
         def single_player_machine(snapshot):
@@ -12087,7 +12106,7 @@ class QueueStatusApiTest(unittest.TestCase):
                 )
                 self.assertEqual(409, taken.status_code, taken.get_json())
                 self.assertEqual(
-                    "当前队列中已经有相同昵称的登记。", taken.get_json()["error"]
+                    "这个昵称已有一份有效登记。", taken.get_json()["error"]
                 )
 
         # At another machine as well: the queue is one venue.
@@ -13644,7 +13663,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(202, queue_command.status_code)
         self.assertEqual(409, profile_command.status_code)
         self.assertEqual(
-            "已有一项操作正在等待终端处理。",
+            "已有一项操作正在等待现场终端处理。",
             profile_command.get_json()["error"],
         )
 
@@ -14311,7 +14330,7 @@ class QueueStatusApiTest(unittest.TestCase):
         )
         self.assertEqual(409, while_active.status_code)
         self.assertEqual(
-            "这名玩家已经有一份正在排队的登记。",
+            "这名玩家已经有一份有效登记，不能重复加入。",
             while_active.get_json()["error"],
         )
         self.assertEqual(
@@ -15152,7 +15171,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual("请提交新的登记顺序。", missing.get_json()["error"])
         for refused in (playing_moved, one_left_out, unknown):
             self.assertEqual(409, refused.status_code, refused.get_json())
-            self.assertEqual("新的登记顺序与当前队列不一致。", refused.get_json()["error"])
+            self.assertEqual("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。", refused.get_json()["error"])
         self.assertEqual(202, created.status_code, created.get_json())
         self.assertEqual(
             [["f" * 24, "d" * 24, "a" * 24, "e" * 24]],
@@ -15229,7 +15248,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual("", this_player.get_json()["payload"]["actor_qq"])
         for refused in (same_registration, same_profile):
             self.assertEqual(409, refused.status_code, refused.get_json())
-            self.assertEqual("已有一项操作正在等待终端处理。", refused.get_json()["error"])
+            self.assertEqual("已有一项操作正在等待现场终端处理。", refused.get_json()["error"])
         self.assertEqual(
             ["c" * 24, "a" * 24],
             [payload["registration_id"] for payload in self.pending_command_payloads()],
@@ -15245,7 +15264,7 @@ class QueueStatusApiTest(unittest.TestCase):
 
         self.assertEqual(202, by_registration.status_code, by_registration.get_json())
         self.assertEqual(409, by_profile.status_code, by_profile.get_json())
-        self.assertEqual("已有一项操作正在等待终端处理。", by_profile.get_json()["error"])
+        self.assertEqual("已有一项操作正在等待现场终端处理。", by_profile.get_json()["error"])
 
     def test_management_profile_update_is_not_blocked_by_a_command_for_another_player(self):
         snapshot = self.management_two_player_snapshot()
@@ -15267,7 +15286,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(202, other_player.status_code, other_player.get_json())
         self.assertEqual(202, first_update.status_code, first_update.get_json())
         self.assertEqual(409, second_update.status_code, second_update.get_json())
-        self.assertEqual("已有一项操作正在等待终端处理。", second_update.get_json()["error"])
+        self.assertEqual("已有一项操作正在等待现场终端处理。", second_update.get_json()["error"])
 
     def test_management_action_for_a_profile_with_a_pending_action_is_refused(self):
         # One pending command of a type per profile (terminal_command_one_pending_profile).
@@ -15302,7 +15321,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(202, at_machine_a.status_code, at_machine_a.get_json())
         self.assertEqual(409, at_machine_b.status_code, at_machine_b.get_json())
         self.assertEqual(
-            "这名玩家已有一项操作正在等待终端处理。", at_machine_b.get_json()["error"]
+            "这名玩家已有一项操作正在等待现场终端处理。", at_machine_b.get_json()["error"]
         )
         self.assertEqual(
             ["A"], [payload["machine_id"] for payload in self.pending_command_payloads()]
@@ -15350,7 +15369,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(204, published.status_code, published.get_json())
         self.assertEqual(409, check_in.status_code, check_in.get_json())
         self.assertEqual(
-            "这份登记已有一项操作正在等待终端处理。", check_in.get_json()["error"]
+            "这份登记已有一项操作正在等待现场终端处理。", check_in.get_json()["error"]
         )
         self.assertEqual(
             ["JOIN_QUEUE"],
@@ -16232,7 +16251,7 @@ class QueueStatusApiTest(unittest.TestCase):
         answer = self.open_on_site(2, self.on_site_code())
         self.assertEqual(409, answer.status_code)
         self.assertEqual(
-            ("CHECK_IN_ONLY", "闭店收尾期间不再接收新的排队登记。", "REGISTRATION_CLOSED", True),
+            ("CHECK_IN_ONLY", "闭店收尾期间不再接收新登记。", "REGISTRATION_CLOSED", True),
             tuple(answer.get_json()[key] for key in ("code", "error", "refusal_code", "check_in_allowed")),
         )
 
@@ -16579,7 +16598,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.assertEqual(202, first.status_code, first.get_json())
         command_id = first.get_json()["command"]["command_id"]
         # The app sends the same request again while it gets no answer: the same check-in,
-        # not 已有一项操作正在等待终端处理.
+        # not 已有一项操作正在等待现场终端处理.
         again = self.open_on_site(31, code, headers=bearer)
         self.assertEqual(200, again.status_code, again.get_json())
         self.assertEqual(("CHECK_IN", command_id), (again.get_json()["kind"], again.get_json()["command"]["command_id"]))
@@ -18027,7 +18046,7 @@ class QueueStatusApiTest(unittest.TestCase):
         self.client.get("/api/queue-terminal/commands", headers=terminal_headers)
         self.assertEqual(2, len(sent))
         message = json.loads(decrypt_message(sent[1]["body"], key, auth))
-        self.assertEqual(("现场终端已恢复连接", "现场终端已重新连接服务器。"), (message["title"], message["body"]))
+        self.assertEqual(("现场终端已恢复连接", "现场终端已重新连接服务端。"), (message["title"], message["body"]))
 
         # Turned off, deleted with the sign-in, or past its sign-in: told nothing more.
         watching.delete(
@@ -18392,7 +18411,7 @@ class QueueStatusApiTest(unittest.TestCase):
             "PATCH", f"/api/queue-management/profiles/{self.profile_id}", "03", qq_number="45678901"
         )
         self.assertEqual(
-            (409, "这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"),
+            (409, "这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。"),
             (qq.status_code, qq.get_json()["error"]),
         )
         visibility = self.addition_request(
@@ -18536,7 +18555,7 @@ class QueueStatusApiTest(unittest.TestCase):
             expected_latest_event_id=events[4]["event_id"],
         )
         self.assertEqual(202, to_group.status_code, to_group.get_json())
-        self.assertEqual("撤回 1 项操作", self.command_list()["waiting"][0]["subject"])
+        self.assertEqual("所选操作之后的 1 项操作", self.command_list()["waiting"][0]["subject"])
 
     def test_rollback_commands_check_the_queue_and_the_log_first(self):
         snapshot, terminal_headers = self.additions_snapshot()
@@ -18613,7 +18632,7 @@ class QueueStatusApiTest(unittest.TestCase):
             {key: applied.get_json()["payload"][key] for key in ("queue_id", "event_id", "expected_latest_event_id")},
         )
         listed = self.command_list()["waiting"][0]
-        self.assertEqual(("回溯排队状态", "撤回 2 项操作"), (listed["title"], listed["subject"]))
+        self.assertEqual(("回溯排队状态", "所选操作之后的 2 项操作"), (listed["title"], listed["subject"]))
         again = self.addition_request(
             "POST", rollbacks, "03", expected_latest_event_id=events[3]["event_id"], **target
         )
@@ -18624,7 +18643,7 @@ class QueueStatusApiTest(unittest.TestCase):
         snapshot["revision"] += 1
         self.publish_additions(snapshot, terminal_headers)
         closed = self.addition_request("POST", previews, "04", **target)
-        self.assertEqual("登记排队未开启，无法回溯。", closed.get_json()["error"])
+        self.assertEqual("当前未使用登记排队，无法回溯。", closed.get_json()["error"])
 
     def test_the_terminals_own_records_reach_the_management_side_only(self):
         snapshot, terminal_headers = self.additions_snapshot()
@@ -21157,6 +21176,21 @@ class QueueStatusApiTest(unittest.TestCase):
             },
             counts,
         )
+
+
+class ClearMachineCommandTitleTest(unittest.TestCase):
+    """清空全部登记 of the management app is listed by its button's name (copy consistency 2026-12-21)."""
+
+    def test_clear_all_is_named_after_its_button(self):
+        def title(reason):
+            return app_module.command_title(
+                app_module.MANAGEMENT_QUEUE_ACTION_COMMAND,
+                {"action": "REMOVE_REGISTRATIONS", "management_reason": reason},
+                None,
+            )
+
+        self.assertEqual("清空全部登记", title("管理端清空本机全部登记"))
+        self.assertEqual("移除登记", title("管理端移除登记"))
 
 if __name__ == "__main__":
     unittest.main()

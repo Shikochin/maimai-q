@@ -251,7 +251,7 @@ test('formats profile update errors without leaking an HTML response', () => {
   )
   assert.equal(
     profileUpdateErrorMessage('<html>Bad Request</html>', 400),
-    '服务器未接受这次资料修改（HTTP 400）。',
+    '服务端未接受这次资料修改（HTTP 400）。',
   )
 })
 
@@ -265,7 +265,7 @@ test('requires HTTPS except for explicit loopback API addresses', () => {
 })
 
 test('rejects ambiguous API base URLs and embedded credentials', () => {
-  assert.match(apiBaseValidationError('not a url'), /有效的服务器地址/)
+  assert.match(apiBaseValidationError('not a url'), /有效的服务端地址/)
   assert.match(apiBaseValidationError('https://user:secret@queue.example.test'), /用户名或密码/)
   assert.match(apiBaseValidationError('https://queue.example.test/api'), /只填写站点根地址/)
   assert.match(apiBaseValidationError('https://queue.example.test?token=secret'), /只填写站点根地址/)

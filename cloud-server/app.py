@@ -150,7 +150,7 @@ VERSION_COMPONENT_NAMES = {
     "website": "网页端",
     "bot": "QQ Bot",
 }
-BOT_UNAVAILABLE_NOTICE = "QQ Bot 正在重构，将随新版本恢复。"
+BOT_UNAVAILABLE_NOTICE = "QQ Bot 暂不可用。"
 TERMINAL_UPDATE_OFFERED_NOTICE = "可在现场终端的“机厅与系统”中点按“检查更新”安装。"
 # The page was named 应用详情 before terminal 1.4.2 (maintainer 2026-12-16): the notice names the
 # page the terminal being updated has.
@@ -209,6 +209,8 @@ PROFILE_ACCOUNT_SETTING_FIELDS = (
 PROFILE_DELETE_COMMAND = "DELETE_PLAYER_PROFILE"
 QUEUE_OPERATION_COMMAND = "QUEUE_OPERATION"
 MANAGEMENT_QUEUE_ACTION_COMMAND = "MANAGEMENT_QUEUE_ACTION"
+# The reason the management app's 清空全部登记 sends with REMOVE_REGISTRATIONS.
+MANAGEMENT_CLEAR_MACHINE_REASON = "管理端清空本机全部登记"
 # 玩家操作现场队列 (1.4.0, docs/plans/remote-player-operations-contract-2026-12.md 六).
 PLAYER_QUEUE_ACTION_COMMAND = "PLAYER_QUEUE_ACTION"
 MOBILE_REGISTRATION_COMMAND = "MOBILE_DEVICE_REGISTRATION"
@@ -267,10 +269,10 @@ FIXED_PAIR_PARTNER_PENDING_CHECK_IN_REFUSAL = (
     "这份线上登记尚未完成现场签到，签到后才能组成固定组合。"
 )
 FIXED_PAIR_WHILE_POSTPONED_REFUSAL = (
-    "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消该状态。"
+    "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消暂缓一次、轮空一次或暂时离开。"
 )
 REGISTRATION_DISPLAY_ID_LENGTH_REFUSAL = "登记昵称应为 1 至 18 个字符，请重新填写。"
-REGISTRATION_DISPLAY_ID_TAKEN_REFUSAL = "当前队列中已经有相同昵称的登记。"
+REGISTRATION_DISPLAY_ID_TAKEN_REFUSAL = "这个昵称已有一份有效登记。"
 TERMINAL_NOT_UPDATED_DETAIL = "现场终端尚未更新，暂不能使用这项操作。"
 MAX_SUPPORTED_QUEUE_OPERATIONS = 64
 QUEUE_OPERATION_NAME_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -443,7 +445,7 @@ ONLINE_REGISTRATION_NOT_PLAYED_REFUSAL = (
 ABSENCE_STATUSES = {"NONE", "DEFER_ONE_ROUND", "SKIP_ONE_TURN", "TEMPORARILY_AWAY"}
 BOT_DISABLED_DETAIL = "QQ Bot 联动已关闭，这次操作没有执行。"
 SYNC_DISABLED_DETAIL = "与服务端同步已关闭，这次操作没有执行。"
-MOBILE_SESSION_INVALIDATED_DETAIL = "这次移动设备登记已经失效，请重新扫描终端上正在显示的二维码。"
+MOBILE_SESSION_INVALIDATED_DETAIL = "这张二维码已经失效，请重新扫描现场终端上正在显示的二维码。"
 TAKEOVER_QUEUE_CONTEXT_CHANGED_DETAIL = (
     "现场终端已经接管，原队列或机台配置发生变化，这次操作没有执行，"
     "请重新查询后再提交。"
@@ -4848,7 +4850,7 @@ def complete_player_profile_creation_session(session_token: str):
                 {
                     "ok": False,
                     "code": "PLAYER_PROFILE_CREATION_STALE",
-                    "error": "现场终端已经重新启动，请回到终端重新生成二维码。",
+                    "error": "现场终端已经重新启动，请回到现场终端重新生成二维码。",
                 }
             ), 409
         if not snapshot_is_online(snapshot_row):
@@ -4873,7 +4875,7 @@ def complete_player_profile_creation_session(session_token: str):
                 {
                     "ok": False,
                     "code": "PLAYER_PROFILE_CREATION_STALE",
-                    "error": "现场机厅已经变化，请回到终端重新生成二维码。",
+                    "error": "现场机厅已经变化，请回到现场终端重新生成二维码。",
                 }
             ), 409
         duplicate = connection.execute(
@@ -7012,7 +7014,7 @@ def profile_memory_required_response(reason: str | None):
             "ok": False,
             "code": "PROFILE_MEMORY_ENDED",
             "reason": reason,
-            "error": PROFILE_MEMORY_END_DETAILS.get(reason, "此设备记住的玩家资料已取消。"),
+            "error": PROFILE_MEMORY_END_DETAILS.get(reason, "此设备不再记住这份玩家资料。"),
         }
     response = make_response(jsonify(payload), 401)
     if player_session_bearer_token() is None:
@@ -7894,7 +7896,7 @@ def publish_snapshot():
                 {
                     "ok": False,
                     "code": "VENUE_MISMATCH",
-                    "error": "提交的机厅与当前服务器不一致，本次同步没有执行。",
+                    "error": "提交的机厅与当前服务端不一致，本次同步没有执行。",
                 }
             ), 409
 
@@ -7983,8 +7985,8 @@ def publish_snapshot():
                     "ok": False,
                     "code": "VENUE_MISMATCH",
                     "error": (
-                        "终端绑定的机厅与当前服务器不一致。为防止覆盖其他机厅的队列，"
-                        "本次同步没有执行，请在设置中核对服务器与机厅。"
+                        "终端绑定的机厅与当前服务端不一致。为防止覆盖其他机厅的队列，"
+                        "本次同步没有执行，请在设置中核对服务端地址和机厅信息。"
                     ),
                 }
             ), 409
@@ -9717,7 +9719,7 @@ def read_or_update_terminal_installation():
                 {
                     "ok": False,
                     "code": "VENUE_MISMATCH",
-                    "error": "当前服务器属于另一机厅，请核对服务器地址后再继续。",
+                    "error": "当前服务端属于另一机厅，请核对服务端地址后再继续。",
                 }
             ), 409
         if request.method == "POST" and venue_name is not None:
@@ -9872,7 +9874,7 @@ def read_snapshot():
         ).fetchone()
         venue = read_active_venue(connection)
     if row is None:
-        return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+        return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
 
     payload = compact_public_middle_dots(json.loads(row["payload"]))
     now = int(time.time())
@@ -10525,7 +10527,7 @@ def read_queue_logs(management: bool = False):
             queue_id = None
         elif not queue_id:
             if current is None:
-                return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+                return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
             queue_id = current["queue_id"]
         else:
             try:
@@ -10597,12 +10599,14 @@ def read_queue_logs(management: bool = False):
             # As the terminal's own registration log (registrationLogLines): 上次队列已恢复 names
             # every registration but says nothing about any one of them, so a whole-queue restore
             # (no machine) is left out; undoing a removal on a machine stays, and so does a
-            # rollback, which names only the registrations it changed (review 2026-12-16).
+            # rollback, which names only the registrations it changed (review 2026-12-16). The
+            # terminals store it as 回溯排队状态 since 1.4.0 (review 2026-12-21: the check of the
+            # old title alone left every rollback out).
             query += (
                 " AND EXISTS (SELECT 1 FROM json_each(queue_event.registration_ids)"
                 " WHERE json_each.value = ?)"
                 " AND NOT (event_type = 'QUEUE_RESTORED' AND machine_id IS NULL"
-                " AND title <> '排队状态已回溯')"
+                " AND title NOT IN ('排队状态已回溯', '回溯排队状态'))"
             )
             parameters.append(registration_id)
         query += " ORDER BY occurred_at DESC, id DESC LIMIT ?"
@@ -10653,7 +10657,7 @@ def read_queue_log(event_id: str, management: bool = False):
             )
         elif not management:
             if current is None:
-                return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+                return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
             query += " AND queue_id = ?"
             parameters.append(snapshot_storage_context(current)[0])
         if not management:
@@ -10686,7 +10690,7 @@ def read_bot_players():
             "FROM queue_snapshot WHERE id = 1"
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         queue_storage_id, profile_scope_id = snapshot_storage_context(
             snapshot_row, snapshot
@@ -10859,7 +10863,7 @@ def read_bot_events():
         ).fetchone()
         if snapshot_row is None:
             connection.commit()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         queue_storage_id, _ = snapshot_storage_context(snapshot_row, snapshot)
         recipient_rows = connection.execute(
@@ -11090,7 +11094,7 @@ def read_synced_profiles(*, allow_qq_filter: bool):
             """
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         profile_scope_id = snapshot_storage_context(snapshot_row)[1]
         rows = connection.execute(
             """
@@ -11259,7 +11263,7 @@ def read_online_profile():
             "FROM queue_snapshot WHERE id = 1"
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             return jsonify(
@@ -11271,7 +11275,7 @@ def read_online_profile():
             ), 503
         if snapshot_in_closing_grace(snapshot):
             return jsonify(
-                {"ok": False, "error": "闭店收尾期间不再接收新的排队登记。"}
+                {"ok": False, "error": "闭店收尾期间不再接收新登记。"}
             ), 409
         if not online_registration_allowed(snapshot):
             return jsonify({"ok": False, "error": "系统规则不允许线上登记。"}), 503
@@ -11651,11 +11655,11 @@ def create_management_terminal_queue_action():
         if action == "ADD_PROFILE_REGISTRATION" and (
             registration_ids or profile_id is None
         ):
-            raise ValidationError("创建玩家登记必须选择玩家资料。")
+            raise ValidationError("加入排队时必须选择玩家资料。")
         if action == "CHANGE_PREFERENCE" and preference is None:
             raise ValidationError("请选择本次游玩偏好。")
         if action == "RENAME_REGISTRATION" and not display_id:
-            raise ValidationError("请输入新的登记名称。")
+            raise ValidationError("请输入新的登记昵称。")
         if action == "CLAIM_WITH_PLAYER_PROFILE" and profile_id is None:
             raise ValidationError("请选择要关联的玩家资料。")
         if action == "MARK_NO_SHOW" and no_show_resolution is None:
@@ -11747,7 +11751,7 @@ def create_management_terminal_queue_action():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
             return jsonify({"ok": False, "error": "现场终端暂时离线，暂不能操作队列。"}), 503
@@ -11857,7 +11861,7 @@ def create_management_terminal_queue_action():
                 or set(desired_registration_order) != set(current_order)
             ):
                 connection.rollback()
-                return jsonify({"ok": False, "error": "新的登记顺序与当前队列不一致。"}), 409
+                return jsonify({"ok": False, "error": "新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。"}), 409
         if target_machine_id is not None:
             target_machine = snapshot.get("machines", {}).get(target_machine_id)
             if not isinstance(target_machine, dict):
@@ -11884,7 +11888,7 @@ def create_management_terminal_queue_action():
         ).fetchone()
         if pending is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这台机台已有管理操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这台机台已有管理操作正在等待现场终端处理。"}), 409
         # terminal_command_one_pending_profile allows one pending command of a type per
         # profile. The check above is per machine, so the same profile submitted for another
         # machine has to be refused here; it used to fail on the index.
@@ -11899,7 +11903,7 @@ def create_management_terminal_queue_action():
             (snapshot_row["device_id"], MANAGEMENT_QUEUE_ACTION_COMMAND, profile_id),
         ).fetchone() is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这名玩家已有一项操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这名玩家已有一项操作正在等待现场终端处理。"}), 409
 
         queue_storage_id, _ = snapshot_storage_context(snapshot_row, snapshot)
         payload = {
@@ -12117,7 +12121,7 @@ def create_management_queue_reorder_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
             return jsonify({"ok": False, "error": "现场终端暂时离线，暂不能调整队列。"}), 503
@@ -12182,7 +12186,7 @@ def create_management_queue_reorder_command():
         ).fetchone()
         if pending is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这台机台已有顺序调整正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这台机台已有顺序调整正在等待现场终端处理。"}), 409
 
         queue_storage_id, _ = snapshot_storage_context(snapshot_row, snapshot)
         payload = {
@@ -12303,7 +12307,7 @@ def create_management_terminal_policy_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
@@ -12551,7 +12555,7 @@ def create_management_terminal_settings_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
@@ -12714,9 +12718,9 @@ def create_management_registration_availability_command():
     if expected_registration_open == registration_open:
         return jsonify({"ok": False, "error": "登记排队状态没有变化。"}), 400
     if not registration_open and not confirm_clear_queue:
-        return jsonify({"ok": False, "error": "关闭登记前必须确认清空当前全部队列。"}), 400
+        return jsonify({"ok": False, "error": "关闭登记排队前必须确认清空全部登记。"}), 400
     if registration_open and confirm_clear_queue:
-        return jsonify({"ok": False, "error": "开启登记不需要清空确认。"}), 400
+        return jsonify({"ok": False, "error": "开启登记排队不需要清空确认。"}), 400
 
     request_identity = {
         "operation_source": "MANAGEMENT_APP",
@@ -12753,7 +12757,7 @@ def create_management_registration_availability_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
@@ -12787,7 +12791,7 @@ def create_management_registration_availability_command():
             return jsonify({"ok": False, "code": "QUEUE_CONTEXT_CHANGED", "error": "登记排队状态已经更新，请刷新后再提交。"}), 409
         if expected_registration_ids != snapshot_registration_ids(snapshot):
             connection.rollback()
-            return jsonify({"ok": False, "code": "QUEUE_CONTEXT_CHANGED", "error": "当前队列登记已经更新，请刷新后再提交。"}), 409
+            return jsonify({"ok": False, "code": "QUEUE_CONTEXT_CHANGED", "error": "排队登记已更新，请刷新后再提交。"}), 409
         if registration_open and expected_registration_ids:
             connection.rollback()
             return jsonify({"ok": False, "error": "关闭状态下仍有队列登记，请先在现场确认并清空。"}), 409
@@ -12797,7 +12801,7 @@ def create_management_registration_availability_command():
         ).fetchone()
         if pending is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "已有开启或关闭登记排队的操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "已有开启或关闭登记排队的操作正在等待现场终端处理。"}), 409
         payload = {**request_identity, "_request": request_identity}
         insert_terminal_command(
             connection,
@@ -12912,7 +12916,7 @@ def create_management_machine_status_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
@@ -12949,7 +12953,7 @@ def create_management_machine_status_command():
         ).fetchone()
         if pending is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这台机台已有状态修改正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这台机台已有状态修改正在等待现场终端处理。"}), 409
         payload = {**request_identity, "_request": request_identity}
         insert_terminal_command(
             connection,
@@ -12976,7 +12980,7 @@ def read_management_overview():
             """
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         venue = read_active_venue(connection)
         queue_storage_id, profile_scope_id = snapshot_storage_context(
@@ -13107,6 +13111,10 @@ def read_management_overview():
             "profile_nickname": profile["nickname"] if profile is not None else None,
             # For the management app's registration menu (第 N 次未到场), 2026-12-13.
             "no_show_count": registration.get("no_show_count", 0),
+            # 上次为暂缓一次 or 移至队尾 beside it, as on the terminal (2026-12-21).
+            "last_no_show_action_was_defer": bool(
+                registration.get("last_no_show_action_was_defer", False)
+            ),
             # The terminal's own next group (未到场, 推进至此位置 in the management app).
             "next_group": bool(registration.get("next_group", False)),
         }
@@ -13440,7 +13448,7 @@ def create_management_queue_command():
             """
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             return jsonify({"ok": False, "error": "现场终端暂时离线，暂不能立即签到。"}), 503
@@ -13469,7 +13477,7 @@ def create_management_queue_command():
         contexts = index_snapshot_registrations(snapshot)
         context = contexts.get(registration_id)
         if context is None:
-            return jsonify({"ok": False, "error": "目标登记已经不在当前队列中。"}), 409
+            return jsonify({"ok": False, "error": "这份登记已不在队列中。"}), 409
         registration = context["registration"]
         if context["machine_id"] != expected_machine_id or context["position"] != "WAITING":
             return jsonify(
@@ -13524,7 +13532,7 @@ def create_management_queue_command():
             ),
         ).fetchone()
         if pending is not None:
-            return jsonify({"ok": False, "error": "这份登记已有一项操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这份登记已有一项操作正在等待现场终端处理。"}), 409
 
         payload = {
             "_queue_storage_id": queue_storage_id,
@@ -13878,7 +13886,7 @@ def create_queue_operation_command(
             "SELECT queue_id, device_id, payload, received_at FROM queue_snapshot WHERE id = 1"
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         queue_storage_id, _ = snapshot_storage_context(snapshot_row, snapshot)
         if expected_join_context is not None and (
@@ -13974,7 +13982,7 @@ def create_queue_operation_command(
                     {
                         "ok": False,
                         "code": "REGISTRATION_NOT_FOUND",
-                        "error": "管理操作必须指定当前队列中的登记。",
+                        "error": "请选择仍在排队的登记。",
                     }
                 ), 409
             registration_contexts = [target_context]
@@ -14068,7 +14076,7 @@ def create_queue_operation_command(
                 ),
             )
         if pending is not None:
-            return jsonify({"ok": False, "error": "已有一项操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "已有一项操作正在等待现场终端处理。"}), 409
 
         if (
             operation_source == "WEBSITE_REMOTE"
@@ -14190,11 +14198,11 @@ def build_queue_operation_payload(
         if expected_context is not None:
             return None, ("加入排队不接受登记确认状态。", 400)
         if snapshot_in_closing_grace(snapshot):
-            return None, ("闭店收尾期间不再接收新的排队登记。", 409)
+            return None, ("闭店收尾期间不再接收新登记。", 409)
         if not online_registration_allowed(snapshot):
             return None, ("系统规则不允许线上登记。", 409)
         if registration_contexts:
-            return None, ("已经有一份正在排队的登记，不能重复加入。", 409)
+            return None, ("这名玩家已经有一份有效登记，不能重复加入。", 409)
         if not snapshot.get("registration_open", True):
             return None, ("现场当前未使用登记排队，暂不能线上加入排队。", 409)
         machine = snapshot.get("machines", {}).get(machine_id or "")
@@ -14204,7 +14212,7 @@ def build_queue_operation_payload(
             "stable_id"
         ) or default_machine_stable_id(machine_id or "")
         if not machine.get("operational", False):
-            return None, (f"{machine['name']} 已停止使用，暂不能加入。", 409)
+            return None, (f"{machine['name']} 已停止使用，暂不能加入排队。", 409)
         if machine.get("registration_count", 0) >= MAX_REGISTRATIONS_PER_MACHINE:
             return None, (f"{machine['name']} 的登记已满，请选择其他机台。", 409)
         # Whether the preference was asked for: only then can it be saved as the default.
@@ -14341,7 +14349,7 @@ def build_queue_operation_payload(
         if not target_machine.get("operational", False):
             return None, (f"{target_machine['name']} 已停止使用，暂不能转入。", 409)
         if target_machine.get("registration_count", 0) >= MAX_REGISTRATIONS_PER_MACHINE:
-            return None, (f"{target_machine['name']} 的登记已满，暂不能转入。", 409)
+            return None, (f"{target_machine['name']} 的登记将超过 20 份，暂不能转入。", 409)
         target_machine_stable_id = target_machine.get(
             "stable_id"
         ) or default_machine_stable_id(target_machine_id or "")
@@ -14668,7 +14676,7 @@ def create_mobile_registration_session():
         return jsonify(
             {
                 "ok": False,
-                "error": "服务端尚未配置网页端地址，暂不能生成移动设备登记二维码。",
+                "error": "服务端尚未配置网页端地址，暂不能生成使用移动设备扫码的二维码。",
             }
         ), 503
 
@@ -14700,20 +14708,20 @@ def create_mobile_registration_session():
             "SELECT queue_id, device_id, payload, received_at FROM queue_snapshot WHERE id = 1"
         ).fetchone()
         if snapshot_row is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not snapshot_is_online(snapshot_row):
             return jsonify(
-                {"ok": False, "error": "现场终端暂时离线，暂不能使用移动设备登记。"}
+                {"ok": False, "error": "现场终端暂时离线，暂不能使用移动设备扫码。"}
             ), 503
         if snapshot_row["device_id"] != device_id:
             return jsonify({"ok": False, "error": "当前终端不是正在同步的终端。"}), 409
         if snapshot_row["queue_id"] != queue_id:
-            return jsonify({"ok": False, "error": "排队批次已经变化，请重新打开移动设备登记。"}), 409
+            return jsonify({"ok": False, "error": "排队批次已经变化，请重新扫描现场终端上正在显示的二维码。"}), 409
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot.get("website_remote_enabled", False):
-            return jsonify({"ok": False, "error": "与服务端同步已关闭，暂不能使用移动设备登记。"}), 409
+            return jsonify({"ok": False, "error": "与服务端同步已关闭，暂不能使用移动设备扫码。"}), 409
         if snapshot_in_closing_grace(snapshot):
-            return jsonify({"ok": False, "error": "闭店收尾期间不再接收新的排队登记。"}), 409
+            return jsonify({"ok": False, "error": "闭店收尾期间不再接收新登记。"}), 409
         if not online_registration_allowed(snapshot):
             return jsonify({"ok": False, "error": "系统规则不允许线上登记。"}), 409
         if not snapshot.get("registration_open", True):
@@ -14732,7 +14740,7 @@ def create_mobile_registration_session():
         if not machine.get("operational", False):
             return jsonify({"ok": False, "error": f"{machine['name']} 已停止使用。"}), 409
         if machine.get("registration_count", 0) >= MAX_REGISTRATIONS_PER_MACHINE:
-            return jsonify({"ok": False, "error": f"{machine['name']} 的登记已满。"}), 409
+            return jsonify({"ok": False, "error": f"{machine['name']} 的登记已满，请选择其他机台。"}), 409
 
         session_token = secrets.token_urlsafe(32)
         connection.execute(
@@ -14834,11 +14842,11 @@ def mobile_machine_refusal(
         machine_id
     )
     if machine_stable_id is not None and machine_stable_id != current_machine_stable_id:
-        return "目标机台已经变化，请重新扫描终端上正在显示的二维码。", 409, "MACHINE_CHANGED"
+        return "目标机台已经变化，请重新扫描现场终端上正在显示的二维码。", 409, "MACHINE_CHANGED"
     if not machine.get("operational", False):
-        return f"{machine['name']}已停止使用。", 409, "MACHINE_STOPPED"
+        return f"{machine['name']} 已停止使用，暂不能加入排队。", 409, "MACHINE_STOPPED"
     if machine.get("registration_count", 0) >= MAX_REGISTRATIONS_PER_MACHINE:
-        return f"{machine['name']}的登记已满。", 409, "MACHINE_FULL"
+        return f"{machine['name']} 的登记已满，请选择其他机台。", 409, "MACHINE_FULL"
     return machine
 
 
@@ -14886,7 +14894,7 @@ def open_on_site_code():
         ), 429
     if not current_app.config.get("PUBLIC_SITE_URL", "").strip():
         return jsonify(
-            {"ok": False, "error": "服务端尚未配置网页端地址，暂不能使用移动设备登记。"}
+            {"ok": False, "error": "服务端尚未配置网页端地址，暂不能使用移动设备扫码。"}
         ), 503
 
     now = time.time()
@@ -15078,7 +15086,7 @@ def open_on_site_code_once(
         ).fetchone()
         if snapshot_row is None:
             connection.commit()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not on_site_code_is_current(code, machine_id, snapshot_row["device_id"], arrived_at):
             connection.commit()
             return jsonify(
@@ -15090,7 +15098,7 @@ def open_on_site_code_once(
                     "error": (
                         "现场正在测试，当前只能使用测试终端上正在显示的二维码。请在测试结束后重新扫码。"
                         if request_test_session() is not None
-                        else "这张二维码已经更换，请扫描终端上正在显示的二维码。"
+                        else "这张二维码已经更换，请扫描现场终端上正在显示的二维码。"
                     ),
                 }
             ), 410
@@ -15283,9 +15291,9 @@ def on_site_join_refusal_response(refusal: tuple[str, int, str], *, signed_in: b
 def mobile_join_refusal(snapshot: dict[str, Any]):
     """Why no mobile registration can be made now, whatever the machine; None when one can."""
     if not snapshot.get("website_remote_enabled", False):
-        return "与服务端同步已关闭，暂不能使用移动设备登记。", 409, "SYNC_DISABLED"
+        return "与服务端同步已关闭，暂不能使用移动设备扫码。", 409, "SYNC_DISABLED"
     if snapshot_in_closing_grace(snapshot):
-        return "闭店收尾期间不再接收新的排队登记。", 409, "REGISTRATION_CLOSED"
+        return "闭店收尾期间不再接收新登记。", 409, "REGISTRATION_CLOSED"
     if not online_registration_allowed(snapshot):
         return "系统规则不允许线上登记。", 409, "ONLINE_REGISTRATION_DISABLED"
     if not snapshot.get("registration_open", True):
@@ -15344,7 +15352,7 @@ def create_on_site_check_in_command(
         return {
             "ok": False,
             "code": "PLAYER_OPERATION_PENDING",
-            "error": "这份登记已有一项操作正在等待终端处理。",
+            "error": "这份登记已有一项操作正在等待现场终端处理。",
         }, 409
     payload = {
         "_queue_storage_id": queue_storage_id,
@@ -15437,26 +15445,26 @@ def validate_open_mobile_session(
             "SESSION_INVALIDATED",
         )
     if session["status"] != "OPEN":
-        return "这次移动设备登记已经提交。", 409, "SESSION_SUBMITTED"
+        return "这张二维码已经使用过。", 409, "SESSION_SUBMITTED"
     if session["expires_at"] <= now:
-        return "移动设备登记二维码已过期，请重新扫描终端上正在显示的二维码。", 410, "SESSION_EXPIRED"
+        return "二维码已过期，请重新扫描现场终端上正在显示的二维码。", 410, "SESSION_EXPIRED"
     snapshot_row = connection.execute(
         "SELECT queue_id, device_id, payload, received_at FROM queue_snapshot WHERE id = 1"
     ).fetchone()
     if snapshot_row is None:
-        return "排队终端暂未同步。", 404, "TERMINAL_NOT_READY"
+        return "现场终端暂未同步。", 404, "TERMINAL_NOT_READY"
     if (
         snapshot_row["queue_id"] != session["queue_id"]
         or snapshot_row["device_id"] != session["device_id"]
     ):
-        return "这次移动设备登记已经失效，请在终端重新打开。", 409, "SESSION_STALE"
+        return "这张二维码已经失效，请重新扫描现场终端上正在显示的二维码。", 409, "SESSION_STALE"
     if not snapshot_is_online(snapshot_row):
         return "现场终端暂时离线，请稍后重试。", 503, "TERMINAL_OFFLINE"
     snapshot = json.loads(snapshot_row["payload"])
     if not snapshot.get("website_remote_enabled", False):
-        return "与服务端同步已关闭，暂不能使用移动设备登记。", 503, "WEBSITE_SYNC_DISABLED"
+        return "与服务端同步已关闭，暂不能使用移动设备扫码。", 503, "WEBSITE_SYNC_DISABLED"
     if snapshot_in_closing_grace(snapshot):
-        return "闭店收尾期间不再接收新的排队登记。", 409, "REGISTRATION_CLOSED"
+        return "闭店收尾期间不再接收新登记。", 409, "REGISTRATION_CLOSED"
     if not online_registration_allowed(snapshot):
         return "系统规则不允许线上登记。", 409, "ONLINE_REGISTRATION_DISABLED"
     if not snapshot.get("registration_open", True):
@@ -15489,7 +15497,7 @@ def read_mobile_registration_session(session_token: str):
         session = find_mobile_session(connection, session_token)
         if session is None:
             connection.commit()
-            return jsonify({"ok": False, "error": "没有找到这次移动设备登记。"}), 404
+            return jsonify({"ok": False, "error": "没有找到这张二维码的信息。"}), 404
         validation = validate_open_mobile_session(connection, session, now)
         if isinstance(validation[0], str):
             detail, status_code, code = validation
@@ -15966,7 +15974,7 @@ def submit_mobile_registration_session(session_token: str):
         session = find_mobile_session(connection, session_token)
         if session is None:
             connection.commit()
-            return jsonify({"ok": False, "error": "没有找到这次移动设备登记。"}), 404
+            return jsonify({"ok": False, "error": "没有找到这张二维码的信息。"}), 404
         if player_session_bearer_token() is not None:
             # The player app registers its own player only (see the session read).
             own_snapshot_row = connection.execute(
@@ -15995,7 +16003,7 @@ def submit_mobile_registration_session(session_token: str):
         if session["status"] == "SUBMITTED":
             if session["command_id"] != command_id:
                 connection.commit()
-                return jsonify({"ok": False, "error": "这次移动设备登记已经提交。"}), 409
+                return jsonify({"ok": False, "error": "这张二维码已经使用过。"}), 409
             command = connection.execute(
                 "SELECT * FROM terminal_command WHERE command_id = ?",
                 (command_id,),
@@ -16006,7 +16014,7 @@ def submit_mobile_registration_session(session_token: str):
                     {
                         "ok": False,
                         "code": "SESSION_COMMAND_UNAVAILABLE",
-                        "error": "这次移动设备登记的处理记录已失效，请重新打开登记页面。",
+                        "error": "这张二维码的处理记录已失效，请重新扫描现场终端上正在显示的二维码。",
                     }
                 ), 409
             connection.commit()
@@ -16037,7 +16045,7 @@ def submit_mobile_registration_session(session_token: str):
         elif requested_machine_id is not None and requested_machine_id != chosen_machine_id:
             connection.commit()
             return jsonify(
-                {"ok": False, "error": "这次移动设备登记的机台已经确定，不能更换。"}
+                {"ok": False, "error": "这次扫码加入排队的机台已经确定，不能更换。"}
             ), 400
         single_player_machine = machine_capacity(machine) == 1
 
@@ -16182,7 +16190,7 @@ def submit_mobile_registration_session(session_token: str):
                     {
                         "ok": False,
                         "code": "PAIRED_MACHINE_QUEUE_UNAVAILABLE",
-                        "error": f"{machine['name']}不属于一对机台，不能在两台机台之间安排登记。",
+                        "error": f"{machine['name']} 不属于一对机台，不能自动在两台机台之间安排登记。",
                     }
                 ), 409
 
@@ -16251,7 +16259,7 @@ def submit_mobile_registration_session(session_token: str):
                 {
                     "ok": False,
                     "code": "PLAYER_ALREADY_REGISTERED",
-                    "error": "这名玩家已经有一份正在排队的登记。",
+                    "error": "这名玩家已经有一份有效登记，不能重复加入。",
                 }
             ), 409
         if any(
@@ -16263,7 +16271,7 @@ def submit_mobile_registration_session(session_token: str):
                 {
                     "ok": False,
                     "code": "NICKNAME_IN_QUEUE",
-                    "error": "这个昵称已经用于当前队列中的其他登记。",
+                    "error": "这个昵称已有一份有效登记。",
                 }
             ), 409
         if recently_applied_join_waiting_for_snapshot(
@@ -16292,7 +16300,7 @@ def submit_mobile_registration_session(session_token: str):
                 {
                     "ok": False,
                     "code": "PLAYER_OPERATION_PENDING",
-                    "error": "这名玩家已有一项操作正在等待终端处理。",
+                    "error": "这名玩家已有一项操作正在等待现场终端处理。",
                 }
             ), 409
 
@@ -16405,7 +16413,7 @@ def read_mobile_registration_result(session_token: str):
         session = find_mobile_session(connection, session_token)
         if session is None:
             connection.commit()
-            return jsonify({"ok": False, "error": "没有找到这次移动设备登记。"}), 404
+            return jsonify({"ok": False, "error": "没有找到这张二维码的信息。"}), 404
         if session["status"] == "INVALIDATED":
             connection.commit()
             return jsonify(
@@ -16422,7 +16430,7 @@ def read_mobile_registration_result(session_token: str):
                     {
                         "ok": False,
                         "code": "SESSION_EXPIRED",
-                        "error": "移动设备登记二维码已过期，请在终端重新打开。",
+                        "error": "二维码已过期，请重新扫描现场终端上正在显示的二维码。",
                     }
                 ), 410
             return jsonify({"status": "OPEN", "session_id": session["session_id"]})
@@ -16696,7 +16704,7 @@ def remote_operation_availability_error(
     if operation_source == "QQ_BOT" and not snapshot.get("onebot_sync_enabled", True):
         return "现场终端已关闭 QQ Bot 联动。", 503, "QQ_BOT_OFF"
     if operation == "JOIN_QUEUE" and snapshot_in_closing_grace(snapshot):
-        return "闭店收尾期间不再接收新的排队登记。", 409, "CLOSING_GRACE_PERIOD"
+        return "闭店收尾期间不再接收新登记。", 409, "CLOSING_GRACE_PERIOD"
     if operation == "JOIN_QUEUE" and not online_registration_allowed(snapshot):
         return "系统规则不允许线上登记。", 503, "ONLINE_REGISTRATION_DISABLED"
     return None
@@ -16808,7 +16816,7 @@ def create_profile_update_command(
             "SELECT device_id, payload, received_at FROM queue_snapshot WHERE id = 1"
         ).fetchone()
         if snapshot is None:
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         existing_command = connection.execute(
             "SELECT * FROM terminal_command WHERE command_id = ?", (command_id,)
         ).fetchone()
@@ -16941,7 +16949,7 @@ def create_profile_update_command(
             profile_id=profile_id,
         )
         if pending is not None:
-            return jsonify({"ok": False, "error": "已有一项操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "已有一项操作正在等待现场终端处理。"}), 409
 
         insert_terminal_command(
             connection,
@@ -17076,7 +17084,7 @@ def create_management_profile_delete_command(profile_id: str):
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
             return jsonify({"ok": False, "error": "现场终端暂时离线，不能删除玩家资料。"}), 503
@@ -17244,7 +17252,7 @@ def create_management_registration_command():
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         snapshot = json.loads(snapshot_row["payload"])
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
@@ -17291,7 +17299,7 @@ def create_management_registration_command():
         )
         if registration_contexts:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这名玩家已经有一份正在排队的登记。"}), 409
+            return jsonify({"ok": False, "error": "这名玩家已经有一份有效登记，不能重复加入。"}), 409
         capacity = machine_capacity(machine)
         if capacity == 1:
             resolved_preference = "SOLO"
@@ -17316,7 +17324,7 @@ def create_management_registration_command():
         ).fetchone()
         if pending is not None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "这名玩家已有一项操作正在等待终端处理。"}), 409
+            return jsonify({"ok": False, "error": "这名玩家已有一项操作正在等待现场终端处理。"}), 409
         payload = {
             "_queue_storage_id": queue_storage_id,
             "queue_id": snapshot_row["queue_id"],
@@ -17422,7 +17430,7 @@ def update_management_player_password(profile_id: str):
         {
             "ok": True,
             "profile_id": profile_id,
-            "detail": "玩家账户密码已修改，原有登录会话已全部退出。",
+            "detail": "玩家账户密码已修改，所有设备上的登录已退出。",
         }
     ), 200
 
@@ -18096,9 +18104,12 @@ LOG_TITLE_RENAMES = {
     "等待登记已补入至游玩位置": "补入至游玩位置",
     "指定等待位置已进入游玩位置": "推进至指定等待位置",
     "游玩位置已校正": "推进至指定等待位置",
-    "本轮计时已重置": "重新开始本轮计时",
+    "本轮计时已重置": "重新开始游玩计时",
     "待签到计时已重新开始": "重新开始待签到计时",
-    "机台全部计时已重新开始": "重新开始机台全部计时",
+    "机台全部计时已重新开始": "重新开始全部计时",
+    # 1.4.0 to 1.4.3 named these two otherwise than the 管理端 buttons (review 2026-12-21).
+    "重新开始本轮计时": "重新开始游玩计时",
+    "重新开始机台全部计时": "重新开始全部计时",
     "登记将暂缓一次": "暂缓一次",
     "登记将轮空一次": "轮空一次",
     "登记已设为暂时离开": "暂时离开",
@@ -18109,6 +18120,7 @@ LOG_TITLE_RENAMES = {
     "暂缓一次已完成": "自动解除暂缓一次",
     "暂缓一次、轮空一次或暂时离开状态已更新": "更改延后游玩",
     "未到场，已暂缓一次": "记录未到场并暂缓一次",
+    "未到场，将暂缓一次": "记录未到场并暂缓一次",
     # 暂缓一次 chosen, and used up at once because nobody could take the turn (review 2026-12-16).
     "未到场，本次机会已跳过": "记录未到场并暂缓一次",
     "未到场，已移至队尾": "记录未到场并移至队尾",
@@ -18124,14 +18136,15 @@ LOG_TITLE_RENAMES = {
     "固定组合已解除": "解除固定组合",
     "固定组合已修改": "更改固定组合",
     "游玩偏好已更改": "更改游玩偏好",
-    "两台机台之间的安排已更改": "更改两台机台之间的安排",
+    # Part of 本次游玩偏好, named as its pending command is (copy consistency 2026-12-21).
+    "两台机台之间的安排已更改": "更改游玩偏好",
     "登记昵称已修改": "修改登记昵称",
     "登记资料已更新": "修改登记资料",
     "登记已认领": "认领登记",
     "线上登记签到状态已更新": "更改签到状态",
     "队列已更新": "更改队列",
     "登记排队已开启": "开启登记排队",
-    "登记排队已重新开启": "重新开启登记排队",
+    "登记排队已重新开启": "开启登记排队",
     "登记排队已关闭": "关闭登记排队",
     "营业结束，登记排队已关闭": "自动关闭登记排队",
     "机台已停止使用": "停止使用",
@@ -18254,9 +18267,9 @@ LOG_OPERATION_GROUPS = {
     "CHANGE_PREFERENCE": "TRANSFER_ADJUST",
 }
 LOG_TITLE_GROUPS = {
-    "重新开始本轮计时": "PLAYING",
+    "重新开始游玩计时": "PLAYING",
     "重新开始待签到计时": "PLAYING",
-    "重新开始机台全部计时": "PLAYING",
+    "重新开始全部计时": "PLAYING",
     "自动清除未到场记录": "POSTPONE_NO_SHOW",
     "修改登记昵称": "TRANSFER_ADJUST",
     "修改登记资料": "TRANSFER_ADJUST",
@@ -18575,7 +18588,7 @@ def terminal_instance_matches(
 def authorize_terminal():
     expected_token = configured_auth_token("SYNC_TOKEN", "BOT_TOKEN")
     if expected_token is None:
-        return jsonify({"ok": False, "error": "服务器认证配置无效。"}), 503
+        return jsonify({"ok": False, "error": "服务端认证配置无效。"}), 503
 
     authorization = request.headers.get("Authorization", "")
     supplied_token = authorization[7:] if authorization.startswith("Bearer ") else ""
@@ -18630,8 +18643,8 @@ def authorize_terminal_venue():
                 "ok": False,
                 "code": "VENUE_MISMATCH",
                 "error": (
-                    "终端绑定的机厅与当前服务器不一致。为防止读取其他机厅的数据或执行其他机厅的操作，"
-                    "私有资料和远程操作已暂停，请在设置中核对服务器与机厅。"
+                    "终端绑定的机厅与当前服务端不一致。为防止读取其他机厅的数据或执行其他机厅的操作，"
+                    "私有资料和远程操作已暂停，请在设置中核对服务端地址和机厅信息。"
                 ),
             }
         ), 409
@@ -18641,7 +18654,7 @@ def authorize_terminal_venue():
 def authorize_bot():
     expected_token = configured_auth_token("BOT_TOKEN", "SYNC_TOKEN")
     if expected_token is None:
-        return jsonify({"ok": False, "error": "服务器认证配置无效。"}), 503
+        return jsonify({"ok": False, "error": "服务端认证配置无效。"}), 503
 
     authorization = request.headers.get("Authorization", "")
     supplied_token = authorization[7:] if authorization.startswith("Bearer ") else ""
@@ -20384,11 +20397,11 @@ def normalize_machine_configuration(
         MAX_MACHINE_SERVER_CHARACTERS,
     )
     if game_type not in SERVER_CONFIGURABLE_GAME_TYPES and server != "HIDDEN":
-        raise ValidationError(f"机台 {machine_id} 的游戏类型不支持配置服务器。")
+        raise ValidationError(f"机台 {machine_id} 的游戏类型不支持配置游戏服务器。")
     if server == "OTHER" and custom_server is None:
-        raise ValidationError(f"机台 {machine_id} 选择其他服务器时必须填写名称。")
+        raise ValidationError(f"机台 {machine_id} 选择其他游戏服务器时必须填写名称。")
     if server != "OTHER" and custom_server is not None:
-        raise ValidationError(f"机台 {machine_id} 仅能为其他服务器填写自定义名称。")
+        raise ValidationError(f"机台 {machine_id} 仅能为其他游戏服务器填写自定义名称。")
 
     game_version = read_optional_string(
         configuration,
@@ -21492,17 +21505,17 @@ def command_source_label(payload: dict[str, Any]) -> str:
 
 MANAGEMENT_ACTION_TITLES = {
     "ADD_TEMPORARY_REGISTRATION": "创建临时登记",
-    "ADD_PROFILE_REGISTRATION": "创建玩家登记",
+    "ADD_PROFILE_REGISTRATION": "加入排队",
     "FINISH_ROUND": "结束本轮",
     "END_ROUND_ONLY": "仅结束本轮",
     "REMOVE_CURRENT_ROUND_AND_START_NEXT": "移除本轮玩家的登记并开始下一轮",
     "ENTER_PLAYING_POSITION": "进入游玩位置",
-    "RESTART_PLAYING_TIMER": "重新开始本轮游玩计时",
+    "RESTART_PLAYING_TIMER": "重新开始游玩计时",
     "RESTART_PENDING_CHECK_IN_TIMERS": "重新开始待签到计时",
-    "RESTART_MACHINE_TIMERS": "重新开始机台全部计时",
+    "RESTART_MACHINE_TIMERS": "重新开始全部计时",
     "RETURN_PLAYING_TO_WAITING_FRONT": "撤回至等待顺序",
     "MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND": "补入至游玩位置",
-    "ADVANCE_TO_WAITING_POSITION": "推进至此位置",
+    "ADVANCE_TO_WAITING_POSITION": "推进至指定等待位置",
     "DEFER_ONE_ROUND": "暂缓一次",
     "CANCEL_DEFER_ONE_ROUND": "取消暂缓一次",
     "SKIP_ONE_TURN": "轮空一次",
@@ -21512,11 +21525,11 @@ MANAGEMENT_ACTION_TITLES = {
     "CHANGE_PREFERENCE": "更改游玩偏好",
     "SET_PAIRED_MACHINE_QUEUEING": "更改游玩偏好",
     "CREATE_FIXED_PAIR": "组成固定组合",
-    "CREATE_FIXED_PAIR_WITH_REGISTRATION": "组成固定组合",
+    "CREATE_FIXED_PAIR_WITH_REGISTRATION": "为朋友加入排队",
     "RELEASE_FIXED_PAIR": "解除固定组合",
     "RENAME_REGISTRATION": "修改登记昵称",
     "CLAIM_WITH_PLAYER_PROFILE": "认领临时登记",
-    "MARK_NO_SHOW": "未到场处理",
+    "MARK_NO_SHOW": "记录未到场",
     "CHECK_IN": "立即签到",
     "REMOVE_REGISTRATIONS": "移除登记",
     "MOVE_WAITING_POSITION": "调整等待顺序",
@@ -21524,14 +21537,14 @@ MANAGEMENT_ACTION_TITLES = {
     "REPLACE_REGISTRATION_ORDER": "调整等待顺序",
 }
 QUEUE_OPERATION_TITLES = {
-    "JOIN_QUEUE": "线上登记",
+    "JOIN_QUEUE": "线上加入排队",
     "CHECK_IN": "签到",
     "CHANGE_PLAY_PREFERENCE": "更改游玩偏好",
     "SET_PAIRED_MACHINE_QUEUEING": "更改游玩偏好",
     "LEAVE_QUEUE": "退出排队",
     "REORDER_QUEUE": "调整等待顺序",
-    "CREATE_REGISTRATION": "创建玩家登记",
-    "SET_ALLOWS_PASSING": "允许后方的登记越过",
+    "CREATE_REGISTRATION": "加入排队",
+    "SET_ALLOWS_PASSING": "更改游玩偏好",
     "CREATE_FIXED_PAIR": "组成固定组合",
     "RENAME_REGISTRATION": "修改登记昵称",
     "DEFER_ONE_ROUND": "暂缓一次",
@@ -21611,6 +21624,10 @@ def command_title(command_type: str, payload: dict[str, Any], context: CommandLi
         if action == "TRANSFER_REGISTRATIONS":
             target = context.machine_name(payload.get("target_machine_id"))
             return f"转至 {target}" if target else "转至其他机台"
+        # 清空全部登记 of the management app sends 移除登记 with this reason: named as its button
+        # (copy consistency 2026-12-21).
+        if action == "REMOVE_REGISTRATIONS" and payload.get("management_reason") == MANAGEMENT_CLEAR_MACHINE_REASON:
+            return "清空全部登记"
         return MANAGEMENT_ACTION_TITLES.get(action, "队列操作")
     if command_type == QUEUE_OPERATION_COMMAND:
         operation = payload.get("operation")
@@ -21625,13 +21642,13 @@ def command_title(command_type: str, payload: dict[str, Any], context: CommandLi
     if command_type == PROFILE_DELETE_COMMAND:
         return "删除玩家资料"
     if command_type == MOBILE_REGISTRATION_COMMAND:
-        return "移动设备登记"
+        return "扫码加入排队"
     if command_type == TERMINAL_POLICY_COMMAND:
         return "接管设置" if payload.get("management_app_bound") else "解除接管"
     if command_type == REGISTRATION_AVAILABILITY_COMMAND:
         return "开启登记排队" if payload.get("registration_open") else "关闭登记排队"
     if command_type == MACHINE_STATUS_COMMAND:
-        return "恢复使用" if payload.get("operational") else "停止使用"
+        return "恢复正常使用" if payload.get("operational") else "停止使用"
     if command_type == TERMINAL_SETTINGS_COMMAND:
         reason = str(payload.get("reason") or "")
         if reason.startswith("管理端") and len(reason) > 3:
@@ -22483,7 +22500,7 @@ def terminal_recovery_deliveries(
     if management_ids or period["notified"]:
         message = {
             "title": "现场终端已恢复连接",
-            "body": "现场终端已重新连接服务器。",
+            "body": "现场终端已重新连接服务端。",
             "kind": "TERMINAL_ONLINE",
         }
         management = [
@@ -23349,7 +23366,7 @@ def create_simple_management_command(
         ).fetchone()
         if snapshot_row is None:
             connection.rollback()
-            return jsonify({"ok": False, "error": "排队终端暂未同步。"}), 404
+            return jsonify({"ok": False, "error": "现场终端暂未同步。"}), 404
         if not snapshot_is_online(snapshot_row):
             connection.rollback()
             return jsonify({"ok": False, "error": offline_detail}), 503
@@ -23507,7 +23524,7 @@ PROFILE_LIMIT_REACHED_DETAIL = (
 # The terminal's own sentences, so the management side says what the terminal says.
 QQ_TAKEN_DETAIL = "这个 QQ 已绑定另一份玩家资料。"
 QQ_REQUIRED_DETAIL = "请输入 QQ 号。"
-BOUND_PROFILE_QQ_DETAIL = "这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"
+BOUND_PROFILE_QQ_DETAIL = "这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。"
 PROFILE_NOT_BOUND_DETAIL = "这份玩家资料尚未绑定玩家账户。"
 
 
@@ -23652,7 +23669,7 @@ def create_management_unbind_account_command(profile_id: str):
         if pending_player_command(
             connection, snapshot_row["device_id"], actor_qq="", profile_id=profile_id
         ) is not None:
-            return None, (jsonify({"ok": False, "error": "已有一项操作正在等待终端处理。"}), 409)
+            return None, (jsonify({"ok": False, "error": "已有一项操作正在等待现场终端处理。"}), 409)
         return {
             "profile_id": profile_id,
             "expected_profile_revision": profile["profile_revision"],
@@ -23757,7 +23774,7 @@ def create_management_rollback_command(*, preview: bool):
         if rollback is None:
             return None, terminal_not_updated_response()
         if not snapshot.get("registration_control_open", snapshot.get("registration_open", True)):
-            return None, (jsonify({"ok": False, "error": "登记排队未开启，无法回溯。"}), 409)
+            return None, (jsonify({"ok": False, "error": "当前未使用登记排队，无法回溯。"}), 409)
         if snapshot_row["queue_id"] != queue_id or rollback["queue_id"] != queue_id:
             return None, (jsonify({"ok": False, "error": "现场终端已开始新的队列，无法回溯。"}), 409)
         queue_storage_id = snapshot_storage_context(snapshot_row, snapshot)[0]
@@ -23804,7 +23821,7 @@ def create_management_rollback_command(*, preview: bool):
             """,
             (queue_storage_id, event["id"], event["occurred_at"]),
         ).fetchone()[0]
-        return {**fields, "_subject": f"撤回 {undone} 项操作"}, None
+        return {**fields, "_subject": f"所选操作之后的 {undone} 项操作"}, None
 
     return create_simple_management_command(
         command_type=command_type,
