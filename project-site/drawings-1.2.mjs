@@ -1,15 +1,14 @@
 // The website as 1.2.0 draws it (docs/mockups/web-*-2026-12.html), and the player app's new-version
 // prompt: drawn with the parts of drawings.mjs, at the phone's 390, after the released pages.
 // Older articles keep the old website's pictures (w-select, w-confirm, w-done, w-home).
-import { C, T, R, L, I, svg, round, width, queueAll, tabs } from './drawings.mjs'
+import { C, T, R, L, I, esc, sign, svg, round, width, queueAll, tabs } from './drawings.mjs'
 
 const W = 390
 const Q = {
   muted: '#6E6E73', tert: '#8E8E93', sep: '#D2D2D7', line: '#E5E5EA', soft: '#EAF3FF', blueLine: '#B9D7FF',
   selected: '#F5F9FF', warn: '#9A5B00', warnBg: '#FFF4E5', online: '#087F73', onlineBg: '#E8F7F4',
-  success: '#248A4B', successBg: '#EAF8EF', male: '#2F7BD9', female: '#D9578A', redSoft: '#FFEFEE', radio: '#C7C7CC'
+  success: '#248A4B', successBg: '#EAF8EF', redSoft: '#FFEFEE', radio: '#C7C7CC'
 }
-const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // One line with some runs bold in the text colour, as the summary above the fixed button.
 const rich = (x, cy, parts, size) => `<text x="${x}" y="${(cy + size * 0.36).toFixed(1)}" font-size="${size}" fill="${Q.muted}">${parts.map(([v, bold]) => (bold ? `<tspan font-weight="600" fill="${C.text}">${esc(v)}</tspan>` : esc(v))).join('')}</text>`
 const page = (h, body, white = true) => svg(W, h, R(0, 0, W, h, 0, white ? C.card : C.page) + body)
@@ -35,7 +34,6 @@ const radio = (cx, cy, on) => on
 const tick = (x, y, on) => on ? R(x, y, 22, 22, 6, C.blue) + I('check', x + 11, y + 11, 15, '#fff', 3) : R(x + 1, y + 1, 20, 20, 5, 'none', Q.radio, 2)
 const toggle = (x, cy, on, off) => R(x, cy - 15, 50, 30, 15, on ? '#34C759' : '#E9E9EB', null) + `<circle cx="${on ? x + 35 : x + 15}" cy="${cy}" r="13" fill="#fff" stroke="rgba(0,0,0,.08)"/>` + (off ? R(x, cy - 15, 50, 30, 15, 'rgba(255,255,255,.5)') : '')
 const ellipsis = (cx, cy, c) => [-6, 0, 6].map((d) => `<circle cx="${cx}" cy="${cy + d}" r="1.8" fill="${c}"/>`).join('')
-const gender = (x, cy, g) => g ? T(x, cy, g, 14, { w: 600, c: g === '♂' ? Q.male : Q.female }) : ''
 const opName = (cx, y, lines, o = {}) => lines.map((s, i) => mid(cx, y + i * 17, s, 13, { w: 600, c: o.red ? C.red : C.blue })).join('')
 const kindChip = (x, cy) => R(x, cy - 10, 64, 20, 10, Q.soft) + mid(x + 32, cy, '现场扫码', 11, { w: 600, c: C.blue })
 const steps = (y, on) => T(16, y, '选择玩家资料', 13, { w: on === 0 ? 600 : 400, c: on === 0 ? C.blue : Q.tert }) + T(16 + width('选择玩家资料', 13) + 6, y, '›', 13, { c: Q.tert }) + T(16 + width('选择玩家资料', 13) + 20, y, '确认', 13, { w: on === 1 ? 600 : 400, c: on === 1 ? C.blue : Q.tert })
@@ -78,7 +76,7 @@ const machineRow = (y, name, desc, wait, on, o = {}) => (on ? R(16.5, y, 357, 72
   T(o.fixed ? 30 : 64, y + 26, name, 15, { w: 600 }) + T(o.fixed ? 30 : 64, y + 48, desc, 13, { c: Q.muted }) +
   T(360, y + 24, '新登记预计等待', 11, { c: Q.muted, a: 'end' }) + T(360, y + 46, wait, 14, { w: 600, a: 'end' })
 const playerCard = (y, name, number, g, rows, o = {}) => R(16.5, y + .5, 357, 82 + rows.length * 42, 16, C.card, Q.sep) + avatar(52, y + 40, 22, name[0], o.fill || C.blue) +
-  T(86, y + 30, name, 17, { w: 600 }) + gender(86 + width(name, 17) + 4, y + 30, g) + T(86, y + 52, `玩家编号 ${number}`, 13, { c: Q.muted }) +
+  T(86, y + 30, name, 17, { w: 600 }) + sign(86 + width(name, 17), y + 30, g, 17, Q.muted) + T(86, y + 52, `玩家编号 ${number}`, 13, { c: Q.muted }) +
   rows.map(([a, b], i) => row(30, y + 98 + i * 42, 330, a, b, i === rows.length - 1)).join('')
 const joinPage = () => page(810,
   back() + heading(70, '加入排队') +
@@ -94,7 +92,7 @@ const joinPage = () => page(810,
   fixedFoot(712, 98, rich(16, 732, [['“Mika”将加入 '], ['右侧·机台 B', true], ['，新登记预计等待 '], ['约 35 分钟', true], ['。']], 13) + primary(16, 746, 358, '完成并加入排队')))
 
 // --- 加入排队·现场扫码 -----------------------------------------------------------------
-const profileRow = (y, name, g, line, letter, fill, o = {}) => avatar(42, y + 33, 20, letter, fill) + T(74, y + 23, name, 15, { w: 600 }) + gender(74 + width(name, 15) + 4, y + 23, g) + T(74, y + 45, line, 13, { c: o.warn ? '#B85C00' : Q.muted }) + chev(360, y + 33)
+const profileRow = (y, name, g, line, letter, fill, o = {}) => avatar(42, y + 33, 20, letter, fill) + T(74, y + 23, name, 15, { w: 600 }) + sign(74 + width(name, 15), y + 23, g, 15, Q.muted) + T(74, y + 45, line, 13, { c: o.warn ? '#B85C00' : Q.muted }) + chev(360, y + 33)
 const scanSelect = () => page(636,
   back() + heading(70, '加入排队') + kindChip(112, 70) + steps(104, 0) +
   R(16.5, 124.5, 357, 47, 12, C.card, C.blue, 2) + T(30, 148, 'Mi', 16) + R(48, 136, 1.5, 24, 0, C.blue) + I('close', 352, 148, 16, Q.tert, 2) +
