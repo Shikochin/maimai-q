@@ -66,7 +66,8 @@ internal fun ManagementBatchCreatePage(state: ManagementState) {
     var sent by remember { mutableStateOf(false) }
     FullPage(
         title = "批量创建临时登记",
-        subtitle = "为现场排队的玩家一次创建多份临时登记。昵称将随机生成，创建后可以逐份修改。",
+        subtitle = "这些登记将使用“${if (machine?.capacity == 1) "单人游玩" else "允许他人加入"}”，并按创建先后排列在队尾。" +
+            "创建后，玩家可以在各自登记的菜单中点按“认领”。",
         onBack = { state.back() },
         bottom = {
             BarButton(

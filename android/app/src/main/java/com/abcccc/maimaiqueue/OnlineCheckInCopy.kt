@@ -14,11 +14,11 @@ object OnlineCheckInCopy {
         "这份登记的 $MINUTES 分钟签到时限已重新开始计时。请在本次时限内完成现场签到，超过时限仍未签到的登记会自动移除。"
 
     /** What happens at its turn; shown in bold after the time limit. */
-    const val TURN = "即使未满 $MINUTES 分钟，轮到进入游玩位置时仍未签到，这份登记第一次将轮空一次并移至队尾，第二次将自动移除。"
-    const val TURN_AFTER_SKIP = "这份登记已轮空一次。即使未满 $MINUTES 分钟，再次轮到进入游玩位置时仍未签到，登记将自动移除。"
+    const val TURN = "即使未满 $MINUTES 分钟，首次轮到时仍未签到，登记也会轮空一次并移至队尾；再次轮到时仍未签到，登记会自动移除。"
+    const val TURN_AFTER_SKIP = "这份登记已轮空一次。即使未满 $MINUTES 分钟，再次轮到进入游玩位置时仍未签到，登记会自动移除。"
 
     /** After a registration has been created online, in one line. */
-    const val CREATED = "请在创建登记后的 $MINUTES 分钟内到现场终端完成签到，超过时限仍未签到的登记会自动移除。$TURN"
+    const val CREATED = "请在创建线上登记后的 $MINUTES 分钟内到现场终端完成签到，超过时限仍未签到的登记会自动移除。$TURN"
 
     fun limit(registration: Registration): String =
         if (registration.hasRestartedOnSiteCheckInWindow) LIMIT_RESTARTED else LIMIT
@@ -29,7 +29,7 @@ object OnlineCheckInCopy {
     /** The status of the registration: 线上登记·待签到, with the turn it has skipped. */
     fun status(registration: Registration): String =
         if (registration.temporaryAwaySkippedTurns > 0) {
-            "线上登记·待签到·已轮空 ${registration.temporaryAwaySkippedTurns} 次"
+            "线上登记·待签到（已轮空 ${registration.temporaryAwaySkippedTurns} 次）"
         } else {
             "线上登记·待签到"
         }
@@ -47,5 +47,5 @@ object OnlineCheckInCopy {
 
     /** The outcome of a turn that was skipped because the registration had not checked in. */
     fun skippedOutcome(names: String): String =
-        "${names}尚未完成现场签到，本次已轮空并移至队尾；再次轮到时仍未签到，登记将自动移除。"
+        "${names}尚未完成现场签到，本次已轮空并移至队尾；再次轮到时仍未签到，登记会自动移除。"
 }

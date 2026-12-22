@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import com.abcccc.maimaiqueue.phone.LogEntryFacts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +59,7 @@ import kotlinx.coroutines.withContext
 
 private const val ROLLBACK_KEY = "rollback"
 
-/** How long 正在向现场终端读取 waits for the terminal's answer before giving up. */
+/** How long 正在读取回溯后的变化 waits for the terminal's answer before giving up. */
 private const val ROLLBACK_PREVIEW_WAIT_MILLIS = 30_000L
 
 /**
@@ -121,8 +122,8 @@ internal fun managementRollbackSentence(supported: Boolean, online: Boolean, aft
     !supported -> MANAGEMENT_TERMINAL_NOT_UPDATED
     !online -> "现场终端离线，暂时无法读取回溯后的变化。"
     after == 0 -> "当前排队状态与这项操作刚完成时相同，无需回溯。"
-    after == null -> "将排队状态恢复到这项操作刚完成时。"
-    else -> "将排队状态恢复到这项操作刚完成时，撤回此后的 $after 项操作。"
+    after == null -> "将排队状态回溯到这项操作刚完成时。"
+    else -> "将排队状态回溯到这项操作刚完成时，此后 $after 项操作对队列的改动将取消。"
 }
 
 /**
@@ -195,7 +196,7 @@ internal fun managementRollbackBlockedSentence(supported: Boolean, entry: Manage
 
 /**
  * The top of an opened entry (M2, M3; a registration's 查看日志): the title with its operation's
- * icon, 今天 22:41·机台·来源, the whole sentence, then 这项操作刚完成时, read from the server once,
+ * icon, time, machine and source, the whole sentence, then 这项操作刚完成时, read from the server once,
  * or for an entry of an older terminal why there is none.
  */
 @Composable
@@ -227,17 +228,12 @@ internal fun ManagementLogEntryBody(
         }
     }
     SheetTitle(entry.title, managementLogIcon(entry))
-    Text(
-        listOfNotNull(
-            entry.occurredAtMillis.takeIf { it > 0L }?.let {
-                auditLogEntryTimeText(it, System.currentTimeMillis(), MANAGEMENT_VENUE_ZONE)
-            },
-            managementLogMachine(entry),
-            managementLogSourceWord(entry.operationSource)
-        ).joinToString("·"),
-        color = SecondaryText,
-        fontSize = 14.sp,
-        lineHeight = (17f / 0.86f).sp,
+    LogEntryFacts(
+        entry.occurredAtMillis.takeIf { it > 0L }?.let {
+            auditLogEntryTimeText(it, System.currentTimeMillis(), MANAGEMENT_VENUE_ZONE)
+        },
+        managementLogMachine(entry),
+        managementLogSourceWord(entry.operationSource),
         modifier = Modifier.padding(top = 3.dp)
     )
     // 玩家操作现场队列 (1.4.0, M4): the nickname in “由“北川”操作。” opens that player's profile,
@@ -292,7 +288,7 @@ internal fun ManagementLogEntryBody(
     }
 }
 
-/** 查看回溯后的变化 (.rbp span): white, blue; the spinner and 正在向现场终端读取 while it reads. */
+/** 查看回溯后的变化 (.rbp span): white, blue; the spinner and 正在读取回溯后的变化 while it reads. */
 @Composable
 private fun RollbackPanelButton(reading: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val color = if (enabled || reading) SystemBlue else TertiaryText
@@ -306,7 +302,7 @@ private fun RollbackPanelButton(reading: Boolean, enabled: Boolean, onClick: () 
             Spacer(Modifier.width(7.dp))
         }
         Text(
-            if (reading) "正在向现场终端读取" else "查看回溯后的变化",
+            if (reading) "正在读取回溯后的变化" else "查看回溯后的变化",
             color = color,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
@@ -350,7 +346,7 @@ private fun readPreview(
         } catch (throwable: Throwable) {
             if (throwable !is CancellationException && flow.isCurrent(token)) {
                 flow.close()
-                state.fail(managementFailureText(throwable, "请求没有送达服务器，请稍后再试。"), MANAGEMENT_NOT_DONE_TITLE)
+                state.fail(managementFailureText(throwable, "请求没有送达服务端，请稍后再试。"), MANAGEMENT_NOT_DONE_TITLE)
             }
             return@launch
         } ?: return@launch
@@ -421,7 +417,7 @@ private fun RollbackConfirmSheet(
             lineHeight = 20.sp,
             modifier = Modifier.padding(top = 3.dp)
         )
-        RollbackLabel("将撤回的操作（${preview.undoneCount} 项）", top = 14.dp)
+        RollbackLabel("此后的操作（${preview.undoneCount} 项）", top = 14.dp)
         RowGroup(top = 8.dp) {
             preview.undone.forEachIndexed { index, operation ->
                 if (index > 0) RollbackDivider()
@@ -464,13 +460,13 @@ private fun RollbackConfirmSheet(
             }
         }
         Text(
-            "$time 之后创建的登记将保留，并按创建顺序排在所在机台等待顺序的末尾。确认前如果排队状态有新的变动，现场终端不会执行本次回溯。",
+            "$time 之后创建的登记将保留，并按创建先后排在各自所在机台的队尾。确认前如果排队状态有新的变动，现场终端不会执行本次回溯。",
             color = TertiaryText,
             fontSize = 12.8.sp,
             lineHeight = 18.6.sp,
             modifier = Modifier.padding(top = 10.dp)
         )
-        SheetPrimary("回溯排队状态", danger = true, enabled = !state.isPending(ROLLBACK_KEY), onClick = {
+        SheetPrimary("确认回溯排队状态", danger = true, enabled = !state.isPending(ROLLBACK_KEY), onClick = {
             // Sent once: the sheet is closed by the first tap, so a second (in the same moment)
             // finds no preview and sends nothing.
             if (flow.preview !== preview) return@SheetPrimary
@@ -478,7 +474,7 @@ private fun RollbackConfirmSheet(
             val count = preview.undoneCount
             flow.close()
             state.track(
-                ManagementOperationLabel("回溯排队状态", "撤回 $count 项操作", "排队状态已回溯到 $time。"),
+                ManagementOperationLabel("回溯排队状态", "所选操作之后的 $count 项操作", "排队状态已回溯到 $time。"),
                 setOf(ROLLBACK_KEY),
                 onDone = onApplied,
                 reasonOnlyWhenRefused = true

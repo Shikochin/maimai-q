@@ -599,7 +599,7 @@ private fun MainTabs(state: AppState) {
     if (state.signOutVisible) {
         AppSheet(onDismiss = { state.signOutVisible = false }) {
             SheetTitle("退出登录？")
-            SheetText("退出后，这台手机不再显示本人的登记，排队提醒随之停止；玩家资料和登记不受影响。")
+            SheetText("退出后，此设备不再显示本人的登记，也不再接收排队通知。玩家资料和登记不受影响。")
             SheetPrimary("退出登录", danger = true, onClick = state::signOut)
             SheetTextButton("取消") { state.signOutVisible = false }
         }

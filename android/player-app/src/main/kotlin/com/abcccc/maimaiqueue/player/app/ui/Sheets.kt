@@ -135,7 +135,7 @@ fun KeptBindingSteps(nickname: String) {
         "点按“玩家资料库”。",
         "在玩家资料库中点按“$nickname”。",
         "点按“绑定玩家账户”。",
-        "用此设备扫描终端上显示的二维码，并设置密码。"
+        "用此设备扫描现场终端上显示的二维码，并设置密码。"
     )
     Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         steps.forEachIndexed { index, step ->
@@ -155,7 +155,7 @@ fun KeptBindingSteps(nickname: String) {
     }
 }
 
-const val KEPT_BINDING_FOOT = "完成后，此设备将改为登录这份资料的玩家账户；其他设备上记住的这份资料将被取消。"
+const val KEPT_BINDING_FOOT = "完成后，此设备将改为登录这份资料的玩家账户；其他设备将不再记住这份玩家资料。"
 
 /** A5 绑定玩家账户 (plan 第七章 7.1): from the terminal's home page, five steps. */
 @Composable
@@ -175,7 +175,7 @@ fun KeptBindingSheet(nickname: String, onScan: () -> Unit, onClose: () -> Unit) 
 fun ForgetKeptSheet(nickname: String, onForget: () -> Unit, onBack: () -> Unit) {
     AppSheet(onDismiss = onBack) {
         SheetTitle("取消记住这份玩家资料？")
-        SheetText("此设备将不再显示“$nickname”的登记，也不再接收排队通知。玩家资料和登记不受影响。")
+        SheetText("此设备的“我的排队”将不再显示“$nickname”的登记，也不再接收排队通知。玩家资料和登记不受影响。")
         SheetPrimary(FORGET_KEPT, danger = true, onClick = onForget)
         SheetTextButton("返回", onBack)
     }

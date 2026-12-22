@@ -33,7 +33,7 @@ class MobileDeviceRegistrationTest {
 
         assertTrue(result is MobileDeviceRegistrationDecision.Reject)
         assertEquals(
-            "系统规则不允许线上登记，暂不能使用移动设备登记。",
+            "系统规则不允许线上登记，暂不能使用移动设备扫码。",
             (result as MobileDeviceRegistrationDecision.Reject).detail
         )
     }
@@ -62,7 +62,7 @@ class MobileDeviceRegistrationTest {
 
         assertTrue(result is MobileDeviceRegistrationDecision.Reject)
         assertEquals(
-            "机台配置已经更新，请重新扫描终端上正在显示的二维码。",
+            "机台配置已经更新，请重新扫描现场终端上正在显示的二维码。",
             (result as MobileDeviceRegistrationDecision.Reject).detail
         )
         assertTrue(current.queues.values.all { it.allRegistrations.isEmpty() })
@@ -88,7 +88,7 @@ class MobileDeviceRegistrationTest {
 
         assertTrue(result is MobileDeviceRegistrationDecision.Reject)
         assertEquals(
-            "目标机台已经变化，请重新扫描终端上正在显示的二维码。",
+            "目标机台已经变化，请重新扫描现场终端上正在显示的二维码。",
             (result as MobileDeviceRegistrationDecision.Reject).detail
         )
         assertTrue(current.queues.values.all { it.allRegistrations.isEmpty() })
@@ -111,7 +111,7 @@ class MobileDeviceRegistrationTest {
         assertEquals(PlayPreference.SOLO, registration.preference)
         assertEquals(ProfilePlayPreference.OPEN_TO_JOIN, current.playerProfiles.single().defaultPreference)
         assertTrue(result.detail.contains("仅能容纳一人游玩"))
-        assertTrue(result.detail.contains("本次已使用“单人游玩”"))
+        assertTrue(result.detail.contains("这份登记的本次游玩偏好为“单人游玩”"))
     }
 
     @Test

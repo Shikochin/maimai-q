@@ -299,7 +299,7 @@ object ScanRegistrationRules {
             emptyList()
         )
 
-    /** Whether 可能无法在闭店前游玩 is asked before the registration is sent; 仍然继续 is not asked again. */
+    /** Whether 可能无法在闭店前游玩 is shown before submission. It is shown only once. */
     fun needsClosingWarning(data: ScanSessionData, session: ScanSession, acknowledged: Boolean, nowMillis: Long): Boolean =
         !acknowledged && WaitEstimateCopy.waitExtendsPastClosing(
             machineEntry(data, session.machineId)?.estimatedWaitMinutes, data.closesAtMillis, nowMillis
@@ -481,9 +481,9 @@ class ScanRegistrationFlow(
             if ((error as? PlayerApiException)?.status == 401) {
                 ScanState(ScanStep.ERROR, errorDetail = messageOf(error) ?: SESSION_UNREADABLE, signInNeeded = true)
             } else if (isTemporary(error)) {
-                ScanState(ScanStep.ERROR, errorDetail = messageOf(error) ?: "无法打开这次移动设备登记。")
+                ScanState(ScanStep.ERROR, errorDetail = messageOf(error) ?: "暂时无法读取这张二维码的信息。")
             } else {
-                ScanState(ScanStep.REJECTED, resultDetail = messageOf(error) ?: "这次移动设备登记已经结束。")
+                ScanState(ScanStep.REJECTED, resultDetail = messageOf(error) ?: "这张二维码已经失效。")
             }
         }
         return state
@@ -574,7 +574,7 @@ class ScanRegistrationFlow(
             if (isTemporary(error)) {
                 state.copy(step = ScanStep.RESULT_ERROR, confirming = false, resultDetail = messageOf(error) ?: "暂时无法读取终端处理结果。")
             } else {
-                state.copy(step = ScanStep.REJECTED, confirming = false, resultDetail = messageOf(error) ?: "这次移动设备登记已经结束。")
+                state.copy(step = ScanStep.REJECTED, confirming = false, resultDetail = messageOf(error) ?: "这张二维码已经失效。")
             }
         }
         return state
@@ -598,7 +598,7 @@ class ScanRegistrationFlow(
             "APPLIED" -> state.copy(step = ScanStep.SUCCESS, resultDetail = detail ?: "已通过移动设备加入排队。")
             "REJECTED", "TIMED_OUT", "UNAVAILABLE" ->
                 state.copy(step = ScanStep.REJECTED, resultDetail = detail ?: "现场终端没有执行这次登记。")
-            else -> state.copy(step = ScanStep.ERROR, errorDetail = "这次移动设备登记的状态无法识别，请在终端重新打开。")
+            else -> state.copy(step = ScanStep.ERROR, errorDetail = "这张二维码的状态无法识别，请重新扫描现场终端上正在显示的二维码。")
         }
         return state
     }
@@ -617,7 +617,7 @@ class ScanRegistrationFlow(
     companion object {
         const val RESULT_POLL_INTERVAL_MS = 1_500L
         const val REQUEST_FALLBACK = "请求暂时无法完成。"
-        const val SESSION_UNREADABLE = "无法打开这次移动设备登记。"
+        const val SESSION_UNREADABLE = "暂时无法读取这张二维码的信息。"
 
         /** New in the app (copy table 二之三): the website lets the player choose a profile instead. */
         const val OWN_PROFILE_MISSING = "当前登录的玩家资料暂未出现在当前机厅的玩家资料库中，请重新登录后再试。"

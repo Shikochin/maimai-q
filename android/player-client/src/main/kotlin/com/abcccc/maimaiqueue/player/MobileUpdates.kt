@@ -70,10 +70,10 @@ object MobileUpdates {
     /** Why a check failed, in the terminal's words. */
     fun checkFailure(error: Exception): String = when (error) {
         is UpdateSiteProblem -> error.message.orEmpty()
-        is PlayerApiException -> error.status?.let { if (it == 404) NOT_PUBLISHED else "服务器返回 HTTP $it。" }
-            ?: "暂时无法连接服务器，请稍后重试。"
+        is PlayerApiException -> error.status?.let { if (it == 404) NOT_PUBLISHED else "服务端返回 HTTP $it。" }
+            ?: "暂时无法连接服务端，请稍后重试。"
         is JSONException, is IllegalArgumentException -> "更新清单格式有误，请联系管理员。"
-        else -> "暂时无法连接服务器，请稍后重试。"
+        else -> "暂时无法连接服务端，请稍后重试。"
     }
 
     /**

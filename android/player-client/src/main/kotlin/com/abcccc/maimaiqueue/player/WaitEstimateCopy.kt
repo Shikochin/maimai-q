@@ -9,9 +9,8 @@ object WaitEstimateCopy {
     const val LONG_WAIT_MINUTES = 120
     const val LONG_WAIT_TEXT = "2 小时以上"
     const val NEW_REGISTRATION_WAIT_LABEL = "新登记预计等待"
-    const val NEW_REGISTRATION_WAIT_NOTE = "按当前队列估算，实际以轮到时为准。"
     const val CLOSING_WARNING_TITLE = "可能无法在闭店前游玩"
-    const val CLOSING_WARNING_CONFIRM = "仍然继续"
+    const val CLOSING_WARNING_CONFIRM = "加入排队"
 
     /**
      * Below an hour in minutes (约 45 分钟), from an hour on in hours and minutes without a zero
@@ -82,15 +81,20 @@ object WaitEstimateCopy {
         machineName: String,
         minutes: Int?,
         closingTime: String?,
-        alternativeMachineNames: List<String> = emptyList()
-    ): String {
-        val estimateText = if (minutes == null) "游玩时间" else "${formatWaitAmount(minutes)}后才能游玩，"
-        val alternativeText = if (alternativeMachineNames.isNotEmpty()) {
-            "也可以取消并改选${alternativeMachineNames.joinToString("、")}；按照当前队列估算，改选后更可能在闭店前游玩。"
-        } else {
-            ""
+        alternativeMachineNames: List<String> = emptyList(),
+        submitting: Boolean = true
+    ): String = buildString {
+        val closing = if (closingTime.isNullOrEmpty()) "闭店前" else " $closingTime 闭店前"
+        append("在 $machineName 排队，")
+        if (minutes != null) {
+            // 2 小时以上 starts with a digit and takes a space after 等待.
+            val amount = formatWaitAmount(minutes)
+            append(if (amount.first().isDigit()) "预计需要等待 $amount，" else "预计需要等待$amount，")
         }
-        val closing = if (closingTime.isNullOrEmpty()) "今日闭店时间" else closingTime
-        return "加入 $machineName 后，${estimateText}可能晚于 $closing。${alternativeText}现场进度仍可能变化，是否继续创建登记？"
+        append("可能无法在${closing}游玩。")
+        if (alternativeMachineNames.isNotEmpty()) {
+            append("也可以改选 ${alternativeMachineNames.joinToString("、")}。")
+        }
+        if (submitting) append("是否仍要加入排队？")
     }
 }

@@ -316,7 +316,7 @@ internal fun settingsDifferences(server: SyncedSettings, local: SyncedSettings):
             it.customGameType.takeIf { _ -> it.gameType == MachineGameType.OTHER }
                 ?: machineGameTypeLabel(it.gameType)
         }
-        machine("服务器") {
+        machine("游戏服务器") {
             it.customServer.takeIf { _ -> it.server == MachineServer.OTHER } ?: machineServerLabel(it.server)
         }
         machine("游戏版本") {
@@ -338,7 +338,7 @@ internal fun settingsDifferences(server: SyncedSettings, local: SyncedSettings):
     compare("允许暂时离开") { allowed(it.allowTemporaryLeave) }
     compare("允许线上登记") { allowed(it.allowOnlineRegistration) }
     compare("显示共同游玩预览") { if (it.showCommonPlayPreview) "显示" else "不显示" }
-    compare("在一对机台之间安排登记") { on(it.pairedMachineQueueEnabled) }
+    compare("允许系统在一对机台之间安排登记") { on(it.pairedMachineQueueEnabled) }
     compare("一对机台") { settings ->
         val letters = settings.machineStableIds.entries.associate { (id, stableId) -> stableId to id.name }
         settings.pairedMachineStableIds

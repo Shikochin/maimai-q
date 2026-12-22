@@ -30,9 +30,9 @@ object OnlineCheckInCopy {
      * [skippedTurns]: the turns the registration has missed already.
      */
     fun turnNotice(rule: OnlineCheckInRule, skippedTurns: Int = 0): String = when {
-        skippedTurns > 0 -> "这份登记已轮空一次。即使未满 ${rule.minutes} 分钟，再次轮到进入游玩位置时仍未签到，登记将自动移除。"
+        skippedTurns > 0 -> "这份登记已轮空一次。即使未满 ${rule.minutes} 分钟，再次轮到进入游玩位置时仍未签到，登记会自动移除。"
         rule.skippedTurns > 0 ->
-            "即使未满 ${rule.minutes} 分钟，轮到进入游玩位置时仍未签到，这份登记第一次将轮空一次并移至队尾，第二次将自动移除。"
+            "即使未满 ${rule.minutes} 分钟，首次轮到时仍未签到，登记也会轮空一次并移至队尾；再次轮到时仍未签到，登记会自动移除。"
         else -> "即使未满 ${rule.minutes} 分钟，轮到进入游玩位置时仍未签到，这份登记也会自动移除。"
     }
 
@@ -41,10 +41,10 @@ object OnlineCheckInCopy {
      * player in their own account, which the scan needs; otherwise to anybody.
      */
     fun how(rule: OnlineCheckInRule, signedIn: Boolean = true, profileKept: Boolean = false): String = when {
-        !rule.scan -> "请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。"
+        !rule.scan -> "请到现场扫描现场终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。"
         profileKept -> KEPT_PROFILE_CHECK_IN
-        signedIn -> "请到现场扫描终端首页的二维码完成签到。"
-        else -> "请到现场扫描终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。"
+        signedIn -> "请到现场扫描现场终端首页的二维码完成签到。"
+        else -> "请到现场扫描现场终端首页的二维码，登录玩家账户后完成签到；还没有玩家账户时，请在现场终端点按本人的登记，先绑定玩家账户。"
     }
 
     /**
@@ -52,14 +52,14 @@ object OnlineCheckInCopy {
      * profiles only (2026-11-30), so the terminal binds first and checks in after (plan 第八章 A3).
      */
     const val KEPT_PROFILE_CHECK_IN_TITLE = "签到前需要绑定玩家账户"
-    const val KEPT_PROFILE_CHECK_IN_STEPS = "请在现场终端点按这份登记并选择“扫码签到”，再用此设备扫描终端上的二维码，绑定后自动完成签到。"
+    const val KEPT_PROFILE_CHECK_IN_STEPS = "请在现场终端点按这份登记并选择“扫码签到”，再用此设备扫描现场终端上的二维码，绑定后自动完成签到。"
     const val KEPT_PROFILE_CHECK_IN = "$KEPT_PROFILE_CHECK_IN_TITLE。$KEPT_PROFILE_CHECK_IN_STEPS"
 
-    /** 为他人创建线上登记: who checks the registration in. */
+    /** 为他人线上加入排队: who checks the registration in. */
     fun forOther(rule: OnlineCheckInRule): String = if (rule.scan) {
-        "请先取得本人同意。登记创建后，必须由本人到现场登录自己的玩家账户完成签到；创建者不能代替签到，也不能代替他人操作登记。"
+        "请先取得这名玩家的同意。登记创建后，须由这名玩家本人到现场登录其玩家账户完成签到；创建登记的人不能代为签到，也不能代替这名玩家操作这份登记。"
     } else {
-        "请先取得本人同意。登记创建后，必须由本人到现场完成签到；创建者不能代替签到，也不能代替他人操作登记。"
+        "请先取得这名玩家的同意。登记创建后，须由这名玩家本人到现场完成签到；创建登记的人不能代为签到，也不能代替这名玩家操作这份登记。"
     }
 
     /** The title of the notice in the online join. */
@@ -91,13 +91,13 @@ object OnlineCheckInCopy {
 
     /** 线上登记·待签到, with the turn it has missed. */
     fun stateText(skippedTurns: Int = 0): String =
-        if (skippedTurns > 0) "线上登记·待签到·已轮空 $skippedTurns 次" else "线上登记·待签到"
+        if (skippedTurns > 0) "线上登记·待签到（已轮空 $skippedTurns 次）" else "线上登记·待签到"
 
     /** The reminders' short sentence; the page says it in full. */
     fun turnReminder(rule: OnlineCheckInRule, skippedTurns: Int): String =
         if (skippedTurns < rule.skippedTurns) {
-            "轮到进入游玩位置时仍未签到，这份登记将轮空一次并移至队尾。"
+            "轮到进入游玩位置时仍未签到，这份登记会轮空一次并移至队尾。"
         } else {
-            "轮到进入游玩位置时仍未签到，这份登记将自动移除。"
+            "轮到进入游玩位置时仍未签到，这份登记会自动移除。"
         }
 }

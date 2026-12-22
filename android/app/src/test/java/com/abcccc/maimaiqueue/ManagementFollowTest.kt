@@ -13,13 +13,13 @@ import org.junit.Test
 class ManagementFollowTest {
     @Test
     fun networkFailuresAreWordedLikeTheTerminalNeverInTheSystemsEnglish() {
-        val fallback = "请求没有送达服务器，请稍后再试。"
-        assertEquals("无法连接服务器。", managementFailureText(ConnectException("Failed to connect to localhost/127.0.0.1:8794"), fallback))
-        assertEquals("连接服务器超时。", managementFailureText(SocketTimeoutException("timeout"), fallback))
-        assertEquals("无法解析服务器地址。", managementFailureText(UnknownHostException("example.invalid"), fallback))
+        val fallback = "请求没有送达服务端，请稍后再试。"
+        assertEquals("无法连接服务端。", managementFailureText(ConnectException("Failed to connect to localhost/127.0.0.1:8794"), fallback))
+        assertEquals("连接服务端超时。", managementFailureText(SocketTimeoutException("timeout"), fallback))
+        assertEquals("无法解析服务端地址。", managementFailureText(UnknownHostException("example.invalid"), fallback))
         assertEquals(fallback, managementFailureText(java.io.IOException("unexpected end of stream"), fallback))
         assertEquals(fallback, managementFailureText(IllegalStateException("Expected BEGIN_OBJECT"), fallback))
-        assertEquals("排队终端暂未同步。", managementFailureText(ManagementApiException(404, "排队终端暂未同步。"), fallback))
+        assertEquals("现场终端暂未同步。", managementFailureText(ManagementApiException(404, "现场终端暂未同步。"), fallback))
     }
 
     @Test
@@ -74,8 +74,8 @@ class ManagementFollowTest {
     @Test
     fun aPanelKeepsItsLastWordWithItsFullStop() {
         assertEquals(
-            "现场确认这名玩家轮到时不在场时使\u2060用\u2060。",
-            managementPanelDescription("现场确认这名玩家轮到时不在场时使用。")
+            "这名玩家轮到时不在现场，可在此记录未到\u2060场\u2060。",
+            managementPanelDescription("这名玩家轮到时不在现场，可在此记录未到场。")
         )
         // An ending with Latin text keeps its spacing, so it is left as it is.
         assertEquals("将这份登记移入游玩位置 A", managementPanelDescription("将这份登记移入游玩位置 A"))

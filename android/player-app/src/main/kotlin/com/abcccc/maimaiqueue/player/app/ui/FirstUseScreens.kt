@@ -159,7 +159,7 @@ fun LoginScreen(state: AppState, onBack: () -> Unit, onScan: () -> Unit) {
             )
             if (login.error.isNotEmpty()) FieldHelp(login.error, error = true)
             if (login.forgotPasswordVisible) {
-                PageNote("忘记密码时，请联系管理员核验身份后重置。网页端暂不支持仅凭 QQ 自行重置密码。")
+                PageNote("忘记密码时，请联系管理员核验身份并重置密码。")
             }
         }
 

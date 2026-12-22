@@ -189,7 +189,7 @@ fun QueueStatusTab(
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
     }
     if (snapshot == null) {
-        PageNote(if (view.data.loading) "正在连接排队终端" else "现场终端暂未接入", top = 24.dp)
+        PageNote(if (view.data.loading) "正在连接现场终端" else "现场终端暂未接入", top = 24.dp)
         return
     }
     Text(
@@ -205,7 +205,11 @@ fun QueueStatusTab(
     if (state != null && (state.snapshotStale || view.data.loadError)) {
         NoticeBox(
             staleNoticeTitle(view.data.loadError),
-            staleNoticeText(capturedTimeText(snapshot.fields.capturedAt, state.snapshotStale, view.nowMillis), view.data.loadError),
+            staleNoticeText(
+                capturedTimeText(snapshot.fields.capturedAt, state.snapshotStale, view.nowMillis),
+                state.snapshotStale,
+                view.data.loadError
+            ),
             NoticeTone.WARNING
         )
     }
@@ -245,17 +249,21 @@ fun QueueStatusTab(
 /** The title of the notice over an out-of-date queue (QueueStatusPanel.vue): the phone's connection first. */
 fun staleNoticeTitle(loadError: Boolean): String = if (loadError) "连接已中断" else "队列数据已过期"
 
-/** Its sentence, after the time of the queue ([capturedTimeText]). */
-fun staleNoticeText(capturedTime: String, loadError: Boolean): String =
-    "${capturedTime}。以下内容仅供辨认，时间估算已暂停显示${if (loadError) "；恢复连接后会自动刷新" else ""}。"
+/** Losing the connection does not make the last snapshot stale immediately. */
+fun staleNoticeText(capturedTime: String, stale: Boolean, loadError: Boolean): String = buildString {
+    if (capturedTime.isNotEmpty()) {
+        append("队列状态更新于")
+        if (capturedTime.first().isDigit()) append(' ')
+        append(capturedTime)
+        append('，')
+    }
+    if (stale) append("暂不显示预计等待时间。")
+    if (loadError) append("恢复连接后会自动刷新。")
+}
 
-/**
- * When the terminal uploaded the queue, as the website's capturedTimeText says it: for an
- * out-of-date queue 更新于 and the day as people say it (今天, 昨天, 前天, then the date, with the
- * year only when it is not this one) and the time to the second; otherwise the time to the minute.
- */
+/** The last update time, including the day and seconds for stale snapshots. */
 fun capturedTimeText(capturedAt: Long?, stale: Boolean, nowMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
-    val at = QueueSnapshot.parseDate(capturedAt)?.let { java.time.Instant.ofEpochMilli(it).atZone(zone) } ?: return "--:--"
+    val at = QueueSnapshot.parseDate(capturedAt)?.let { java.time.Instant.ofEpochMilli(it).atZone(zone) } ?: return ""
     if (!stale) return "%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute)
     val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val day = when (java.time.temporal.ChronoUnit.DAYS.between(at.toLocalDate(), today)) {
@@ -267,7 +275,7 @@ fun capturedTimeText(capturedAt: Long?, stale: Boolean, nowMillis: Long, zone: j
             if (at.year == today.year) monthDay else "${at.year} 年 $monthDay"
         }
     }
-    return "更新于 $day ${"%02d:%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute, at.second)}"
+    return "$day ${"%02d:%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute, at.second)}"
 }
 
 /** The title of the banner while an operation on other players waits for the terminal (the website's playerQueueRunBanner). */
@@ -292,9 +300,9 @@ fun playerQueueRunBanner(running: Boolean, confirming: Boolean): ResultBanner? =
 
 /** The notices in a machine's playing position (QueueMachineCard.vue): the last day's 闭店收尾, or 30 minutes before closing. */
 const val CLOSING_GRACE_MACHINE_TITLE = "今日营业时间已结束"
-const val CLOSING_GRACE_MACHINE_TEXT = "不再接收新登记。现有队列处理完毕后将关闭，最迟保留 20 分钟。"
+const val CLOSING_GRACE_MACHINE_TEXT = "所有机台均无登记时，登记排队会自动关闭。如果闭店 20 分钟后仍有登记，剩余的登记会自动移除，登记排队随之关闭。"
 const val CLOSING_SOON_MACHINE_TITLE = "将在 30 分钟内闭店"
-const val CLOSING_SOON_MACHINE_TEXT = "请留意后续队列安排。"
+const val CLOSING_SOON_MACHINE_TEXT = "请确认是否能在闭店前轮到游玩。"
 
 /**
  * 新登记预计等待 of a machine, or "" where the website shows none: an out-of-date queue, the
@@ -316,14 +324,14 @@ fun playingStatus(machine: QueueMachine, terminalOnline: Boolean, nowMillis: Lon
 }
 
 /** The website's notice (.queue-natural-notice): its title… */
-private fun closedQueueTitle(state: QueuePageState): String = if (state.outsideBusinessHours) "不在营业时间" else "当前未使用登记排队"
+private fun closedQueueTitle(state: QueuePageState): String = if (state.outsideBusinessHours) "不在营业时间" else "未使用登记排队"
 
 /** …and its sentence. */
 private fun closedQueueText(state: QueuePageState): String = when {
-    !state.outsideBusinessHours -> "请按照现场顺序排队，并留意其他玩家的安排。"
-    state.closingGrace -> "今日营业时间已结束，现场正在完成现有队列；收尾期间不再接收新的排队登记。"
-    state.registrationOpen -> "现场已在营业时间外手动开启登记排队。"
-    else -> "登记排队已经关闭；现场手动开启后，可以继续使用登记排队。"
+    !state.outsideBusinessHours -> "请按照现场顺序排队。"
+    state.closingGrace -> "今日营业时间已结束，不再接收新登记。"
+    state.registrationOpen -> "登记排队已在营业时间外手动开启。"
+    else -> "登记排队已关闭，可在现场终端或管理端开启。"
 }
 
 /** Q1-f: the notice alone, for a queue that takes no registrations and has none. */
@@ -518,12 +526,12 @@ private fun KeptProfileEndedCard(ended: com.abcccc.maimaiqueue.player.app.data.K
 
 /** The kept profile's sentences (plan 第八章). */
 const val BIND_ACCOUNT = "绑定玩家账户"
-const val KEPT_CARD_FOOT = "绑定玩家账户后，可以在这里更改游玩偏好、转至、延后游玩或退出排队。"
+const val KEPT_CARD_FOOT = "绑定玩家账户后，可以在这里更改游玩偏好、转至其他机台、延后游玩或退出排队。"
 const val KEPT_BOUND_TITLE = "这份玩家资料已绑定玩家账户"
-const val KEPT_BOUND_TEXT = "请使用 QQ 和密码登录。此设备记住的资料已取消。"
+const val KEPT_BOUND_TEXT = "请使用 QQ 和密码登录。此设备不再记住这份玩家资料。"
 // The other ends, as on the website (keptEndedCard in keptProfile.js): the profile changed its QQ
 // or is gone, or it was forgotten (by the management app, another keeping, the time limit).
-const val KEPT_ENDED_TITLE = "此设备记住的玩家资料已取消"
+const val KEPT_ENDED_TITLE = "此设备不再记住这份玩家资料"
 const val KEPT_UNUSABLE_TITLE = "此设备记住的玩家资料已不可用"
 const val KEPT_UNUSABLE_TEXT = "请重新输入 QQ 号。"
 
@@ -540,7 +548,7 @@ fun ownActionUnavailableReason(view: QueueView, mode: QueueActionMode): String {
     val context = view.data.accountQueue?.queue
     val terminalOnline = state.terminalOnline && (context?.terminalOnline ?: true)
     return if (view.resolution.ambiguous) {
-        "当前账户关联到多份登记，网页不会自动选择其中一份。请在现场终端处理。"
+        "此玩家账户关联了多份登记，请在现场终端核对本人的登记。"
     } else {
         QueueActions.unavailableReason(
             terminalOnline,
@@ -720,8 +728,9 @@ private fun MachineCard(
         MachineHeading(view, machine, online, round) { onMachine(machine) }
         if (!machine.operational) {
             Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.abcccc.maimaiqueue.WarningBackground).padding(horizontal = 11.dp, vertical = 9.dp)) {
-                Text("${machine.name} 已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("停止原因：${QueueSnapshot.stopReasonLabel(machine.stopReason, machine.stopReasonDetail)}", color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
+                // The website's two sentences (QueueMachineCard.vue), copy consistency 2026-12-21.
+                Text("机台已停止使用", color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。", color = WarningText, fontSize = 12.sp, lineHeight = 17.sp)
             }
         } else if (state != null) {
             // The website's notices on each machine before closing (QueueMachineCard.vue).

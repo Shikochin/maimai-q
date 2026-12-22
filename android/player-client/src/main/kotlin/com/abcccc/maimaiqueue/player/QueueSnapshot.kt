@@ -627,7 +627,7 @@ object QueueSnapshot {
 
     fun terminalStatusLabel(hasSnapshot: Boolean, snapshotStale: Boolean, terminalReportsOffline: Boolean): String = when {
         !hasSnapshot -> "尚未接入"
-        snapshotStale -> "状态待更新"
+        snapshotStale -> "待更新"
         terminalReportsOffline -> "离线"
         else -> "在线"
     }
@@ -680,20 +680,21 @@ object QueueSnapshot {
     fun onlineRegistrationSummary(state: QueuePageState): String = when {
         state.snapshotStale -> "队列数据已过期，暂不能线上加入排队"
         !state.hasSnapshot || !state.terminalOnline -> "现场终端离线，暂不能线上加入排队"
-        state.closingGrace -> "闭店收尾期间不再接收新的排队登记"
+        state.closingGrace -> "闭店收尾期间不再接收新登记"
+        // Said before the capability, which the server turns off with the queue (copy consistency 2026-12-21).
+        !state.registrationOpen -> if (state.outsideBusinessHours) "不在营业时间" else "未使用登记排队，请按照现场顺序排队"
         !state.capabilities.onlineRegistration -> "现场暂未开放线上登记"
-        !state.registrationOpen -> if (state.outsideBusinessHours) "当前不接收新的排队登记" else "当前采用现场自然排队"
         state.machines.none(::canTakeNewRegistration) -> "当前没有可以接收新登记的机台"
-        else -> "使用现场玩家资料加入；创建登记后须在 ${state.onlineCheckIn.minutes} 分钟内、轮到游玩之前到现场签到"
+        else -> "使用现场玩家资料加入；创建线上登记后须在 ${state.onlineCheckIn.minutes} 分钟内、轮到游玩之前到现场签到"
     }
 
     fun availability(state: QueuePageState): Availability? = when {
-        !state.hasSnapshot -> Availability(if (state.loading) "正在连接排队终端" else "现场终端暂未接入", "offline")
+        !state.hasSnapshot -> Availability(if (state.loading) "正在连接现场终端" else "现场终端暂未接入", "offline")
         state.snapshotStale -> Availability("队列数据已过期", "offline")
         state.loadError -> Availability("连接暂时中断", "closed")
         !state.terminalOnline -> Availability("现场终端离线", "offline")
         state.businessHours.enabled && state.businessHours.outside -> Availability("不在营业时间", "outside")
-        !state.registrationOpen -> Availability("当前采用现场自然排队", "closed")
+        !state.registrationOpen -> Availability("未使用登记排队", "closed")
         else -> null
     }
 
@@ -895,7 +896,7 @@ object QueueSnapshot {
     fun playingLabel(machine: QueueMachine, terminalOnline: Boolean, nowMillis: Long): String {
         val base = "游玩位置 ${machine.id}"
         if (machine.playing.isEmpty()) return base
-        if (!terminalOnline) return "$base·状态待更新"
+        if (!terminalOnline) return "$base·待更新"
         if (!machine.operational) return "$base·已暂停"
         val startedAt = parseDate(machine.playingStartedAt) ?: return base
         val minutes = maxOf(0L, Math.floorDiv(nowMillis - startedAt, 60_000L))
@@ -920,8 +921,8 @@ object QueueSnapshot {
         state: EstimateState
     ): String? = when {
         state.snapshotStale -> "数据已过期，暂时无法估算"
-        !state.terminalOnline -> "终端恢复同步后重新估算"
-        machine?.operational == false -> "机台恢复使用后重新估算"
+        !state.terminalOnline -> "现场终端恢复同步后重新估算"
+        machine?.operational == false -> "机台恢复正常使用后重新估算"
         registrations.any { it.temporarilyAway } -> "暂时离开，无法估算"
         minutes == null -> "暂时无法估算"
         else -> null
@@ -1003,10 +1004,10 @@ object QueueSnapshot {
 
     fun selfStatusTitle(state: SelfState): String {
         val location = state.location
-        if (!state.terminalOnline) return "队列状态等待更新"
+        if (!state.terminalOnline) return "队列状态待更新"
         if (location == null) {
-            if (state.ambiguous) return if (state.accountSessionActive) "当前账户有多份登记" else "发现多份同名登记"
-            if (state.accountSessionActive) return "当前队列中没有本人的登记"
+            if (state.ambiguous) return if (state.accountSessionActive) "玩家账户关联了多份登记" else "发现多份同名登记"
+            if (state.accountSessionActive) return "本人没有正在排队的登记"
             if (state.identity == null || state.identity.queueId != state.queueId) return "当前队列中还没有本人的登记"
             state.lastEvent?.let { return eventOutcomeTitle(it) }
             return "本人的登记当前不在队列中"
@@ -1015,7 +1016,7 @@ object QueueSnapshot {
         return when {
             !location.machine.operational -> "${location.machine.name} 已停止使用"
             registration.onlineRegistrationPendingCheckIn -> "线上登记仍待现场签到"
-            registration.temporarilyAway -> "当前处于暂时离开状态"
+            registration.temporarilyAway -> "已设置“暂时离开”"
             registration.skipsOneTurn -> "将轮空一次"
             registration.deferredOnce -> "将暂缓一次"
             location.kind == RegistrationPlace.PLAYING -> "现在轮到本人游玩"
@@ -1048,35 +1049,35 @@ object QueueSnapshot {
         val location = state.location
         if (!state.terminalOnline) {
             return if (location != null) {
-                "最后一次同步时，本人的登记在${location.label}。终端恢复同步后，请再确认当前安排。"
+                "上次同步时，本人的登记在${location.label}。现场终端恢复同步后，请重新确认排队位置。"
             } else {
-                "${if (state.snapshotStale) "队列长时间没有更新" else "现场终端暂时离线"}，暂时无法确认本人的当前状态。" +
-                    if (state.accountSessionActive) "恢复同步后会重新显示本人的登记。" else "标记会继续保留。"
+                "${if (state.snapshotStale) "队列状态已长时间未更新" else "现场终端已离线"}，暂时无法确认本人的排队状态。" +
+                    if (state.accountSessionActive) "恢复同步后，请重新确认队列状态。" else "标记会继续保留。"
             }
         }
         if (location == null) {
             if (state.ambiguous) {
                 return if (state.accountSessionActive) {
-                    "当前账户关联到多份登记，网页不会自动选择其中一份。请在现场终端处理。"
+                    "此玩家账户关联了多份登记，请在现场终端核对本人的登记。"
                 } else {
                     "当前有多份昵称为“${state.markedSelf?.displayId}”的登记。请打开属于本人的登记，并再次选择“标记为自己”。"
                 }
             }
-            // The title says it already (当前队列中没有本人的登记).
+            // The title says it already (本人没有正在排队的登记).
             if (state.accountSessionActive) return ""
             if (state.markedSelf == null || state.markedSelf.queueId != state.queueId) {
-                return "标记会继续保留；使用相同昵称加入当前队列后，位置和预计时间会自动恢复更新。"
+                return "标记会继续保留。使用相同昵称加入当前队列后，位置和预计时间会自动恢复更新。"
             }
             state.lastEvent?.let {
-                return "${it.detail} 标记会继续保留；使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。"
+                return "${it.detail} 标记会继续保留。使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。"
             }
-            return "标记会继续保留；使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。"
+            return "标记会继续保留。使用相同昵称再次加入排队后，位置和预计时间会自动恢复更新。"
         }
         val registration = location.registration
         if (!location.machine.operational) {
-            val playingTimerNotice = if (location.machine.playing.isNotEmpty()) "本轮游玩计时会在恢复正常使用后从头开始。" else ""
+            val playingTimerNotice = if (location.machine.playing.isNotEmpty()) "游玩计时会在恢复正常使用后从头开始。" else ""
             val checkInTimerNotice = if (registration.onlineRegistrationPendingCheckIn) {
-                "机台停止使用期间，签到计时暂停；恢复正常使用后会从头开始。"
+                "机台停止使用期间，待签到计时暂停；恢复正常使用后会从头开始。"
             } else {
                 ""
             }
@@ -1096,7 +1097,8 @@ object QueueSnapshot {
         if (registration.temporarilyAway) {
             val skipped = registration.temporaryAwaySkippedTurns
             return if (skipped > 0) {
-                "这份登记每次轮到时都会移至队尾，当前已轮空 $skipped 次；第 4 次轮到时仍未取消暂时离开，登记会自动移除。"
+                if (skipped >= 3) "这份登记已轮空 $skipped 次。下一次轮到时，如果仍未取消暂时离开，登记会自动移除。"
+                else "这份登记每次轮到时都会移至队尾，当前已轮空 $skipped 次。累计轮空 3 次后，再次轮到时仍未取消暂时离开，登记会自动移除。"
             } else {
                 "这份登记每次轮到时都会移至队尾；取消暂时离开后，才能再次进入游玩位置。"
             }
@@ -1108,7 +1110,7 @@ object QueueSnapshot {
             ).filter(String::isNotEmpty).joinToString("")
         }
         if (registration.deferredOnce) {
-            return "下一次轮到这份登记时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+            return "下一次轮到这份登记时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。"
         }
         return state.partnerText
     }
@@ -1178,7 +1180,7 @@ object QueueSnapshot {
         // A position that holds only registrations of the other machine is a forecast.
         val waitingPositionCount = machine.waitingPositions.count { it.registrations.isNotEmpty() }
         val queueSummary = "$waitingPositionCount 个等待位置·${machine.registrationCount} 份登记"
-        if (!machine.operational) return MachineConfigurations.formatMiddleDots("$queueSummary·已停止使用")
+        if (!machine.operational) return MachineConfigurations.formatMiddleDots("$queueSummary（已停止使用）")
         return if (machine.registrationCount > 0) queueSummary else "当前空闲"
     }
 
@@ -1302,18 +1304,18 @@ object QueueSnapshot {
     }
 
     private val EVENT_OUTCOME_TITLES = mapOf(
-        "NO_SHOW_DEFERRED" to "已被标记为未到场，并已暂缓一次",
-        "NO_SHOW_MOVED_TO_TAIL" to "已被标记为未到场，并已移至队尾",
-        "NO_SHOW_REMOVED" to "已被标记为未到场，登记已被移除",
+        "NO_SHOW_DEFERRED" to "已记录未到场，处理方式为暂缓一次",
+        "NO_SHOW_MOVED_TO_TAIL" to "已记录未到场，处理方式为移至队尾",
+        "NO_SHOW_REMOVED" to "已记录未到场，处理方式为移除登记",
         // Also the end of 轮空一次 at the limit (review 2026-12-16).
-        "TEMPORARY_AWAY_EXPIRED" to "已轮空 3 次，再次轮到时登记已自动移除",
+        "TEMPORARY_AWAY_EXPIRED" to "已轮空 3 次，再次轮到时仍设为轮空一次或暂时离开，登记已自动移除",
         "ONLINE_REGISTRATION_ADDED" to "线上登记已经创建，请按时到现场签到",
-        "ONLINE_CHECK_IN_COMPLETED" to "已完成现场签到",
+        "ONLINE_CHECK_IN_COMPLETED" to "线上登记已签到",
         "ONLINE_CHECK_IN_TIMED_OUT" to "超过签到时限仍未签到，登记已自动移除",
         "ONLINE_CHECK_IN_MISSED" to "轮到进入游玩位置时未签到，登记已自动移除",
         "REGISTRATION_REMOVED" to "这份登记已不在队列中",
-        "REGISTRATION_CLOSED" to "登记排队已经关闭",
-        "QUEUE_RESET" to "现场已经开始新的队列"
+        "REGISTRATION_CLOSED" to "登记排队已关闭",
+        "QUEUE_RESET" to "现场已开始新的队列"
     )
 
     fun eventOutcomeTitle(event: LogEvent): String = EVENT_OUTCOME_TITLES[event.type] ?: event.title
@@ -1334,7 +1336,7 @@ object QueueSnapshot {
         "ONLINE_CHECK_IN_MISSED" to "轮到时未签到",
         "ABSENCE_CHANGED" to "暂缓一次、轮空一次或暂时离开",
         "MACHINE_STOPPED" to "机台停止使用",
-        "MACHINE_RESTORED" to "机台恢复使用",
+        "MACHINE_RESTORED" to "机台恢复正常使用",
         "REGISTRATION_OPENED" to "开启登记排队",
         "REGISTRATION_CLOSED" to "关闭登记排队",
         "QUEUE_RESTORED" to "恢复队列",

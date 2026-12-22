@@ -87,11 +87,11 @@ fun ProfilePageScreen(
         // P2
         ProfilePage.NICKNAME_GENDER -> FullPage(
             title = "填写昵称和性别",
-            subtitle = "昵称应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。",
+            subtitle = "昵称会显示在排队登记中，应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。",
             onBack = callbacks.onBack,
             bottom = save
         ) {
-            SectionLabel("玩家昵称")
+            SectionLabel("昵称")
             InputField(
                 value = state.nickname,
                 onValueChange = {
@@ -101,14 +101,14 @@ fun ProfilePageScreen(
                 placeholder = "输入现场容易辨认的昵称",
                 error = state.error.isNotEmpty()
             )
-            FieldHelp(state.error.ifEmpty { "昵称会显示在排队登记中，最多 18 个字符。" }, error = state.error.isNotEmpty())
+            FieldHelp(state.error.ifEmpty { "最多 18 个字符。" }, error = state.error.isNotEmpty())
             SectionLabel("性别")
             GenderCells(state.gender) { state.gender = it }
         }
         // P3
         ProfilePage.QQ -> FullPage(
             title = "填写 QQ 号",
-            subtitle = "QQ 号用于登录玩家账户、QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。",
+            subtitle = "QQ 号用于登录玩家账户，也会显示在登记详情中，供现场联系。",
             onBack = callbacks.onBack,
             bottom = save
         ) {
@@ -137,7 +137,7 @@ fun ProfilePageScreen(
             }
             SectionLabel("QQ 显示范围")
             ChoiceCells(
-                listOf("PUBLIC_WEBSITE" to "允许网页端显示", "TERMINAL_ONLY" to "仅终端显示"),
+                listOf("PUBLIC_WEBSITE" to "在所有设备上显示", "TERMINAL_ONLY" to "仅现场终端显示"),
                 state.qqVisibility,
                 onSelect = { state.qqVisibility = it }
             )
@@ -145,7 +145,7 @@ fun ProfilePageScreen(
         }
         ProfilePage.PREFERENCE -> FullPage(
             title = "选择默认游玩偏好",
-            subtitle = "使用这份资料创建登记时，默认采用这里的选择。已经创建的登记不会因此改变游玩偏好。",
+            subtitle = "使用这份资料创建登记时，默认采用这里的选择。已有登记的本次游玩偏好不会改变。",
             onBack = callbacks.onBack,
             bottom = save
         ) {
@@ -207,7 +207,7 @@ fun ProfilePageScreen(
         // P6
         ProfilePage.PASSWORD -> FullPage(
             title = "修改密码",
-            subtitle = "修改密码后，其他设备上的网页端和移动端登录会立即退出；这台手机会保持登录。",
+            subtitle = "修改密码后，此设备保持登录，其他设备上的登录将立即退出。",
             onBack = callbacks.onBack,
             bottom = {
                 BarButton(

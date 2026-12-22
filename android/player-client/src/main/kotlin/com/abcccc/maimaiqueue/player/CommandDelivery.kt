@@ -50,10 +50,10 @@ object ThreadSleepWaiter : DeliveryWaiter {
  * answers. Only when the server stays out of reach is the result reported as unknown.
  */
 object CommandDelivery {
-    const val CONFIRMING_OPERATION_NOTICE = "暂时无法连接服务器，正在确认这次操作的结果；确认前暂不能提交其他操作。"
+    const val CONFIRMING_OPERATION_NOTICE = "暂时无法连接服务端，正在确认这次操作的结果；确认前暂不能提交其他操作。"
     const val CONFIRMING_RESULT_TITLE = "正在确认提交结果"
     const val UNKNOWN_OPERATION_TITLE = "暂时无法确认操作结果"
-    const val CONNECTION_LOST_MESSAGE = "暂时无法连接服务器，请稍后重试。"
+    const val CONNECTION_LOST_MESSAGE = "暂时无法连接服务端，请稍后重试。"
 
     /** A request without an answer after this long counts as lost. */
     const val REQUEST_TIMEOUT_MS = 15_000

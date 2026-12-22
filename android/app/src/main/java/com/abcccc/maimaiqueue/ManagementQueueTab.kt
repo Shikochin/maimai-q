@@ -156,10 +156,21 @@ internal fun ManagementQueueTab(state: ManagementState) {
     }
 }
 
+/**
+ * Where a closed 登记排队 can be opened again: the 设置 tab only offers the switch when the terminal
+ * has been taken over and the token may control registration (ManagementSettingsAccess).
+ */
+internal fun managementRegistrationReopenPlace(overview: ManagementOverview): String =
+    if (ManagementSettingsAccess(overview).can(overview.capabilities.registrationControl)) {
+        "可在现场终端或管理端的“设置”中开启。"
+    } else {
+        "请在现场终端开启。"
+    }
+
 /** Why 创建登记 is grey, or an empty string. */
 internal fun managementCreateRegistrationReason(overview: ManagementOverview): String = when {
     !overview.capabilities.queueEditAll -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-    !overview.registrationOpen -> "登记排队已经关闭；现场手动开启后，可以继续使用登记排队。"
+    !overview.registrationOpen -> "登记排队已关闭。${managementRegistrationReopenPlace(overview)}"
     overview.machines.none { it.operational } -> "当前没有正常使用的机台。"
     else -> ""
 }
@@ -193,7 +204,7 @@ private fun QueueVenueLines(overview: ManagementOverview, serverUnreachable: Boo
         val registrations = overview.machines.sumOf { it.registrationCount }
         Text(
             if (serverUnreachable) {
-                "暂时无法连接服务器。"
+                "暂时无法连接服务端。"
             } else {
                 joinDetail(
                     if (overview.terminalOnline) "现场终端在线" else "现场终端离线",
@@ -219,29 +230,29 @@ private fun QueueNotices(
     val hours = evaluateBusinessHours(overview.terminalSettings.businessHours, nowMillis, ZoneId.systemDefault())
     when {
         hours.closingGracePeriod -> NoticeBox(
-            "不在营业时间",
-            "今日营业时间已结束，现场正在完成现有队列；收尾期间不再接收新的排队登记。",
+            "今日营业时间已结束",
+            "闭店收尾期间不再接收新登记。所有机台均无登记时，登记排队会自动关闭。如果闭店 20 分钟后仍有登记，剩余的登记会自动移除，登记排队随之关闭。",
             NoticeTone.WARNING
         )
         hours.outsideBusinessHours && overview.registrationOpen -> NoticeBox(
             "不在营业时间",
-            "现场已在营业时间外手动开启登记排队。",
+            "登记排队已在营业时间外手动开启。",
             NoticeTone.WARNING
         )
         hours.outsideBusinessHours -> NoticeBox(
             "不在营业时间",
-            "登记排队已经关闭；现场手动开启后，可以继续使用登记排队。",
+            "登记排队已关闭。${managementRegistrationReopenPlace(overview)}",
             NoticeTone.WARNING
         )
         !overview.registrationOpen -> NoticeBox(
-            "当前未使用登记排队",
-            "登记排队已经关闭；现场手动开启后，可以继续使用登记排队。",
+            "未使用登记排队",
+            "登记排队已关闭。${managementRegistrationReopenPlace(overview)}",
             NoticeTone.WARNING
         )
     }
     // Unknown while the server cannot be reached (the line under the venue says so).
     if (!overview.terminalOnline && !serverUnreachable) {
-        NoticeBox("现场终端离线", "这里显示的是现场终端最后一次同步的队列；现场终端恢复连接后，才会处理这里的操作。", NoticeTone.DANGER)
+        NoticeBox("现场终端离线", "页面显示上次同步时的队列状态。现场终端恢复连接后才会处理在管理端提交的操作。", NoticeTone.DANGER)
     }
     // While the app looks at the test (查看测试数据, 1.4.0), the line over the page says so.
     overview.testSession?.takeIf { !it.viewing }?.let { session ->
@@ -326,7 +337,7 @@ private fun QueueMachineCard(
             label = managementPositionName(machine, null),
             sub = when {
                 machine.playing.isEmpty() -> null
-                !overview.terminalOnline -> "状态待更新"
+                !overview.terminalOnline -> "待更新"
                 !machine.operational -> "已暂停"
                 else -> managementPlayingTime(machine, nowMillis)
             },
@@ -520,7 +531,13 @@ internal fun managementMenuTags(
     arrangement: String?,
     partnerTag: String?
 ): List<String> {
-    val state = managementTileLine(registration, names, arrangement)
+    // The menu says what the last no-show did, as the terminal's menu does (2026-12-21).
+    val tile = managementTileLine(registration, names, arrangement)
+    val state = if (tile == managementPlainTileLine(registration) && registration.noShowCount > 0) {
+        managementNoShowResultLabel(registration)
+    } else {
+        tile
+    }
     if (partnerTag == null) return listOf(state)
     val plain = registration.noShowCount == 0 && state == managementPlainTileLine(registration)
     return if (plain) listOf(partnerTag) else listOf(state, partnerTag)
@@ -587,6 +604,10 @@ internal fun managementPairedStatus(
         previewPosition = managementPairedPreviewPosition(overview, registration.registrationId)
     )
 }
+
+/** 未到场 N 次，上次为暂缓一次 (or 移至队尾), as the terminal's registration menu says it. */
+internal fun managementNoShowResultLabel(registration: ManagementRegistration): String =
+    "未到场 ${registration.noShowCount} 次，上次为" + if (registration.lastNoShowActionWasDefer) "暂缓一次" else "移至队尾"
 
 /** The rest of the order: an earlier no-show, then 固定组合, then the play preference. */
 private fun managementPlainTileLine(registration: ManagementRegistration): String = when {
@@ -665,6 +686,18 @@ internal fun managementNextWaitingGroup(machine: ManagementMachine): List<Manage
     }?.registrations.orEmpty()
 }
 
+internal fun managementEnterPlayingText(machine: ManagementMachine): String {
+    val entering = managementNextWaitingGroup(machine)
+    if (entering.isEmpty()) return "当前没有可以进入游玩位置的登记。"
+    val names = managementQuotedNames(entering)
+    val position = managementPositionName(machine, null)
+    val target = if (machine.name == "机台 ${machine.id}") position else " ${machine.name} 的$position"
+    // With a paired machine the round may take a registration listed under the other machine,
+    // which this machine's list does not show, so nobody is named.
+    if (machine.pairedMachineId != null) return "下一轮的登记将进入$target。"
+    return "${names}的登记将进入$target。"
+}
+
 /**
  * Whether [registration] of [machine] may be recorded as absent (the terminal's canMarkNoShow):
  * it can enter a playing position, and it plays now or is in the group that enters next.
@@ -697,12 +730,12 @@ internal fun managementRemovalNoShowReason(machine: ManagementMachine, registrat
  * terminal's words (unavailableNoShowExplanation); empty when nothing stands in the way.
  */
 internal fun managementNoShowUnavailableReason(registrations: List<ManagementRegistration>): String {
-    val subject = if (registrations.size > 1) "这组玩家" else "这名玩家"
+    val subject = if (registrations.size > 1) "这组登记" else "这份登记"
     val away = registrations.any { it.temporarilyAway }
     val deferred = registrations.any { it.deferredOnce }
     val skips = registrations.any { it.skipsOneTurn }
     return when {
-        registrations.any { it.pendingCheckIn } -> "${subject}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。"
+        registrations.any { it.pendingCheckIn } -> "${if (registrations.size > 1) subject else "这份线上登记"}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。"
         listOf(away, deferred, skips).count { it } > 1 ->
             "这组登记中有暂缓一次、轮空一次或暂时离开的登记，本次不会进入游玩位置，不能记录为未到场。"
         away -> "${subject}处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。"
@@ -795,10 +828,10 @@ internal fun managementPlayedMinutes(machine: ManagementMachine, nowMillis: Long
     return maxOf(0L, (nowMillis - started) / 60_000L)
 }
 
-/** N 个等待位置·M 份登记, 当前空闲, with ·已停止使用 on a stopped machine. */
+/** N 个等待位置·M 份登记, 当前空闲, with （已停止使用） on a stopped machine. */
 internal fun managementMachineSummary(machine: ManagementMachine): String {
     val summary = "${machine.waitingPositions.count { it.registrations.isNotEmpty() }} 个等待位置·${machine.registrationCount} 份登记"
-    if (!machine.operational) return "$summary·已停止使用"
+    if (!machine.operational) return "$summary（已停止使用）"
     return if (machine.registrationCount > 0) summary else "当前空闲"
 }
 

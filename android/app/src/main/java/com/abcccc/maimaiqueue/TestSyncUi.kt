@@ -74,9 +74,9 @@ internal fun TestSyncSetting(controls: TestSyncControls, unsavedChanges: Boolean
         Spacer(Modifier.height(4.dp))
         Text(
             if (session != null) {
-                "开始于 ${formatTestSyncTime(session.startedAtMillis)}。终端、网页端和移动端正在使用临时数据，结束测试或退出应用后不会保留。"
+                "开始于 ${formatTestSyncTime(session.startedAtMillis)}。终端和移动设备正在使用临时数据，结束测试或退出应用后不会保留。"
             } else {
-                "在临时数据上试用终端、网页端和移动端，不影响正式数据。结束测试或退出应用后，测试期间的操作不会保留。"
+                "在临时数据上试用终端和移动设备，不影响正式数据。结束测试或退出应用后，测试期间的操作不会保留。"
             },
             color = SecondaryText,
             fontSize = QueueTextSize.Caption,
@@ -129,9 +129,8 @@ internal fun TestSyncDialogs(controls: TestSyncControls) {
     controls.confirming?.let { status ->
         TestSyncConfirmation(
             title = "开始测试同步？",
-            message = testSyncStartMessage(controls.ownRegistrations()),
-            confirmText = "开始测试同步",
-            dismissText = "取消",
+            lead = TEST_SYNC_START_LEAD,
+            paragraphs = testSyncStartParagraphs(controls.ownRegistrations()),
             onDismiss = { controls.confirming = null },
             onConfirm = {
                 controls.confirming = null
@@ -142,10 +141,8 @@ internal fun TestSyncDialogs(controls: TestSyncControls) {
     }
     controls.confirmingOfficial?.let { warning ->
         TestSyncConfirmation(
-            title = "现场正在使用，仍然开始？",
-            message = warning,
-            confirmText = "仍然开始测试同步",
-            dismissText = "取消",
+            title = "仍要开始测试同步？",
+            lead = warning,
             onDismiss = { controls.confirmingOfficial = null },
             onConfirm = {
                 controls.confirmingOfficial = null
@@ -184,9 +181,10 @@ internal fun TestSyncBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 internal fun TestSyncEndDialog(onDismiss: () -> Unit) {
     val session = TestSync.session ?: return
+    // Not a question, so the button names what it does; 继续测试 beside it (mockup confirmations.html).
     TestSyncConfirmation(
         title = "测试同步中",
-        message = "测试开始于 ${formatTestSyncTime(session.startedAtMillis)}。结束后，终端、网页端和移动端会回到正式数据，测试期间的操作不会保留。",
+        lead = "测试开始于 ${formatTestSyncTime(session.startedAtMillis)}。结束后，现场终端和移动设备回到正式数据，测试期间的操作不会保留。",
         confirmText = "结束测试同步",
         dismissText = "继续测试",
         onDismiss = onDismiss,
@@ -197,25 +195,23 @@ internal fun TestSyncEndDialog(onDismiss: () -> Unit) {
 @Composable
 private fun TestSyncConfirmation(
     title: String,
-    message: String,
-    confirmText: String,
-    dismissText: String,
+    lead: String,
+    /** Paragraphs under a line; without them the top has no line. */
+    paragraphs: List<String> = emptyList(),
+    confirmText: String = "确认",
+    dismissText: String = "取消",
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    ModalSurface(onDismiss, width = 430.dp) {
-        Text(
-            title,
-            color = PrimaryText,
-            fontSize = QueueTextSize.DialogTitle,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(message, color = SecondaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp)
-        Spacer(Modifier.height(18.dp))
-        PrimaryButton(confirmText, onConfirm, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(4.dp))
-        CancelAction(dismissText, onDismiss)
+    ModalSurface(onDismiss, width = 480.dp, contentPadding = SheetDialogPadding) {
+        DialogTopArea(line = paragraphs.isNotEmpty()) {
+            DialogTitle(title)
+            DialogLead(lead)
+        }
+        DialogBody(top = if (paragraphs.isEmpty()) 0.dp else 18.dp) {
+            if (paragraphs.isNotEmpty()) DialogProse(paragraphs, top = 0.dp)
+            DialogActions(confirmText, onConfirm, onDismiss, cancelText = dismissText, top = if (paragraphs.isEmpty()) 20.dp else 18.dp)
+        }
     }
 }
 

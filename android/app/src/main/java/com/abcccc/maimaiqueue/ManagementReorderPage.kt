@@ -49,7 +49,7 @@ import com.abcccc.maimaiqueue.phone.TextLink
 // the machine as a row with its new and its former name; the three lines on the right drag the
 // whole position, so registrations of a position and fixed pairs stay together; 确认调整等待顺序
 // sends REPLACE_WAITING_POSITIONS. 单份登记 (1.4.0): every waiting registration as a row, as on the
-// terminal's own 编辑登记 page, numbered in the waiting order; the two of a fixed pair are one row,
+// terminal's own 调整等待顺序 page, numbered in the waiting order; the two of a fixed pair are one row,
 // since the terminal keeps them side by side; 确认调整等待顺序 sends REPLACE_REGISTRATION_ORDER and
 // the terminal groups the new order into positions again. 还原 puts either back. The way cannot be
 // changed while an adjustment waits, so that switching never drops one unseen.

@@ -200,7 +200,7 @@ class RemoteQueueOperationsTest {
         assertEquals(PlayPreference.SOLO, registration.preference)
         assertEquals(ProfilePlayPreference.OPEN_TO_JOIN, current.playerProfiles.single().defaultPreference)
         assertTrue(result.detail.contains("仅能容纳一人游玩"))
-        assertTrue(result.detail.contains("本次已使用“单人游玩”"))
+        assertTrue(result.detail.contains("这份登记的本次游玩偏好为“单人游玩”"))
     }
 
     @Test
@@ -350,7 +350,7 @@ class RemoteQueueOperationsTest {
 
         assertTrue(preferenceResult is RemoteQueueOperationDecision.Reject)
         assertEquals(
-            "机台 A 仅能容纳一人游玩，本次登记不能更改游玩偏好。",
+            "机台 A 仅能容纳一人游玩，这份登记不能更改本次游玩偏好。",
             (preferenceResult as RemoteQueueOperationDecision.Reject).detail
         )
         assertTrue(transferResult is RemoteQueueOperationDecision.Reject)
@@ -379,7 +379,7 @@ class RemoteQueueOperationsTest {
             PlayPreference.SOLO,
             result.state.queues.getValue("B").waiting.single().preference
         )
-        assertTrue(result.detail.contains("本次登记已改为“单人游玩”"))
+        assertTrue(result.detail.contains("这份登记的本次游玩偏好已改为“单人游玩”"))
         assertTrue(result.detail.contains("默认游玩偏好不会改变"))
         assertTrue(result.detail.contains("转回支持共同游玩的机台时"))
     }
@@ -406,8 +406,8 @@ class RemoteQueueOperationsTest {
             PlayPreference.SOLO,
             result.state.queues.getValue("B").waiting.single().preference
         )
-        assertTrue(result.detail.contains("本次登记继续使用“单人游玩”"))
-        assertFalse(result.detail.contains("本次登记已改为“单人游玩”"))
+        assertTrue(result.detail.contains("这份登记继续使用“单人游玩”"))
+        assertFalse(result.detail.contains("这份登记的本次游玩偏好已改为“单人游玩”"))
         assertTrue(result.detail.contains("默认游玩偏好不会改变"))
         assertTrue(result.detail.contains("仍会保持“单人游玩”"))
     }
@@ -531,7 +531,7 @@ class RemoteQueueOperationsTest {
             state(machineA = pairedQueue, nextKey = 4)
         ) as RemoteQueueOperationDecision.Apply
 
-        assertTrue(transferred.detail.contains("转入登记不再暂缓"))
+        assertTrue(transferred.detail.contains("转入的登记不再暂缓"))
         assertTrue(transferred.detail.contains("留在原机台的登记仍将暂缓一次"))
         assertTrue(transferred.detail.contains("固定组合已解除"))
         assertEquals(
@@ -562,9 +562,9 @@ class RemoteQueueOperationsTest {
             state(machineA = playingQueue, nextKey = 4)
         ) as RemoteQueueOperationDecision.Apply
 
-        assertTrue(exited.detail.contains("对方保留原位"))
+        assertTrue(exited.detail.contains("另一份登记保留在原位置"))
         assertTrue(exited.detail.contains("另一份登记仍将暂缓一次"))
-        assertTrue(exited.detail.contains("游玩位置中的空缺不会自动"))
+        assertTrue(exited.detail.contains("系统不会自动补入其他登记"))
     }
 
     @Test
@@ -591,8 +591,8 @@ class RemoteQueueOperationsTest {
 
         assertEquals(QueueAbsenceStatus.TEMPORARILY_AWAY, transferredRegistration.absenceStatus)
         assertEquals(0, transferredRegistration.temporaryAwaySkippedTurns)
-        assertTrue(transferred.detail.contains("两份登记的暂时离开状态"))
-        assertTrue(transferred.detail.contains("返回后仍需手动取消"))
+        assertTrue(transferred.detail.contains("两份登记仍为暂时离开"))
+        assertTrue(transferred.detail.contains("返回后，请手动取消暂时离开"))
 
         val changedPreference = decideRemoteQueueOperation(
             operationCommand(
@@ -605,7 +605,7 @@ class RemoteQueueOperationsTest {
 
         assertTrue(changedPreference.detail.contains("本次游玩偏好已改为“单人游玩”"))
         assertTrue(changedPreference.detail.contains("玩家资料中的默认游玩偏好没有改变"))
-        assertTrue(changedPreference.detail.contains("暂时离开状态"))
+        assertTrue(changedPreference.detail.contains("两份登记的暂时离开不会因解除固定组合而取消"))
         assertTrue(changedPreference.state.queues.getValue("A").waiting.all {
             it.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY
         })
@@ -740,7 +740,7 @@ class RemoteQueueOperationsTest {
             skipped.state.queues.getValue("A").waiting.first { it.key == 2 }.absenceStatus
         )
         assertEquals(
-            "登记将轮空一次。下一次轮到时会移至队尾，计一次轮空，随后自动解除。",
+            "登记将轮空一次。下一次轮到时将移至队尾，计一次轮空，随后自动解除。",
             skipped.detail
         )
         assertTrue(
@@ -1612,7 +1612,7 @@ class RemoteQueueOperationsTest {
         assertEquals(null, renamed.updatedProfile)
 
         assertEquals(
-            "当前队列中已经有相同昵称的登记。",
+            "这个昵称已有一份有效登记。",
             (rename("小林") as RemoteQueueOperationDecision.Reject).detail
         )
         assertEquals(
@@ -1904,7 +1904,7 @@ class RemoteQueueOperationsTest {
         assertTrue(enabled.state.queues.getValue("A").waiting.single().alsoQueuesAtPairedMachine)
         assertTrue(enabled.state.queues.getValue("A").waiting.single().skipsPairedMachineThisRound)
         assertEquals(emptyList<Int>(), enabled.state.pairedMachineOrders["B"].orEmpty())
-        assertEquals("已更改是否允许系统在两台机台之间安排。", enabled.detail)
+        assertEquals("已更改本次游玩偏好。", enabled.detail)
 
         // Asking for the state it already has changes nothing and is not an error.
         val repeated = decideManagementQueueAction(

@@ -114,7 +114,7 @@ class TestSyncTest {
         assertNull(warning(online = false, own = false, count = 5))
         assertNull(warning(online = true, own = true, count = 0))
         assertTrue(warning(online = true, own = false, count = 5).orEmpty().contains("队列中有 5 份登记"))
-        assertTrue(warning(online = true, own = false, count = 0).orEmpty().contains("目前没有登记"))
+        assertTrue(warning(online = true, own = false, count = 0).orEmpty().contains("当前没有登记"))
         assertTrue(warning(online = true, own = true, count = 2).orEmpty().startsWith("本机正在作为正式终端同步"))
     }
 

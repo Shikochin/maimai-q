@@ -32,25 +32,25 @@ object PlayerQueueCopy {
     const val ON_SITE_CONFIRMED_TEXT = "现在可以使用移动设备操作队列。"
     /** The title of a refusal, as the green banner's counterpart. */
     const val NOT_DONE_TITLE = "操作未完成"
-    /** The sentence of 补入至游玩位置？ (the management app's, ManagementQueueSheets.kt; 1.4.1). */
-    const val MOVE_INTO_PLAYING_CONFIRMATION_TEXT =
-        "确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。"
 
     // The terminal's sentences (QueueTerminalUi.kt).
     const val CORRECTION_SECTION_TITLE = "屏幕记录与现场不一致时"
     const val NO_SHOW_SECTION_TITLE = "玩家不在现场时"
-    const val QUEUE_MACHINE_STOPPED_REASON = "当前机台已停止使用，恢复正常使用前只能移除登记或转至其他机台。"
+    const val QUEUE_MACHINE_STOPPED_REASON = "当前机台已停止使用，恢复正常使用前只能移除登记。"
     const val DEFER_ONE_ROUND_USED_REASON = "这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。"
     const val ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY = "线上登记第一次轮到时未到场，只能移除登记。"
     const val ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE = "线上登记第一次轮到时不提供。"
     const val PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE =
-        "自动转至当前机台的登记未到场时，不按所选方式处理：" +
-            "登记会回到原机台原来的等待顺序，未到场记录不会增加，系统在两台机台之间的安排同时取消。"
+        "自动转至当前机台后未到场的登记，能返回原机台时将恢复原来的等待顺序。" +
+            "返回后，未到场记录不会增加，系统在两台机台之间的安排同时取消。其余登记按所选方式处理。"
     const val CLOSING_GRACE_END_ROUND_NOTICE =
-        "闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。"
+        "闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。"
 
-    /** The line every confirmation adds (plan 七). */
-    fun operatorNote(name: String) = "操作日志会写明由“$name”操作。"
+    /**
+     * The line every confirmation adds (plan 七). Every operation here sends the affected players a
+     * notice that names the operator (PlayerNotices), so the line says so (copy consistency 2026-12-21).
+     */
+    fun operatorNote(name: String) = affectedOperatorNote(name)
 
     /** The line of a removal's confirmation. */
     fun removalOperatorNote(name: String, group: Boolean) =
@@ -82,18 +82,24 @@ object PlayerQueueCopy {
     /** 游玩位置 A. */
     fun playingPositionName(machine: QueueMachine) = "游玩位置 ${machine.id}"
 
+    /**
+     * The confirmation of 推进至此位置, in the terminal's words without its count of positions
+     * (copy consistency 2026-12-21). [position] is 所选位置, or the position's name and a space.
+     */
+    fun advanceConfirmationText(position: String, names: String, playingPosition: String) =
+        "请确认现场已轮到${position}中的${names}游玩。确认后，系统将从本轮开始，按轮换规则补记游玩轮次；" +
+            "每补记一轮，该轮玩家的登记会回到队尾。暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，" +
+            "不记为已经游玩。补记完成后，${names}的登记将进入${playingPosition}。"
+
     /** The names of what an outcome did, as the terminal's banner titles them. */
-    fun successTitle(action: String, startsNext: Boolean = false, resolution: String? = null): String = when (action) {
+    fun successTitle(action: String, startsNext: Boolean = false): String = when (action) {
         PlayerQueueActions.FINISH_ROUND -> if (startsNext) "本轮已结束，下一轮已开始" else "本轮已结束"
         PlayerQueueActions.END_ROUND_ONLY -> "本轮已结束"
         PlayerQueueActions.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "本轮登记已移除"
-        PlayerQueueActions.MARK_NO_SHOW -> when (resolution) {
-            PlayerQueueActions.NO_SHOW_REMOVE -> "未到场，登记已移除"
-            PlayerQueueActions.NO_SHOW_MOVE_TO_TAIL -> "未到场，已移至队尾"
-            else -> "未到场，已暂缓一次"
-        }
+        // The selected resolution need not apply to a registration returned to its original machine.
+        PlayerQueueActions.MARK_NO_SHOW -> "已记录未到场"
         PlayerQueueActions.REMOVE_REGISTRATIONS -> "登记已移除"
-        PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "游玩位置已校正"
+        PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "游玩轮次已补记"
         PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT -> "登记已撤回至等待顺序"
         PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "登记已补入至游玩位置"
         else -> "操作已完成"
@@ -346,12 +352,12 @@ object PlayerQueueActions {
     }
 
     private fun noShowStateReason(registrations: List<QueueRegistration>): String {
-        val subject = if (registrations.size > 1) "这组玩家" else "这名玩家"
+        val subject = if (registrations.size > 1) "这组登记" else "这份登记"
         val away = registrations.any { it.temporarilyAway }
         val deferred = registrations.any { it.deferredOnce }
         val skips = registrations.any { it.skipsOneTurn }
         return when {
-            registrations.any { it.onlineRegistrationPendingCheckIn } -> "${subject}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。"
+            registrations.any { it.onlineRegistrationPendingCheckIn } -> "${if (registrations.size > 1) subject else "这份线上登记"}尚未完成现场签到，不会进入游玩位置，不能记录为未到场。"
             listOf(away, deferred, skips).count { it } > 1 -> "这组登记中有暂缓一次、轮空一次或暂时离开的登记，本次不会进入游玩位置，不能记录为未到场。"
             away -> "${subject}处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。"
             skips -> "${subject}将轮空一次，本次会移至队尾，不能记录为未到场。"
@@ -481,8 +487,8 @@ object PlayerQueueActions {
             isPlaying -> endRoundPart(access, machine, nowMillis, open, closingGrace)
             isNextGroup(machine, registrations, extras) && machine.playing.isNotEmpty() ->
                 endRoundPart(access, machine, nowMillis, open, closingGrace).copy(
-                    description = "结束${PlayerQueueCopy.playingPositionName(machine)} 中的本轮游玩，并选择本轮登记与下一轮的处理方式。" +
-                        "此位置中的登记不会被视为本轮玩家。"
+                    description = "结束${PlayerQueueCopy.playingPositionName(machine)} 中的本轮游玩，并选择本轮玩家的登记与下一轮的处理方式。" +
+                        "这个位置中的登记不属于本轮玩家。"
                 )
             else -> null
         }
@@ -507,7 +513,7 @@ object PlayerQueueActions {
             canAdvanceTo(machine, ownPosition, registrations, extras, nowMillis) -> CorrectionPart(
                 action = ADVANCE_TO_WAITING_POSITION,
                 title = "推进至此位置",
-                description = "现场已经轮到此位置、此前未及时结束轮次时，按实际进度补记轮次并调整整个队列。",
+                description = "如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。",
                 enabled = open && !stopped && !own
             )
             else -> null
@@ -525,9 +531,9 @@ object PlayerQueueActions {
                 description = if (open && reason.isNotEmpty()) {
                     reason
                 } else if (group) {
-                    "由在场的其他玩家报告这组玩家未到场。"
+                    "由现场其他玩家报告这组玩家未到场。"
                 } else {
-                    "由在场的其他玩家报告这名玩家未到场。"
+                    "由现场其他玩家报告这名玩家未到场。"
                 },
                 enabled = open && reason.isEmpty()
             )
@@ -591,7 +597,7 @@ object PlayerQueueActions {
             MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND in access.operations && canMoveIntoPlaying(machine, registration, extras) -> CorrectionPart(
                 action = MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
                 title = "补入至游玩位置",
-                description = "现场实际为共同游玩时，将这份登记移入$playingName，并同步修正相关游玩偏好。",
+                description = "如果现场已有两名玩家共同游玩，但屏幕上的$playingName 中只有一份登记，可将这份登记补入其中。",
                 enabled = open && !stopped
             )
             else -> null
@@ -602,9 +608,17 @@ object PlayerQueueActions {
             val reported = noShowRegistrationsOf(machine, registration)
             val own = reported.any { it.registrationId == access.registrationId }
             val reason = if (own && !stopped) PlayerQueueCopy.OWN_NO_SHOW_TEXT else noShowReason(machine, reported, extras)
+            // A fixed pair is reported together (noShowRegistrationsOf), so it is named as a group.
+            val group = reported.size > 1
             NoShowPart(
-                title = "这名玩家未到场",
-                description = if (open && reason.isNotEmpty()) reason else "由在场的其他玩家报告这名玩家未到场。",
+                title = if (group) "这组玩家未到场" else "这名玩家未到场",
+                description = if (open && reason.isNotEmpty()) {
+                    reason
+                } else if (group) {
+                    "由现场其他玩家报告这组玩家未到场。"
+                } else {
+                    "由现场其他玩家报告这名玩家未到场。"
+                },
                 enabled = open && reason.isEmpty()
             )
         } else {
@@ -664,19 +678,21 @@ object PlayerQueueActions {
         val fixedPair = group && registrations.size == 2 && registrations.all { it.fixedPair }
         val occurrence = (if (registrations.size == 1) registrations[0].noShowCount else 0) + 1
         val anyPreviousNoShow = registrations.any { it.noShowCount > 0 }
-        val intro = when {
+        val baseIntro = when {
             group && removalOnly -> "组内有已完成签到、尚未游玩的线上登记。${PlayerQueueCopy.ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}" +
                 if (fixedPair) "需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。" else "需要保留另一份登记时，请分别对两份登记记录未到场。"
             removalOnly -> "这份线上登记已完成签到，尚未游玩。${PlayerQueueCopy.ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY}"
             group && deferUsed -> "组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择整组移至队尾或移除整组登记。"
             deferUsed -> "这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择移至队尾或移除登记。"
             group && !anyPreviousNoShow -> "以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。"
-            group && !allowDefer -> "组内已有登记曾被记录为未到场。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。"
-            group -> "组内已有登记曾被记录为未到场。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。"
+            group && !allowDefer -> "这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。"
+            group -> "这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。"
             occurrence == 1 -> "请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。"
-            !allowDefer -> "这是再次未到场。系统规则不允许暂缓一次，请选择移至队尾或移除登记。"
-            else -> "这是再次未到场。确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。"
+            !allowDefer -> "系统规则不允许暂缓一次，请选择移至队尾或移除登记。"
+            else -> "确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。"
         }
+        // The title names the operation; the count opens the text (maintainer, 2026-12-22).
+        val intro = if (group) baseIntro else "这是这名玩家第 $occurrence 次未到场。$baseIntro"
         val players = if (group) "这组玩家" else "玩家"
         val registrationWord = if (group) "这组登记" else "这份登记"
         val whole = if (group) "整组" else ""
@@ -688,25 +704,25 @@ object PlayerQueueActions {
         }
         return NoShowChoices(
             group = group,
-            title = if (group) "记录这组玩家未到场" else "第 $occurrence 次未到场",
+            title = if (group) "记录这组玩家未到场" else "记录这名玩家未到场",
             playingNotice = when {
                 !playing -> ""
-                group -> "这组登记当前处于$label。确认处理后，整组会离开游玩位置，该位置将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。"
-                else -> "这份登记当前处于$label。确认处理后，它会离开游玩位置；如果该位置因此无人游玩，将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。"
+                group -> "这组登记当前处于$label。如果游玩位置因此空出，系统会自动开始下一轮。"
+                else -> "这份登记当前处于$label。如果游玩位置因此空出，系统会自动开始下一轮。"
             },
             intro = intro,
             pairedNotice = if (registrations.any { it.alsoQueuesAtPairedMachine }) PlayerQueueCopy.PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE else "",
             cards = listOf(
                 NoShowCard(
                     resolution = if (group) NO_SHOW_DEFER_GROUP else NO_SHOW_DEFER,
-                    title = "暂缓一次",
-                    summary = "${whole}跳过本次机会，位置不变",
+                    title = if (group) "整组暂缓一次" else "暂缓一次",
+                    summary = "${whole}跳过一次游玩机会",
                     facts = listOf(
-                        "适用" to "${players}暂时不在，但很快就会回来。",
+                        "适用" to "${players}暂时不在现场，预计很快回来。",
                         "处理后" to if (playing) {
                             "${whole}离开$label 并回到队首，跳过本次机会。"
                         } else {
-                            "${whole}跳过本次机会，${registrationWord}保持当前顺序；本轮由其余在场的登记重新组合。"
+                            "${whole}跳过本次机会，${registrationWord}的等待顺序不变。"
                         },
                         "之后" to "跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。"
                     ),
@@ -719,7 +735,7 @@ object PlayerQueueActions {
                     summary = "保留登记，${whole}移至队尾",
                     facts = listOf(
                         "适用" to PlayerQueueCopy.noShowMoveToTailFits(players, anyPreviousNoShow),
-                        "处理后" to if (playing) "${whole}离开$label 并移至当前队尾。" else "${registrationWord}移至当前队尾。",
+                        "处理后" to if (playing) "${whole}离开$label 并移至队尾。" else "${registrationWord}移至队尾。",
                         "之后" to "按正常轮换再次轮到，不需要再操作。"
                     ),
                     reason = if (removalOnly) PlayerQueueCopy.ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE else "",
@@ -727,12 +743,12 @@ object PlayerQueueActions {
                 ),
                 NoShowCard(
                     resolution = NO_SHOW_REMOVE,
-                    title = if (group) "移除整组" else "移除登记",
-                    summary = "${whole}退出本次排队",
+                    title = if (group) "移除整组登记" else "移除登记",
+                    summary = "${whole}从队列中移除",
                     facts = listOf(
                         "适用" to PlayerQueueCopy.noShowRemoveFits(players, anyPreviousNoShow || removalOnly),
                         "处理后" to "从队列中移除${registrationWord}。",
-                        "之后" to "继续游玩时需要重新加入排队。"
+                        "之后" to "玩家如需继续游玩，须重新加入排队。"
                     ),
                     reason = "",
                     destructive = true
@@ -741,52 +757,65 @@ object PlayerQueueActions {
         )
     }
 
-    /** 确认暂缓一次？ and the others of a no-show (the terminal's sentences). */
+    /** 暂缓一次？ and the others of a no-show (the terminal's sentences). */
     fun noShowConfirmation(machine: QueueMachine, registrations: List<QueueRegistration>, playing: Boolean, resolution: String): NoShowConfirmation {
         val group = registrations.size > 1
         val subject = PlayerQueueCopy.quotedNames(registrations)
         val label = PlayerQueueCopy.playingPositionName(machine)
-        val frontLabel = "位置 ${machine.id}1"
         val isDefer = resolution == NO_SHOW_DEFER || resolution == NO_SHOW_DEFER_GROUP
         val remove = resolution == NO_SHOW_REMOVE
         val actionLabel = when {
-            isDefer -> "暂缓一次"
+            isDefer -> if (group) "整组暂缓一次" else "暂缓一次"
             resolution == NO_SHOW_MOVE_TO_TAIL -> if (group) "整组移至队尾" else "移至队尾"
-            else -> if (group) "移除整组" else "移除登记"
+            else -> if (group) "移除这组登记" else "移除这份登记"
         }
-        val text = when {
+        val outcome = when {
             playing && isDefer ->
-                "${subject}会离开$label 并回到$frontLabel。未到场记录会增加一次；暂缓状态会在下一次安排游玩位置时处理，玩家不会立即重新进入本轮。"
+                "${subject}的登记将离开$label，回到队首，未到场记录将增加一次。登记不会立即重新进入游玩位置，跳过这次游玩机会后会自动解除暂缓。"
             playing && resolution == NO_SHOW_MOVE_TO_TAIL ->
-                "${subject}会离开${label}并移至队尾。未到场记录会增加一次；如果游玩位置因此无人游玩，将保持空缺，需要手动让下一组进入游玩位置。"
-            playing -> "${subject}会离开${label}，登记会从队列中移除。如果游玩位置因此无人游玩，将保持空缺。"
-            isDefer -> "${subject}的未到场记录会增加一次，本次机会会被跳过；登记保持真实顺序，并在跳过后自动解除暂缓。"
-            resolution == NO_SHOW_MOVE_TO_TAIL -> "${subject}的未到场记录会增加一次，登记会移至队尾，之后按正常轮换参与游玩。"
-            else -> "${subject}的本次未到场会被记录，登记会从队列中移除。"
+                "${subject}的登记将离开$label 并移至队尾，未到场记录将增加一次。如果游玩位置因此空出，系统会自动开始下一轮，刚移至队尾的登记本次不会重新进入游玩位置。"
+            playing -> "${subject}的登记将从队列中移除，并记为未到场。如果游玩位置因此空出，系统会自动开始下一轮。"
+            isDefer -> "${subject}的未到场记录将增加一次，登记的等待顺序不变。系统跳过这次游玩机会后会自动解除暂缓。"
+            resolution == NO_SHOW_MOVE_TO_TAIL -> "${subject}的登记将移至队尾，未到场记录将增加一次。"
+            else -> "${subject}的登记将从队列中移除，并记为未到场。"
         }
-        return NoShowConfirmation("确认$actionLabel？", "确认$actionLabel", text, remove)
+        // The general sentence about registrations moved here from the paired machine is added to
+        // the outcome, not put in its place: the flag only says the player allowed such moves.
+        val text = if (playing && registrations.any { it.alsoQueuesAtPairedMachine }) {
+            outcome + PlayerQueueCopy.PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE
+        } else {
+            outcome
+        }
+        return NoShowConfirmation("$actionLabel？", if (remove) "确认移除" else "确认$actionLabel", text, remove)
     }
 
     /** The sentences of 结束本轮游玩 (P5). [nextName] names where the next group waits. */
     fun endRoundTexts(machine: QueueMachine, next: List<QueueRegistration>, nextName: String, closingGrace: Boolean): EndRoundTexts {
         val label = PlayerQueueCopy.playingPositionName(machine)
         val main = when {
-            closingGrace -> "闭店收尾期间，请确认如何结束当前玩家的排队登记。"
-            next.isEmpty() -> "本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，结束本轮后，$label 会保持空缺。"
-            else -> "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，将立即由$nextName 的玩家进入游玩位置，后续等待位置将依次前移。如果不希望其立即进入游玩位置，请选择“仅结束本轮”。"
+            closingGrace -> "结束本轮后，本轮玩家的登记不会回到队尾。"
+            // Nobody else can enter: this round's players go to the end and come straight back
+            // (RoundPlanner.create), as the terminal says it (copy consistency 2026-12-21).
+            next.isEmpty() -> (if (machine.waitingPositions.isNotEmpty()) "当前没有可以进入游玩位置的其他登记。" else "当前没有其他登记在等待。") +
+                "如果结束本轮并开始下一轮，游玩位置中的登记将保持不变，系统将重新开始计时。如需空出游玩位置，请选择“仅结束本轮”。"
+            else -> {
+                val subject = if (nextName.isEmpty()) "下方的登记" else "$nextName 中的登记"
+                "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，${subject}将立即进入游玩位置。如需空出游玩位置，请选择“仅结束本轮”。"
+            }
         }
         val remove = buildString {
             append("${PlayerQueueCopy.quotedNames(machine.playing)}的登记会从 ${machine.name} 队列中移除，不会回到队尾。")
             append(
-                if (next.isNotEmpty()) "随后，${PlayerQueueCopy.quotedNames(next)}将进入$label 并开始下一轮。"
+                if (next.isNotEmpty()) "随后，${PlayerQueueCopy.quotedNames(next)}的登记将立即进入$label。"
                 else "当前没有可以进入下一轮的登记，$label 将保持空缺。"
             )
-            append("被移除的玩家之后仍要游玩时，需要重新加入排队。")
+            append("本轮玩家如需继续游玩，须重新加入排队。")
         }
         return EndRoundTexts(
             main = main,
             remove = remove,
-            endOnly = "确认后，${machine.name} 本轮玩家的登记会回到队尾，$label 会保持空缺，需要手动开始下一轮。"
+            // A player cannot start the next round from a phone (no 进入游玩位置 among these operations).
+            endOnly = "确认后，${machine.name} 本轮玩家的登记会回到队尾，$label 会保持空缺，需要在现场终端开始下一轮。"
         )
     }
 
@@ -806,19 +835,52 @@ object PlayerQueueActions {
      * The sentence of 撤回至等待顺序？: the position's, or for one registration of two playing (1.4.1)
      * what it does to that one alone.
      */
-    fun withdrawConfirmationText(machine: QueueMachine, registrations: List<QueueRegistration>): String =
+    fun withdrawConfirmationText(machine: QueueMachine, registrations: List<QueueRegistration>): String {
+        // The terminal's sentences (ReturnPlayingToWaitingConfirmation and its one-registration
+        // counterpart): the round is not recorded, and what the fixed pair and preferences become
+        // (copy consistency 2026-12-21). A phone cannot reorder, so that half-sentence is left out.
+        val label = PlayerQueueCopy.playingPositionName(machine)
         if (registrations.size == 1 && machine.playing.size > 1) {
-            withdrawRegistrationText(machine, registrations[0])
-        } else {
-            "所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。"
+            val registration = registrations[0]
+            val remaining = machine.playing.first { it.registrationId != registration.registrationId }
+            return if (registration.fixedPair) {
+                "“${registration.displayId}”和“${remaining.displayId}”当前为固定组合。确认后，固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”。" +
+                    "“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在$label。"
+            } else {
+                "确认后，“${registration.displayId}”的登记将回到队首，“${remaining.displayId}”的登记仍在$label。两份登记的本次游玩偏好仍为“允许他人加入”。"
+            }
         }
+        return "如果这些登记对应的玩家均未参加本轮游玩，可撤回$label 中的全部登记。撤回后，这些登记将按原有顺序回到队首，系统不会记录本轮游玩。" +
+            "$label 会保持空缺，系统不会自动开始下一轮。"
+    }
+
+    /**
+     * The sentences of 补入至游玩位置？ for [registration], the terminal's (MoveIntoPlayingConfirmation):
+     * whose preference changes, and the fixed pair it leaves (copy consistency 2026-12-21).
+     */
+    fun moveIntoPlayingText(machine: QueueMachine, registration: QueueRegistration): String = buildString {
+        val label = PlayerQueueCopy.playingPositionName(machine)
+        val current = machine.playing.filter { it.registrationId != registration.registrationId }
+        append("确认后，“${registration.displayId}”的登记将进入$label")
+        append(if (current.isEmpty()) "。" else "，与${PlayerQueueCopy.quotedNames(current)}共同游玩。")
+        val solo = (current + registration).filter { !it.fixedPair && it.preference == "SOLO" }
+        if (solo.isNotEmpty()) append("${PlayerQueueCopy.quotedNames(solo)}的本次游玩偏好将改为“允许他人加入”。")
+        val partner = registration.fixedPairId?.let { pairId ->
+            ownWaitingPositions(machine).flatMap { it.registrations }
+                .firstOrNull { it.registrationId != registration.registrationId && it.fixedPairId == pairId }
+        }
+        if (partner != null) {
+            append("“${registration.displayId}”当前与“${partner.displayId}”组成固定组合。补入后，这组固定组合将解除。")
+            append("“${partner.displayId}”的登记仍在等待顺序中，本次游玩偏好将改为“允许他人加入”。")
+        }
+    }
 
     /**
      * What removing one registration of a fixed pair adds (1.4.1, the management app's
      * 移除这份登记？); empty otherwise.
      */
     fun removalFixedPairNotice(registrations: List<QueueRegistration>): String =
-        if (registrations.size == 1 && registrations[0].fixedPair) "固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。" else ""
+        if (registrations.size == 1 && registrations[0].fixedPair) "固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。" else ""
 
     /**
      * What an ON_SITE_CONFIRMED answer means to the player (spec 二.5): 1.4.0 answered it only where
@@ -961,7 +1023,12 @@ class PlayerQueueActionSender(
             }
         }
         return when (status) {
-            "APPLIED" -> PlayerQueueActionOutcome(QueueCommandOutcome.Kind.SUCCESS, title, APPLIED_DETAIL)
+            "APPLIED" -> {
+                val result = if (body.optString("action") == PlayerQueueActions.MARK_NO_SHOW) {
+                    detail.ifBlank { APPLIED_DETAIL }
+                } else APPLIED_DETAIL
+                PlayerQueueActionOutcome(QueueCommandOutcome.Kind.SUCCESS, title, result)
+            }
             "PENDING" -> PlayerQueueActionOutcome(QueueCommandOutcome.Kind.PENDING, "等待现场终端处理", "操作仍在等待现场终端处理，请稍后刷新查看。")
             else -> PlayerQueueActionOutcome(QueueCommandOutcome.Kind.ERROR, NOT_DONE_TITLE, detail.ifEmpty { "现场终端没有执行这次操作。" })
         }

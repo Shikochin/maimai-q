@@ -188,17 +188,23 @@ fun ScanSheetView(sheet: ScanSheet, callbacks: ScanSheetCallbacks) {
                 SheetTextButton("取消") { callbacks.onClose(false) }
             }
             is ScanSheet.Ended -> {
-                SheetTitle("无法继续移动设备登记")
+                SheetTitle("无法继续使用这张二维码")
                 // The server's reason (an expired code, a session no longer valid, …), then the
-                // way on, as the website's page says both; a reason that only repeats the way on's
-                // first sentence (这次移动设备登记已经结束。) is not said twice.
-                if (sheet.detail.isNotEmpty() && !MOBILE_REGISTRATION_ENDED.startsWith(sheet.detail)) SheetText(sheet.detail)
-                SheetText(MOBILE_REGISTRATION_ENDED)
+                // way on, as the website's page says both; nothing is said twice: without a reason,
+                // or one that is only 这张二维码已经失效。, the whole sentence, and no second
+                // 请重新扫描 after a reason that has it.
+                val reason = sheet.detail.takeUnless { it.isEmpty() || MOBILE_REGISTRATION_ENDED.startsWith(it) }
+                if (reason == null) {
+                    SheetText(MOBILE_REGISTRATION_ENDED)
+                } else {
+                    SheetText(reason)
+                    scanAgainNote(reason)?.let { SheetText(it) }
+                }
                 SheetPrimary("重新扫码", onClick = { callbacks.onClose(true) })
                 SheetTextButton("关闭") { callbacks.onClose(false) }
             }
             is ScanSheet.SignInFirst -> {
-                SheetTitle("使用移动设备登记")
+                SheetTitle("使用移动设备扫码")
                 SheetText("登录后，移动端会直接使用本人的玩家资料。也可以在浏览器中打开，从玩家资料库中选择。")
                 SheetPrimary("登录后继续", onClick = { callbacks.onSignIn(sheet) })
                 Spacer(Modifier.height(8.dp))

@@ -71,28 +71,28 @@ internal fun ManagementMachineSheet(scope: ManagementQueueSheetScope, machineId:
                 step = next
             }
             MachineStep.RESTART_PLAYING -> MachineConfirm(
-                scope, machine, "重新开始游玩计时？", "${machine.name} 当前一轮的计时会从现在重新开始。", "确认重新计时",
+                scope, machine, "重新开始游玩计时？", "${machine.name} 的游玩计时将从现在重新开始。", "确认重新计时",
                 ManagementQueueAction.RESTART_PLAYING_TIMER, "管理端重新开始游玩计时", "重新开始游玩计时", onBack = toMenu
             )
             MachineStep.RESTART_CHECK_IN -> MachineConfirm(
-                scope, machine, "重新开始待签到计时？", "${machine.name} 所有待签到登记的现场签到时限会从现在重新计算。", "确认重新计时",
+                scope, machine, "重新开始待签到计时？", "${machine.name} 所有待签到登记的现场签到时限将从现在重新计算。", "确认重新计时",
                 ManagementQueueAction.RESTART_PENDING_CHECK_IN_TIMERS, "管理端重新开始待签到计时", "重新开始待签到计时", onBack = toMenu
             )
             MachineStep.RESTART_ALL -> MachineConfirm(
-                scope, machine, "重新开始全部计时？", "${machine.name} 的游玩计时和待签到计时都会从现在重新开始。", "确认重新计时",
-                ManagementQueueAction.RESTART_MACHINE_TIMERS, "管理端重新开始机台全部计时", "重新开始全部计时", onBack = toMenu
+                scope, machine, "重新开始全部计时？", "${machine.name} 的游玩计时和待签到计时都将从现在重新开始。", "确认重新计时",
+                ManagementQueueAction.RESTART_MACHINE_TIMERS, "管理端重新开始全部计时", "重新开始全部计时", onBack = toMenu
             )
             MachineStep.CLEAR -> MachineConfirm(
                 scope, machine, "清空 ${machine.name} 的全部登记？",
-                "确认后，${machine.name} 游玩位置和等待顺序中的 ${all.size} 份登记会被移除；其他机台和登记排队不受影响。此操作无法撤销。",
-                "确认清空", ManagementQueueAction.REMOVE_REGISTRATIONS, "管理端清空本机全部登记", "清空全部登记",
+                "确认后，${machine.name} 游玩位置和等待顺序中的 ${all.size} 份登记都将移除，其他机台的登记会保留，登记排队保持开启。此操作无法撤销。",
+                "确认清空全部登记", ManagementQueueAction.REMOVE_REGISTRATIONS, MANAGEMENT_CLEAR_MACHINE_REASON, "清空全部登记",
                 registrations = all, danger = true, onBack = toMenu
             )
             MachineStep.STOP -> StopMachineContent(scope, machine, onBack = toMenu)
             MachineStep.RESUME -> {
-                SheetTitle("恢复使用 ${machine.name}")
-                SheetText("恢复后，现场终端会保留当前队列；该机台的本轮游玩计时和线上登记的签到计时会从头开始。")
-                SheetPrimary("确认恢复使用", onClick = {
+                SheetTitle("恢复正常使用 ${machine.name}？")
+                SheetText("恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。")
+                SheetPrimary("确认恢复正常使用", onClick = {
                     scope.close()
                     scope.state.sendQueueMachineStatus(machine, operational = true, reason = null, detail = null)
                 })
@@ -168,7 +168,7 @@ private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMac
     // button does not offer it again (or its opposite) on the old state.
     val statusReason = when {
         !capabilities.machineStatusEdit -> "当前管理身份没有更改机台使用状态的权限。"
-        scope.state.pending.any { machine.id in it.keys && it.label.operation in setOf("停止使用", "恢复使用") } ->
+        scope.state.pending.any { machine.id in it.keys && it.label.operation in setOf("停止使用", "恢复正常使用") } ->
             MANAGEMENT_QUEUE_WAITING_REASON
         else -> ""
     }
@@ -187,7 +187,7 @@ private fun MachineMenu(scope: ManagementQueueSheetScope, machine: ManagementMac
         if (machine.operational) {
             MachineButton("停止使用", statusReason) { onStep(MachineStep.STOP) }
         } else {
-            MachineButton("恢复使用", statusReason) { onStep(MachineStep.RESUME) }
+            MachineButton("恢复正常使用", statusReason) { onStep(MachineStep.RESUME) }
         },
         MachineButton(
             "重新开始游玩计时",
@@ -302,10 +302,10 @@ private val QUEUE_STOP_REASONS = listOf(
 private fun StopMachineContent(scope: ManagementQueueSheetScope, machine: ManagementMachine, onBack: () -> Unit) {
     var reason by remember(machine.id) { mutableStateOf("MAINTENANCE") }
     var detail by remember(machine.id) { mutableStateOf("") }
-    SheetTitle("停止使用 ${machine.name}")
+    SheetTitle("停止使用 ${machine.name}？")
     SheetText(
         if (machine.registrationCount > 0) {
-            "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，本轮计时从头开始。"
+            "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，游玩计时从头开始。"
         } else {
             "恢复正常使用前，这台机台不能接收新的登记。"
         }
@@ -318,16 +318,19 @@ private fun StopMachineContent(scope: ManagementQueueSheetScope, machine: Manage
         }
     }
     if (reason == "OTHER") {
-        SectionLabel("补充说明")
+        SectionLabel("原因说明（选填）")
         InputField(
             value = detail,
             onValueChange = { detail = managementLimitCodePoints(it.filterNot(Char::isISOControl), MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS) },
             placeholder = "例如：按钮失灵"
         )
     }
-    SheetPrimary("确认停止使用", danger = true, enabled = reason != "OTHER" || detail.isNotBlank(), onClick = {
+    // The note of 其他原因 may be left empty, as on the terminal (maintainer 2026-12-21); then 其他原因
+    // itself is sent, which every client shows as it shows no note, and terminals up to 1.4.3,
+    // which refuse 其他原因 without a note, still carry it out.
+    SheetPrimary("确认停止使用", danger = true, onClick = {
         scope.close()
-        scope.state.sendQueueMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim() else null)
+        scope.state.sendQueueMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim().ifEmpty { "其他原因" } else null)
     })
     SheetTextButton("返回", onBack)
 }
@@ -337,7 +340,7 @@ internal fun ManagementState.sendQueueMachineStatus(machine: ManagementMachine, 
     val current = overview ?: return
     track(
         ManagementOperationLabel(
-            if (operational) "恢复使用" else "停止使用",
+            if (operational) "恢复正常使用" else "停止使用",
             machine.name,
             if (operational) "${machine.name} 已恢复正常使用。" else "${machine.name} 已停止使用。"
         ),
@@ -374,8 +377,8 @@ internal fun ManagementEndRoundSheet(scope: ManagementQueueSheetScope, machineId
     val grace = evaluateBusinessHours(scope.overview.terminalSettings.businessHours, scope.nowMillis).closingGracePeriod
     // The group that goes in next, as the terminal would let it in.
     val next = managementNextWaitingGroup(machine).takeIf { it.isNotEmpty() }
-    // The position its first registration stands at (the terminal's group need not be one
-    // position on screen, where a pass it refuses is shown).
+    // The position its first registration stands at, named as the terminal names it in this
+    // sentence: the group may also take one of the round's players back, so it is not listed by name.
     val nextIndex = next?.first()?.let { first ->
         machine.waitingPositions.firstOrNull { position -> position.registrations.any { it.registrationId == first.registrationId } }?.index
     }
@@ -406,11 +409,11 @@ internal fun ManagementEndRoundSheet(scope: ManagementQueueSheetScope, machineId
                     buildString {
                         append("${playingNames}的登记会从 ${machine.name} 队列中移除，不会回到队尾。")
                         if (next != null) {
-                            append("随后，${managementQuotedNames(next)}将进入$label 并开始下一轮。")
+                            append("随后，${managementQuotedNames(next)}的登记将立即进入$label。")
                         } else {
                             append("当前没有可以进入下一轮的登记，$label 将保持空缺。")
                         }
-                        append("被移除的玩家之后仍要游玩时，需要重新加入排队。")
+                        append("本轮玩家如需继续游玩，须重新加入排队。")
                     }
                 )
                 SheetPrimary("确认移除并开始下一轮", danger = true, icon = OperationIcon.REMOVE_REGISTRATION, onClick = {
@@ -426,15 +429,18 @@ internal fun ManagementEndRoundSheet(scope: ManagementQueueSheetScope, machineId
                 SheetTitle("结束本轮游玩", OperationIcon.END_ROUND)
                 SheetText(
                     when {
-                        grace -> "闭店收尾期间，请确认如何结束当前玩家的排队登记。"
+                        grace -> "结束本轮后，本轮玩家的登记不会回到队尾。"
+                        // Nobody else can enter: this round's players go to the end and come straight
+                        // back (RoundPlanner.create), as the terminal says it (copy consistency 2026-12-21).
                         next == null ->
-                            "本轮玩家的登记会回到队尾。当前没有可以进入游玩位置的登记，结束本轮后，$label 会保持空缺。"
+                            (if (machine.waitingPositions.isNotEmpty()) "当前没有可以进入游玩位置的其他登记。" else "当前没有其他登记在等待。") +
+                                "如果结束本轮并开始下一轮，游玩位置中的登记将保持不变，系统将重新开始计时。如需空出游玩位置，请选择“仅结束本轮”。"
                         else ->
-                            "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，将立即由${managementPositionName(scope.overview, machine, nextIndex)} 的玩家进入游玩位置，后续等待位置将依次前移。如果不希望其立即进入游玩位置，请选择“仅结束本轮”。"
+                            "本轮玩家的登记会回到队尾。如果结束本轮并开始下一轮，${managementPositionName(scope.overview, machine, nextIndex)} 中的登记将立即进入游玩位置。如需空出游玩位置，请选择“仅结束本轮”。"
                     }
                 )
                 if (grace) {
-                    SheetNotice("闭店收尾期间，需要让现有队列逐步结束，因此只能移除本轮玩家的登记并开始下一轮。其他处理方式暂不可用。")
+                    SheetNotice("闭店收尾期间，只能移除本轮玩家的登记并开始下一轮。")
                     SheetPrimary("移除本轮玩家的登记并开始下一轮", danger = true, icon = OperationIcon.REMOVE_REGISTRATION, onClick = { step = 2 })
                 } else {
                     // Neither way of ending the round carries the icon (maintainer, 2026-11-28); removing keeps its own.
@@ -462,8 +468,8 @@ internal fun ManagementEnterPlayingSheet(scope: ManagementQueueSheetScope, machi
     if (ManagementRoundRefusal(scope, machine, "进入游玩位置", OperationIcon.ENTER_PLAYING)) return
     AppSheet(onDismiss = scope::close) {
         SheetTitle("进入游玩位置？", OperationIcon.ENTER_PLAYING)
-        SheetText("${machine.name} 当前可用的首个等待位置将进入游玩位置。")
-        SheetPrimary("确认进入游玩位置", icon = OperationIcon.ENTER_PLAYING, onClick = {
+        SheetText(managementEnterPlayingText(machine))
+        SheetPrimary("确认", icon = OperationIcon.ENTER_PLAYING, onClick = {
             scope.send(
                 ManagementTerminalActionRequest(
                     action = ManagementQueueAction.ENTER_PLAYING_POSITION,

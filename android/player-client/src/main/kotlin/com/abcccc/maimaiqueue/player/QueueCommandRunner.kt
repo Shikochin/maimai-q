@@ -277,15 +277,15 @@ class QueueCommandRunner(
         // its home page.
         private val COMPLETED_OPERATION_TITLES = mapOf(
             QueueOperation.DEFER_ONE_ROUND to "登记将暂缓一次",
-            QueueOperation.CANCEL_DEFER_ONE_ROUND to "暂缓一次已取消",
+            QueueOperation.CANCEL_DEFER_ONE_ROUND to "登记已取消暂缓一次",
             QueueOperation.SKIP_ONE_TURN to "登记将轮空一次",
-            QueueOperation.CANCEL_SKIP_ONE_TURN to "轮空一次已取消",
+            QueueOperation.CANCEL_SKIP_ONE_TURN to "登记已取消轮空一次",
             QueueOperation.TEMPORARILY_LEAVE to "登记已设为暂时离开",
-            QueueOperation.CANCEL_TEMPORARY_LEAVE to "暂时离开已取消",
+            QueueOperation.CANCEL_TEMPORARY_LEAVE to "登记已取消暂时离开",
             QueueOperation.TRANSFER_MACHINE to "登记已转至其他机台",
             QueueOperation.CHANGE_PLAY_PREFERENCE to "游玩偏好已更改",
-            QueueOperation.LEAVE_QUEUE to "登记已退出排队",
-            QueueOperation.SET_PAIRED_MACHINE_QUEUEING to "两台机台之间的安排已更改",
+            QueueOperation.LEAVE_QUEUE to "已退出排队",
+            QueueOperation.SET_PAIRED_MACHINE_QUEUEING to "游玩偏好已更改",
             QueueOperation.SET_ALLOWS_PASSING to "游玩偏好已更改",
             QueueOperation.CREATE_FIXED_PAIR to "固定组合已建立",
             QueueOperation.RENAME_REGISTRATION to "登记昵称已修改"

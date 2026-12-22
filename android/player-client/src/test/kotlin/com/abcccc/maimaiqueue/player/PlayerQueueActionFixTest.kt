@@ -92,7 +92,7 @@ class PlayerQueueActionFixTest {
         assertTrue(endRound.enabled)
         assertTrue(endRound.removeCurrent)
         assertEquals(
-            "结束游玩位置 A 中的本轮游玩，并选择本轮登记与下一轮的处理方式。此位置中的登记不会被视为本轮玩家。",
+            "结束游玩位置 A 中的本轮游玩，并选择本轮玩家的登记与下一轮的处理方式。这个位置中的登记不属于本轮玩家。",
             endRound.description
         )
         // Not on 位置 A2, nor on 位置 A1 while nobody plays.
@@ -161,7 +161,7 @@ class PlayerQueueActionFixTest {
         assertEquals(listOf("p1", "p2"), PlayerQueueActions.noShowRegistrationsOf(machine, reported).map { it.registrationId })
         assertEquals(listOf("x"), PlayerQueueActions.noShowRegistrationsOf(machine, machine.playing[0]).map { it.registrationId })
         val ownPair = PlayerQueueActions.registrationActions(access(own = "p2"), machine, reported, false, noExtras, now, true, false)!!
-        assertEquals(NoShowPart("这名玩家未到场", PlayerQueueCopy.OWN_NO_SHOW_TEXT, enabled = false), ownPair.noShow)
+        assertEquals(NoShowPart("这组玩家未到场", PlayerQueueCopy.OWN_NO_SHOW_TEXT, enabled = false), ownPair.noShow)
         val othersPair = PlayerQueueActions.registrationActions(access(), machine, reported, false, noExtras, now, true, false)!!
         assertEquals(true, othersPair.noShow!!.enabled)
     }
@@ -196,7 +196,7 @@ class PlayerQueueActionFixTest {
         val a2 = position(1, registration("w1"))
         val machine = machine(listOf(registration("p1")), listOf(a1, a2))
         val playing = PlayerQueueActions.registrationActions(access(), machine, machine.playing[0], true, noExtras, now, true, false)!!
-        assertEquals(NoShowPart("这名玩家未到场", "由在场的其他玩家报告这名玩家未到场。", true), playing.noShow)
+        assertEquals(NoShowPart("这名玩家未到场", "由现场其他玩家报告这名玩家未到场。", true), playing.noShow)
         // One of the group that enters next.
         assertTrue(PlayerQueueActions.registrationActions(access(), machine, a1.registrations[1], false, noExtras, now, true, false)!!.noShow!!.enabled)
         // Further back: not its turn yet.
@@ -217,7 +217,7 @@ class PlayerQueueActionFixTest {
         assertFalse(actions.correction!!.enabled)
         assertEquals("将这份登记撤回等待顺序，游玩位置 A 会保持空缺。", actions.correction!!.description)
         assertFalse(actions.noShow!!.enabled)
-        assertEquals("由在场的其他玩家报告这名玩家未到场。", actions.noShow!!.description)
+        assertEquals("由现场其他玩家报告这名玩家未到场。", actions.noShow!!.description)
     }
 
     @Test
@@ -230,7 +230,7 @@ class PlayerQueueActionFixTest {
         assertNull(PlayerQueueActions.registrationActions(access(), machine, next, false, noExtras, now, true, false)!!.correction)
         val offered = PlayerQueueActions.registrationActions(access(operations = listOf(move)), machine, next, false, noExtras, now, true, false)!!.correction
         assertEquals(
-            CorrectionPart(move, "补入至游玩位置", "现场实际为共同游玩时，将这份登记移入游玩位置 A，并同步修正相关游玩偏好。", true),
+            CorrectionPart(move, "补入至游玩位置", "如果现场已有两名玩家共同游玩，但屏幕上的游玩位置 A 中只有一份登记，可将这份登记补入其中。", true),
             offered
         )
         // Not further back, not with two playing, not on a single-player machine, not for a deferred registration.

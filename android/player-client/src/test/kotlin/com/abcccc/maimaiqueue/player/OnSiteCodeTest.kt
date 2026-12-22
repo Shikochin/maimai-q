@@ -60,7 +60,7 @@ class OnSiteCodeTest {
 
         // Any other refusal is not sent again.
         sent = 0
-        val stale = PlayerApiException("这张二维码已经更换，请扫描终端上正在显示的二维码。", code = "CODE_STALE", status = 410)
+        val stale = PlayerApiException("这张二维码已经更换，请扫描现场终端上正在显示的二维码。", code = "CODE_STALE", status = 410)
         assertEquals(stale, runCatching { OnSiteCodeRequest.sendWhileSyncing(noWait) { sent += 1; throw stale } }.exceptionOrNull())
         assertEquals(1, sent)
     }

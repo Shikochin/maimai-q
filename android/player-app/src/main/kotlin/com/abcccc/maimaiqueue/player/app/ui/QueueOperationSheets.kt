@@ -65,11 +65,11 @@ sealed interface OperationStep {
     data object EndOnly : OperationStep
     /** 移除本轮玩家的登记并开始下一轮？ */
     data object RemoveCurrent : OperationStep
-    /** 移除登记？ (P6). */
+    /** 移除这份登记？ (P6). */
     data object Remove : OperationStep
     /** The three no-show cards (P7). */
     data object NoShow : OperationStep
-    /** 确认暂缓一次？ and the others, for [resolution]. */
+    /** 暂缓一次？ and the others, for [resolution]. */
     data class NoShowConfirm(val resolution: String) : OperationStep
     /** 推进至此位置？ (P8). */
     data object Advance : OperationStep
@@ -191,9 +191,10 @@ class QueueOperations(
         val all = machine.playing + machine.waitingPositions.flatMap { it.registrations }
         val current = flow.registrations.mapNotNull { seen -> all.firstOrNull { it.registrationId == seen.registrationId } }
         val next = PlayerQueueActions.nextWaitingGroup(machine, view.data.registrationExtras)
-        val nextIndex = next.firstOrNull()?.let { first ->
-            machine.waitingPositions.indexOfFirst { position -> position.registrations.any { it.registrationId == first.registrationId } }
-        } ?: -1
+        val nextIds = next.map { it.registrationId }.toSet()
+        val nextIndex = machine.waitingPositions.indexOfFirst { position ->
+            nextIds.isNotEmpty() && position.registrations.map { it.registrationId }.toSet() == nextIds
+        }
         val whole = current.size == flow.registrations.size
         return OperationFlowView(
             machine = machine,
@@ -235,7 +236,7 @@ class QueueOperations(
             registrationIds = pinned.registrationIds.filterNotNull(),
             noShowResolution = resolution
         )
-        val title = PlayerQueueCopy.successTitle(action, startsNext = pinned.nextIds.isNotEmpty(), resolution = resolution)
+        val title = PlayerQueueCopy.successTitle(action, startsNext = pinned.nextIds.isNotEmpty())
         val waitingTitle = operationLabel(action, pinned.registrations.size > 1)
         running = true
         confirming = false
@@ -278,7 +279,7 @@ class QueueOperations(
             PlayerQueueActions.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "移除本轮玩家的登记并开始下一轮"
             PlayerQueueActions.REMOVE_REGISTRATIONS -> if (group) "移除这组登记" else "移除登记"
             PlayerQueueActions.MARK_NO_SHOW -> if (group) "这组玩家未到场" else "这名玩家未到场"
-            PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "推进至此位置"
+            PlayerQueueActions.ADVANCE_TO_WAITING_POSITION -> "推进至指定等待位置"
             PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT -> "撤回至等待顺序"
             PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "补入至游玩位置"
             else -> "使用移动设备操作队列"
@@ -522,7 +523,7 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
             SheetTitle("结束本轮游玩", OperationIcon.END_ROUND)
             SheetText(texts.main)
             if (flowView.next.isNotEmpty() && !closingGrace) {
-                NextGroupRow(flowView.nextName) {
+                NextGroupRow(flowView.nextName.ifEmpty { "下一轮" }) {
                     val alone = flowView.next.size == 1
                     flowView.next.forEach { registration ->
                         RegistrationBlock(view, machine, registration, preview = false, alone = alone, modifier = Modifier.weight(1f, fill = alone)) { }
@@ -579,12 +580,14 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
             SheetTextButton("返回", operations::back)
         }
         OperationStep.Remove -> {
-            SheetTitle(if (group) "移除这组登记？" else "移除登记？", OperationIcon.REMOVE_REGISTRATION)
+            SheetTitle(if (group) "移除这组登记？" else "移除这份登记？", OperationIcon.REMOVE_REGISTRATION)
             SheetText(
                 if (group) {
-                    "确认后会同时移除这个位置中的 ${registrations.size} 份登记；玩家如需继续游玩，需要重新加入队尾。"
+                    "确认后将同时移除这个位置中的 ${registrations.size} 份登记。玩家如需继续游玩，须重新加入排队。"
                 } else {
-                    "确认后会移除这份登记；玩家如需继续游玩，需要重新加入队尾。"
+                    registrations.singleOrNull()
+                        ?.let { "确认后将移除“${it.displayId}”的登记。玩家如需继续游玩，须重新加入排队。" }
+                        ?: "确认后将移除这份登记。玩家如需继续游玩，须重新加入排队。"
                 }
             )
             // One registration of a fixed pair (its own sheet, 1.4.1): the management app's sentence.
@@ -604,7 +607,7 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
             }
             OperatorNote(removalLine)
             SheetPrimary(
-                if (group) "移除这组登记" else "移除登记",
+                "确认移除",
                 onClick = { send(PlayerQueueActions.REMOVE_REGISTRATIONS) },
                 danger = true,
                 icon = OperationIcon.REMOVE_REGISTRATION
@@ -628,14 +631,14 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
                     titleIcon = if (card.destructive) OperationIcon.REMOVE_REGISTRATION else null
                 ) { operations.go(OperationStep.NoShowConfirm(card.resolution)) }
             }
-            OperatorNote(operatorLine)
+            OperatorNote(removalLine)
             SheetTextButton("取消", operations::back)
         }
         is OperationStep.NoShowConfirm -> {
             val confirmation = PlayerQueueActions.noShowConfirmation(machine, registrations, flow.isPlaying, step.resolution)
             SheetTitle(confirmation.title, if (confirmation.remove) OperationIcon.REMOVE_REGISTRATION else null)
             SheetText(confirmation.text)
-            OperatorNote(if (confirmation.remove) removalLine else operatorLine)
+            OperatorNote(removalLine)
             SheetPrimary(
                 confirmation.confirm,
                 onClick = { send(PlayerQueueActions.MARK_NO_SHOW, step.resolution) },
@@ -646,12 +649,17 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
         }
         OperationStep.Advance -> {
             SheetTitle("推进至此位置？", OperationIcon.ADVANCE_TO_POSITION)
-            SheetText("确认后，系统会按正常轮换规则连续处理，直到这个位置进入游玩位置；之前能够正常进入游玩位置的登记会按已经完成游玩处理，并按实际游玩顺序回到队尾。")
+            SheetText(
+                PlayerQueueCopy.advanceConfirmationText(
+                    "所选位置",
+                    PlayerQueueCopy.quotedNames(registrations),
+                    PlayerQueueCopy.playingPositionName(machine)
+                )
+            )
             OperatorNote(PlayerQueueCopy.affectedOperatorNote(name))
             SheetPrimary(
                 "确认并补记轮次",
                 onClick = { send(PlayerQueueActions.ADVANCE_TO_WAITING_POSITION) },
-                danger = true,
                 icon = OperationIcon.ADVANCE_TO_POSITION
             )
             SheetTextButton("取消", operations::back)
@@ -667,7 +675,6 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
             SheetPrimary(
                 "确认撤回",
                 onClick = { send(PlayerQueueActions.RETURN_PLAYING_TO_WAITING_FRONT) },
-                danger = true,
                 icon = OperationIcon.RETURN_TO_WAITING
             )
             SheetTextButton("取消", operations::back)
@@ -675,12 +682,11 @@ private fun ConfirmContent(operations: QueueOperations, view: QueueView, flow: O
         OperationStep.MoveIntoPlaying -> {
             // The management app's confirmation, with the line naming who acts (1.4.1).
             SheetTitle("补入至游玩位置？", OperationIcon.MOVE_INTO_PLAYING)
-            SheetText(PlayerQueueCopy.MOVE_INTO_PLAYING_CONFIRMATION_TEXT)
+            SheetText(registrations.singleOrNull()?.let { PlayerQueueActions.moveIntoPlayingText(machine, it) }.orEmpty())
             OperatorNote(PlayerQueueCopy.affectedOperatorNote(name))
             SheetPrimary(
                 "确认补入",
                 onClick = { send(PlayerQueueActions.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND) },
-                danger = true,
                 icon = OperationIcon.MOVE_INTO_PLAYING
             )
             SheetTextButton("取消", operations::back)

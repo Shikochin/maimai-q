@@ -279,7 +279,7 @@ object Reminders {
                         NotificationKind.CHECK_IN,
                         tag(id, TOPIC_CHECK_IN),
                         "请在 ${PairedQueueCopy.clockTime(deadline, zone)} 前签到",
-                        "这份线上登记尚未签到，超过时限将自动移除。${OnlineCheckInCopy.how(registration.onlineCheckIn)}",
+                        "这份线上登记尚未签到，超过时限会自动移除。${OnlineCheckInCopy.how(registration.onlineCheckIn)}",
                         id,
                         button = ReminderButton.SCAN_TO_CHECK_IN
                     )
@@ -419,9 +419,9 @@ object Reminders {
 
     const val SCAN_CHECK_IN = "扫码签到"
     const val OFFLINE_TITLE = "现场终端暂时离线"
-    const val OFFLINE_TEXT = "暂时无法确认这份登记的当前状态。"
+    const val OFFLINE_TEXT = "暂时无法确认这份登记的排队状态。"
     const val AWAY_TEXT = "取消暂时离开后，才能再次进入游玩位置。"
-    const val DEFERRED_TEXT = "下一次轮到这份登记时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+    const val DEFERRED_TEXT = "下一次轮到这份登记时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。"
 
     /** The source of the app's own commands in the venue's log (design 3.8, 移动端). */
     const val OWN_OPERATION_SOURCE = "MOBILE_APP"
@@ -492,7 +492,7 @@ object Reminders {
                     .filter(String::isNotEmpty).joinToString("")
             )
         }
-        if (!registration.machineOperational) return OngoingNotification("机台已停止使用·$place", "机台恢复使用后重新估算")
+        if (!registration.machineOperational) return OngoingNotification("机台已停止使用·$place", "机台恢复正常使用后重新估算")
         val minutes = registration.estimatedWaitMinutes
         val createdAt = QueueSnapshot.parseDate(registration.createdAt)
         val playsAt = minutes?.let { nowMillis + it * 60_000L }

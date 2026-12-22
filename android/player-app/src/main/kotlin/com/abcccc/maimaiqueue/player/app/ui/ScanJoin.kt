@@ -126,7 +126,7 @@ class ScanJoinCallbacks(
 )
 
 /** The terminal's sentence while the result is being confirmed, without 请保持页面打开 (copy table). */
-const val CONFIRMING_REGISTRATION_DETAIL_APP = "暂时无法连接服务器，正在确认这次登记的结果。"
+const val CONFIRMING_REGISTRATION_DETAIL_APP = "暂时无法连接服务端，正在确认这次登记的结果。"
 
 @Composable
 fun ScanJoinScreen(join: ScanJoinState, view: QueueView?, callbacks: ScanJoinCallbacks) {
@@ -154,13 +154,13 @@ fun ScanJoinScreen(join: ScanJoinState, view: QueueView?, callbacks: ScanJoinCal
             top = 150.dp,
             title = "这次登记没有执行",
             text = state.resultDetail,
-            note = MOBILE_REGISTRATION_ENDED,
+            note = scanAgainNote(state.resultDetail),
             primary = "返回排队状态" to callbacks.onLeave
         )
         ScanStep.ERROR -> ResultPage(
             mark = ResultMark.WARNING,
             top = 150.dp,
-            title = "无法继续移动设备登记",
+            title = "无法继续使用这张二维码",
             text = state.errorDetail,
             primary = "重试" to callbacks.onRetryOpen,
             secondary = "返回排队状态" to callbacks.onLeave
@@ -187,8 +187,13 @@ fun ScanJoinScreen(join: ScanJoinState, view: QueueView?, callbacks: ScanJoinCal
     if (join.closingWarningVisible) ClosingWarningSheet(join, callbacks)
 }
 
-/** The scan page's sentence for a session that has ended (J3-a, C2-a). */
-const val MOBILE_REGISTRATION_ENDED = "这次移动设备登记已经结束。如需重新登记，请在现场终端重新打开“使用移动设备登记”。"
+/** The scan page's sentence for a session that has ended (J3-a, C2-a), when no reason is given. */
+// The code itself is named, as the terminal names its card 使用移动设备扫码 (maintainer 2026-12-21).
+const val MOBILE_REGISTRATION_ENDED = "这张二维码已经失效。如需继续，请重新扫描现场终端上正在显示的二维码。"
+
+/** The way on after a reason: 如需继续，请重新扫描…, unless the reason already says to scan again. */
+fun scanAgainNote(reason: String): String? =
+    "如需继续，请重新扫描现场终端上正在显示的二维码。".takeUnless { "请重新扫描" in reason }
 
 /** J1 确认加入排队. */
 @Composable
@@ -424,11 +429,11 @@ private fun CompletionPage(join: ScanJoinState, callbacks: ScanJoinCallbacks) {
         }
         SectionLabel("QQ 显示范围")
         RowGroup {
-            RadioRow(completion.qqVisibility == "TERMINAL_ONLY", "仅终端显示", null) {
+            RadioRow(completion.qqVisibility == "TERMINAL_ONLY", "仅现场终端显示", null) {
                 join.completion = completion.copy(qqVisibility = "TERMINAL_ONLY")
             }
             RowDivider(48.dp)
-            RadioRow(completion.qqVisibility == "PUBLIC_WEBSITE", "允许网页端显示", null) {
+            RadioRow(completion.qqVisibility == "PUBLIC_WEBSITE", "在所有设备上显示", null) {
                 join.completion = completion.copy(qqVisibility = "PUBLIC_WEBSITE")
             }
         }
@@ -452,11 +457,10 @@ fun NotificationSettingsGroup(settings: NotificationSettings, onChange: (Notific
 @Composable
 private fun WaitingPage(state: ScanState, callbacks: ScanJoinCallbacks) {
     val (title, text) = when {
-        // The website's words for reading one's own profile (online join); the app never reads the library.
-        state.step == ScanStep.LOADING -> "正在确认玩家资料" to "请稍候。"
+        state.step == ScanStep.LOADING -> "正在读取玩家资料" to null
         state.confirming -> CommandDelivery.CONFIRMING_RESULT_TITLE to CONFIRMING_REGISTRATION_DETAIL_APP
-        state.step == ScanStep.SUBMITTING -> "正在提交登记" to "重复提交不会创建多份登记。"
-        else -> "正在等待现场终端确认" to "现场终端会再次检查机台状态、玩家资料和重复登记，完成后会显示最终结果。"
+        state.step == ScanStep.SUBMITTING -> "正在提交登记" to null
+        else -> "正在等待现场终端确认" to null
     }
     WaitingLayout(title, text, onBackground = if (state.step == ScanStep.LOADING) null else callbacks.onBackground)
 }
@@ -465,7 +469,7 @@ private fun WaitingPage(state: ScanState, callbacks: ScanJoinCallbacks) {
 @Composable
 internal fun WaitingLayout(
     title: String,
-    text: String,
+    text: String? = null,
     note: String? = null,
     onBack: (() -> Unit)? = null,
     onBackground: (() -> Unit)?
@@ -480,7 +484,7 @@ internal fun WaitingLayout(
             CircularProgressIndicator(color = SystemBlue, trackColor = SoftBlue, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
         }
         CentredTitle(title, top = 20.dp)
-        CentredText(text, top = 8.dp, horizontal = 12.dp)
+        if (text != null) CentredText(text, top = 8.dp, horizontal = 12.dp)
         if (note != null) CentredText(note, top = 8.dp, horizontal = 12.dp)
     }
 }

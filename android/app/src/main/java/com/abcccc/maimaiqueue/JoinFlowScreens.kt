@@ -124,12 +124,12 @@ internal data class JoinMachineTiles(
 )
 
 @Composable
-private fun JoinTopBar(steps: List<String>, current: Int, onBack: () -> Unit) {
+private fun JoinTopBar(steps: List<String>, current: Int, onBack: () -> Unit, title: String = "加入排队") {
     val nowMillis = rememberCurrentMinuteMillis()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         AppBackButton(onBack)
         Spacer(Modifier.width(14.dp))
-        Text("加入排队", color = PrimaryText, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = PrimaryText, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(20.dp))
         steps.forEachIndexed { index, step ->
             if (index > 0) {
@@ -158,6 +158,10 @@ private fun JoinPage(
     steps: List<String>,
     current: Int,
     onBack: () -> Unit,
+    /** The page's name, 加入排队 unless another flow borrows the page (认领临时登记). */
+    title: String = "加入排队",
+    /** One line under the top line, where the page has to say what it is for. */
+    subtitle: String? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -165,7 +169,11 @@ private fun JoinPage(
         Modifier.fillMaxSize().imePadding()
             .padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = QueueSpacing.XL)
     ) {
-        JoinTopBar(steps, current, onBack)
+        JoinTopBar(steps, current, onBack, title)
+        subtitle?.let { line ->
+            Spacer(Modifier.height(6.dp))
+            Text(line, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp)
+        }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().weight(1f), content = content)
     }
@@ -190,9 +198,18 @@ internal fun JoinProfilesScreen(
     onProfileClick: (PlayerProfile) -> Unit,
     onOpenLibrary: () -> Unit,
     onNewProfile: () -> Unit,
-    onTemporaryRegistration: () -> Unit,
-    onBatch: () -> Unit,
-    onBack: () -> Unit
+    /** With [onBatch]: the “也可以” cards of 加入排队; null where another flow borrows the page. */
+    onTemporaryRegistration: (() -> Unit)?,
+    onBatch: (() -> Unit)?,
+    onBack: () -> Unit,
+    /** 认领临时登记 borrows the page (plan step 7): its own name, steps and line under the top. */
+    title: String = "加入排队",
+    steps: List<String> = JOIN_PROFILE_STEPS,
+    subtitle: String? = null,
+    /** Why a profile that is queueing cannot be chosen. */
+    queuedReason: String = "这名玩家已经有一份有效登记，不能重复加入。",
+    /** Under 还没有玩家资料, where the venue has none yet. */
+    emptyHint: String = "创建后，可以更快地加入排队。"
 ) {
     val context = LocalContext.current
     val query = searchQuery.trim()
@@ -218,7 +235,7 @@ internal fun JoinProfilesScreen(
         ordered
     }
     val freeShown = shown.count { queuedLines[it.id] == null }
-    JoinPage(JOIN_PROFILE_STEPS, current = 0, onBack = onBack) {
+    JoinPage(steps, current = 0, onBack = onBack, title = title, subtitle = subtitle) {
         if (onSiteCodes != null) {
             JoinScanPanel(onSiteCodes, codeMachineId, codeMachineName, onEnlargeCode)
             Spacer(Modifier.width(JoinColumnGap))
@@ -287,7 +304,7 @@ internal fun JoinProfilesScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                if (profiles.isEmpty()) "创建后，可以更快地加入排队。" else "请尝试其他昵称、QQ 号或玩家编号。",
+                                if (profiles.isEmpty()) emptyHint else "请尝试其他昵称、QQ 号或玩家编号。",
                                 color = SecondaryText,
                                 fontSize = QueueTextSize.Caption
                             )
@@ -301,11 +318,7 @@ internal fun JoinProfilesScreen(
                         queuedLine = line,
                         onClick = {
                             if (line == null) onProfileClick(profile)
-                            else showDisabledActionReason(
-                                context,
-                                profile.nickname,
-                                "这名玩家已经有一份有效登记，不能重复加入。"
-                            )
+                            else showDisabledActionReason(context, profile.nickname, queuedReason)
                         }
                     )
                 }
@@ -326,7 +339,7 @@ internal fun JoinProfilesScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                     )
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                if (onTemporaryRegistration != null && onBatch != null) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth()) {
                         FlowSectionLabel("也可以")
                         Spacer(Modifier.height(10.dp))
@@ -367,7 +380,7 @@ private fun JoinScanPanel(
         )
     } else {
         listOf(
-            "扫码后，在移动设备上选择机台和玩家资料，无需在终端上输入。",
+            "扫码后，在移动设备上选择机台和玩家资料，无需在现场终端上输入。",
             "加入以后，可以在移动设备上查看队列；登录玩家账户后，还可以更改游玩偏好、延后游玩或退出排队。",
             // Only a signed-in player checks in at once; anybody else signs in first (handoff 8.70).
             "已有线上登记的玩家，扫码并登录玩家账户后即可完成签到。"
@@ -1025,7 +1038,7 @@ internal fun JoinTemporaryScreen(
     val selected = tiles.allGroups.flatMap { it.machines }.firstOrNull { it.machineId == selectedMachineId }
     val message = when {
         idAlreadyRegistered -> "这个昵称已有一份有效登记。"
-        checked && draftId.isBlank() -> "请先输入或生成一个玩家昵称。"
+        checked && draftId.isBlank() -> "请先输入或生成本次排队使用的昵称。"
         else -> null
     }
     val disabledReason = blockedReason ?: when {
@@ -1066,7 +1079,7 @@ internal fun JoinTemporaryScreen(
             )
             Text(
                 // The label above already says 昵称, and the sentence then fits one line of the column.
-                message ?: "最多 18 个字符，不能与当前队列中的登记重复。",
+                message ?: "最多 18 个字符，不能与其他登记的昵称重复。",
                 color = if (message != null) Destructive else SecondaryText,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -1121,7 +1134,7 @@ internal fun JoinTemporaryScreen(
                     FlowListGroup {
                         FlowListRow(
                             title = "与朋友共同游玩",
-                            description = "与朋友组成固定组合，不会延后其他登记应当取得的游玩机会。",
+                            description = "与朋友组成固定组合，其他玩家不会因此延后。",
                             onClick = {
                                 checked = true
                                 if (draftId.isNotBlank() && !idAlreadyRegistered && selected != null) onFriendPair()
@@ -1140,7 +1153,7 @@ internal fun JoinTemporaryScreen(
             JoinFooter(
                 summary = selected?.takeIf { draftId.isNotBlank() }?.let { joinSummary(draftId.trim(), it) },
                 blockedReason = disabledReason,
-                button = if (singlePlayerMachine) "以单人游玩加入排队" else "完成并加入排队",
+                button = "完成并加入排队",
                 onComplete = ::completeIfValid
             )
         }

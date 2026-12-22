@@ -368,7 +368,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
                     }
                 }
                 PageNote(
-                    "当前有 $keptOn 台设备记住了这份玩家资料。取消后，这些设备不再显示这份资料的登记，也不再接收排队通知。",
+                    "当前有 $keptOn 台设备记住了这份玩家资料。取消后，这些设备上的“我的排队”将不再显示这份资料的登记，也不再接收这份资料的排队通知。",
                     top = 6.dp
                 )
             }
@@ -412,7 +412,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
     if (signOutVisible) {
         AppSheet(onDismiss = { signOutVisible = false }) {
             SheetTitle("在所有设备上退出登录？")
-            SheetText("确认后，“${profile.nickname}”在网页端和移动端的登录会立即退出。")
+            SheetText("确认后，“${profile.nickname}”在所有设备上的登录状态将立即失效。")
             SheetPrimary("在所有设备上退出登录", onClick = {
                 signOutVisible = false
                 // Done by the server alone: green at once.
@@ -429,7 +429,7 @@ internal fun ManagementProfilePage(state: ManagementState, profileId: String) {
 
     if (forgetVisible) {
         AppSheet(onDismiss = { forgetVisible = false }) {
-            SheetTitle("在所有设备上取消记住？")
+            SheetTitle("在所有设备上取消记住这份玩家资料？")
             SheetText("确认后，记住“${profile.nickname}”这份玩家资料的设备会立即取消记住。玩家资料和登记不受影响。")
             SheetPrimary("在所有设备上取消记住", onClick = {
                 forgetVisible = false
@@ -491,20 +491,20 @@ private fun ProfileNicknamePage(state: ManagementState, profile: ManagementProfi
     var error by remember(profile.id) { mutableStateOf("") }
     FullPage(
         title = "填写昵称和性别",
-        subtitle = "昵称应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。",
+        subtitle = "昵称会显示在排队登记中，应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。",
         onBack = { state.back() },
         bottom = {
             ProfileFieldSaveButton(pending, changed = nickname.trim() != profile.nickname.trim() || gender != profile.gender) {
                 val trimmed = nickname.trim()
                 when {
-                    trimmed.isEmpty() -> error = "请填写玩家昵称。"
+                    trimmed.isEmpty() -> error = "请填写昵称。"
                     trimmed == profile.nickname && gender == profile.gender -> leave()
                     else -> submitProfile(state, profile, profile.copy(nickname = trimmed, gender = gender), leave)
                 }
             }
         }
     ) {
-        SectionLabel("玩家昵称")
+        SectionLabel("昵称")
         InputField(
             value = nickname,
             onValueChange = {
@@ -514,7 +514,7 @@ private fun ProfileNicknamePage(state: ManagementState, profile: ManagementProfi
             placeholder = "输入现场容易辨认的昵称",
             error = error.isNotEmpty()
         )
-        FieldHelp(error.ifEmpty { "昵称会显示在排队登记中，最多 18 个字符。" }, error = error.isNotEmpty())
+        FieldHelp(error.ifEmpty { "最多 18 个字符。" }, error = error.isNotEmpty())
         SectionLabel("性别")
         ProfileGenderCells(gender) { gender = it }
     }
@@ -540,9 +540,9 @@ private fun ProfileQqPage(state: ManagementState, profile: ManagementProfile, pe
     FullPage(
         title = "填写 QQ 号",
         subtitle = if (profile.webAccountBound) {
-            "QQ 号用于登录玩家账户、QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。"
+            "QQ 号用于登录玩家账户，也会显示在登记详情中，供现场联系。"
         } else {
-            "QQ 号会与玩家资料绑定，用于 QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。"
+            "QQ 号会与这份玩家资料绑定，并显示在登记详情中，供现场联系。"
         },
         onBack = { state.back() },
         bottom = {
@@ -576,19 +576,19 @@ private fun ProfileQqPage(state: ManagementState, profile: ManagementProfile, pe
         val shownProblem = problem?.takeIf { checked || it == MANAGEMENT_QQ_TAKEN }
         FieldHelp(
             when {
-                profile.webAccountBound -> "这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"
+                profile.webAccountBound -> "这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。"
                 // A terminal that cannot change QQ numbers yet; 显示范围 still can be changed.
                 !qqEditable -> MANAGEMENT_TERMINAL_NOT_UPDATED
-                else -> shownProblem ?: "QQ 号为 5 至 12 位数字。"
+                else -> shownProblem ?: "5 至 12 位数字。"
             },
             error = shownProblem != null
         )
         SectionLabel("QQ 显示范围")
-        PageNote("终端登记详情始终可以查看 QQ；网页端只会按照这里的选择显示。", top = 6.dp)
+        PageNote("现场终端的登记详情始终显示 QQ 号。请选择是否也在移动设备上显示。", top = 6.dp)
         RowGroup {
-            RadioRow(visibility == "TERMINAL_ONLY", "仅终端显示", "网页端登记详情不会显示 QQ。") { visibility = "TERMINAL_ONLY" }
+            RadioRow(visibility == "TERMINAL_ONLY", "仅现场终端显示", "移动设备上的登记详情不显示 QQ 号。") { visibility = "TERMINAL_ONLY" }
             RowDivider(48.dp)
-            RadioRow(visibility == "PUBLIC_WEBSITE", "允许网页端显示", "网页端登记详情可以显示 QQ，便于现场联系。") {
+            RadioRow(visibility == "PUBLIC_WEBSITE", "在所有设备上显示", "移动设备上的登记详情也会显示 QQ 号。") {
                 visibility = "PUBLIC_WEBSITE"
             }
         }
@@ -617,7 +617,7 @@ private fun ProfilePreferencePage(state: ManagementState, profile: ManagementPro
     var preference by remember(profile.id) { mutableStateOf(profile.defaultPreference) }
     FullPage(
         title = "选择默认游玩偏好",
-        subtitle = "使用这份资料创建登记时，默认采用这里的选择。已经创建的登记不会因此改变游玩偏好。",
+        subtitle = "使用这份资料创建登记时，默认采用这里的选择。已有登记的本次游玩偏好不会改变。",
         onBack = { state.back() },
         bottom = {
             ProfileFieldSaveButton(pending, changed = preference != profile.defaultPreference) {
@@ -646,7 +646,7 @@ private fun ProfilePasswordPage(state: ManagementState, profile: ManagementProfi
     var submitting by remember(profile.id) { mutableStateOf(false) }
     FullPage(
         title = "修改密码",
-        subtitle = "修改密码后，这名玩家在网页端和移动端的登录会立即退出。",
+        subtitle = "修改密码后，这名玩家在所有设备上的登录状态将立即失效。",
         onBack = { state.back() },
         bottom = {
             BarButton(
@@ -1027,8 +1027,8 @@ private fun profilePreferenceWord(preference: String): String = when (preference
 }
 
 private fun profileQqVisibilityWord(visibility: String): String? = when (visibility) {
-    "PUBLIC_WEBSITE" -> "允许网页端显示"
-    "TERMINAL_ONLY" -> "仅终端显示"
+    "PUBLIC_WEBSITE" -> "在所有设备上显示"
+    "TERMINAL_ONLY" -> "仅现场终端显示"
     else -> null
 }
 

@@ -122,9 +122,11 @@ class TerminalPrivateUploadTest {
     fun lastSyncErrorIsTheReasonTheScreenShows() {
         val failing = QueueCloudSyncStatus(QueueCloudSyncPhase.WAITING_TO_RETRY, retryDetail = "连接超时。")
         assertEquals("连接超时。", screenSyncFailureReason(failing, null))
-        assertEquals("连接超时。；资料与命令同步：服务器拒绝了请求。", screenSyncFailureReason(failing, "服务器拒绝了请求。"))
+        assertEquals("连接超时。资料与命令同步：服务端拒绝了请求。", screenSyncFailureReason(failing, "服务端拒绝了请求。"))
+        val privateMessage = "资料与命令同步：服务端拒绝了请求。"
+        assertEquals(privateMessage, screenSyncFailureReason(failing.copy(retryDetail = privateMessage), "服务端拒绝了请求。"))
         val working = QueueCloudSyncStatus(QueueCloudSyncPhase.SYNCED)
-        assertEquals("资料与命令同步：服务器拒绝了请求。", screenSyncFailureReason(working, "服务器拒绝了请求。"))
+        assertEquals("资料与命令同步：服务端拒绝了请求。", screenSyncFailureReason(working, "服务端拒绝了请求。"))
         assertEquals(null, screenSyncFailureReason(working, null))
     }
 

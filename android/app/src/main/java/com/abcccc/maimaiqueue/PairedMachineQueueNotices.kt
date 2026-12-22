@@ -241,14 +241,14 @@ internal const val PAIRED_ARRANGEMENT_PAUSED_REASON =
 internal fun pairedPreviewIntro(homeMachineName: String, previewMachineName: String): String =
     "这份登记在 $homeMachineName 排队。$previewMachineName 能够更早安排这份登记游玩，因此在此显示预览。"
 
-/** The heading of the card for the place it holds now. */
-internal const val PAIRED_PREVIEW_HOME_LABEL = "目前排队"
+/** The name of the row for the place it holds now (mockup info-dialogs.html, 2026-12-22). */
+internal const val PAIRED_PREVIEW_HOME_LABEL = "当前位置"
 
-/** The heading of the card for the preview; the same words as on its own tile (可能转至 B1). */
-internal const val PAIRED_PREVIEW_DESTINATION_LABEL = "可能转至"
+/** The name of the row for the preview. */
+internal const val PAIRED_PREVIEW_DESTINATION_LABEL = "预览位置"
 
-/** The section about when the move may happen. */
-internal const val PAIRED_PREVIEW_MOVE_SECTION = "自动转至"
+/** The name of the row about when the move may happen. */
+internal const val PAIRED_PREVIEW_MOVE_SECTION = "自动转至的时间"
 
 /** Closes the dialog and opens the registration's own menu at its machine. */
 internal const val PAIRED_PREVIEW_OPEN_REGISTRATION = "查看这份登记"
@@ -342,7 +342,8 @@ internal fun pairedMachineTransferNotice(
 }
 
 /** The no-show confirmation of registrations that the system had arranged to this machine. */
-internal const val PAIRED_MACHINE_ARRIVAL_NO_SHOW_TITLE = "确认未到场？"
+internal fun pairedMachineArrivalNoShowTitle(originMachineName: String): String =
+    "回到 $originMachineName？"
 
 internal fun pairedMachineArrivalNoShowDetail(
     names: String,
@@ -369,5 +370,5 @@ internal fun pairedMachineArrivalNoShowMixedNotice(
 
 /** The same for a screen that cannot tell which registrations the system arranged here. */
 internal const val PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE =
-    "自动转至当前机台的登记未到场时，不按所选方式处理：" +
-        "登记会回到原机台原来的等待顺序，未到场记录不会增加，系统在两台机台之间的安排同时取消。"
+    "自动转至当前机台后未到场的登记，能返回原机台时将恢复原来的等待顺序。" +
+        "返回后，未到场记录不会增加，系统在两台机台之间的安排同时取消。其余登记按所选方式处理。"

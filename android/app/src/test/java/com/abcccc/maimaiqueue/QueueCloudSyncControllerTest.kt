@@ -20,7 +20,7 @@ class QueueCloudSyncControllerTest {
                 phase = QueueCloudSyncPhase.SYNCED,
                 lastSuccessfulAtMillis = 123L
             ),
-            "服务器没有转发终端命令接口。",
+            "服务端没有转发终端命令接口。",
             observedAtMillis
         )
 

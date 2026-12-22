@@ -33,7 +33,7 @@ fun JoinChooserSheet(view: QueueView, onScan: () -> Unit, onOnline: () -> Unit, 
             JoinChoiceRow("扫描现场终端上的二维码", "扫描现场终端首页的二维码后，在手机上选择机台。提交成功后无需签到。", enabled = true, onClick = onScan)
             RowDivider()
             JoinChoiceRow(
-                "线上登记",
+                "线上加入排队",
                 // Under a button title the small text is a whole sentence (copy table J0).
                 (pageState?.let(QueueSnapshot::onlineRegistrationSummary) ?: "现场终端离线，暂不能线上加入排队") + "。",
                 enabled = onlineOpen,

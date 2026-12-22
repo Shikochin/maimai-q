@@ -352,15 +352,15 @@ internal fun decideManagementProfileCreation(
     nowMillis: Long
 ): PlayerProfileCommandDecision {
     val nickname = command.nickname.trim()
-    if (nickname.isEmpty()) return PlayerProfileCommandDecision.Reject("请填写玩家昵称。")
+    if (nickname.isEmpty()) return PlayerProfileCommandDecision.Reject("请填写昵称。")
     if (nickname.codePointCount(0, nickname.length) > MAX_PROFILE_NICKNAME_CHARACTERS) {
-        return PlayerProfileCommandDecision.Reject("昵称会显示在排队登记中，最多 18 个字符。")
+        return PlayerProfileCommandDecision.Reject("昵称最多 18 个字符。")
     }
     if (
         profiles.any { it.nickname.trim().equals(nickname, ignoreCase = true) } ||
         nicknameConflictsWithQueue(nickname, null)
     ) {
-        return PlayerProfileCommandDecision.Reject("这个昵称已经存在于玩家资料库或当前队列中。")
+        return PlayerProfileCommandDecision.Reject("玩家资料库或排队登记中已有相同的昵称。")
     }
     // The terminal's own 创建玩家资料 requires a QQ number (contract 五).
     val qq = normalizeOptionalContact(command.qqNumber)
@@ -410,7 +410,7 @@ internal fun managementQqChangeRejection(
     profiles: List<PlayerProfile>
 ): String? = when {
     requestedQq != null && !isValidQqNumber(requestedQq) -> "QQ 号应为 5 至 12 位数字。"
-    profile?.webAccountBound == true -> "这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"
+    profile?.webAccountBound == true -> "这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。"
     requestedQq == null && profile?.normalizedQqNumber() != null -> "请输入 QQ 号。"
     requestedQq != null && profiles.any {
         it.id != profile?.id && it.normalizedQqNumber() == requestedQq

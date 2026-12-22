@@ -80,12 +80,10 @@ class PlayerQueueActionParityTest {
             )
             "successTitle" -> return PlayerQueueCopy.successTitle(
                 args.getString("action"),
-                args.getBoolean("startsNext"),
-                args.optString("resolution").takeIf { args.has("resolution") && !args.isNull("resolution") }
+                args.getBoolean("startsNext")
             )
             "copy" -> {
                 val name = args.getString("name")
-                if (name == "moveIntoPlaying") return JSONArray(listOf(PlayerQueueCopy.MOVE_INTO_PLAYING_CONFIRMATION_TEXT))
                 val group = args.getBoolean("group")
                 return JSONArray(
                     listOf(
@@ -163,6 +161,7 @@ class PlayerQueueActionParityTest {
             )?.let(::registrationActionsJson)
             "withdrawRegistrationText" -> PlayerQueueActions.withdrawRegistrationText(machine, checkNotNull(single))
             "withdrawConfirmationText" -> PlayerQueueActions.withdrawConfirmationText(machine, registrations)
+            "moveIntoPlayingText" -> PlayerQueueActions.moveIntoPlayingText(machine, checkNotNull(single))
             "removalFixedPairNotice" -> PlayerQueueActions.removalFixedPairNotice(registrations)
             "roundJustStarted" -> PlayerQueueActions.roundJustStarted(machine, now + args.getLong("now"))
             "positionActions" -> PlayerQueueActions.positionActions(

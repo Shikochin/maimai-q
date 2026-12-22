@@ -67,12 +67,12 @@ sealed interface DetailSheet {
     data class Log(val registrationId: String, val displayId: String) : DetailSheet
 }
 
-/** The website's sentence under a registration log's title. */
-const val REGISTRATION_LOG_INTRO = "这份登记从创建到现在的日志，最新的在前。仅显示与公开排队状态有关的变动。"
-
 // A queue restored at start names everyone. A rollback names just the registrations it changed.
+// The server gives it as 回溯排队状态 (1.4.0); older servers gave the stored 排队状态已回溯.
 internal fun LogEvent.concernsRegistration(id: String): Boolean =
-    id in registrationIds && (type != "QUEUE_RESTORED" || !machineId.isNullOrEmpty() || title == "排队状态已回溯")
+    id in registrationIds && (type != "QUEUE_RESTORED" || !machineId.isNullOrEmpty() || title in ROLLBACK_TITLES)
+
+private val ROLLBACK_TITLES = setOf("回溯排队状态", "排队状态已回溯")
 
 /** One registration's log (A7), read 50 at a time, newest first. */
 class RegistrationLogState {
@@ -128,7 +128,7 @@ class RegistrationLogState {
     }
 }
 
-/** A7: the title, the website's sentence, the entries, 查看更早的日志 and 返回. */
+/** A7: the title, the entries, 查看更早的日志 and 返回. */
 @Composable
 fun RegistrationLogContent(
     state: RegistrationLogState,
@@ -144,8 +144,7 @@ fun RegistrationLogContent(
         LogEntryContent(entry, machines, "返回") { state.opened = null }
         return
     }
-    SheetTitle(displayId)
-    SheetText(REGISTRATION_LOG_INTRO)
+    SheetTitle(registrationLogTitle(displayId))
     when {
         state.loading && state.logs.isEmpty() -> PageNote("正在读取日志", centred = true, top = 18.dp)
         state.error && state.logs.isEmpty() -> {
@@ -199,7 +198,7 @@ fun MachineDetailContent(view: QueueView, machine: QueueMachine, onClose: () -> 
             add("机台备注" to configuration.remark.ifEmpty { "未填写" })
             if (groups.size > 1) add("所属分组" to QueueSnapshot.machineGroupName(groups, machine))
             add("机台类型" to QueueSnapshot.machineGameTypeLabel(configuration))
-            QueueSnapshot.machineServerLabel(configuration)?.let { add("服务器" to it) }
+            QueueSnapshot.machineServerLabel(configuration)?.let { add("游戏服务器" to it) }
             if (configuration.gameVersionVisible && configuration.gameVersion.isNotEmpty()) add("游戏版本" to configuration.gameVersion)
             add("游玩容量" to "${configuration.capacity} 人")
             add("计划游玩时间" to QueueSnapshot.machineRoundTimeLabel(configuration))
@@ -289,10 +288,10 @@ fun RegistrationDetailContent(
             if (!playing && (minutes != null || registration.onlineRegistrationPendingCheckIn)) {
                 add("预计游玩" to QueueSnapshot.positionEstimateText(minutes, location.registrations, machine, location.estimateUncertain, estimateState))
             }
-            QueueSnapshot.noShowResultLabel(registration)?.let { add("未到场处理" to it) }
+            QueueSnapshot.noShowResultLabel(registration)?.let { add("未到场记录" to it) }
             // Only when the player lets the website show it (the server leaves it out otherwise).
             registration.qqNumber?.takeIf(String::isNotEmpty)?.let { add("QQ" to it) }
-            if (!machine.operational) add("机台状态" to "停止使用·${QueueSnapshot.stopReasonLabel(machine.stopReason, machine.stopReasonDetail)}")
+            if (!machine.operational) add("停止原因" to QueueSnapshot.stopReasonLabel(machine.stopReason, machine.stopReasonDetail))
             add("创建时间" to QueueSnapshot.registrationTimeText(registration.createdAt, "尚无记录", now))
             if (!playing) add("上次游玩" to QueueSnapshot.registrationTimeText(registration.lastPlayedAt, "尚未游玩", now))
         }
@@ -461,7 +460,7 @@ fun PositionDetailContent(
     )
     PillRow(buildList {
         add("${registrations.size} 个登记" to null)
-        if (!machine.operational) add("机台已停止使用·${QueueSnapshot.stopReasonLabel(machine.stopReason, machine.stopReasonDetail)}" to null)
+        if (!machine.operational) add("机台已停止使用" to null)
         if (registrations.any { it.temporarilyAway }) add("包含暂时离开" to PillTone.ABSENCE)
         if (registrations.any { it.skipsOneTurn }) add("包含将轮空一次" to PillTone.ABSENCE)
         if (registrations.any { it.deferredOnce }) add("包含将暂缓一次" to PillTone.ABSENCE)
@@ -611,7 +610,7 @@ fun DetailSheetView(
                 )
             } ?: run {
                 // The registration has left the queue since the sheet opened.
-                SheetText("这份登记已经不在当前队列中。")
+                SheetText("这份登记已不在队列中。")
                 SheetTextButton("关闭") { onOpen(null) }
             }
             is DetailSheet.Log -> RegistrationLogContent(

@@ -10,7 +10,7 @@ class KeptEndedCardTest {
 
     @Test
     fun boundElsewhereAsksForTheAccount() {
-        assertEquals("这份玩家资料已绑定玩家账户" to "请使用 QQ 和密码登录。此设备记住的资料已取消。", card("BOUND"))
+        assertEquals("这份玩家资料已绑定玩家账户" to "请使用 QQ 和密码登录。此设备不再记住这份玩家资料。", card("BOUND"))
     }
 
     @Test
@@ -23,7 +23,7 @@ class KeptEndedCardTest {
     @Test
     fun otherEndsOnlySayItEnded() {
         for (reason in listOf("MANAGEMENT", "FORGOTTEN", "REPLACED", "EXPIRED", "SIGNED_IN", null)) {
-            assertEquals("此设备记住的玩家资料已取消" to "", card(reason))
+            assertEquals("此设备不再记住这份玩家资料" to "", card(reason))
         }
     }
 }

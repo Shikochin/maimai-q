@@ -156,7 +156,8 @@ fun alreadyQueuedStatus(registration: com.abcccc.maimaiqueue.player.AccountRegis
     val together = if (partners.isEmpty()) "" else {
         "${if (playing) "正在与" else "将与"}${partners.joinToString("、") { "“$it”" }}共同游玩"
     }
-    val line = listOf(registration.machineName, place, together).filter(String::isNotEmpty).joinToString("·")
+    val location = if (registration.machineName.isBlank()) place else "${registration.machineName} 的$place"
+    val line = if (together.isEmpty()) location else "$location\n$together"
     return AlreadyQueuedStatus(title, com.abcccc.maimaiqueue.player.MachineConfigurations.formatMiddleDots(line))
 }
 
@@ -415,7 +416,7 @@ class AppState(private val context: Context) {
             ProfilePage.NICKNAME_GENDER -> {
                 val nickname = state.nickname.trim()
                 if (nickname.isEmpty()) {
-                    state.error = "请填写玩家昵称。"
+                    state.error = "请填写昵称。"
                     return
                 }
                 if (nickname != state.originalNickname) changes.put("nickname", nickname)
@@ -1611,7 +1612,7 @@ class AppState(private val context: Context) {
         }
     }
 
-    /** 仍然继续 of J5. */
+    /** Continue after the closing warning (J5). */
     fun confirmScanClosing() {
         val join = scanJoin ?: return
         join.closingWarningVisible = false
@@ -1662,7 +1663,7 @@ class AppState(private val context: Context) {
                 ScanStep.REJECTED -> ResultBanner(BannerKind.FAILURE, "这次登记没有执行", join.state.resultDetail)
                 ScanStep.SUBMIT_ERROR -> ResultBanner(BannerKind.FAILURE, "暂时无法确认提交结果", join.state.resultDetail)
                 ScanStep.RESULT_ERROR -> ResultBanner(BannerKind.FAILURE, "暂时无法读取处理结果", join.state.resultDetail)
-                else -> ResultBanner(BannerKind.FAILURE, "无法继续移动设备登记", join.state.errorDetail)
+                else -> ResultBanner(BannerKind.FAILURE, "无法继续使用这张二维码", join.state.errorDetail)
             }
             scanJoin = null
         }
@@ -1781,10 +1782,10 @@ class AppState(private val context: Context) {
         const val REMINDERS_BLOCKED = "系统已关闭 maimai Q 的通知。请在系统设置中允许通知后再开启。"
 
         /** The website's title when its on-site code cannot be used (ON_SITE_ERROR). */
-        const val ON_SITE_FAILED_TITLE = "无法继续移动设备登记"
+        const val ON_SITE_FAILED_TITLE = "无法继续使用这张二维码"
 
         /** The website's sentence when the creation code was already used. */
-        const val CREATION_ALREADY_DONE = "这次玩家资料创建已经完成，请直接使用 QQ 和密码登录。"
+        const val CREATION_ALREADY_DONE = "玩家账户已创建。请使用 QQ 和密码登录。"
 
         /** The origin of what the player typed; https:// is assumed when no scheme is given. */
         fun originOf(text: String): String? {

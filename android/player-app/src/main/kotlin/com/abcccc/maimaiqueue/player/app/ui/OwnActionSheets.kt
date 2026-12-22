@@ -489,11 +489,11 @@ private fun MenuContent(actions: OwnActions, view: QueueView, onLog: () -> Unit,
         Spacer(Modifier.width(6.dp))
         Pill(QueueSnapshot.registrationTypeLabel(registration))
     }
-    val facts = listOf(
+    val times = listOf(
         QueueSnapshot.registrationTimeText(registration.createdAt, "尚无记录", view.nowMillis).let { "${it}创建" },
         QueueSnapshot.registrationTimeText(registration.lastPlayedAt, "", view.nowMillis).let { if (it.isEmpty()) "尚未游玩" else "${it}游玩过" },
-        view.selfState?.let { QueueSnapshot.selfStatusTitle(it) }
-    ).filterNotNull().joinToString("·")
+    ).joinToString("·")
+    val facts = listOfNotNull(times, view.selfState?.let { QueueSnapshot.selfStatusTitle(it) }).joinToString("\n")
     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(facts, color = SecondaryText, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
@@ -527,7 +527,7 @@ fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
     val runNotice = actions.runNotice
     fun reason(mode: QueueActionMode): String = when {
         runNotice.isNotEmpty() -> runNotice
-        view.resolution.ambiguous -> "当前账户关联到多份登记，网页不会自动选择其中一份。请在现场终端处理。"
+        view.resolution.ambiguous -> "此玩家账户关联了多份登记，请在现场终端核对本人的登记。"
         else -> QueueActions.unavailableReason(terminalOnline, context?.remoteActions ?: false, registration, mode, operations)
             .ifEmpty { if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, others) else "" }
     }
@@ -797,7 +797,7 @@ private fun TransferContent(actions: OwnActions, view: QueueView, registration: 
             com.abcccc.maimaiqueue.player.WaitEstimateCopy.machineQueueSummary(
                 target.registrationCount,
                 QueueSnapshot.waitingPositionCounts(view.machines)[target.id],
-                "当前没有登记，可以直接开始。"
+                "当前没有登记。"
             ),
             com.abcccc.maimaiqueue.player.WaitEstimateCopy.newRegistrationWaitText(target.estimatedWaitMinutes),
             enabled = true,
@@ -879,7 +879,7 @@ private fun PostponeChoicesContent(actions: OwnActions, view: QueueView, registr
     SheetTextButton("取消", close)
 }
 
-/** A4-b: 确认暂缓一次？ and the like; 返回 goes back to the cards. */
+/** A4-b: 暂缓一次？ and the like; 返回 goes back to the cards. */
 @Composable
 private fun PostponeConfirmContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, mode: QueueActionMode) {
     val confirmation = QueueActions.postponeConfirmation(registration, mode) ?: return
@@ -972,7 +972,7 @@ private fun FriendPairContent(actions: OwnActions, view: QueueView, registration
     // A new pair is asked whether it lets others pass, where the terminal lets a fixed pair allow it.
     val passingOffered = SoloPassCopy.terminalSupportsQueueOperation(operations, "SET_ALLOWS_PASSING") &&
         view.data.accountQueue?.queue?.fixedPairPassingSupported == true
-    SheetTitle(QueueActions.FRIEND_PAIR_ENTRY_TITLE, OperationIcon.FORM_PAIR)
+    SheetTitle(QueueActions.FRIEND_PAIR_CONFIRM_TITLE, OperationIcon.FORM_PAIR)
     if (changed) {
         SheetNotice(QueueActions.FRIEND_PAIR_CHANGED, danger = true)
         SheetTextButton("返回") { actions.openFriendPair(null) }

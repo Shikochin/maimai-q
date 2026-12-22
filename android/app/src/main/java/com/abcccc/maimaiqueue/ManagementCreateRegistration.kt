@@ -183,7 +183,7 @@ private fun CreateStepProfile(
             val batchReason = managementAdditionReason(overview.capabilities.batchTemporaryRegistrations)
             ManagementQueueChoiceRow(
                 "批量创建临时登记",
-                batchReason ?: "一次创建多份临时登记，昵称随机生成。",
+                batchReason ?: "现场已有多名玩家等待时，可以先按人数创建临时登记，再由玩家按到场先后分别认领。",
                 enabled = batchReason == null
             ) {
                 state.open(ManagementPage.BatchCreate)
@@ -324,7 +324,7 @@ private fun CreateStepConfirm(
                 error = taken,
                 autoFocus = true
             )
-            FieldHelp(if (taken) "这个昵称已有一份有效登记。" else "最多 18 个字符，不能与当前队列中的登记重复。", error = taken)
+            FieldHelp(if (taken) "这个昵称已有一份有效登记。" else "最多 18 个字符，不能与其他登记的昵称重复。", error = taken)
         }
         SectionLabel("机台")
         RowGroup {
@@ -578,7 +578,7 @@ private fun CreateMachineRow(
         if (wait != null) {
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text("预计等待", color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
+                Text("新登记预计等待", color = TertiaryText, fontSize = 12.sp, lineHeight = 16.sp)
                 Text(wait, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
             }
         }

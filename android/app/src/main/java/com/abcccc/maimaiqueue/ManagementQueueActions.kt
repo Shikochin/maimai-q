@@ -190,7 +190,7 @@ internal fun decideManagementQueueAction(
         ManagementQueueAction.ADD_TEMPORARY_REGISTRATION -> {
             if (!state.acceptingNewRegistrations) return reject("现场当前未使用登记排队。")
             val displayId = command.displayId?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return reject("请输入临时登记名称。")
+                ?: return reject("请输入登记昵称。")
             val preference = if (state.machineCapacity(command.machineId) == 1) {
                 PlayPreference.SOLO
             } else {
@@ -272,7 +272,7 @@ internal fun decideManagementQueueAction(
         }
 
         ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> {
-            val selected = selectedRegistrations() ?: return reject("等待位置已经变化。")
+            val selected = selectedRegistrations() ?: return reject("等待位置已经变化，请刷新管理端后再操作。")
             QueueAction.AdvanceToWaitingPosition(
                 command.machineId,
                 selected.mapTo(mutableSetOf(), Registration::key)
@@ -355,7 +355,7 @@ internal fun decideManagementQueueAction(
             }
             val friendDisplayId = friendProfile?.nickname
                 ?: command.displayId?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return reject("请输入朋友的登记名称。")
+                ?: return reject("请输入朋友的登记昵称。")
             val friendPreference = if (state.machineCapacity(command.machineId) == 1) {
                 PlayPreference.SOLO
             } else if (friendProfile != null) {
@@ -401,7 +401,7 @@ internal fun decideManagementQueueAction(
             val registration = selectedRegistrations()?.singleOrNull()
                 ?: return reject("请选择一份登记。")
             val displayId = command.displayId?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return reject("请输入新的登记名称。")
+                ?: return reject("请输入新的登记昵称。")
             QueueAction.RenameRegistration(command.machineId, registration.key, displayId)
         }
 
@@ -518,13 +518,13 @@ internal fun decideManagementQueueAction(
                 desiredIds.toSet() != currentIds.toSet() ||
                 desiredIds.size != currentIds.size
             ) {
-                return reject("新的登记顺序与当前队列不一致。")
+                return reject("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。")
             }
             val desiredWaitingKeys = desiredIds.drop(currentPlayingIds.size).map { id ->
                 registrationsById[id]?.key ?: return reject("新的登记顺序包含不存在的登记。")
             }
             val reordered = queue.withShownRegistrationOrder(desiredWaitingKeys)
-                ?: return reject("新的登记顺序与当前队列不一致。")
+                ?: return reject("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。")
             QueueAction.ReplaceOrder(command.machineId, reordered.allRegistrations)
         }
 
@@ -585,7 +585,7 @@ internal fun decideManagementQueueAction(
             QueueActionFailureCode.NO_SHOW_REMOVAL_ONLY -> ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY
             QueueActionFailureCode.DEFER_ONE_ROUND_ALREADY_USED -> DEFER_ONE_ROUND_USED_REASON
             QueueActionFailureCode.FIXED_PAIR_WHILE_POSTPONED -> FIXED_PAIR_WHILE_POSTPONED_REASON
-            else -> "现场终端未执行这项队列操作，请按当前队列重新确认。"
+            else -> "现场终端未执行这项队列操作，请重新确认。"
         }
     )
     if (execution.state.queues == state.queues) {
@@ -608,10 +608,37 @@ internal fun decideManagementQueueAction(
             pairedArrangements = execution.state.pairedArrangements,
             nextRegistrationKey = state.nextRegistrationKey + addedRegistrationCount
         ),
-        detail = if (command.action == ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS) {
-            "已在 ${state.machineLabel(command.machineId)} 创建 $addedRegistrationCount 份登记，并按创建顺序加入队列。"
-        } else {
-            managementQueueActionDetail(command.action, command.machineId)
+        detail = when (command.action) {
+            ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS ->
+                "已在 ${state.machineLabel(command.machineId)} 创建 $addedRegistrationCount 份临时登记，并按创建先后排列在队尾。"
+            // What the round end did, as the terminal's own banner says it (copy consistency 2026-12-21):
+            // the playing position stays empty when nobody can enter.
+            ManagementQueueAction.FINISH_ROUND,
+            ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> {
+                val empty = execution.state.queues[command.machineId]?.playing.isNullOrEmpty()
+                (if (command.action == ManagementQueueAction.FINISH_ROUND) "本轮已结束" else "本轮玩家的登记已移除") +
+                    (if (empty) "，游玩位置 ${command.machineId} 当前为空。" else "，下一轮已开始。")
+            }
+            // Whose registrations went, as a player's removal from a phone is told at the terminal.
+            ManagementQueueAction.REMOVE_REGISTRATIONS -> {
+                val removed = state.queues[command.machineId]?.allRegistrations.orEmpty()
+                    .filter { registration -> execution.state.queues[command.machineId]?.allRegistrations.orEmpty().none { it.key == registration.key } }
+                if (removed.isEmpty()) managementQueueActionDetail(command.action, command.machineId)
+                else removed.joinToString("、") { "“${it.displayId}”" } + "的登记已移除。"
+            }
+            // Who joined and where they stand, as the terminal's own banner after joining says it.
+            ManagementQueueAction.ADD_TEMPORARY_REGISTRATION,
+            ManagementQueueAction.ADD_PROFILE_REGISTRATION -> {
+                val queue = execution.state.queues[command.machineId]
+                val added = queue?.allRegistrations?.firstOrNull { it.key == state.nextRegistrationKey }
+                val label = state.machineLabel(command.machineId)
+                when {
+                    added == null -> managementQueueActionDetail(command.action, command.machineId)
+                    queue.playing.any { it.key == added.key } -> "“${added.displayId}”已经进入 $label 的游玩位置。"
+                    else -> "“${added.displayId}”已加入 $label 的等待顺序。"
+                }
+            }
+            else -> managementQueueActionDetail(command.action, command.machineId)
         },
         changedMachineIds = changedMachineIds,
         action = queueAction,
@@ -647,7 +674,7 @@ internal fun batchTemporaryRegistrationNames(
 
 /** Told by the management app, which names no single registration (see fixedPairPostponedReason). */
 internal const val FIXED_PAIR_WHILE_POSTPONED_REASON =
-    "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消该状态。"
+    "将暂缓一次、将轮空一次或暂时离开的登记不能组成固定组合，请先取消暂缓一次、轮空一次或暂时离开。"
 
 /** Why a no-show of a checked-in online registration that has not played yet offers one outcome. */
 internal const val ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY =
@@ -682,8 +709,9 @@ internal fun managementQueueActionLogTitle(action: ManagementQueueAction): Strin
         ManagementQueueAction.TEMPORARILY_LEAVE -> "登记已设为暂时离开"
         ManagementQueueAction.CANCEL_TEMPORARY_LEAVE -> "暂时离开已取消"
         ManagementQueueAction.CHANGE_PREFERENCE -> "游玩偏好已更改"
-        ManagementQueueAction.CREATE_FIXED_PAIR,
-        ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION -> "固定组合已建立"
+        ManagementQueueAction.CREATE_FIXED_PAIR -> "固定组合已建立"
+        // The friend joins: 加入排队, as the terminal writes it (review 2026-12-21).
+        ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION -> "登记已创建"
         ManagementQueueAction.RELEASE_FIXED_PAIR -> "固定组合已解除"
         ManagementQueueAction.RENAME_REGISTRATION -> "登记昵称已修改"
         ManagementQueueAction.CLAIM_WITH_PLAYER_PROFILE -> "登记已认领"
@@ -701,17 +729,17 @@ internal fun managementQueueActionLogTitle(action: ManagementQueueAction): Strin
 internal fun managementQueueActionDetail(action: ManagementQueueAction, machineId: String): String =
     when (action) {
         ManagementQueueAction.ADD_TEMPORARY_REGISTRATION -> "已在 机台 $machineId 创建临时登记。"
-        ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "已在 机台 $machineId 创建玩家登记。"
-        ManagementQueueAction.FINISH_ROUND -> "已结束本轮并开始下一轮。"
-        ManagementQueueAction.END_ROUND_ONLY -> "已仅结束本轮，游玩位置保持空缺。"
-        ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "已移除本轮登记并开始下一轮。"
-        ManagementQueueAction.ENTER_PLAYING_POSITION -> "等待位置已进入游玩位置。"
-        ManagementQueueAction.RESTART_PLAYING_TIMER -> "已重新开始本轮游玩计时。"
+        ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "已在 机台 $machineId 使用玩家资料创建登记。"
+        ManagementQueueAction.FINISH_ROUND -> "本轮已结束，下一轮已开始。"
+        ManagementQueueAction.END_ROUND_ONLY -> "游玩位置 $machineId 已空出，本轮玩家的登记已回到队尾。"
+        ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "本轮玩家的登记已移除，下一轮已开始。"
+        ManagementQueueAction.ENTER_PLAYING_POSITION -> "等待位置中的登记已进入游玩位置。"
+        ManagementQueueAction.RESTART_PLAYING_TIMER -> "已重新开始游玩计时。"
         ManagementQueueAction.RESTART_PENDING_CHECK_IN_TIMERS -> "已重新开始待签到计时。"
-        ManagementQueueAction.RESTART_MACHINE_TIMERS -> "已重新开始机台全部计时。"
-        ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT -> "游玩登记已撤回至等待顺序。"
-        ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "等待登记已补入至游玩位置。"
-        ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> "指定等待位置已进入游玩位置。"
+        ManagementQueueAction.RESTART_MACHINE_TIMERS -> "已重新开始全部计时。"
+        ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT -> "游玩位置中的登记已撤回至等待顺序。"
+        ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "等待中的登记已补入至游玩位置。"
+        ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> "指定等待位置中的登记已进入游玩位置。"
         ManagementQueueAction.DEFER_ONE_ROUND -> "登记将暂缓一次。"
         ManagementQueueAction.CANCEL_DEFER_ONE_ROUND -> "已取消暂缓一次。"
         ManagementQueueAction.SKIP_ONE_TURN -> "登记将轮空一次。"
@@ -724,13 +752,13 @@ internal fun managementQueueActionDetail(action: ManagementQueueAction, machineI
         ManagementQueueAction.RELEASE_FIXED_PAIR -> "已解除固定组合。"
         ManagementQueueAction.RENAME_REGISTRATION -> "登记昵称已修改。"
         ManagementQueueAction.CLAIM_WITH_PLAYER_PROFILE -> "已将临时登记与玩家资料关联。"
-        ManagementQueueAction.MARK_NO_SHOW -> "已完成未到场处理。"
-        ManagementQueueAction.CHECK_IN -> "已立即完成现场签到。"
+        ManagementQueueAction.MARK_NO_SHOW -> "已记录未到场。"
+        ManagementQueueAction.CHECK_IN -> "管理端已为这份线上登记完成签到。"
         ManagementQueueAction.REMOVE_REGISTRATIONS -> "已移除所选登记。"
         ManagementQueueAction.MOVE_WAITING_POSITION,
         ManagementQueueAction.REPLACE_WAITING_POSITIONS -> "已调整等待顺序。"
         ManagementQueueAction.REPLACE_REGISTRATION_ORDER -> "已调整等待顺序。"
         ManagementQueueAction.TRANSFER_REGISTRATIONS -> "已将所选登记转至其他机台。"
-        ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING -> "已更改是否允许系统在两台机台之间安排。"
+        ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING -> "已更改本次游玩偏好。"
         ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS -> "已在 机台 $machineId 批量创建临时登记。"
     }

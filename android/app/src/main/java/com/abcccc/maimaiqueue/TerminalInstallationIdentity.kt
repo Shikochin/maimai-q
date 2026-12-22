@@ -297,7 +297,7 @@ internal fun prepareExistingInstallationMigration(
         verifiedServerEndpoint = null,
         pendingServerNameUpdate = false,
         lastError = if (cloudConfigured) {
-            "正在核对服务器所属机厅，完成前不会上传队列或处理远程操作。"
+            "正在核对服务端所属机厅，完成前不会上传队列或处理远程操作。"
         } else {
             null
         },
@@ -380,7 +380,7 @@ internal class HttpTerminalInstallationClient(
             val requestConfiguration = configuration
             if (!requestConfiguration.isValid) {
                 return@withContext TerminalInstallationFetchResult.Failure(
-                    "服务器连接配置无效。"
+                    "服务端连接配置无效。"
                 )
             }
             runCatching {
@@ -414,7 +414,7 @@ internal class HttpTerminalInstallationClient(
                         val errorPayload = runCatching { JSONObject(errorBody) }.getOrNull()
                         val detail = errorPayload?.optString("error")
                             ?.trim()?.takeIf(String::isNotEmpty)
-                            ?: "服务器返回 HTTP $responseCode。"
+                            ?: "服务端返回 HTTP $responseCode。"
                         return@runCatching TerminalInstallationFetchResult.Failure(
                             detail = detail,
                             venueMismatch = errorPayload?.optString("code") == "VENUE_MISMATCH"
@@ -441,7 +441,7 @@ internal class HttpTerminalInstallationClient(
     ): VenueSettingsFetchResult = withContext(Dispatchers.IO) {
         val requestConfiguration = configuration
         if (!requestConfiguration.isValid || expectedVenueId.isBlank()) {
-            return@withContext VenueSettingsFetchResult.Failure("服务器连接配置无效。")
+            return@withContext VenueSettingsFetchResult.Failure("服务端连接配置无效。")
         }
         runCatching {
             val endpoint = requestConfiguration.endpoint.trimEnd('/')
@@ -475,7 +475,7 @@ internal class HttpTerminalInstallationClient(
                     val errorPayload = runCatching { JSONObject(errorBody) }.getOrNull()
                     val detail = errorPayload?.optString("error")
                         ?.trim()?.takeIf(String::isNotEmpty)
-                        ?: "服务器返回 HTTP $responseCode。"
+                        ?: "服务端返回 HTTP $responseCode。"
                     return@runCatching VenueSettingsFetchResult.Failure(
                         detail = detail,
                         venueMismatch = errorPayload?.optString("code") == "VENUE_MISMATCH"
@@ -502,7 +502,7 @@ internal class HttpTerminalInstallationClient(
     ): SyncedSettingsResult = withContext(Dispatchers.IO) {
         val requestConfiguration = configuration
         if (!requestConfiguration.isValid || expectedVenueId.isBlank()) {
-            return@withContext SyncedSettingsResult.Failure("服务器连接配置无效。")
+            return@withContext SyncedSettingsResult.Failure("服务端连接配置无效。")
         }
         runCatching {
             val endpoint = requestConfiguration.endpoint.trimEnd('/')
@@ -547,11 +547,11 @@ internal fun parseSyncedSettingsResponse(responseCode: Int, body: String): Synce
     val payload = runCatching { JSONObject(body) }.getOrNull()
     if (responseCode in 200..299) {
         return if (payload == null) {
-            SyncedSettingsResult.Failure("服务器返回的内容无法识别。")
+            SyncedSettingsResult.Failure("服务端返回的内容无法识别。")
         } else {
             runCatching {
                 SyncedSettingsResult.Success(parseKeptSettings(payload.optJSONObject("kept")))
-            }.getOrElse { SyncedSettingsResult.Failure("服务器返回的内容无法识别。") }
+            }.getOrElse { SyncedSettingsResult.Failure("服务端返回的内容无法识别。") }
         }
     }
     val code = payload?.optString("code")
@@ -559,12 +559,12 @@ internal fun parseSyncedSettingsResponse(responseCode: Int, body: String): Synce
     if (code == "SETTINGS_CHANGED" || code == "SETTINGS_UNREADABLE") {
         return runCatching {
             SyncedSettingsResult.Changed(parseKeptSettings(payload.optJSONObject("kept")))
-        }.getOrElse { SyncedSettingsResult.Failure("服务器返回的内容无法识别。") }
+        }.getOrElse { SyncedSettingsResult.Failure("服务端返回的内容无法识别。") }
     }
     if (code == "UNSUPPORTED_SETTINGS") return SyncedSettingsResult.UnsupportedServer
     return SyncedSettingsResult.Failure(
         detail = payload?.optString("error")?.trim()?.takeIf(String::isNotEmpty)
-            ?: "服务器返回 HTTP $responseCode。",
+            ?: "服务端返回 HTTP $responseCode。",
         venueMismatch = code == "VENUE_MISMATCH"
     )
 }
@@ -573,9 +573,9 @@ internal fun parseTerminalInstallationIdentity(payload: JSONObject): TerminalIns
     val venue = payload.getJSONObject("venue")
     val terminal = payload.getJSONObject("terminal")
     val venueId = venue.getString("id").takeIf { runCatching { UUID.fromString(it) }.isSuccess }
-        ?: throw IllegalArgumentException("服务器返回的机厅 ID 无效")
+        ?: throw IllegalArgumentException("服务端返回的机厅 ID 无效")
     val venueCode = venue.getString("code").trim().takeIf { it.matches(VENUE_CODE_PATTERN) }
-        ?: throw IllegalArgumentException("服务器返回的机厅编号无效")
+        ?: throw IllegalArgumentException("服务端返回的机厅编号无效")
     return TerminalInstallationIdentity(
         venueId = venueId,
         venueCode = venueCode,
@@ -594,12 +594,12 @@ internal fun reconcileTerminalInstallationIdentity(
     queueStatusEndpoint: String
 ): TerminalInstallationIdentity {
     val normalizedEndpoint = normalizeQueueSyncEndpoint(queueStatusEndpoint)
-        ?: return current.copy(lastError = "服务器连接配置无效。")
+        ?: return current.copy(lastError = "服务端连接配置无效。")
     if (current.hasServerVenueBinding && current.venueId != remote.venueId) {
         return current.copy(
             registrationState = TerminalInstallationRegistrationState.VENUE_MISMATCH,
             pendingServerNameUpdate = current.pendingServerNameUpdate,
-            lastError = "当前服务器属于另一机厅。为防止覆盖其他机厅的数据，与服务端同步和远程操作已暂停。",
+            lastError = "当前服务端属于另一机厅。为防止覆盖其他机厅的数据，与服务端同步和远程操作已暂停。",
             lastUpdatedAtMillis = System.currentTimeMillis()
         )
     }
@@ -680,7 +680,7 @@ internal fun prepareTerminalInstallationForEndpointChange(
         pendingServerNameUpdate = normalizedEndpoint != null &&
             (current.pendingServerNameUpdate || !hasServerBinding),
         lastError = if (normalizedEndpoint == null) null else
-            "正在核对新服务器的机厅身份，完成前不会上传队列或处理远程操作。",
+            "正在核对新服务端的机厅身份，完成前不会上传队列或处理远程操作。",
         lastUpdatedAtMillis = nowMillis
     )
 }
@@ -702,7 +702,7 @@ internal fun prepareTerminalInstallationForSyncEnable(
         ?: return current.copy(
             registrationState = TerminalInstallationRegistrationState.LOCAL_ONLY,
             verifiedServerEndpoint = null,
-            lastError = "服务器连接配置无效。",
+            lastError = "服务端连接配置无效。",
             lastUpdatedAtMillis = nowMillis
         )
     return current.copy(
@@ -711,9 +711,9 @@ internal fun prepareTerminalInstallationForSyncEnable(
         pendingServerNameUpdate = current.pendingServerNameUpdate ||
             !current.hasServerVenueBinding,
         lastError = if (current.hasServerVenueBinding) {
-            "正在重新核对服务器所属机厅，完成前不会上传队列或处理远程操作。"
+            "正在重新核对服务端所属机厅，完成前不会上传队列或处理远程操作。"
         } else {
-            "正在注册机厅并核对服务器身份，完成前不会上传队列或处理远程操作。"
+            "正在注册机厅并核对服务端身份，完成前不会上传队列或处理远程操作。"
         },
         lastUpdatedAtMillis = nowMillis
     )
@@ -831,7 +831,7 @@ internal fun prepareTerminalInstallationForExplicitVenueRebind(
         registrationState = TerminalInstallationRegistrationState.WAITING_FOR_SERVER,
         verifiedServerEndpoint = null,
         pendingServerNameUpdate = true,
-        lastError = "正在按管理员确认重新绑定当前服务器；核对完成前不会上传队列或处理远程操作。",
+        lastError = "正在按管理员确认重新绑定当前服务端；核对完成前不会上传队列或处理远程操作。",
         lastUpdatedAtMillis = nowMillis
     )
 }

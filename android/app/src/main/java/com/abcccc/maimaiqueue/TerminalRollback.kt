@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 internal const val MAX_ROLLBACK_STATES = 500
 
 /** The reasons 管理端 shows when the terminal does not roll back (contract 六, verbatim). */
-internal const val ROLLBACK_REGISTRATION_CLOSED = "登记排队未开启，无法回溯。"
+internal const val ROLLBACK_REGISTRATION_CLOSED = "当前未使用登记排队，无法回溯。"
 internal const val ROLLBACK_STATE_NOT_SAVED = "现场终端没有保存这项操作时的排队状态，无法回溯。"
 internal const val ROLLBACK_OTHER_QUEUE = "现场终端已开始新的队列，无法回溯。"
 internal const val ROLLBACK_CHANGED_MEANWHILE =
@@ -27,8 +27,8 @@ internal const val ROLLBACK_CHANGED_MEANWHILE =
 internal const val ROLLBACK_NOTHING_AFTER = "这是最新的一项操作，排队状态无需回溯。"
 internal const val ROLLBACK_NOT_POSSIBLE = "现场终端无法恢复这项操作时的排队状态。"
 internal const val ROLLBACK_SAME_AS_NOW = "当前排队状态与这项操作刚完成时相同，无需回溯。"
-internal const val ROLLBACK_MISSED_CHECK_IN_REASON = "这份登记因未签到已被自动移除，本次回溯不会将其恢复。"
-internal const val ROLLBACK_REJOINED_REASON = "这名玩家此后已重新登记，本次回溯将保留其当前的登记。"
+internal const val ROLLBACK_MISSED_CHECK_IN_REASON = "这份登记因未签到已自动移除，本次回溯不会将其恢复。"
+internal const val ROLLBACK_REJOINED_REASON = "这名玩家此后已重新加入排队，本次回溯将保留其当前的登记。"
 internal const val ROLLBACK_SAME_NAME_REASON = "当前队列中已有同名的登记，本次回溯不会恢复这份登记。"
 
 /** The title of the entry the terminal writes when it restores its queue after a restart. */
@@ -486,7 +486,7 @@ internal data class QueueRollbackPlan(
 }
 
 internal fun rollbackLogDetail(clockTime: String, undoneCount: Int): String =
-    "已回溯到 $clockTime 的排队状态，撤回此后的 $undoneCount 项操作。"
+    "已回溯到 $clockTime 的排队状态，此后 $undoneCount 项操作对队列的改动已取消。"
 
 internal fun rollbackAppliedDetail(clockTime: String): String = "排队状态已回溯到 $clockTime。"
 

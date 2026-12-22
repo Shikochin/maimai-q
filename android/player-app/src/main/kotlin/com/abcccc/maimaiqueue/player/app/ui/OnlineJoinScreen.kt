@@ -90,7 +90,7 @@ class OnlineJoinController(
     var choices by mutableStateOf(OnlineJoinChoices(machineId = "", preference = null))
     var busy by mutableStateOf(false)
         private set
-    /** J5: the machine asked about, and whether 仍然继续 goes on to submit (or to choosing it). */
+    /** J5: the machine asked about, and whether confirming the warning goes on to submit (or to choosing it). */
     var closingWarning by mutableStateOf<Pair<String, Boolean>?>(null)
     var explanation by mutableStateOf<Explanation?>(null)
     val explained = mutableSetOf<String>()
@@ -187,7 +187,7 @@ class OnlineJoinController(
         }
     }
 
-    /** 仍然继续 of J5. */
+    /** Continue the selection or submission interrupted by the closing warning. */
     fun confirmClosing() {
         val (machineId, submitting) = closingWarning ?: return
         closingWarning = null
@@ -218,7 +218,7 @@ class OnlineJoinController(
         if (inBackground && state.step != OnlineJoinStep.PENDING) {
             onBackgroundResult(
                 when (state.step) {
-                    OnlineJoinStep.SUCCESS -> ResultBanner(BannerKind.SUCCESS, "已加入等待顺序", state.resultDetail)
+                    OnlineJoinStep.SUCCESS -> ResultBanner(BannerKind.SUCCESS, "已加入排队", state.resultDetail)
                     OnlineJoinStep.REJECTED -> ResultBanner(BannerKind.FAILURE, "这次线上登记没有执行", state.resultDetail)
                     OnlineJoinStep.UNKNOWN -> ResultBanner(BannerKind.FAILURE, "暂时无法确认登记是否已经提交", "重新提交不会创建重复的登记。")
                     else -> ResultBanner(BannerKind.FAILURE, "这次线上登记没有执行", state.error)
@@ -252,9 +252,11 @@ private fun CheckInNotice(
     val turn = OnlineCheckInCopy.turnNotice(rule)
     NoticeBox(
         OnlineCheckInCopy.noticeTitle(rule),
+        // The website's sentences in the website's order: the limit, the turn, then how (copy consistency 2026-12-21).
         (if (created) "" else "创建后，这份登记会显示为“线上登记·待签到”。") +
-            OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept) + OnlineCheckInCopy.expiryText(rule) + turn +
-            "完成签到后，这份登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。" + end,
+            OnlineCheckInCopy.limitText(restarted = false, tellsHowToCheckIn = false, rule = rule) +
+            OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept) +
+            "已签到的线上登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。" + end,
         NoticeTone.ONLINE,
         top = top,
         emphasized = turn
@@ -269,14 +271,14 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
     val state = join.state
     val self = join.audience == OnlineJoinAudience.SELF
     when (state.step) {
-        OnlineJoinStep.SELF_LOADING -> WaitingLayout("正在确认玩家资料", "将使用当前登录的玩家资料，不会显示完整玩家资料库。", onBackground = null)
+        OnlineJoinStep.SELF_LOADING -> WaitingLayout("正在读取玩家资料", onBackground = null)
         OnlineJoinStep.SELF_ERROR -> ResultPage(
             mark = ResultMark.WARNING,
             top = 150.dp,
             title = "暂时无法确认本人资料",
             text = state.error,
             primary = "重新读取本人资料" to callbacks.onRetry,
-            secondary = "为他人创建线上登记" to callbacks.onOther
+            secondary = "为他人线上加入排队" to callbacks.onOther
         )
         OnlineJoinStep.LOOKUP -> LookupPage(join, callbacks)
         OnlineJoinStep.CONFIRM -> ConfirmOnlinePage(join, view, callbacks)
@@ -296,16 +298,16 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
                 top = 150.dp,
                 title = "已在排队",
                 text = "这名玩家已经有一份有效登记，不能重复加入。",
-                note = text + if (pending && state.lookup?.profile?.setupComplete == false) "这份玩家资料尚未补全。到场后须先在终端补全资料，才能签到。" else "",
+                note = text + if (pending && state.lookup?.profile?.setupComplete == false) "这份玩家资料尚未补全。到场后须先在现场终端补全资料，才能签到。" else "",
                 primary = (if (self) "查看我的排队" else "查看这份登记") to callbacks.onLeave,
                 // U34 (maintainer 2026-11-29): a player already in the queue can still register a friend.
-                secondary = if (self) "为他人创建线上登记" to callbacks.onOther else null
+                secondary = if (self) "为他人线上加入排队" to callbacks.onOther else null
             )
         }
         OnlineJoinStep.PENDING -> WaitingLayout(
             if (state.confirming) CommandDelivery.CONFIRMING_RESULT_TITLE else "正在等待现场终端确认",
-            if (state.confirming) CONFIRMING_REGISTRATION_DETAIL_APP else "终端处理完成后，这里会显示最终结果；重复点按不会创建多份登记。",
-            note = if (state.lookup?.profile?.setupComplete == false) "终端确认创建后，到场时须先补全玩家资料，才能签到。" else null,
+            if (state.confirming) CONFIRMING_REGISTRATION_DETAIL_APP else null,
+            note = if (state.lookup?.profile?.setupComplete == false) "现场终端确认创建后，到场时须先补全玩家资料，才能签到。" else null,
             onBackground = callbacks.onBackground
         )
         OnlineJoinStep.UNKNOWN -> ResultPage(
@@ -327,7 +329,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
         OnlineJoinStep.SUCCESS -> ResultPage(
             mark = ResultMark.DONE,
             top = 96.dp,
-            title = "已加入等待顺序",
+            title = "已加入排队",
             text = state.resultDetail,
             primary = "查看排队状态" to callbacks.onLeave
         ) {
@@ -337,7 +339,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
                 self = self,
                 top = 18.dp,
                 kept = view?.profileKept == true,
-                end = if (state.lookup?.profile?.setupComplete == false) "到场后须先在终端补全玩家资料，才能签到。" else ""
+                end = if (state.lookup?.profile?.setupComplete == false) "到场后须先在现场终端补全玩家资料，才能签到。" else ""
             )
             val tick = join.reminderTick
             if (tick != null) {
@@ -352,21 +354,21 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
         }
     }
     join.explanation?.let { explanation -> ExplanationSheet(explanation) { join.explanation = null } }
-    join.closingWarning?.let { (machineId, _) ->
+    join.closingWarning?.let { (machineId, submitting) ->
         val context = join.context()
         val machine = join.options().firstOrNull { it.id == machineId }
         if (context != null && machine != null) {
             AppSheet(onDismiss = { join.closingWarning = null }) {
                 SheetTitle(WaitEstimateCopy.CLOSING_WARNING_TITLE)
-                SheetText(OnlineJoinRules.closingWarningText(machine, join.options(), context, System.currentTimeMillis()))
-                SheetPrimary(WaitEstimateCopy.CLOSING_WARNING_CONFIRM, onClick = join::confirmClosing)
+                SheetText(OnlineJoinRules.closingWarningText(machine, join.options(), context, System.currentTimeMillis(), submitting = submitting))
+                SheetPrimary(if (submitting) WaitEstimateCopy.CLOSING_WARNING_CONFIRM else "选择 ${machine.name}", onClick = join::confirmClosing)
                 SheetTextButton("取消") { join.closingWarning = null }
             }
         }
     }
 }
 
-/** J4-a 为他人创建线上登记: the QQ number and the machine, then 查询玩家资料. */
+/** J4-a 为他人线上加入排队: the QQ number and the machine, then 查询玩家资料. */
 @Composable
 private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallbacks) {
     val context = join.context()
@@ -377,7 +379,7 @@ private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallback
         bottom = { BarButton(if (join.busy) "正在查询" else "查询玩家资料", onClick = join::lookUp, enabled = !join.busy) }
     ) {
         NoticeBox(
-            "为他人创建线上登记",
+            "为他人线上加入排队",
             OnlineCheckInCopy.forOther(context?.state?.onlineCheckIn ?: OnlineCheckInRule.BEFORE_1_1_0),
             NoticeTone.ABSENCE,
             top = 16.dp
@@ -419,7 +421,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
             )
             // J4: the text button under the bar; for someone else, back to the lookup (website: 返回查询).
             Box(Modifier.fillMaxWidth().height(40.dp).clickable(onClick = if (self) callbacks.onOther else callbacks.onBack), contentAlignment = Alignment.Center) {
-                Text(if (self) "为他人创建线上登记" else "返回查询", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(if (self) "为他人线上加入排队" else "返回查询", color = SystemBlue, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     ) {
@@ -434,7 +436,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
         MachineChoices(join, context, "排队机台")
         CheckInNotice(context.state.onlineCheckIn, created = false, self = self, kept = view?.profileKept == true)
         if (!profile.setupComplete) {
-            PageNote("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在终端补全资料，才能签到。")
+            PageNote("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在现场终端补全资料，才能签到。")
         }
         val operations = context.queueOperations
         val passingAvailable = OnlineJoinRules.passingAvailable(machine, profile, operations)
@@ -499,8 +501,8 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
         }
         if (!self) {
             NoticeBox(
-                "请确认已取得本人同意",
-                "线上登记只代表排队意向，不代表本人已到场。请把机台和签到规则告知对方，并由对方本人到现场完成签到。",
+                "请确认已取得这名玩家的同意",
+                "线上登记只代表排队意向，不代表这名玩家已到场。请把机台和签到规则告知这名玩家，并由其本人到现场完成签到。",
                 NoticeTone.ABSENCE
             )
         }

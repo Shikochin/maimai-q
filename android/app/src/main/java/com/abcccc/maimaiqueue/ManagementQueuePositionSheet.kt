@@ -124,7 +124,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             PositionStep.PairConfirm -> if (registrations.size == 2) {
                 val (first, second) = registrations
                 SheetTitle("组成固定组合？", OperationIcon.FORM_PAIR)
-                SheetText("“${first.displayId}”与“${second.displayId}”会组成固定组合，作为一个等待位置共同游玩。")
+                SheetText("“${first.displayId}”和“${second.displayId}”的登记将组成固定组合。两份登记的游玩轮次不变，其他玩家的游玩轮次也不会推迟。")
                 SheetPrimary("确认组成固定组合", icon = OperationIcon.FORM_PAIR, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
@@ -141,8 +141,12 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             }
             PositionStep.Release -> {
                 SheetTitle("解除固定组合？", OperationIcon.DISSOLVE_PAIR)
-                SheetText("两份登记会恢复为允许他人加入，等待位置将重新划分。")
-                SheetPrimary("确认解除", icon = OperationIcon.DISSOLVE_PAIR, onClick = {
+                SheetText(
+                    "确认后，" + registrations.joinToString("和") { "“${it.displayId}”" } +
+                        "的固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”，" +
+                        (if (index == null) "本轮游玩结束后生效。" else "等待位置将重新划分。")
+                )
+                SheetPrimary("确认解除固定组合", icon = OperationIcon.DISSOLVE_PAIR, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
                             action = ManagementQueueAction.RELEASE_FIXED_PAIR,
@@ -159,10 +163,10 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             PositionStep.Remove -> {
                 if (single != null) {
                     SheetTitle("移除这份登记？", OperationIcon.REMOVE_REGISTRATION)
-                    SheetText("“${single.displayId}”会从当前队列中移除。")
+                    SheetText("确认后将移除“${single.displayId}”的登记。玩家如需继续游玩，须重新加入排队。")
                 } else {
                     SheetTitle("移除这组登记？", OperationIcon.REMOVE_REGISTRATION)
-                    SheetText("确认后会同时移除这个位置中的 ${registrations.size} 份登记；玩家如需继续游玩，需要重新加入队尾。")
+                    SheetText("确认后将同时移除这个位置中的 ${registrations.size} 份登记。玩家如需继续游玩，须重新加入排队。")
                 }
                 SheetNotice(removalReminder(group = registrations.size > 1))
                 ManagementRemovalNoShowPanel(scope, machine, registrations) { chosen = PositionStep.NoShow }
@@ -182,8 +186,14 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             }
             PositionStep.Advance -> {
                 SheetTitle("推进至此位置？", OperationIcon.ADVANCE_TO_POSITION)
-                SheetText("确认后，系统会按正常轮换规则连续处理，直到这个位置进入游玩位置；之前能够正常进入游玩位置的登记会按已经完成游玩处理，并按实际游玩顺序回到队尾。")
-                SheetPrimary("确认并补记轮次", danger = true, icon = OperationIcon.ADVANCE_TO_POSITION, onClick = {
+                SheetText(
+                    managementAdvanceConfirmationText(
+                        "$name ",
+                        registrations.joinToString("和") { "“${it.displayId}”" },
+                        managementPositionName(machine, null)
+                    )
+                )
+                SheetPrimary("确认并补记轮次", icon = OperationIcon.ADVANCE_TO_POSITION, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
                             action = ManagementQueueAction.ADVANCE_TO_WAITING_POSITION,
@@ -191,7 +201,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                             registrationIds = registrations.map { it.registrationId },
                             reason = "管理端推进至指定等待位置"
                         ),
-                        "推进至此位置",
+                        "推进至指定等待位置",
                         subject
                     )
                 })
@@ -199,7 +209,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             }
             PositionStep.Withdraw -> {
                 SheetTitle("撤回至等待顺序？", OperationIcon.RETURN_TO_WAITING)
-                SheetText("所选登记会离开游玩位置并回到队首；游玩位置保持空缺，系统不会自动开始下一轮。")
+                SheetText(managementWithdrawConfirmText(machine, registrations, wholePosition = true))
                 scope.pairedMachineName(machine)?.let { pairedName ->
                     pairedMachinePlaceGivenUpNotice(
                         registrations.filter { it.alsoQueuesAtPairedMachine && !it.skipsPairedMachineThisRound }.map { it.displayId },
@@ -207,7 +217,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                         pairedName
                     )
                 }?.let { SheetNotice(it) }
-                SheetPrimary("确认撤回", danger = true, icon = OperationIcon.RETURN_TO_WAITING, onClick = {
+                SheetPrimary("确认撤回", icon = OperationIcon.RETURN_TO_WAITING, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
                             action = ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT,
@@ -223,8 +233,11 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
             }
             PositionStep.MoveIntoPlaying -> {
                 SheetTitle("补入至游玩位置？", OperationIcon.MOVE_INTO_PLAYING)
-                SheetText("确认后，这份登记会进入游玩位置，与当前游玩的登记共同游玩；两份登记的游玩偏好会改为允许他人加入，原有的固定组合会解除。")
-                SheetPrimary("确认补入", danger = true, icon = OperationIcon.MOVE_INTO_PLAYING, onClick = {
+                SheetText(
+                    registrations.singleOrNull()?.let { managementMoveIntoPlayingText(machine, it, machine.playing + machine.waiting) }
+                        ?: "确认后，所选登记将进入${managementPositionName(machine, null)}。"
+                )
+                SheetPrimary("确认补入", icon = OperationIcon.MOVE_INTO_PLAYING, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
                             action = ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND,
@@ -279,7 +292,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                     LaunchedEffect(Unit) { changed = true }
                 } else {
                     SheetTitle("组成固定组合？", OperationIcon.FORM_PAIR)
-                    SheetText("“${single.displayId}”与“${friend.displayId}”会组成固定组合，作为一个等待位置共同游玩。")
+                    SheetText("“${single.displayId}”和“${friend.displayId}”的登记将组成固定组合。")
                     SheetPrimary("确认组成固定组合", icon = OperationIcon.FORM_PAIR, onClick = {
                         scope.send(
                             ManagementTerminalActionRequest(
@@ -323,9 +336,9 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                     // another confirmation.
                     LaunchedEffect(Unit) { chosen = PositionStep.FriendProfile }
                 } else {
-                    SheetTitle("为“${profile.nickname}”创建朋友登记？", OperationIcon.FORM_PAIR)
-                    SheetText("新登记会与“${single.displayId}”组成固定组合。")
-                    SheetPrimary("确认创建并组合", icon = OperationIcon.FORM_PAIR, onClick = {
+                    SheetTitle("为“${profile.nickname}”创建登记并组成固定组合？", OperationIcon.FORM_PAIR)
+                    SheetText("新登记将与“${single.displayId}”组成固定组合。")
+                    SheetPrimary("确认创建并组成固定组合", icon = OperationIcon.FORM_PAIR, onClick = {
                         scope.send(
                             ManagementTerminalActionRequest(
                                 action = ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION,
@@ -333,7 +346,7 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                                 registrationIds = listOf(single.registrationId),
                                 friendProfileId = profile.id,
                                 preference = if (profile.defaultPreference == "ASK_EVERY_TIME") "OPEN_TO_JOIN" else null,
-                                reason = "管理端创建玩家登记并组成固定组合"
+                                reason = "管理端为朋友加入排队"
                             ),
                             "组成固定组合",
                             joinDetail("${single.displayId}、${profile.nickname}", machine.name)
@@ -346,9 +359,9 @@ internal fun ManagementPositionSheet(scope: ManagementQueueSheetScope, sheet: Ma
                 chosen = PositionStep.FriendCreate
             }
             is PositionStep.FriendTemporaryConfirm -> if (single != null) {
-                SheetTitle("创建朋友临时登记？", OperationIcon.FORM_PAIR)
-                SheetText("“${current.name}”会作为新登记与“${single.displayId}”组成固定组合。")
-                SheetPrimary("确认创建并组合", icon = OperationIcon.FORM_PAIR, onClick = {
+                SheetTitle("为朋友创建临时登记并组成固定组合？", OperationIcon.FORM_PAIR)
+                SheetText("系统将以“${current.name}”为昵称创建临时登记，并与“${single.displayId}”的登记组成固定组合。")
+                SheetPrimary("确认创建并组成固定组合", icon = OperationIcon.FORM_PAIR, onClick = {
                     scope.send(
                         ManagementTerminalActionRequest(
                             action = ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION,
@@ -430,7 +443,7 @@ private fun positionRules(
     val transferReason = if (!playing && others.isNotEmpty() && registrations.isNotEmpty()) {
         when {
             !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
-            pending -> "此位置中有待签到的线上登记，完成现场签到后才能转至其他机台。"
+            pending -> "这个位置中有待签到的线上登记，签到后才能转至其他机台。"
             others.size == 1 -> managementTransferTargetReason(others[0], registrations)
             others.none { managementTransferTargetReason(it, registrations).isEmpty() } ->
                 if (group) "其他机台当前都不能接收这些登记。" else "其他机台当前都不能接收这份登记。"
@@ -444,7 +457,7 @@ private fun positionRules(
         when {
             !scope.canEdit -> MANAGEMENT_QUEUE_NO_EDIT_REASON
             !machine.operational -> stopped
-            pending -> "此位置中有待签到的线上登记，完成现场签到后才能解除固定组合。"
+            pending -> "这个位置中有待签到的线上登记，签到后才能解除固定组合。"
             else -> ""
         }
     } else {
@@ -652,8 +665,8 @@ private fun PositionMenu(
             when {
                 canWithdraw && group -> "将整组按原顺序撤回等待顺序，${managementPositionName(machine, null)} 会保持空缺。"
                 canWithdraw -> "将这份登记撤回等待顺序，${managementPositionName(machine, null)} 会保持空缺。"
-                canAdvance -> "现场已经轮到此位置、此前未及时结束轮次时，按实际进度补记轮次并调整整个队列。"
-                else -> "现场实际为共同游玩时，将这份登记移入${managementPositionName(machine, null)}，并同步修正相关游玩偏好。"
+                canAdvance -> "如果现场已轮到这个位置的玩家游玩，但屏幕上仍显示之前的轮次，可补记已完成的游玩轮次，将这个位置中的登记移入游玩位置。"
+                else -> "如果现场已有两名玩家共同游玩，但屏幕上的${managementPositionName(machine, null)} 中只有一份登记，可将这份登记补入其中。"
             }
         ) {
             val (title, icon, next) = when {
@@ -671,7 +684,7 @@ private fun PositionMenu(
         val title = if (group) "这组玩家未到场" else "这名玩家未到场"
         ManagementQueuePanel(
             NO_SHOW_SECTION_TITLE,
-            if (group) "现场确认这组玩家轮到时不在场时使用。" else "现场确认这名玩家轮到时不在场时使用。"
+            if (group) "这组玩家轮到时不在现场，可在此记录未到场。" else "这名玩家轮到时不在现场，可在此记录未到场。"
         ) {
             ManagementQueuePanelButton(title, OperationIcon.NO_SHOW, danger = true, enabled = reason.isEmpty()) {
                 if (reason.isNotEmpty()) scope.explain(title, reason, OperationIcon.NO_SHOW) else onStep(PositionStep.NoShow)
@@ -693,9 +706,9 @@ private fun FriendMethod(
 ) {
     val candidates = friendCandidates(machine, registration)
     SheetTitle("与朋友共同游玩", OperationIcon.FORM_PAIR)
-    SheetText("请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。")
+    SheetText("请选择朋友已有的登记，或为朋友加入排队。组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。")
     val createReason = when {
-        !scope.overview.registrationOpen -> "当前不接收新的排队登记。"
+        !scope.overview.registrationOpen -> "未使用登记排队，请按照现场顺序排队。"
         machine.registrationCount >= 20 -> "当前机台已有 20 份登记，不能继续创建登记。"
         else -> ""
     }
@@ -722,7 +735,7 @@ private fun FriendTemporaryName(scope: ManagementQueueSheetScope, onNext: (Strin
     var error by remember { mutableStateOf("") }
     val taken = scope.nameTaken(text)
     SheetTitle("创建临时登记")
-    SectionLabel("朋友的登记名称")
+    SectionLabel("朋友本次排队使用的昵称")
     InputField(
         value = text,
         onValueChange = {
@@ -734,16 +747,25 @@ private fun FriendTemporaryName(scope: ManagementQueueSheetScope, onNext: (Strin
         autoFocus = true
     )
     FieldHelp(
-        error.ifEmpty { if (taken) "这个昵称已有一份有效登记。" else "最多 18 个字符，不能与当前队列中的登记重复。" },
+        error.ifEmpty { if (taken) "这个昵称已有一份有效登记。" else "最多 18 个字符，不能与其他登记的昵称重复。" },
         error = error.isNotEmpty() || taken
     )
     SheetPrimary("下一步", onClick = {
         val name = text.trim()
         when {
-            name.isEmpty() -> error = "请先填写朋友的登记名称。"
+            name.isEmpty() -> error = "请先填写朋友本次排队使用的昵称。"
             taken -> error = "这个昵称已有一份有效登记。"
             else -> onNext(name)
         }
     })
     SheetTextButton("返回", onBack)
 }
+
+/**
+ * The confirmation of 推进至此位置, in the terminal's words without its count of positions; the
+ * mobile clients say the same (PlayerQueueCopy.advanceConfirmationText, copy consistency 2026-12-21).
+ */
+internal fun managementAdvanceConfirmationText(position: String, names: String, playingPosition: String) =
+    "请确认现场已轮到${position}中的${names}游玩。确认后，系统将从本轮开始，按轮换规则补记游玩轮次；" +
+        "每补记一轮，该轮玩家的登记会回到队尾。暂缓一次、轮空一次、暂时离开和尚未签到的登记按各自规则处理，" +
+        "不记为已经游玩。补记完成后，${names}的登记将进入${playingPosition}。"

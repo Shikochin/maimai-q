@@ -24,6 +24,6 @@ class PositionSubTest {
 
     @Test
     fun aWordTooLongForTheColumnStaysBreakable() {
-        assertEquals("状态待更新", positionSubKeptTogether("状态待更新"))
+        assertEquals("待更新", positionSubKeptTogether("待更新"))
     }
 }

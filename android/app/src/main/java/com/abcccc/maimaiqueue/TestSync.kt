@@ -196,7 +196,7 @@ internal class TestSyncClient(
                 val body = connection.errorStream?.bufferedReader(Charsets.UTF_8)
                     ?.use { it.readText().take(4_096) }.orEmpty()
                 return TestSyncResult.Failure(
-                    queueServerErrorMessage(body) ?: "服务器返回 HTTP $responseCode。"
+                    queueServerErrorMessage(body) ?: "服务端返回 HTTP $responseCode。"
                 )
             }
             return TestSyncResult.Success(
@@ -399,13 +399,20 @@ internal fun testSyncSettings(official: QueueRuleSettings): QueueRuleSettings =
     )
 
 /** The message of the first confirmation; [ownRegistrations]: in this terminal's own queue. */
-internal fun testSyncStartMessage(ownRegistrations: Int): String = buildString {
-    append("终端、网页端和移动端会改为使用一份临时数据，从空队列开始。")
-    append("测试期间可以登记、签到和扫码，也可以修改玩家资料和设置；结束测试或退出应用后，这些都不会保留。")
-    if (ownRegistrations > 0) {
-        append("本机现有的 $ownRegistrations 份登记不受影响，结束测试后继续。")
-    }
-}
+internal fun testSyncStartMessage(ownRegistrations: Int): String =
+    (listOf(TEST_SYNC_START_LEAD) + testSyncStartParagraphs(ownRegistrations)).joinToString("")
+
+/** The sentence under 开始测试同步？ (mockup confirmations.html). */
+internal const val TEST_SYNC_START_LEAD = "现场终端和移动设备将改为使用一份临时数据，从空队列开始。"
+
+/** The two paragraphs under it: what the test allows, and what is kept afterwards. */
+internal fun testSyncStartParagraphs(ownRegistrations: Int): List<String> = listOf(
+    buildString {
+        append("测试期间可以登记、签到和扫码，也可以修改玩家资料和设置。")
+        if (ownRegistrations > 0) append("本机现有的 $ownRegistrations 份登记不受影响，结束测试后继续。")
+    },
+    "结束测试或退出应用后，测试期间的操作都不会保留。"
+)
 
 /** What the second confirmation says, null when nobody else is affected and it is not asked. */
 internal fun testSyncOfficialWarning(official: TestSyncOfficialQueue?): String? {
@@ -414,11 +421,11 @@ internal fun testSyncOfficialWarning(official: TestSyncOfficialQueue?): String? 
     return when {
         official.thisTerminal && count == 0 -> null
         official.thisTerminal ->
-            "本机正在作为正式终端同步，队列中有 $count 份登记。测试期间，玩家在网页端和移动端看不到这些登记，也不能操作，本机也不会处理它们。"
+            "本机正在作为正式终端同步，队列中有 $count 份登记。测试期间，玩家在移动设备上看不到这些登记，也不能操作，本机也不会处理它们。"
         count == 0 ->
-            "另一台终端正在作为正式终端同步，目前没有登记。测试期间，玩家在网页端和移动端看不到它的队列，也不能为它线上登记。"
+            "另一台现场终端正在作为正式终端同步，当前没有登记。测试期间，玩家在移动设备上看不到它的队列，也不能线上加入它的队列。"
         else ->
-            "另一台终端正在作为正式终端同步，队列中有 $count 份登记。测试期间，玩家在网页端和移动端看不到这些登记，也不能操作。"
+            "另一台现场终端正在作为正式终端同步，队列中有 $count 份登记。测试期间，玩家在移动设备上看不到这些登记，也不能操作。"
     }
 }
 

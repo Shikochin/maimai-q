@@ -44,8 +44,8 @@ internal fun ManagementCreateProfilePage(state: ManagementState) {
     val pending = state.isPending(CREATE_PROFILE_KEY)
     val close = rememberPageCloser(state)
     val nicknameProblem = when {
-        overview != null && managementNicknameTaken(nickname, overview) -> "这个昵称已经存在于玩家资料库或当前队列中。"
-        checked && nickname.isBlank() -> "请填写玩家昵称。"
+        overview != null && managementNicknameTaken(nickname, overview) -> "玩家资料库或排队登记中已有相同的昵称。"
+        checked && nickname.isBlank() -> "请填写昵称。"
         else -> null
     }
     val qqProblem = managementQqProblem(qq, overview?.profiles.orEmpty(), required = true)
@@ -73,14 +73,14 @@ internal fun ManagementCreateProfilePage(state: ManagementState) {
             )
         }
     ) {
-        SectionLabel("玩家昵称")
+        SectionLabel("昵称")
         InputField(
             value = nickname,
             onValueChange = { nickname = it.profileCutCodePoints(18) },
             placeholder = "输入现场容易辨认的昵称",
             error = nicknameProblem != null
         )
-        FieldHelp(nicknameProblem ?: "昵称会显示在排队登记中，最多 18 个字符。", error = nicknameProblem != null)
+        FieldHelp(nicknameProblem ?: "最多 18 个字符。", error = nicknameProblem != null)
         SectionLabel("性别")
         ProfileGenderCells(gender) { gender = it }
 
@@ -92,13 +92,13 @@ internal fun ManagementCreateProfilePage(state: ManagementState) {
             error = shownQqProblem != null,
             keyboardType = KeyboardType.Number
         )
-        FieldHelp(shownQqProblem ?: "QQ 号为 5 至 12 位数字。", error = shownQqProblem != null)
+        FieldHelp(shownQqProblem ?: "5 至 12 位数字。", error = shownQqProblem != null)
         SectionLabel("QQ 显示范围")
-        PageNote("终端登记详情始终可以查看 QQ；网页端只会按照这里的选择显示。", top = 6.dp)
+        PageNote("现场终端的登记详情始终显示 QQ 号。请选择是否也在移动设备上显示。", top = 6.dp)
         RowGroup {
-            RadioRow(visibility == "TERMINAL_ONLY", "仅终端显示", "网页端登记详情不会显示 QQ。") { visibility = "TERMINAL_ONLY" }
+            RadioRow(visibility == "TERMINAL_ONLY", "仅现场终端显示", "移动设备上的登记详情不显示 QQ 号。") { visibility = "TERMINAL_ONLY" }
             RowDivider(48.dp)
-            RadioRow(visibility == "PUBLIC_WEBSITE", "允许网页端显示", "网页端登记详情可以显示 QQ，便于现场联系。") {
+            RadioRow(visibility == "PUBLIC_WEBSITE", "在所有设备上显示", "移动设备上的登记详情也会显示 QQ 号。") {
                 visibility = "PUBLIC_WEBSITE"
             }
         }

@@ -45,6 +45,8 @@ internal data class ManagementRegistration(
     /** 允许后方的登记越过 (单人游玩 lets the registration behind pass). */
     val allowsPassing: Boolean = false,
     val noShowCount: Int = 0,
+    /** Whether the last no-show deferred it once (上次为暂缓一次) rather than moving it to the tail. */
+    val lastNoShowActionWasDefer: Boolean = false,
     /** Registration IDs this one will pass (将越过“…”), as the terminal uploads them. */
     val passingOver: List<String> = emptyList(),
     /**
@@ -284,7 +286,7 @@ internal data class ManagementTestSession(
     val canView: Boolean get() = sessionId != null && ready && !viewing
 
     val notice: String
-        get() = "测试同步中。这里显示正式数据，网页端和移动端正在显示测试数据。" +
+        get() = "测试同步中。这里显示正式数据，移动设备正在显示测试数据。" +
             (if (thisTerminal) "现场终端正在测试，测试结束后才能处理这里的操作。" else "") +
             (if (sessionId != null && !ready) "正在测试的终端上传队列后，可以在这里查看测试数据。" else "")
 }
@@ -1015,7 +1017,7 @@ internal class ManagementApi(
             val answer = runCatching { JSONObject(body) }.getOrNull()
             val detail = answer?.optString("error")
                 ?.takeIf { it.isNotBlank() }
-                ?: "服务器返回错误（HTTP ${status}），请稍后重试。"
+                ?: "服务端返回错误（HTTP ${status}），请稍后重试。"
             val code = answer?.takeIf { it.has("code") && !it.isNull("code") }?.optString("code")?.takeIf { it.isNotBlank() }
             // Never answered from the venue's data instead: the app goes back to it itself.
             if (code == MANAGEMENT_TEST_SESSION_ENDED && testSessionId != null) onTestEnded?.invoke()
@@ -1295,6 +1297,7 @@ private fun parseRegistrations(
                 onlineCheckInStartedAtMillis = registration.optionalLong("online_check_in_started_at"),
                 allowsPassing = registration.optBoolean("allows_passing", false),
                 noShowCount = registration.optInt("no_show_count", 0).coerceAtLeast(0),
+                lastNoShowActionWasDefer = registration.optBoolean("last_no_show_action_was_defer", false),
                 nextGroup = if (registration.has("next_group")) registration.optBoolean("next_group") else null,
                 pairedArrangementAnnounced = registration.optBoolean("paired_arrangement_announced", false),
                 pairedArrangementNotBeforeMillis = registration.optionalLong("paired_arrangement_not_before"),

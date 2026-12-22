@@ -1,5 +1,6 @@
 package com.abcccc.maimaiqueue
 
+import com.abcccc.maimaiqueue.phone.registrationLogTitle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
@@ -149,8 +150,7 @@ internal fun ManagementRegistrationLog(scope: ManagementQueueSheetScope, registr
         SheetTextButton("返回") { opened = null }
         return
     }
-    SheetTitle(registration.displayId)
-    SheetText(REGISTRATION_LOG_INTRO)
+    SheetTitle(registrationLogTitle(registration.displayId))
     when {
         loading && logs.isEmpty() -> PageNote("正在读取日志", centred = true, top = 18.dp)
         failed && logs.isEmpty() -> {
@@ -199,10 +199,10 @@ internal fun ManagementPostponeChoices(
     )
     ManagementQueueChoiceCard(
         title = "暂缓一次",
-        summary = "跳过一次，位置不变",
+        summary = "跳过一次，等待顺序不变",
         facts = listOf(
             "适用" to "仍在现场，只是这一次轮到时还没有准备好。",
-            "轮到时" to "跳过这一次进入游玩位置的机会，登记保持当前顺序；本轮由其余在场的登记重新组合。",
+            "轮到时" to "跳过这一次进入游玩位置的机会，这份登记的等待顺序不变。",
             "结束" to "跳过一次后自动解除，不需要再操作。"
         ),
         reason = when {
@@ -216,8 +216,8 @@ internal fun ManagementPostponeChoices(
         title = "轮空一次",
         summary = "轮到时移至队尾",
         facts = listOf(
-            "适用" to "需要晚些再游玩，在重新排一次队的时间内可以回来。",
-            "轮到时" to "下一次轮到时移至队尾，计一次轮空；本轮由其余在场的登记重新组合。",
+            "适用" to "需要延后游玩，预计能在再次轮到前返回。",
+            "轮到时" to "下一次轮到时移至队尾，计一次轮空。",
             "结束" to "移至队尾后自动解除，不需要再操作；轮空次数与暂时离开合并计算。"
         ),
         reason = ""
@@ -228,7 +228,7 @@ internal fun ManagementPostponeChoices(
         facts = listOf(
             "适用" to "需要离开现场一段时间。",
             "轮到时" to "每次轮到都移至队尾，计一次轮空；离开期间不参与游玩组合。",
-            "结束" to "返回后手动取消暂时离开；第 4 次轮到时，登记会被自动移除。"
+            "结束" to "返回后，请手动取消暂时离开。累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。"
         ),
         reason = if (policy.allowTemporaryLeave) "" else "系统规则不允许暂时离开。"
     ) { onSelect(ManagementQueueAction.TEMPORARILY_LEAVE) }
@@ -244,7 +244,7 @@ internal fun managementDeferOneRoundUsed(registrations: List<ManagementRegistrat
         registration.deferOneRoundUsed || managementFixedPartner(registration, all)?.deferOneRoundUsed == true
     }
 
-/** 确认暂缓一次？ and the like (player app A4-b). */
+/** 暂缓一次？ and the like (player app A4-b). */
 @Composable
 internal fun ManagementPostponeConfirm(
     scope: ManagementQueueSheetScope,
@@ -260,41 +260,46 @@ internal fun ManagementPostponeConfirm(
     data class Copy(val title: String, val detail: String, val limit: String, val note: String, val confirm: String, val operation: String, val reason: String)
     val copy = when (action) {
         ManagementQueueAction.DEFER_ONE_ROUND -> Copy(
-            if (pair) "确认整组暂缓一次？" else "确认暂缓一次？",
+            if (pair) "整组暂缓一次？" else "暂缓一次？",
             if (pair) {
-                "下一次轮到${subject}时，整组不会进入游玩位置。两份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+                "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。两份登记的等待顺序不变。"
             } else {
-                "下一次轮到${subject}时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+                "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。"
             },
             "",
-            "暂缓的登记在跳过的这一轮不占用共同游玩位置；系统会按照其余在场登记的游玩偏好重新组合。",
-            "确认暂缓一次",
+            "跳过的这一轮，系统会根据其余在场登记的游玩偏好安排共同游玩。",
+            if (pair) "确认整组暂缓一次" else "确认暂缓一次",
             "暂缓一次",
-            "管理端暂缓一轮"
+            "管理端暂缓一次"
         )
         ManagementQueueAction.SKIP_ONE_TURN -> Copy(
-            if (pair) "确认整组轮空一次？" else "确认轮空一次？",
-            if (pair) {
-                "下一次轮到${subject}时，整组不会进入游玩位置，而会一起按一次轮空移至当前队尾；轮空一次随即自动解除。"
+            if (pair) "整组轮空一次？" else "轮空一次？",
+            if (skipped >= 3) {
+                "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
+            } else if (pair) {
+                "下一次轮到${subject}时，两份登记将一起移至队尾，各计一次轮空，轮空一次随即自动解除。"
             } else {
-                "下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；轮空一次随即自动解除。"
+                "下一次轮到${subject}时，这份登记将移至队尾，计一次轮空，轮空一次随即自动解除。"
             },
             when {
-                skipped >= 3 -> "${subject}已轮空 $skipped 次。下一次轮到时，登记会被自动移除，而不会移至队尾。"
-                skipped == 2 -> "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会被自动移除。"
+                skipped >= 3 -> "${subject}已轮空 $skipped 次。下一次轮到时，登记会自动移除，而不会移至队尾。"
+                skipped == 2 -> "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。"
                 else -> ""
             },
-            "轮空的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。轮到之前，可以从登记菜单取消轮空一次。",
-            "确认轮空一次",
+            "轮到之前，可以取消轮空一次。轮空时，系统会根据其余在场登记的游玩偏好安排共同游玩。",
+            if (pair) "确认整组轮空一次" else "确认轮空一次",
             "轮空一次",
             "管理端设置轮空一次"
         )
         else -> Copy(
-            if (pair) "确认整组暂时离开？" else "确认暂时离开？",
-            "下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；之后每次轮到时仍会移至队尾。",
-            if (skipped > 0) "${subject}已轮空 $skipped 次。再次暂时离开后，已轮空次数将继续累计。" else "",
-            "暂时离开的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。玩家返回后，需要从登记菜单手动取消暂时离开。累计轮空 3 次后，第 4 次轮到时仍未取消，登记会自动移除；已轮空次数会在游玩一轮后清零。",
-            "确认暂时离开",
+            if (pair) "整组暂时离开？" else "暂时离开？",
+            if (skipped >= 3) "下一次轮到${subject}时，如果仍未取消暂时离开，登记会自动移除。"
+            else "下一次轮到${subject}时，登记将移至队尾，计一次轮空。暂时离开期间，轮空次数会继续累计。",
+            if (skipped > 0) "${subject}已轮空 $skipped 次。轮空一次和暂时离开期间的轮空次数合并计算。" else "",
+            "暂时离开期间，系统会根据其余在场登记的游玩偏好安排共同游玩。返回后，请手动取消暂时离开。" +
+                (if (skipped < 3) "累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。" else "") +
+                "游玩一轮后，轮空次数会清零。",
+            if (pair) "确认整组暂时离开" else "确认暂时离开",
             "暂时离开",
             "管理端设置暂时离开"
         )
@@ -354,7 +359,7 @@ internal fun ManagementPreferenceContent(
     if (machine.capacity > 1) {
         SheetText(
             if (playing) "新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。"
-            else "新的选择只用于本次排队，并会用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
+            else "新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
         )
         if (registration.fixedPair) {
             SheetNotice("当前属于固定组合。改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairRetention(registration)}")
@@ -610,7 +615,7 @@ internal const val MANAGEMENT_CHAIN_SYNC_ATTEMPTS = 20
 internal const val MANAGEMENT_CHAIN_NOT_SYNCED = "现场终端尚未同步更改后的队列，请稍后刷新查看。"
 
 private const val MANAGEMENT_QUEUE_CHANGED_REASON = "确认期间现场队列或登记已经变化，请重新查询后再操作。"
-private const val MANAGEMENT_SEND_FAILED = "请求没有送达服务器，请稍后再试。"
+private const val MANAGEMENT_SEND_FAILED = "请求没有送达服务端，请稍后再试。"
 private const val MANAGEMENT_TERMINAL_DID_NOT_EXECUTE = "现场终端没有执行这次操作。"
 private const val MANAGEMENT_RESULT_UNKNOWN_CHECK = "请在网络恢复后刷新查看登记的最新状态。"
 
@@ -841,17 +846,57 @@ internal fun managementTerminalStep(
 }
 
 /**
- * The green banner's title for [request]: the terminal's sentence, naming the machine by its full
- * name as the banner's detail does (左侧·机台 A, not 机台 A). A transfer names where it went, as
- * the terminal's own banner after a transfer (登记已转至 右侧·机台 B), with the machine, since the
- * position the registrations take is known only once the terminal has carried it out.
+ * The green banner's title for [request]: the title the terminal's own banner gives the same
+ * operation (对象 + 已 + 结果, copy consistency 2026-12-21), naming machines by their full name as
+ * the banner's detail does (左侧·机台 A, not 机台 A). A transfer names where it went, as the
+ * terminal's own banner after a transfer (登记已转至 右侧·机台 B), with the machine, since the
+ * position the registrations take is known only once the terminal has carried it out. Creating
+ * a registration and the timers keep their sentences, which the terminal has no banner for.
  */
+/** The reason 清空全部登记 sends with REMOVE_REGISTRATIONS; the server names the command after it. */
+internal const val MANAGEMENT_CLEAR_MACHINE_REASON = "管理端清空本机全部登记"
+
 internal fun managementQueueActionSuccess(request: ManagementTerminalActionRequest): String = when (request.action) {
-    ManagementQueueAction.ADD_TEMPORARY_REGISTRATION -> "已在 ${request.machine.name} 创建临时登记。"
-    ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "已在 ${request.machine.name} 创建玩家登记。"
+    ManagementQueueAction.ADD_TEMPORARY_REGISTRATION,
+    ManagementQueueAction.ADD_PROFILE_REGISTRATION -> "已加入排队"
     ManagementQueueAction.TRANSFER_REGISTRATIONS -> request.targetMachine?.let { target ->
         (if (request.registrationIds.size > 1) "多份登记已转至 " else "登记已转至 ") + "${target.name}。"
-    } ?: managementQueueActionDetail(request.action, request.machine.id)
+    } ?: "登记已转至其他机台"
+    ManagementQueueAction.FINISH_ROUND -> "本轮已结束，下一轮已开始"
+    ManagementQueueAction.END_ROUND_ONLY -> "本轮已结束"
+    ManagementQueueAction.REMOVE_CURRENT_ROUND_AND_START_NEXT -> "本轮登记已移除"
+    ManagementQueueAction.ENTER_PLAYING_POSITION -> "登记已进入游玩位置"
+    // Named as the machine menu's buttons 重新开始游玩计时／待签到计时／全部计时 (copy consistency 2026-12-21).
+    ManagementQueueAction.RESTART_PLAYING_TIMER -> "游玩计时已重新开始"
+    ManagementQueueAction.RESTART_PENDING_CHECK_IN_TIMERS -> "待签到计时已重新开始"
+    ManagementQueueAction.RESTART_MACHINE_TIMERS -> "全部计时已重新开始"
+    ManagementQueueAction.RETURN_PLAYING_TO_WAITING_FRONT -> "登记已撤回至等待顺序"
+    ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND -> "登记已补入至游玩位置"
+    ManagementQueueAction.ADVANCE_TO_WAITING_POSITION -> "游玩轮次已补记"
+    ManagementQueueAction.DEFER_ONE_ROUND -> "登记将暂缓一次"
+    ManagementQueueAction.CANCEL_DEFER_ONE_ROUND -> "登记已取消暂缓一次"
+    ManagementQueueAction.SKIP_ONE_TURN -> "登记将轮空一次"
+    ManagementQueueAction.CANCEL_SKIP_ONE_TURN -> "登记已取消轮空一次"
+    ManagementQueueAction.TEMPORARILY_LEAVE -> "登记已设为暂时离开"
+    ManagementQueueAction.CANCEL_TEMPORARY_LEAVE -> "登记已取消暂时离开"
+    ManagementQueueAction.CHANGE_PREFERENCE,
+    ManagementQueueAction.SET_PAIRED_MACHINE_QUEUEING -> "游玩偏好已更改"
+    ManagementQueueAction.CREATE_FIXED_PAIR,
+    ManagementQueueAction.CREATE_FIXED_PAIR_WITH_REGISTRATION -> "固定组合已建立"
+    ManagementQueueAction.RELEASE_FIXED_PAIR -> "固定组合已解除"
+    ManagementQueueAction.MARK_NO_SHOW -> when (request.noShowResolution) {
+        NO_SHOW_DEFER, NO_SHOW_DEFER_GROUP -> "未到场，登记将暂缓一次"
+        NO_SHOW_MOVE_TO_TAIL -> "未到场，登记已移至队尾"
+        NO_SHOW_REMOVE -> "未到场，登记已移除"
+        else -> "已记录未到场"
+    }
+    ManagementQueueAction.CHECK_IN -> "线上登记已签到"
+    ManagementQueueAction.REMOVE_REGISTRATIONS ->
+        if (request.reason == MANAGEMENT_CLEAR_MACHINE_REASON) "${request.machine.name} 的全部登记已移除" else "登记已移除"
+    ManagementQueueAction.MOVE_WAITING_POSITION,
+    ManagementQueueAction.REPLACE_WAITING_POSITIONS,
+    ManagementQueueAction.REPLACE_REGISTRATION_ORDER -> "等待顺序已调整"
+    ManagementQueueAction.BATCH_CREATE_TEMPORARY_REGISTRATIONS -> "临时登记已批量创建"
     else -> managementQueueActionDetail(request.action, request.machine.id)
 }
 
@@ -867,7 +912,7 @@ private fun fixedPairRetention(registration: ManagementRegistration): String = w
     registration.deferredOnce -> "两份登记的暂缓一次不会因解除固定组合而取消。"
     registration.skipsOneTurn -> "两份登记的轮空一次不会因解除固定组合而取消。"
     registration.temporarilyAway ->
-        "两份登记当前的暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次不会因解除组合而清除。"
+        "两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。"
     else -> ""
 }
 
@@ -911,15 +956,29 @@ internal fun ManagementTransferConfirm(
     val single = registrations.singleOrNull()
     SheetTitle("转至 ${target.name}？", OperationIcon.TRANSFER)
     if (single != null) {
-        SheetText("确认后，“${single.displayId}”会从 ${machine.name} 移出，并加入 ${target.name} 的队尾。")
+        SheetText("“${single.displayId}”的登记将从 ${machine.name} 转至 ${target.name} 的队尾。")
         if (single.fixedPair) {
-            SheetText("这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记都会恢复为允许他人加入。")
+            SheetText("这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记，本次游玩偏好都将改为“允许他人加入”。")
         }
         if (target.capacity == 1) {
             SheetText("${target.name} 仅能容纳一人游玩。转入后，这份登记会使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这份登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
         }
     } else {
-        SheetText("所选 ${registrations.size} 份登记会一起转至 ${target.name} 的队尾。")
+        // A whole position, in the terminal's words (copy consistency 2026-12-21).
+        SheetText(
+            registrations.joinToString("、") { "“${it.displayId}”" } +
+                "的登记将一起从 ${machine.name} 转至 ${target.name} 的队尾。"
+        )
+        if (target.capacity == 1) {
+            SheetText("${target.name} 仅能容纳一人游玩。转入后，这些登记会分别使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这些登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
+        }
+        when {
+            registrations.any { it.temporarilyAway } -> SheetText(
+                "暂时离开状态和已轮空 ${registrations.filter { it.temporarilyAway }.maxOf { it.temporaryAwaySkippedTurns }} 次会保留；转入后仍需手动取消。"
+            )
+            registrations.any { it.skipsOneTurn } -> SheetText("这些登记转入后已在队尾，不再轮空。")
+            registrations.any { it.deferredOnce } -> SheetText("这些登记转入后不再暂缓。")
+        }
     }
     val pairedName = scope.pairedMachineName(machine)
     if (pairedName != null) {
@@ -935,19 +994,19 @@ internal fun ManagementTransferConfirm(
         val skipped = single.temporaryAwaySkippedTurns
         when {
             single.temporarilyAway -> SheetText(
-                if (single.fixedPair) "两份登记的暂时离开状态和已轮空 $skipped 次都会保留；转入后仍需手动取消。"
+                if (single.fixedPair) "两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。"
                 else "暂时离开状态和已轮空 $skipped 次会保留；转入后仍需手动取消。"
             )
             single.skipsOneTurn -> SheetText(
-                if (single.fixedPair) "转入登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。" else "转入后已在队尾，不再轮空。"
+                if (single.fixedPair) "转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。" else "这份登记转入后已在队尾，不再轮空。"
             )
             single.deferredOnce -> SheetText(
-                if (single.fixedPair) "转入登记不再暂缓；留在原机台的登记仍将暂缓一次。" else "转入后不再暂缓。"
+                if (single.fixedPair) "转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。" else "这份登记转入后不再暂缓。"
             )
         }
     }
     SheetNotice(
-        "原机台上的当前位置不会保留。即使之后再次转回 ${machine.name}，也只能加入转回时的队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。"
+        "原来的排队位置不会保留。如果转回 ${machine.name}，登记将排在队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。"
     )
     if (reason.isNotEmpty()) SheetNotice(reason, danger = true)
     SheetPrimary("确认转至 ${target.name}", enabled = reason.isEmpty(), icon = OperationIcon.TRANSFER, onClick = {
@@ -990,24 +1049,24 @@ internal fun ManagementNoShowChoices(
     val allowDefer = scope.overview.terminalPolicy.allowDeferOneRound
     val label = managementPositionName(machine, null)
     val fixedPair = group && registrations.size == 2 && registrations.all { it.fixedPair }
-    // The terminal's titles: 第 N 次未到场 for one registration, 记录这组玩家未到场 for a group.
+    // The terminal's titles: 记录这名玩家未到场 for one registration (the count opens the text), 记录这组玩家未到场 for a group.
     val occurrence = (registrations.singleOrNull()?.noShowCount ?: 0) + 1
     val anyPreviousNoShow = registrations.any { it.noShowCount > 0 }
-    SheetTitle(if (group) "记录这组玩家未到场" else "第 $occurrence 次未到场", OperationIcon.NO_SHOW)
+    SheetTitle(if (group) "记录这组玩家未到场" else "记录这名玩家未到场", OperationIcon.NO_SHOW)
     if (playing) {
         NoticeBox(
             null,
             if (group) {
-                "这组登记当前处于$label。确认处理后，整组会离开游玩位置，该位置将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。"
+                "处理后，两份登记都将离开$label。该位置将保持空缺，请核对现场情况后手动开始下一轮。"
             } else {
-                "这份登记当前处于$label。确认处理后，它会离开游玩位置；如果该位置因此无人游玩，将保持空缺，不会自动安排下一组。请核对现场后，再手动让下一组进入游玩位置。取消不会改变队列。"
+                "处理后，这份登记将离开$label。如果游玩位置空出，请核对现场情况后手动开始下一轮。"
             },
             NoticeTone.INFO,
             top = 10.dp
         )
     }
     SheetText(
-        when {
+        (if (group) "" else "这是这名玩家第 $occurrence 次未到场。") + when {
             group && removalOnly -> "组内有已完成签到、尚未游玩的线上登记。$ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY" +
                 if (fixedPair) "需要保留另一份登记时，请先解除固定组合，再分别对两份登记记录未到场。"
                 else "需要保留另一份登记时，请分别对两份登记记录未到场。"
@@ -1015,11 +1074,11 @@ internal fun ManagementNoShowChoices(
             group && deferUsed -> "组内有登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择整组移至队尾或移除整组登记。"
             deferUsed -> "这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。请根据玩家是否仍会回来，选择移至队尾或移除登记。"
             group && !anyPreviousNoShow -> "以下操作会同时作用于组内全部登记。请根据玩家是否仍会回来选择处理方式。"
-            group && !allowDefer -> "组内已有登记曾被记录为未到场。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。"
-            group -> "组内已有登记曾被记录为未到场。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。"
+            group && !allowDefer -> "这组玩家中，至少一人已有未到场记录。系统规则不允许暂缓一次，请选择整组移至队尾或移除整组登记。"
+            group -> "这组玩家中，至少一人已有未到场记录。确认仍会回来时可以暂缓一次或移至队尾，否则建议移除整组登记。"
             occurrence == 1 -> "请根据玩家是否仍会回来，选择暂缓一次、移至队尾或移除登记。"
-            !allowDefer -> "这是再次未到场。系统规则不允许暂缓一次，请选择移至队尾或移除登记。"
-            else -> "这是再次未到场。确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。"
+            !allowDefer -> "系统规则不允许暂缓一次，请选择移至队尾或移除登记。"
+            else -> "确认玩家仍会回来时可以暂缓一次或移至队尾，否则建议移除登记。"
         }
     )
     if (registrations.any { it.alsoQueuesAtPairedMachine }) SheetNotice(PAIRED_MACHINE_ARRIVAL_NO_SHOW_GENERAL_NOTICE)
@@ -1027,14 +1086,14 @@ internal fun ManagementNoShowChoices(
     val registrationWord = if (group) "这组登记" else "这份登记"
     val whole = if (group) "整组" else ""
     ManagementQueueChoiceCard(
-        title = "暂缓一次",
-        summary = "${whole}跳过本次机会，位置不变",
+        title = if (group) "整组暂缓一次" else "暂缓一次",
+        summary = "${whole}跳过一次游玩机会",
         facts = listOf(
-            "适用" to "${players}暂时不在，但很快就会回来。",
+            "适用" to "${players}暂时不在现场，预计很快回来。",
             "处理后" to if (playing) {
                 "${whole}离开$label 并回到队首，跳过本次机会。"
             } else {
-                "${whole}跳过本次机会，${registrationWord}保持当前顺序；本轮由其余在场的登记重新组合。"
+                "${whole}跳过本次机会，${registrationWord}的等待顺序不变。"
             },
             "之后" to "跳过一次后自动解除。游玩一轮之前，${registrationWord}不能再次暂缓。"
         ),
@@ -1051,19 +1110,19 @@ internal fun ManagementNoShowChoices(
         facts = listOf(
             // As the terminal (noShowMoveToTailFits): the first time, also a player not known to come back.
             "适用" to noShowMoveToTailFits(players, repeated = anyPreviousNoShow),
-            "处理后" to if (playing) "${whole}离开$label 并移至当前队尾。" else "${registrationWord}移至当前队尾。",
+            "处理后" to if (playing) "${whole}离开$label 并移至队尾。" else "${registrationWord}移至队尾。",
             "之后" to "按正常轮换再次轮到，不需要再操作。"
         ),
         reason = if (removalOnly) ONLINE_REGISTRATION_NO_SHOW_CHOICE_UNAVAILABLE else ""
     ) { onSelect(NO_SHOW_MOVE_TO_TAIL) }
     ManagementQueueChoiceCard(
-        title = if (group) "移除整组" else "移除登记",
-        summary = "${whole}退出本次排队",
+        title = if (group) "移除整组登记" else "移除登记",
+        summary = "${whole}从队列中移除",
         facts = listOf(
             // The first time only a player surely gone; later (or when removing is the only choice) also one not known to come back.
             "适用" to noShowRemoveFits(players, broad = anyPreviousNoShow || removalOnly),
             "处理后" to "从队列中移除${registrationWord}。",
-            "之后" to "继续游玩时需要重新加入排队。"
+            "之后" to "玩家如需继续游玩，须重新加入排队。"
         ),
         reason = "",
         destructive = true,
@@ -1072,7 +1131,7 @@ internal fun ManagementNoShowChoices(
     SheetTextButton("取消", onCancel)
 }
 
-/** 确认暂缓一次？ / 确认移至队尾？ / 确认移除登记？ of a no-show (the terminal's sentences). */
+/** 暂缓一次？ / 移至队尾？ / 移除这份登记？ of a no-show (the terminal's sentences). */
 @Composable
 internal fun ManagementNoShowConfirm(
     scope: ManagementQueueSheetScope,
@@ -1086,29 +1145,28 @@ internal fun ManagementNoShowConfirm(
     val group = registrations.size > 1
     val subject = managementQuotedNames(registrations)
     val label = managementPositionName(machine, null)
-    val frontLabel = "位置 ${machine.id}1"
     val isDefer = resolution == NO_SHOW_DEFER || resolution == NO_SHOW_DEFER_GROUP
     val remove = resolution == NO_SHOW_REMOVE
     val actionLabel = when {
-        isDefer -> "暂缓一次"
+        isDefer -> if (group) "整组暂缓一次" else "暂缓一次"
         resolution == NO_SHOW_MOVE_TO_TAIL -> if (group) "整组移至队尾" else "移至队尾"
-        else -> if (group) "移除整组" else "移除登记"
+        else -> if (group) "移除这组登记" else "移除这份登记"
     }
-    SheetTitle("确认$actionLabel？", if (remove) OperationIcon.REMOVE_REGISTRATION else null)
+    SheetTitle("$actionLabel？", if (remove) OperationIcon.REMOVE_REGISTRATION else null)
     SheetText(
         when {
             playing && isDefer ->
-                "${subject}会离开$label 并回到$frontLabel。未到场记录会增加一次；暂缓状态会在下一次安排游玩位置时处理，玩家不会立即重新进入本轮。"
+                "${subject}的登记将离开$label，回到队首，未到场记录将增加一次。登记不会立即重新进入游玩位置，跳过这次游玩机会后会自动解除暂缓。"
             playing && resolution == NO_SHOW_MOVE_TO_TAIL ->
-                "${subject}会离开${label}并移至队尾。未到场记录会增加一次；如果游玩位置因此无人游玩，将保持空缺，需要手动让下一组进入游玩位置。"
-            playing -> "${subject}会离开${label}，登记会从队列中移除。如果游玩位置因此无人游玩，将保持空缺。"
-            isDefer -> "${subject}的未到场记录会增加一次，本次机会会被跳过；登记保持真实顺序，并在跳过后自动解除暂缓。"
-            resolution == NO_SHOW_MOVE_TO_TAIL -> "${subject}的未到场记录会增加一次，登记会移至队尾，之后按正常轮换参与游玩。"
-            else -> "${subject}的本次未到场会被记录，登记会从队列中移除。"
+                "${subject}的登记将离开$label 并移至队尾，未到场记录将增加一次。如果游玩位置空出，需要手动开始下一轮。"
+            playing -> "${subject}的登记将从队列中移除，并记为未到场。如果游玩位置空出，需要手动开始下一轮。"
+            isDefer -> "${subject}的未到场记录将增加一次，登记的等待顺序不变。系统跳过这次游玩机会后会自动解除暂缓。"
+            resolution == NO_SHOW_MOVE_TO_TAIL -> "${subject}的登记将移至队尾，未到场记录将增加一次。"
+            else -> "${subject}的登记将从队列中移除，并记为未到场。"
         }
     )
     SheetPrimary(
-        "确认$actionLabel",
+        if (remove) "确认移除" else "确认$actionLabel",
         danger = remove,
         icon = if (remove) OperationIcon.REMOVE_REGISTRATION else null,
         onClick = {
@@ -1121,7 +1179,7 @@ internal fun ManagementNoShowConfirm(
                     startNextWhenPlayingBecomesEmpty = !playing,
                     reason = "管理端处理未到场"
                 ),
-                "未到场处理",
+                "记录未到场",
                 bannerSubject
             )
         }

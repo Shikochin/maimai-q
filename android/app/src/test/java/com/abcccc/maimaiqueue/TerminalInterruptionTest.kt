@@ -103,25 +103,25 @@ class TerminalInterruptionTest {
 
     @Test
     fun releasingAFixedPairSaysWhatEachRegistrationBecomes() {
-        // From the position menu: the sentence as it was.
+        // One sentence on every client (copy consistency 2026-12-21).
         assertEquals(
-            "确认后，“小明”和“小红”的固定组合会解除。两份登记的游玩偏好都会改为允许他人加入，" +
-                "系统会按照等待顺序重新组成等待位置。",
+            "确认后，“小明”和“小红”的固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”，" +
+                "等待位置将重新划分。",
             releaseFixedPairConfirmationText("小明", "小红")
         )
         assertEquals(
-            "确认后，“小明”和“小红”的固定组合会解除。“小明”的游玩偏好会改为单人游玩，" +
-                "“小红”的游玩偏好会改为允许他人加入，系统会按照等待顺序重新组成等待位置。",
+            "确认后，“小明”和“小红”的固定组合将解除，“小明”的本次游玩偏好将改为“单人游玩”，" +
+                "“小红”的本次游玩偏好将改为“允许他人加入”，等待位置将重新划分。",
             releaseFixedPairConfirmationText("小明", "小红", PlayPreference.SOLO)
         )
         assertEquals(
-            "确认后，“小明”和“小红”的固定组合会解除。两份登记的游玩偏好都会改为允许他人加入，" +
+            "确认后，“小明”和“小红”的固定组合将解除，两份登记的本次游玩偏好都将改为“允许他人加入”，" +
                 "本轮游玩结束后生效。",
             releaseFixedPairConfirmationText("小明", "小红", inPlayingPosition = true)
         )
         assertEquals(
-            "确认后，“小明”和“小红”的固定组合会解除。“小明”的游玩偏好会改为单人游玩，" +
-                "“小红”的游玩偏好会改为允许他人加入，本轮游玩结束后生效。",
+            "确认后，“小明”和“小红”的固定组合将解除，“小明”的本次游玩偏好将改为“单人游玩”，" +
+                "“小红”的本次游玩偏好将改为“允许他人加入”，本轮游玩结束后生效。",
             releaseFixedPairConfirmationText("小明", "小红", PlayPreference.SOLO, inPlayingPosition = true)
         )
     }

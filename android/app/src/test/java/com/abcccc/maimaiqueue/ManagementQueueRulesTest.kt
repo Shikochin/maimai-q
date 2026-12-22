@@ -131,8 +131,8 @@ class ManagementQueueRulesTest {
         // Not their turn yet, as the position menu says it.
         assertEquals("现在还未轮到这个位置中的玩家游玩，不能记录为未到场。", managementRemovalNoShowReason(queue, waiting("g", "h")))
         // Their own state comes before whether it is their turn.
-        assertEquals("这名玩家处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。", managementRemovalNoShowReason(queue, waiting("away")))
-        assertEquals("这名玩家尚未完成现场签到，不会进入游玩位置，不能记录为未到场。", managementRemovalNoShowReason(queue, waiting("online")))
+        assertEquals("这份登记处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。", managementRemovalNoShowReason(queue, waiting("away")))
+        assertEquals("这份线上登记尚未完成现场签到，不会进入游玩位置，不能记录为未到场。", managementRemovalNoShowReason(queue, waiting("online")))
         // A stopped machine comes first.
         val stopped = machine(playing = listOf(registration("p", playing = true)), operational = false)
         assertEquals(MANAGEMENT_QUEUE_MACHINE_STOPPED_REASON, managementRemovalNoShowReason(stopped, stopped.playing))
@@ -160,10 +160,26 @@ class ManagementQueueRulesTest {
         assertFalse(managementCanMarkNoShow(queue, queue.waiting.first { it.registrationId == "away" }))
         assertFalse(managementCanMarkNoShow(queue, queue.waiting.first { it.registrationId == "h" }))
         assertEquals(
-            "这名玩家处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。",
+            "这份登记处于暂时离开状态，本次不会进入游玩位置，不能记录为未到场。",
             managementNoShowUnavailableReason(listOf(queue.waiting.first { it.registrationId == "away" }))
         )
         assertEquals("", managementNoShowUnavailableReason(listOf(registration("x"))))
+    }
+
+    @Test
+    fun enterPlayingNamesOnlyEligibleRegistrationsAndKeepsMachineRemark() {
+        val first = registration("北川", next = true)
+        val waiting = registration("未签到", next = true, pending = true)
+        val second = registration("小林", next = true)
+        val single = machine(positions = listOf(listOf(first, waiting)))
+        val two = machine(positions = listOf(listOf(first, waiting), listOf(second)))
+        assertEquals("“北川”的登记将进入游玩位置 A。", managementEnterPlayingText(single))
+        assertEquals("“北川”和“小林”的登记将进入游玩位置 A。", managementEnterPlayingText(two))
+        assertEquals(
+            "“北川”的登记将进入 右侧·机台 A 的游玩位置 A。",
+            managementEnterPlayingText(single.copy(name = "右侧·机台 A"))
+        )
+        assertEquals("当前没有可以进入游玩位置的登记。", managementEnterPlayingText(machine()))
     }
 
     @Test
@@ -460,11 +476,11 @@ class ManagementQueueRulesTest {
     fun aCreatedRegistrationNamesTheMachineInFull() {
         val a = machine().copy(name = "左侧·机台 A")
         assertEquals(
-            "已在 左侧·机台 A 创建临时登记。",
+            "已加入排队",
             managementQueueActionSuccess(ManagementTerminalActionRequest(ManagementQueueAction.ADD_TEMPORARY_REGISTRATION, a, displayId = "Rin", reason = "测试"))
         )
         assertEquals(
-            "已结束本轮并开始下一轮。",
+            "本轮已结束，下一轮已开始",
             managementQueueActionSuccess(ManagementTerminalActionRequest(ManagementQueueAction.FINISH_ROUND, a, reason = "测试"))
         )
     }
@@ -513,7 +529,12 @@ class ManagementQueueRulesTest {
         val deferred = w1.copy(deferredOnce = true)
         assertEquals(listOf("将暂缓一次", "将与“w2”共同游玩"), managementMenuTags(deferred, emptyMap(), null, "将与“w2”共同游玩"))
         val noShow = w1.copy(noShowCount = 1)
-        assertEquals(listOf("未到场 1 次", "将与“w2”共同游玩"), managementMenuTags(noShow, emptyMap(), null, "将与“w2”共同游玩"))
+        // The menu says what the last no-show did, as the terminal's menu (2026-12-21).
+        assertEquals(listOf("未到场 1 次，上次为移至队尾", "将与“w2”共同游玩"), managementMenuTags(noShow, emptyMap(), null, "将与“w2”共同游玩"))
+        assertEquals(
+            listOf("未到场 1 次，上次为暂缓一次"),
+            managementMenuTags(noShow.copy(lastNoShowActionWasDefer = true), emptyMap(), null, null)
+        )
     }
 
     @Test

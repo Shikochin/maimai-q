@@ -1,5 +1,6 @@
 package com.abcccc.maimaiqueue
 
+import com.abcccc.maimaiqueue.phone.registrationLogTitle
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
@@ -59,9 +60,9 @@ class RegistrationLogTest {
             lines.map(RegistrationLogLine::title)
         )
         assertEquals("15:40", lines[1].time)
-        assertEquals("左侧·机台 A·现场终端", lines[1].meta)
+        assertEquals("左侧·机台 A　现场终端", lines[1].meta)
         // A row says 移动设备 for the website and the player app (1.4.1); the opened entry says which.
-        assertEquals("左侧·机台 A·移动设备", lines[2].meta)
+        assertEquals("左侧·机台 A　移动设备", lines[2].meta)
         assertEquals("11 月 27 日 20:20", lines[3].time)
         // An entry outside the machines names only who did it.
         assertEquals("现场终端", lines[0].meta)
@@ -90,14 +91,14 @@ class RegistrationLogTest {
             nowMillis = at(28, 10, 0),
             zone = zone
         )
-        assertEquals("机台 B·现场终端", lines.single().meta)
+        assertEquals("机台 B　现场终端", lines.single().meta)
         assertEquals("09:05", lines.single().time)
     }
 
     @Test
     fun theWordsOfTheLog() {
         assertEquals("查看日志", REGISTRATION_LOG_ACTION)
-        assertEquals("这份登记从创建到现在的日志，最新的在前。", REGISTRATION_LOG_INTRO)
+        assertEquals("“北川”的登记日志", registrationLogTitle("北川"))
         assertEquals("这份登记还没有日志。", REGISTRATION_LOG_EMPTY)
     }
 }

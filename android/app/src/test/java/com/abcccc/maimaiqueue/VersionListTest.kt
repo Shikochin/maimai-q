@@ -23,7 +23,7 @@ class VersionListTest {
               {"key": "website", "name": "网页端", "available": true, "status": "PROJECT_UPDATE",
                "current": {"version": "1.0.1"}, "published": {"version": "1.0.2"}},
               {"key": "bot", "name": "QQ Bot", "available": false, "status": "UNAVAILABLE",
-               "notice": "QQ Bot 正在重构，将随新版本恢复。", "current": null, "published": null}
+               "notice": "QQ Bot 暂不可用。", "current": null, "published": null}
             ]}
             """.trimIndent()
         )
@@ -46,7 +46,7 @@ class VersionListTest {
         val bot = list.rows[3]
         assertEquals("暂时不可用", bot.statusLabel)
         assertEquals(emptyList<VersionLine>(), bot.lines)
-        assertEquals("QQ Bot 正在重构，将随新版本恢复。", bot.notice)
+        assertEquals("QQ Bot 暂不可用。", bot.notice)
     }
 
     @Test

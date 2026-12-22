@@ -68,7 +68,7 @@ data class OnlineJoinChoices(
     val queuesAtBoth: Boolean = false,
     /** The answer to the passing tick box; null until answered, when the profile's last answer shows. */
     val allowsPassingAnswer: Boolean? = null,
-    /** The machines whose closing warning was answered with 仍然继续. */
+    /** Machines for which the player has acknowledged the closing warning. */
     val closingAcknowledgedMachineIds: Set<String> = emptySet()
 )
 
@@ -316,12 +316,14 @@ object OnlineJoinRules {
         options: List<OnlineJoinMachine>,
         context: OnlineJoinContext,
         nowMillis: Long,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        submitting: Boolean = true
     ): String = WaitEstimateCopy.closingWarningText(
         machine.name,
         machine.estimatedWaitMinutes,
         closesAt(context)?.let { PairedQueueCopy.clockTime(it, zone) },
-        options.filter { it.available && it.id != machine.id && !likelyAfterClosing(it, context, nowMillis) }.map { it.name }
+        options.filter { it.available && it.id != machine.id && !likelyAfterClosing(it, context, nowMillis) }.map { it.name },
+        submitting = submitting
     )
 
     /** Where the registration the player already has stands, as the page names it. */
@@ -349,7 +351,7 @@ object OnlineJoinRules {
     const val MACHINE_UNAVAILABLE = "所选机台当前不能接收新的登记，请重新查询。"
     const val QQ_INVALID = "请输入 5 至 12 位数字的 QQ 号。"
     const val CHOOSE_AVAILABLE_MACHINE = "请选择当前可以接收新登记的机台。"
-    const val PROFILE_INCOMPLETE = "服务器返回的玩家资料不完整，请在现场终端检查资料。"
+    const val PROFILE_INCOMPLETE = "服务端返回的玩家资料不完整，请在现场终端检查资料。"
     const val LOOKUP_FAILED = "暂时无法查询玩家资料，请稍后重试。"
     const val SUBMIT_FAILED = "线上登记暂时无法提交，请稍后重试。"
     const val LEGACY_FIELD_REFUSAL = "请求包含不支持的线上登记字段"
@@ -440,7 +442,7 @@ class OnlineJoinFlow(
 
     /**
      * 完成并加入排队. Ask [OnlineJoinRules.needsClosingWarning] for the chosen machine first, and add
-     * it to the acknowledged machines on 仍然继续.
+     * it to the acknowledged machines on confirming the warning.
      */
     fun submit(choices: OnlineJoinChoices, context: OnlineJoinContext): OnlineJoinState {
         if (!QueueSnapshot.onlineRegistrationAvailable(context.state)) {

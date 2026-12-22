@@ -60,7 +60,9 @@ fun FlowListRow(
     titleBadge: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     /** A nested tick box follows inside the same row, 10 dp below its text block. */
-    continuesBelow: Boolean = false
+    continuesBelow: Boolean = false,
+    /** The explanation's colour when it states a status, such as a stopped machine's amber. */
+    descriptionColor: Color? = null
 ) {
     val context = LocalContext.current
     Box(Modifier.fillMaxWidth()) {
@@ -96,7 +98,7 @@ fun FlowListRow(
                 Spacer(Modifier.height(QueueSpacing.XS))
                 Text(
                     description,
-                    color = if (enabled) SecondaryText else TertiaryText,
+                    color = descriptionColor ?: if (enabled) SecondaryText else TertiaryText,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )

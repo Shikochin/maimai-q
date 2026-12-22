@@ -179,7 +179,7 @@
   "title": "本轮计时已重置",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "重新开始本轮计时",
+  "shown": "重新开始游玩计时",
   "operation": "OTHER",
   "group": "PLAYING"
  },
@@ -195,7 +195,39 @@
   "title": "机台全部计时已重新开始",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "重新开始机台全部计时",
+  "shown": "重新开始全部计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "重新开始本轮计时",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始游玩计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "重新开始机台全部计时",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始全部计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "重新开始游玩计时",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始游玩计时",
+  "operation": "OTHER",
+  "group": "PLAYING"
+ },
+ {
+  "title": "重新开始全部计时",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "重新开始全部计时",
   "operation": "OTHER",
   "group": "PLAYING"
  },
@@ -289,6 +321,14 @@
  },
  {
   "title": "未到场，已暂缓一次",
+  "machine_name": "左侧·机台 A",
+  "kind": null,
+  "shown": "记录未到场并暂缓一次",
+  "operation": "NO_SHOW",
+  "group": "POSTPONE_NO_SHOW"
+ },
+ {
+  "title": "未到场，将暂缓一次",
   "machine_name": "左侧·机台 A",
   "kind": null,
   "shown": "记录未到场并暂缓一次",
@@ -459,7 +499,7 @@
   "title": "两台机台之间的安排已更改",
   "machine_name": "左侧·机台 A",
   "kind": null,
-  "shown": "更改两台机台之间的安排",
+  "shown": "更改游玩偏好",
   "operation": "CHANGE_PREFERENCE",
   "group": "TRANSFER_ADJUST"
  },
@@ -515,7 +555,7 @@
   "title": "登记排队已重新开启",
   "machine_name": null,
   "kind": null,
-  "shown": "重新开启登记排队",
+  "shown": "开启登记排队",
   "operation": "OTHER",
   "group": "VENUE"
  },

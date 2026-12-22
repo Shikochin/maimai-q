@@ -322,7 +322,7 @@ class ReminderService : Service() {
 
         /** 登录已失效 (design 3.4, a new sentence of the copy table). */
         const val SIGNED_OUT = "登录已失效，请重新登录。"
-        const val KEPT_PROFILE_ENDED = "此设备记住的玩家资料已取消"
+        const val KEPT_PROFILE_ENDED = "此设备不再记住这份玩家资料"
 
         /** Whether the system lets the app post notifications (Android 13 asks for it). */
         fun canNotify(context: Context): Boolean =

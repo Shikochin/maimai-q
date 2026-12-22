@@ -325,7 +325,7 @@ internal fun decideRemoteQueueOperation(
         val machineId = command.machineId ?: return reject("没有指定登记机台。")
         val queue = state.queues[machineId] ?: return reject("所选机台不存在。")
         if (state.machineStatuses[machineId]?.isOperational != true) {
-            return reject("${state.machineLabel(machineId)} 已停止使用，暂不能创建登记。")
+            return reject("${state.machineLabel(machineId)} 已停止使用，暂不能加入排队。")
         }
         if (queue.registrationCount >= MAX_REGISTRATIONS_PER_MACHINE) {
             return reject("${state.machineLabel(machineId)} 的登记已满，请选择其他机台。")
@@ -337,7 +337,7 @@ internal fun decideRemoteQueueOperation(
             }
         }
         if (alreadyRegistered) {
-            return reject("这名玩家已经有一份正在排队的登记。")
+            return reject("这名玩家已经有一份有效登记，不能重复加入。")
         }
         val singlePlayerMachine = state.machineCapacity(machineId) == 1
         val resolvedPreference = if (singlePlayerMachine) {
@@ -387,7 +387,7 @@ internal fun decideRemoteQueueOperation(
             atMillis = appliedAtMillis
         ) as? QueueActionExecution.Applied
         val holdingMachineId = execution?.state?.machineHolding(registration.key)
-            ?: return reject("终端未能创建登记，请重新查询后再试。")
+            ?: return reject("现场终端未能创建登记，请重新查询后再试。")
         val usedProfile = if ((profile.lastUsedAtMillis ?: Long.MIN_VALUE) < appliedAtMillis) {
             profile.recordUsage(
                 atMillis = maxOf(appliedAtMillis, profile.updatedAtMillis + 1L),
@@ -475,7 +475,7 @@ internal fun decideRemoteQueueOperation(
             return reject("现场队列已经更新，请刷新后重试。")
         }
         if (desiredOrder.toSet() != currentOrder.toSet()) {
-            return reject("新的登记顺序与当前队列不一致。")
+            return reject("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。")
         }
         val playingCount = queue.playing.size
         if (desiredOrder.take(playingCount) != currentOrder.take(playingCount)) {
@@ -492,7 +492,7 @@ internal fun decideRemoteQueueOperation(
             registrationsById[id]?.key ?: return reject("新的登记顺序包含不存在的登记。")
         }
         val reorderedQueue = queue.withShownRegistrationOrder(desiredWaitingKeys)
-            ?: return reject("新的登记顺序与当前队列不一致。")
+            ?: return reject("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。")
         val queueAction = QueueAction.ReplaceOrder(machineId, reorderedQueue.allRegistrations)
         val execution = state.executeQueueAction(
             action = queueAction,
@@ -549,7 +549,7 @@ internal fun decideRemoteQueueOperation(
         val machineId = command.machineId ?: return reject("没有指定排队机台。")
         val queue = state.queues[machineId] ?: return reject("所选机台不存在。")
         if (state.machineStatuses[machineId]?.isOperational != true) {
-            return reject("${state.machineLabel(machineId)} 已停止使用，暂不能加入。")
+            return reject("${state.machineLabel(machineId)} 已停止使用，暂不能加入排队。")
         }
         if (queue.registrationCount >= MAX_REGISTRATIONS_PER_MACHINE) {
             return reject("${state.machineLabel(machineId)} 的登记已满，请选择其他机台。")
@@ -561,7 +561,7 @@ internal fun decideRemoteQueueOperation(
             }
         }
         if (alreadyRegistered) {
-            return reject("已经有一份正在排队的登记，不能重复加入。")
+            return reject("这名玩家已经有一份有效登记，不能重复加入。")
         }
         val singlePlayerMachine = state.machineCapacity(machineId) == 1
         val resolvedPreference = if (singlePlayerMachine) {
@@ -618,7 +618,7 @@ internal fun decideRemoteQueueOperation(
         // registration of the other machine of a pair move here, which changes the counts
         // (review 2026-11-27).
         if (execution?.state?.machineHolding(registration.key) == null) {
-            return reject("终端未能创建线上登记，请重新查询后再试。")
+            return reject("现场终端未能创建线上登记，请重新查询后再试。")
         }
         val usedProfile = if ((profile.lastUsedAtMillis ?: Long.MIN_VALUE) < appliedAtMillis) {
             profile.recordUsage(
@@ -648,9 +648,9 @@ internal fun decideRemoteQueueOperation(
                 nextRegistrationKey = state.nextRegistrationKey + 1
             ),
             detail = buildString {
-                append("线上登记已加入 ${state.machineLabel(machineId)} 的等待顺序。")
+                append("“${profile.nickname}”已加入 ${state.machineLabel(machineId)} 的等待顺序。")
                 if (singlePlayerMachine) {
-                    append("这台机台仅能容纳一人游玩，本次已使用“单人游玩”。")
+                    append("${state.machineLabel(machineId)} 仅能容纳一人游玩，这份登记的本次游玩偏好为“单人游玩”。")
                 }
                 append(OnlineCheckInCopy.CREATED)
             },
@@ -671,7 +671,7 @@ internal fun decideRemoteQueueOperation(
         return if (command.operation == RemoteQueueOperation.LEAVE_QUEUE) {
             already("这份登记已不在队列中。")
         } else {
-            reject("这份登记已经不在当前队列中，请重新查询。")
+            reject("这份登记已不在队列中，请重新查询。")
         }
     }
     val (actualMachineId, queue, registration) = located
@@ -886,7 +886,7 @@ internal fun decideRemoteQueueOperation(
                 it.key != registration.key && it.displayId.trim().equals(newName, ignoreCase = true)
             }
         }
-        if (taken) return reject("当前队列中已经有相同昵称的登记。")
+        if (taken) return reject("这个昵称已有一份有效登记。")
         val queueAction = QueueAction.RenameRegistration(actualMachineId, registration.key, newName)
         val execution = state.executeQueueAction(
             action = queueAction,
@@ -1030,7 +1030,7 @@ internal fun decideRemoteQueueOperation(
             updatedRegistration == null ||
             updatedRegistration.requiresOnSiteCheckIn
         ) {
-            return reject("终端未能完成线上登记签到，请重新查询后再试。")
+            return reject("现场终端未能完成线上登记签到，请重新查询后再试。")
         }
         return RemoteQueueOperationDecision.Apply(
             state = state.copy(
@@ -1068,7 +1068,7 @@ internal fun decideRemoteQueueOperation(
             return reject("处于游玩位置的登记不能转至其他机台。")
         }
         if (targetQueue.registrationCount >= MAX_REGISTRATIONS_PER_MACHINE) {
-            return reject("${state.machineLabel(targetMachineId)} 的登记已满，暂不能转入。")
+            return reject("${state.machineLabel(targetMachineId)} 的登记将超过 20 份，暂不能转入。")
         }
         val queueAction = QueueAction.TransferRegistrations(
             sourceMachineId = actualMachineId,
@@ -1083,7 +1083,7 @@ internal fun decideRemoteQueueOperation(
         // Judged by the registration itself, not by counts that an arrangement between the two
         // machines of a pair may also change in the same execution (review 2026-11-27).
         if (execution == null || execution.state.machineHolding(registration.key) != targetMachineId) {
-            return reject("终端未能将登记转至其他机台，请重新查询后再试。")
+            return reject("现场终端未能将登记转至其他机台，请重新查询后再试。")
         }
         return RemoteQueueOperationDecision.Apply(
             state = state.copy(
@@ -1094,43 +1094,43 @@ internal fun decideRemoteQueueOperation(
             detail = buildString {
                 append("登记已转至 ${state.machineLabel(targetMachineId)} 的队尾。")
                 if (state.machineCapacity(targetMachineId) == 1) {
-                    append("目标机台仅能容纳一人游玩，")
+                    append("${state.machineLabel(targetMachineId)} 仅能容纳一人游玩，")
                     append(
                         if (registration.preference == PlayPreference.SOLO) {
-                            "本次登记继续使用“单人游玩”"
+                            "这份登记继续使用“单人游玩”"
                         } else {
-                            "本次登记已改为“单人游玩”"
+                            "这份登记的本次游玩偏好已改为“单人游玩”"
                         }
                     )
                     append("；玩家资料中的默认游玩偏好不会改变。")
-                    append("之后转回支持共同游玩的机台时，本次登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
+                    append("之后转回支持共同游玩的机台时，这份登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。")
                 }
                 if (registration.absenceStatus == QueueAbsenceStatus.DEFER_ONE_ROUND) {
                     if (fixedPartner != null) {
-                        append("转入登记不再暂缓；留在原机台的登记仍将暂缓一次。")
+                        append("转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。")
                     } else {
-                        append("转入后不再暂缓。")
+                        append("这份登记已不再暂缓。")
                     }
                 }
                 if (registration.absenceStatus == QueueAbsenceStatus.SKIP_ONE_TURN) {
                     // Arriving at the tail already does what 轮空一次 would.
                     if (fixedPartner != null) {
-                        append("转入登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。")
+                        append("转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。")
                     } else {
-                        append("转入后已在队尾，不再轮空。")
+                        append("这份登记已在队尾，不再轮空。")
                     }
                 }
                 if (registration.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY) {
                     append(
                         if (fixedPartner != null) {
-                            "两份登记的暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次均会保留，返回后仍需手动取消。"
+                            "两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。"
                         } else {
-                            "暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次会保留，返回后仍需手动取消。"
+                            "暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次已保留。返回后，请手动取消暂时离开。"
                         }
                     )
                 }
                 if (fixedPartner != null) {
-                    append("与“${fixedPartner.displayId}”的固定组合已解除；两份登记均恢复为允许他人加入，对方保留原位。")
+                    append("与“${fixedPartner.displayId}”的固定组合已解除；两份登记的本次游玩偏好均已改为“允许他人加入”，另一份登记保留在原位置。")
                 }
             },
             changedMachineIds = setOf(actualMachineId, targetMachineId),
@@ -1286,7 +1286,7 @@ internal fun decideRemoteQueueOperation(
         }
         RemoteQueueOperation.CHANGE_PLAY_PREFERENCE -> {
             if (state.machineCapacity(actualMachineId) == 1) {
-                return reject("${state.machineLabel(actualMachineId)} 仅能容纳一人游玩，本次登记不能更改游玩偏好。")
+                return reject("${state.machineLabel(actualMachineId)} 仅能容纳一人游玩，这份登记不能更改本次游玩偏好。")
             }
             val preference = command.preference ?: return reject("请选择本次游玩偏好。")
             if (registration.preference == preference && registration.fixedPartnerKey == null) {
@@ -1353,8 +1353,8 @@ internal fun decideRemoteQueueOperation(
             "固定组合的两份登记将同时暂缓一次。"
         )
         RemoteQueueOperation.SKIP_ONE_TURN -> registrationSubject(
-            "登记将轮空一次。下一次轮到时会移至队尾，计一次轮空，随后自动解除。",
-            "固定组合的两份登记将同时轮空一次。下一次轮到时会一起移至队尾，计一次轮空，随后自动解除。"
+            "登记将轮空一次。下一次轮到时将移至队尾，计一次轮空，随后自动解除。",
+            "固定组合的两份登记将同时轮空一次。下一次轮到时将一起移至队尾，计一次轮空，随后自动解除。"
         ) + skipOneTurnLimitNotice(
             registrationSubject("这份登记", "这组登记"),
             maxOf(registration.temporaryAwaySkippedTurns, fixedPartner?.temporaryAwaySkippedTurns ?: 0)
@@ -1382,18 +1382,18 @@ internal fun decideRemoteQueueOperation(
             if (registrationIsPlaying) append("，本轮游玩结束后生效")
             append("。玩家资料中的默认游玩偏好没有改变。")
             if (fixedPartner != null) {
-                append("与“${fixedPartner.displayId}”的固定组合已解除；对方保留原位，并恢复为允许他人加入。")
+                append("与“${fixedPartner.displayId}”的固定组合已解除；另一份登记保留在原位置，本次游玩偏好已改为“允许他人加入”。")
                 append(fixedPairAbsenceRetentionDetail(registration))
             }
         }
         RemoteQueueOperation.LEAVE_QUEUE -> buildString {
-            append("登记已退出排队。")
+            append("已退出排队，这份登记已失效。")
             if (fixedPartner != null) {
-                append("与“${fixedPartner.displayId}”的固定组合已解除；对方保留原位，并恢复为允许他人加入。")
+                append("与“${fixedPartner.displayId}”的固定组合已解除；另一份登记保留在原位置，本次游玩偏好已改为“允许他人加入”。")
                 append(remainingPartnerAbsenceDetail(fixedPartner))
             }
             if (queue.playing.any { it.key == registration.key }) {
-                append("游玩位置中的空缺不会自动由等待登记补入。")
+                append("系统不会自动补入其他登记。如果游玩位置空出，需要手动开始下一轮。")
             }
         }
         RemoteQueueOperation.SET_PAIRED_MACHINE_QUEUEING -> {
@@ -1422,7 +1422,7 @@ internal fun decideRemoteQueueOperation(
             }
         }
         RemoteQueueOperation.CHECK_IN ->
-            if (command.onSite) "现场签到已完成。" else "管理员已立即完成现场签到。"
+            if (command.onSite) "现场签到已完成。" else "管理端已为这份线上登记完成签到。"
         RemoteQueueOperation.CREATE_REGISTRATION -> "管理端已创建登记。"
         RemoteQueueOperation.REORDER_QUEUE -> "管理端已调整等待顺序。"
         else -> "队列操作已完成。"
@@ -1469,7 +1469,7 @@ private fun fixedPairAbsenceRetentionDetail(registration: Registration): String 
         QueueAbsenceStatus.SKIP_ONE_TURN ->
             "两份登记的轮空一次不会因解除固定组合而取消。"
         QueueAbsenceStatus.TEMPORARILY_AWAY ->
-            "两份登记当前的暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次不会因解除固定组合而清除。"
+            "两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。"
         QueueAbsenceStatus.NONE -> ""
     }
 
@@ -1480,7 +1480,7 @@ private fun remainingPartnerAbsenceDetail(partner: Registration): String =
         QueueAbsenceStatus.SKIP_ONE_TURN ->
             "另一份登记仍将轮空一次，并会在下一次轮到时移至队尾。"
         QueueAbsenceStatus.TEMPORARILY_AWAY ->
-            "另一份登记仍保持暂时离开和已轮空 ${partner.temporaryAwaySkippedTurns} 次，返回后需要手动取消。"
+            "另一份登记仍为暂时离开，并保留此前的轮空次数和共同轮空的次数，返回后需要手动取消。"
         QueueAbsenceStatus.NONE -> ""
     }
 
@@ -1493,9 +1493,9 @@ private const val MAX_REGISTRATIONS_PER_MACHINE = 20
  */
 internal fun skipOneTurnLimitNotice(subject: String, skippedTurns: Int): String? = when {
     skippedTurns >= 3 ->
-        "${subject}已轮空 $skippedTurns 次。下一次轮到时，登记会被自动移除，而不会移至队尾。"
+        "${subject}已轮空 $skippedTurns 次。下一次轮到时，登记会自动移除，而不会移至队尾。"
     skippedTurns == 2 ->
-        "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会被自动移除。"
+        "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。"
     else -> null
 }
 

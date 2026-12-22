@@ -73,9 +73,12 @@ private val AUDIT_LOG_TITLE_RENAMES = mapOf(
     "等待登记已补入至游玩位置" to "补入至游玩位置",
     "指定等待位置已进入游玩位置" to "推进至指定等待位置",
     "游玩位置已校正" to "推进至指定等待位置",
-    "本轮计时已重置" to "重新开始本轮计时",
+    "本轮计时已重置" to "重新开始游玩计时",
     "待签到计时已重新开始" to "重新开始待签到计时",
-    "机台全部计时已重新开始" to "重新开始机台全部计时",
+    "机台全部计时已重新开始" to "重新开始全部计时",
+    // 1.4.0 to 1.4.3 named these two otherwise than the 管理端 buttons (review 2026-12-21).
+    "重新开始本轮计时" to "重新开始游玩计时",
+    "重新开始机台全部计时" to "重新开始全部计时",
     "登记将暂缓一次" to "暂缓一次",
     "登记将轮空一次" to "轮空一次",
     "登记已设为暂时离开" to "暂时离开",
@@ -86,6 +89,7 @@ private val AUDIT_LOG_TITLE_RENAMES = mapOf(
     "暂缓一次已完成" to "自动解除暂缓一次",
     "暂缓一次、轮空一次或暂时离开状态已更新" to "更改延后游玩",
     "未到场，已暂缓一次" to "记录未到场并暂缓一次",
+    "未到场，将暂缓一次" to "记录未到场并暂缓一次",
     // 暂缓一次 chosen, and used up at once because nobody could take the turn (review 2026-12-16).
     "未到场，本次机会已跳过" to "记录未到场并暂缓一次",
     "未到场，已移至队尾" to "记录未到场并移至队尾",
@@ -101,14 +105,15 @@ private val AUDIT_LOG_TITLE_RENAMES = mapOf(
     "固定组合已解除" to "解除固定组合",
     "固定组合已修改" to "更改固定组合",
     "游玩偏好已更改" to "更改游玩偏好",
-    "两台机台之间的安排已更改" to "更改两台机台之间的安排",
+    // Part of 本次游玩偏好, named as its pending command is (copy consistency 2026-12-21).
+    "两台机台之间的安排已更改" to "更改游玩偏好",
     "登记昵称已修改" to "修改登记昵称",
     "登记资料已更新" to "修改登记资料",
     "登记已认领" to "认领登记",
     "线上登记签到状态已更新" to "更改签到状态",
     "队列已更新" to "更改队列",
     "登记排队已开启" to "开启登记排队",
-    "登记排队已重新开启" to "重新开启登记排队",
+    "登记排队已重新开启" to "开启登记排队",
     "登记排队已关闭" to "关闭登记排队",
     "营业结束，登记排队已关闭" to "自动关闭登记排队",
     "机台已停止使用" to "停止使用",
@@ -259,9 +264,9 @@ private val AUDIT_LOG_OPERATION_GROUPS = mapOf(
 )
 
 private val AUDIT_LOG_TITLE_GROUPS = mapOf(
-    "重新开始本轮计时" to AuditLogGroup.PLAYING,
+    "重新开始游玩计时" to AuditLogGroup.PLAYING,
     "重新开始待签到计时" to AuditLogGroup.PLAYING,
-    "重新开始机台全部计时" to AuditLogGroup.PLAYING,
+    "重新开始全部计时" to AuditLogGroup.PLAYING,
     "自动清除未到场记录" to AuditLogGroup.POSTPONE_NO_SHOW,
     "修改登记昵称" to AuditLogGroup.TRANSFER_ADJUST,
     "修改登记资料" to AuditLogGroup.TRANSFER_ADJUST,

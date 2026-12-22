@@ -220,7 +220,7 @@ internal class ManagementState(
                 }
                 .onFailure { throwable ->
                     if (throwable !is CancellationException) {
-                        playerQueueActionsLoadError = failureText(throwable, "暂时无法连接服务器。")
+                        playerQueueActionsLoadError = failureText(throwable, "暂时无法连接服务端。")
                     }
                 }
             playerQueueActionsLoading = false
@@ -311,13 +311,13 @@ internal class ManagementState(
                     if (throwable is CancellationException) throw throwable
                     if (generation != dataGeneration || throwable.isTestEnded()) return@onFailure
                     if (throwable is java.io.IOException) {
-                        // The header says 暂时无法连接服务器。 already; a banner on every
+                        // The header says 暂时无法连接服务端。 already; a banner on every
                         // automatic refresh popped up with nothing sent (end-to-end run).
                         serverUnreachable = true
                     } else if (pending.isEmpty() && banner == null) {
                         // Never over another banner: it replaced the failure of the operation
                         // just sent, which named it, with a bare reason.
-                        fail(failureText(throwable, "暂时无法连接服务器。"), MANAGEMENT_NOT_DONE_TITLE)
+                        fail(failureText(throwable, "暂时无法连接服务端。"), MANAGEMENT_NOT_DONE_TITLE)
                     }
                 }
             loading = false
@@ -374,7 +374,7 @@ internal class ManagementState(
                 else {
                     if (throwable is java.io.IOException) serverUnreachable = true
                     fail(
-                        joinDetail(label.operation, label.subject, failureText(throwable, "请求没有送达服务器，请稍后再试。")),
+                        joinDetail(label.operation, label.subject, failureText(throwable, "请求没有送达服务端，请稍后再试。")),
                         MANAGEMENT_NOT_DONE_TITLE
                     )
                 }
@@ -523,7 +523,7 @@ internal class ManagementState(
                 }
                 .onFailure { throwable ->
                     if (throwable !is CancellationException) {
-                        fail(failureText(throwable, "请求没有送达服务器，请稍后再试。"), MANAGEMENT_NOT_DONE_TITLE)
+                        fail(failureText(throwable, "请求没有送达服务端，请稍后再试。"), MANAGEMENT_NOT_DONE_TITLE)
                     }
                 }
             onFinished?.invoke()
@@ -583,10 +583,10 @@ internal fun Throwable.isTestEnded(): Boolean =
 
 private fun managementPlainFailureText(throwable: Throwable, fallback: String): String = when (throwable) {
     is ManagementApiException -> throwable.message?.takeIf { it.isNotBlank() } ?: fallback
-    is java.net.SocketTimeoutException -> "连接服务器超时。"
-    is java.net.UnknownHostException -> "无法解析服务器地址。"
-    is javax.net.ssl.SSLException -> "无法建立安全连接，请检查设备时间或服务器证书。"
-    is java.net.ConnectException -> "无法连接服务器。"
+    is java.net.SocketTimeoutException -> "连接服务端超时。"
+    is java.net.UnknownHostException -> "无法解析服务端地址。"
+    is javax.net.ssl.SSLException -> "无法建立安全连接，请检查设备时间或服务端证书。"
+    is java.net.ConnectException -> "无法连接服务端。"
     else -> fallback
 }
 

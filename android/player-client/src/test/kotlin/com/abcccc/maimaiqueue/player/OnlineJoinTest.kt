@@ -11,6 +11,12 @@ import java.time.ZoneId
 
 /** The online join keeps the website's steps, request and sentences. */
 class OnlineJoinTest {
+    @Test
+    fun pendingCheckInShowsOnlyCompletedSkips() {
+        assertEquals("线上登记·待签到", OnlineCheckInCopy.stateText())
+        assertEquals("线上登记·待签到（已轮空 1 次）", OnlineCheckInCopy.stateText(1))
+    }
+
     private val zone = ZoneId.of("Asia/Shanghai")
     private val now = 1_795_862_520_000L // 2026-11-28 18:42 in Asia/Shanghai
     private val queueId = "44444444-5555-4666-8777-888888888888"
@@ -184,7 +190,7 @@ class OnlineJoinTest {
         )
         val state = incomplete.lookUp("12345678", context())
         assertEquals(OnlineJoinStep.SELF_ERROR, state.step)
-        assertEquals("服务器返回的玩家资料不完整，请在现场终端检查资料。", state.error)
+        assertEquals("服务端返回的玩家资料不完整，请在现场终端检查资料。", state.error)
     }
 
     @Test
@@ -200,6 +206,13 @@ class OnlineJoinTest {
         assertEquals(
             WaitEstimateCopy.closingWarningText("左侧·机台 A", 50, "19:12", listOf("右侧·机台 B")),
             OnlineJoinRules.closingWarningText(machineA, options, context, now, zone)
+        )
+        val selection = OnlineJoinRules.closingWarningText(machineA, options, context, now, zone, submitting = false)
+        assertTrue(selection.contains("右侧·机台 B"))
+        assertFalse(selection.contains("加入排队？"))
+        assertEquals(
+            selection + "是否仍要加入排队？",
+            OnlineJoinRules.closingWarningText(machineA, options, context, now, zone, submitting = true)
         )
     }
 

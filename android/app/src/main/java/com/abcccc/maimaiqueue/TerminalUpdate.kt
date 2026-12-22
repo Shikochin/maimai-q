@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -200,12 +203,12 @@ private fun prepareApk(context: Context, update: Update, onProgress: (Int) -> Un
 
 internal fun updateCheckFailure(error: Exception): String = when (error) {
     is UpdateSiteProblem -> error.message.orEmpty()
-    is HttpStatus -> "服务器返回 HTTP ${error.code}。"
-    is java.net.UnknownHostException -> "无法解析服务器地址。"
-    is java.net.SocketTimeoutException -> "连接服务器超时。"
-    is javax.net.ssl.SSLException -> "无法建立安全连接，请检查设备时间或服务器证书。"
+    is HttpStatus -> "服务端返回 HTTP ${error.code}。"
+    is java.net.UnknownHostException -> "无法解析服务端地址。"
+    is java.net.SocketTimeoutException -> "连接服务端超时。"
+    is javax.net.ssl.SSLException -> "无法建立安全连接，请检查设备时间或服务端证书。"
     is org.json.JSONException, is IllegalArgumentException -> "更新清单格式有误，请联系管理员。"
-    else -> "暂时无法连接服务器，请稍后重试。"
+    else -> "暂时无法连接服务端，请稍后重试。"
 }
 
 /**
@@ -316,7 +319,7 @@ internal object TerminalUpdater {
         waitMillis: Long = 5_000L
     ): Pair<Boolean, String> {
         bind(target)
-        if (directory != target) return false to "暂时无法连接服务器，请稍后重试。"
+        if (directory != target) return false to "暂时无法连接服务端，请稍后重试。"
         update?.let { found -> return true to "发现新版本 ${found.version}。" }
         if (!busy) act(context)
         withTimeoutOrNull(waitMillis) { while (busy) delay(200) }
@@ -324,7 +327,7 @@ internal object TerminalUpdater {
         return when {
             busy -> true to "现场终端正在检查更新，结果将显示在现场终端的“机厅与系统”中。"
             status == "当前已是最新版本。" -> true to status
-            else -> false to status.ifEmpty { "暂时无法连接服务器，请稍后重试。" }
+            else -> false to status.ifEmpty { "暂时无法连接服务端，请稍后重试。" }
         }
     }
 
@@ -353,30 +356,29 @@ internal fun TerminalUpdateRow(
     button: @Composable (text: String, enabled: Boolean, onClick: () -> Unit) -> Unit
 ) {
     val directory = remember(endpoint) { terminalUpdateDirectory(endpoint) }
+    // A row of 机厅与系统: 在线更新 in the names' column, the state as its value (mockup).
     if (directory == null) {
-        Text(
-            "请先在设置中填写有效的 HTTPS 服务器地址。",
-            color = SecondaryText,
-            fontSize = QueueTextSize.Body,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
+        UpdateRowFrame("请先在设置中填写有效的 HTTPS 服务端地址。") {}
         return
     }
     val context = LocalContext.current
     LaunchedEffect(directory) { TerminalUpdater.bind(directory) }
     val updater = TerminalUpdater
     val shownStatus = updater.progress?.let { "正在下载安装包，已完成 $it%。" } ?: updater.status
+    UpdateRowFrame(shownStatus.ifEmpty { "尚未检查更新。" }) {
+        button(updater.action, !updater.busy) { updater.act(context) }
+    }
+}
+
+@Composable
+private fun UpdateRowFrame(state: String, end: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            shownStatus.ifEmpty { "在线更新" },
-            color = SecondaryText,
-            fontSize = QueueTextSize.Body,
-            lineHeight = 19.sp,
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-        )
-        button(updater.action, !updater.busy) { updater.act(context) }
+        Text("在线更新", color = SecondaryText, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.width(AppDetailNameWidth))
+        Text(state, color = PrimaryText, fontSize = QueueTextSize.Body, lineHeight = 20.sp, modifier = Modifier.weight(1f))
+        end()
     }
 }

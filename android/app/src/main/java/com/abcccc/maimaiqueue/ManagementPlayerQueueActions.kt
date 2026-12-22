@@ -80,7 +80,7 @@ internal val PLAYER_QUEUE_ACTION_VALIDITIES: List<Triple<String, String, String?
     // As the server counts it and the manual words it (1.4.2; it said 到当天营业结束为止).
     Triple("TODAY", "当天", "营业时间内到本次营业结束；营业时间外到下一次营业开始。"),
     // 不限 needs no confirmation on site (mockup M2's note).
-    Triple("UNLIMITED", "不限", "正在排队的玩家都可以操作，不需要在现场确认。")
+    Triple("UNLIMITED", "不限", "不需要在现场确认。")
 )
 
 /** The overview's part (contract 二.4): what the row of 设置 says. */
@@ -196,7 +196,7 @@ internal fun parseManagementPlayerQueueActions(source: JSONObject): ManagementPl
 /** The sentence under the page's title; with 不限 chosen it drops “在现场确认过”. */
 internal fun managementPlayerQueueActionsIntro(validity: String): String =
     (if (validity == "UNLIMITED") "已登录玩家账户、正在排队的玩家" else "已登录玩家账户、正在排队并且在现场确认过的玩家") +
-        "，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。"
+        "，可以使用移动设备结束本轮、记录未到场、移除登记、推进至指定等待位置、撤回至等待顺序和补入至游玩位置。操作日志会写明操作者。"
 
 /** The value of the row in 设置 (M1): 已开启·2 小时, or 未开启. */
 internal fun managementPlayerQueueActionsSummary(enabled: Boolean, validity: String): String {
@@ -543,6 +543,6 @@ private fun PlayerQueueActionsWaiting() {
 
 @Composable
 private fun PlayerQueueActionsLoadFailed(state: ManagementState) {
-    PageNote(state.playerQueueActionsLoadError ?: "暂时无法连接服务器。", centred = true, top = 24.dp)
+    PageNote(state.playerQueueActionsLoadError ?: "暂时无法连接服务端。", centred = true, top = 24.dp)
     SettingsActionRow("重新获取", centred = true) { state.loadPlayerQueueActions() }
 }

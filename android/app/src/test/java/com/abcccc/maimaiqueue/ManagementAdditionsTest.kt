@@ -209,7 +209,7 @@ class ManagementAdditionsTest {
         assertEquals("现场终端已开始处理，无法撤销。", managementCancelRefusal(claimed).message)
         val finished = ManagementApiException(
             409,
-            "服务器返回错误（HTTP 409），请稍后重试。",
+            "服务端返回错误（HTTP 409），请稍后重试。",
             "COMMAND_FINISHED",
             """{"code": "COMMAND_FINISHED", "command": {"command_id": "c1", "state": "APPLIED"}}"""
         )
@@ -241,7 +241,7 @@ class ManagementAdditionsTest {
                "changes": [{"registration_id": "r1", "name": "阿杰", "kind": "RESTORED", "text": "恢复登记·位置 A4"},
                            {"registration_id": "r2", "name": "公开昵称", "kind": "MOVED", "text": "游玩位置 A → 位置 A1"}],
                "kept_after": [{"registration_id": "r9", "name": "Kai", "machine_name": "左侧·机台 A"}],
-               "not_restored": [{"name": "小明", "reason": "这份登记因未签到已被自动移除，本次回溯不会将其恢复。"}]}"""
+               "not_restored": [{"name": "小明", "reason": "这份登记因未签到已自动移除，本次回溯不会将其恢复。"}]}"""
         )!!
         assertEquals("e5", preview.eventId)
         assertEquals("e8", preview.latestEventId)
@@ -252,7 +252,7 @@ class ManagementAdditionsTest {
         assertEquals(listOf("RESTORED", "MOVED"), preview.changes.map { it.kind })
         assertEquals("游玩位置 A → 位置 A1", preview.changes[1].text)
         assertEquals("Kai", preview.keptAfter.single().name)
-        assertEquals(ManagementRollbackNotRestored("小明", "这份登记因未签到已被自动移除，本次回溯不会将其恢复。"), preview.notRestored.single())
+        assertEquals(ManagementRollbackNotRestored("小明", "这份登记因未签到已自动移除，本次回溯不会将其恢复。"), preview.notRestored.single())
     }
 
     @Test
@@ -355,8 +355,8 @@ class ManagementAdditionsTest {
 
     @Test
     fun theRollbackPanelSaysWhyItCannotRead() {
-        assertEquals("将排队状态恢复到这项操作刚完成时，撤回此后的 2 项操作。", managementRollbackSentence(true, online = true, after = 2))
-        assertEquals("将排队状态恢复到这项操作刚完成时。", managementRollbackSentence(true, online = true, after = null))
+        assertEquals("将排队状态回溯到这项操作刚完成时，此后 2 项操作对队列的改动将取消。", managementRollbackSentence(true, online = true, after = 2))
+        assertEquals("将排队状态回溯到这项操作刚完成时。", managementRollbackSentence(true, online = true, after = null))
         assertEquals("当前排队状态与这项操作刚完成时相同，无需回溯。", managementRollbackSentence(true, online = true, after = 0))
         assertEquals("现场终端离线，暂时无法读取回溯后的变化。", managementRollbackSentence(true, online = false, after = 2))
         assertEquals("现场终端尚未更新，暂不能使用这项操作。", managementRollbackSentence(false, online = true, after = 2))

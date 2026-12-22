@@ -155,7 +155,11 @@ internal fun decidePlayerQueueAction(
         is ManagementQueueActionDecision.Reject -> reject(playerRejectionDetail(decision.detail))
         is ManagementQueueActionDecision.AlreadyApplied ->
             ManagementQueueActionDecision.AlreadyApplied("这项操作已经由现场终端执行。")
-        is ManagementQueueActionDecision.Apply -> decision
+        is ManagementQueueActionDecision.Apply -> {
+            val noShow = decision.action as? QueueAction.MarkNoShow
+            if (noShow == null) decision
+            else decision.copy(detail = playerNoShowResult(noShow, queue, decision.state).detail)
+        }
     }
 }
 
@@ -242,8 +246,69 @@ internal data class PlayerQueueActionFeedback(
     val warning: Boolean
 )
 
+/** A reported player may be waiting at the original machine, even for a REMOVE command. */
+private fun playerNoShowResult(
+    action: QueueAction.MarkNoShow,
+    before: MachineQueue,
+    result: RemoteQueueExecutionState
+): PlayerQueueActionFeedback {
+    val origin = result.machinePartners[action.machineId]
+    val waitingAtOrigin = result.queues[origin]?.waiting.orEmpty()
+    val reported = before.allRegistrations.filter { it.key in action.registrationKeys }
+    val (returned, remaining) = reported.partition { player ->
+        before.playing.any { it.key == player.key } && waitingAtOrigin.any { it.key == player.key }
+    }
+    fun names(players: List<Registration>) = players.joinToString("、") { "“${it.displayId}”" }
+    val returnedDetail = if (returned.isNotEmpty()) {
+        val label = result.machineLabel(requireNotNull(origin))
+        // The terminal's own sentence (pairedArrivalReturnedDetail), copy consistency 2026-12-21.
+        pairedArrivalReturnedDetail(names(returned), label, result.machineLabel(action.machineId))
+    } else ""
+    if (remaining.isEmpty() && returned.isNotEmpty()) {
+        return PlayerQueueActionFeedback(
+            "登记已回到 ${result.machineLabel(requireNotNull(origin))}",
+            returnedDetail,
+            warning = true
+        )
+    }
+
+    val subject = when {
+        returned.isNotEmpty() -> "${names(remaining)}的登记"
+        remaining.size > 1 -> "这组登记"
+        else -> "这份登记"
+    }
+    val (title, detail) = when (action.resolution) {
+        NoShowResolution.MOVE_TO_TAIL -> {
+            val playing = result.queues.getValue(action.machineId).playing
+            val reentered = remaining.filter { player -> playing.any { it.key == player.key } }
+            when {
+                reentered.isEmpty() -> "未到场，登记已移至队尾" to "${subject}已移至队尾。"
+                reentered.size == remaining.size -> "已记录未到场" to
+                    "${subject}已移至队尾，随后重新进入游玩位置。"
+                else -> "已记录未到场" to
+                    "${subject}已移至队尾，其中${names(reentered)}的登记随后重新进入游玩位置。"
+            }
+        }
+        NoShowResolution.REMOVE -> "未到场，登记已移除" to "${subject}已移除。"
+        NoShowResolution.DEFER_ONE_ROUND, NoShowResolution.DEFER_GROUP_ONE_ROUND -> {
+            val after = result.queues.getValue(action.machineId).allRegistrations.associateBy { it.key }
+            val pending = remaining.any { after[it.key]?.absenceStatus == QueueAbsenceStatus.DEFER_ONE_ROUND }
+            if (pending) {
+                "未到场，登记将暂缓一次" to "${subject}将暂缓一次，等待顺序不变。"
+            } else {
+                "未到场，本次机会已跳过" to "本次机会已跳过，暂缓已自动解除。"
+            }
+        }
+    }
+    return PlayerQueueActionFeedback(
+        if (returned.isEmpty()) title else "已记录未到场",
+        returnedDetail + detail,
+        warning = true
+    )
+}
+
 /**
- * What the banner says after [command] changed [before] into [after]: the title the terminal
+ * What the banner says after [command] changed [before] to the queues in [result]: the title the terminal
  * gives its own operation, and a detail that starts with who did it, such as “北川”在移动端结束了
  * 本轮，现在由“公开昵称”进入游玩位置 A。 [targetPositionLabel] is the position 推进至此位置 went
  * to, as players saw it (A2).
@@ -252,9 +317,10 @@ internal fun playerQueueActionFeedback(
     command: PlayerQueueActionCommand,
     action: QueueAction,
     before: MachineQueue,
-    after: MachineQueue,
+    result: RemoteQueueExecutionState,
     targetPositionLabel: String? = null
 ): PlayerQueueActionFeedback {
+    val after = result.queues.getValue(command.action.machineId)
     val who = command.operatorPhrase()
     val playing = "游玩位置 ${command.action.machineId}"
     fun names(registrations: List<Registration>) = registrations.joinToString("、") { "“${it.displayId}”" }
@@ -268,7 +334,7 @@ internal fun playerQueueActionFeedback(
         )
         is QueueAction.EndRoundOnly -> PlayerQueueActionFeedback(
             "本轮已结束",
-            "${who}结束了本轮，$playing 已经空出，等待顺序保持不变。",
+            "${who}结束了本轮，$playing 已空出，本轮玩家的登记已回到队尾。",
             warning = false
         )
         is QueueAction.RemoveCurrentRoundAndStartNext -> PlayerQueueActionFeedback(
@@ -286,33 +352,25 @@ internal fun playerQueueActionFeedback(
         }
         is QueueAction.MarkNoShow -> {
             val reported = before.allRegistrations.filter { it.key in action.registrationKeys }
-            val what = if (reported.size > 1) "这组登记" else "这份登记"
-            val (title, outcome) = when (action.resolution) {
-                NoShowResolution.MOVE_TO_TAIL -> "未到场，已移至队尾" to "${what}已移至队尾。"
-                NoShowResolution.REMOVE -> "未到场，登记已移除" to "${what}已移除。"
-                NoShowResolution.DEFER_ONE_ROUND,
-                NoShowResolution.DEFER_GROUP_ONE_ROUND ->
-                    "未到场，已暂缓一次" to "${what}保持当前顺序，跳过这次机会后，暂缓自动解除。"
-            }
-            PlayerQueueActionFeedback(
-                title,
-                "${who}报告${names(reported)}未到场，$outcome" +
-                    (if (entered.isEmpty()) "" else "现在由${names(entered)}进入$playing。"),
-                warning = true
+            val outcome = playerNoShowResult(action, before, result)
+            val others = entered.filterNot { it.key in action.registrationKeys }
+            outcome.copy(
+                detail = "${who}报告${names(reported)}未到场，${outcome.detail}" +
+                    (if (others.isEmpty()) "" else "${names(others)}的登记已进入$playing。")
             )
         }
         is QueueAction.AdvanceToWaitingPosition -> PlayerQueueActionFeedback(
-            "游玩位置已校正",
+            "游玩轮次已补记",
             "${who}将队列推进至" + (targetPositionLabel?.let { "位置 $it" } ?: "所选位置") +
-                "，之前的登记已按实际进度处理。",
+                "，现在由${names(after.playing)}进入$playing。",
             warning = false
         )
         is QueueAction.ReturnPlayingToWaitingFront -> {
             val returned = before.playing.filter { it.key in action.registrationKeys }
             PlayerQueueActionFeedback(
                 "登记已撤回至等待顺序",
-                "${who}将${names(returned)}撤回至等待顺序，" +
-                    if (after.playing.isEmpty()) "$playing 保持空缺。" else "${names(after.playing)}仍在$playing。",
+                "${who}将${names(returned)}的登记撤回至等待顺序，" +
+                    if (after.playing.isEmpty()) "$playing 保持空缺。" else "${names(after.playing)}的登记仍在$playing。",
                 warning = false
             )
         }
@@ -320,8 +378,8 @@ internal fun playerQueueActionFeedback(
             val moved = before.waiting.filter { it.key == action.registrationKey }
             // The title of the terminal's own 补入至游玩位置.
             PlayerQueueActionFeedback(
-                "登记已加入本轮",
-                "${who}将${names(moved)}补入至$playing，与${names(before.playing)}共同游玩。",
+                "登记已补入至游玩位置",
+                "${who}将${names(moved)}的登记补入至$playing。${names(before.playing)}和${names(moved)}共同游玩。",
                 warning = false
             )
         }

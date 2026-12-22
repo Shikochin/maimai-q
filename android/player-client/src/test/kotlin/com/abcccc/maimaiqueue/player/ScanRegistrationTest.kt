@@ -206,7 +206,7 @@ class ScanRegistrationTest {
         assertEquals("二维码已过期，请在现场终端重新显示二维码。", expired.state.resultDetail)
         val down = open(ScriptedScan("result" to { throw PlayerApiException("", status = 503) }))
         assertEquals(ScanStep.ERROR, down.state.step)
-        assertEquals("无法打开这次移动设备登记。", down.state.errorDetail)
+        assertEquals("暂时无法读取这张二维码的信息。", down.state.errorDetail)
     }
 
     @Test

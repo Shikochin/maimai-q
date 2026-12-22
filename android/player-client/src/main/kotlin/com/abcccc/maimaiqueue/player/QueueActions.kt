@@ -138,11 +138,12 @@ object QueueActions {
     const val PREFERENCE_RECOMMENDED_BADGE = "推荐"
     const val FRIEND_PAIR_SECTION_LABEL = "也可以"
     const val FRIEND_PAIR_ENTRY_TITLE = "与朋友共同游玩"
+    const val FRIEND_PAIR_CONFIRM_TITLE = "组成固定组合？"
     const val FRIEND_PAIR_SELECT_TITLE = "选择朋友的登记"
     const val FRIEND_PAIR_SELECT_INTRO = "系统会以较靠后的登记为基准安排固定组合，并先检查是否有其他玩家因此延后。"
-    const val FRIEND_PAIR_RULE = "组成固定组合时，两份登记中较靠前的一份会后移，不会延后其他玩家。"
+    const val FRIEND_PAIR_RULE = "组成固定组合时，两份登记中较靠前的一份会后移，其他玩家不会因此延后。"
     const val FRIEND_PAIR_NOTE =
-        "固定组合建立后，系统不会再为这两份登记安排其他玩家共同游玩。为保持原有游玩轮次，其他允许他人加入的登记可能重新组合；游玩轮次没有推迟的登记不视为延后。"
+        "组成固定组合后，两名玩家将在同一轮游玩。其他允许他人加入的登记可能重新组合，这些登记的游玩轮次不会推迟。"
     const val FRIEND_PAIR_CONSENT = "双方已经明确同意组成固定组合。"
     const val FRIEND_PAIR_CONSENT_MISSING = "请先确认两位玩家都同意组成固定组合。"
     const val FRIEND_PAIR_CONFIRM = "确认组成固定组合"
@@ -150,20 +151,20 @@ object QueueActions {
     const val RENAME_ENTRY_LABEL = "编辑登记昵称"
     const val RENAME_MAX_LENGTH = 18
     const val RENAME_TITLE = "修改登记昵称"
-    const val RENAME_INTRO = "只修改这份登记显示的昵称，不会修改玩家资料。昵称应当能够让现场玩家确认这份登记对应的人。"
+    const val RENAME_INTRO = "只修改这份登记显示的昵称，不会修改玩家资料。请使用现场玩家能够认出的昵称。"
     const val RENAME_LABEL = "昵称"
     const val RENAME_PLACEHOLDER = "例如：Rin"
     const val RENAME_HINT = "请使用现场玩家能够认出的昵称。"
     const val RENAME_TAKEN_HINT = "这个昵称已有一份有效登记。"
     const val RENAME_MISSING = "请先填写新的登记昵称。"
-    const val RENAME_TAKEN = "当前队列中已经有相同昵称的登记。"
+    const val RENAME_TAKEN = "这个昵称已有一份有效登记。"
     const val RENAME_SAVE = "保存昵称"
     const val REMEMBER_PREFERENCE_LABEL = "将本次选择保存为默认游玩偏好，以后不再询问。"
     const val ONLINE_REGISTRATION_CHECKED_IN_FACT = "线上登记，已签到"
 
     private const val ONLINE_REGISTRATION_NOT_PLAYED_REFUSAL = "已签到的线上登记在游玩一轮之前不能延后。"
     private const val DEFER_ONE_ROUND_USED_REFUSAL = "这份登记已暂缓过一次，游玩一轮之后才能再次暂缓。"
-    private const val FRIEND_PAIR_ENTRY_DESCRIPTION = "与朋友组成固定组合，不会延后其他登记应当取得的游玩机会。"
+    private const val FRIEND_PAIR_ENTRY_DESCRIPTION = "与朋友组成固定组合，其他玩家不会因此延后。"
     private const val FRIEND_PAIR_PLAYING_POSITION_REASON =
         "这份登记处于游玩位置。请在本轮结束、这份登记回到等待顺序后，再组成固定组合。"
     private const val FRIEND_PAIR_NO_CANDIDATE_REASON = "当前没有可用于组成固定组合的其他等待登记。"
@@ -210,14 +211,14 @@ object QueueActions {
 
     /** The limit of three skipped turns, stressed only once it is near. */
     fun skipOneTurnLimitNotice(skippedTurns: Int, subject: String = "这份登记"): String = when {
-        skippedTurns >= 3 -> "${subject}已轮空 $skippedTurns 次。下一次轮到时，登记会被自动移除，而不会移至队尾。"
-        skippedTurns == 2 -> "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会被自动移除。"
+        skippedTurns >= 3 -> "${subject}已轮空 $skippedTurns 次。下一次轮到时，登记会自动移除，而不会移至队尾。"
+        skippedTurns == 2 -> "${subject}已轮空 2 次，这次将是第 3 次。此后再轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。"
         else -> ""
     }
 
     /** In the confirmation of 暂时离开: the turns already missed are kept and counted on. */
     fun temporaryLeaveRetainedTurnsNotice(skippedTurns: Int, subject: String = "这份登记"): String =
-        if (skippedTurns > 0) "${subject}已轮空 $skippedTurns 次。再次暂时离开后，已轮空次数将继续累计。" else ""
+        if (skippedTurns > 0) "${subject}已轮空 $skippedTurns 次。轮空一次和暂时离开期间的轮空次数合并计算。" else ""
 
     /**
      * Why [mode] cannot be sent for [registration] right now, or an empty string. [queueOperations]
@@ -266,10 +267,10 @@ object QueueActions {
         PostponeCard(
             mode = QueueActionMode.DEFER,
             title = "暂缓一次",
-            summary = "跳过一次，位置不变",
+            summary = "跳过一次，等待顺序不变",
             facts = listOf(
                 "适用" to "仍在现场，只是这一次轮到时还没有准备好。",
-                "轮到时" to "跳过这一次进入游玩位置的机会，登记保持当前顺序；本轮由其余在场的登记重新组合。",
+                "轮到时" to "跳过这一次进入游玩位置的机会，这份登记的等待顺序不变。",
                 "结束" to "跳过一次后自动解除，不需要再操作。"
             ),
             reason = if (rules?.allowDeferOneRound == false) "系统规则不允许暂缓一次。" else unavailableReason(QueueActionMode.DEFER)
@@ -279,8 +280,8 @@ object QueueActions {
             title = "轮空一次",
             summary = "轮到时移至队尾",
             facts = listOf(
-                "适用" to "需要晚些再游玩，在重新排一次队的时间内可以回来。",
-                "轮到时" to "下一次轮到时移至队尾，计一次轮空；本轮由其余在场的登记重新组合。",
+                "适用" to "需要延后游玩，预计能在再次轮到前返回。",
+                "轮到时" to "下一次轮到时移至队尾，计一次轮空。",
                 "结束" to "移至队尾后自动解除，不需要再操作；轮空次数与暂时离开合并计算。"
             ),
             reason = unavailableReason(QueueActionMode.SKIP_ONE_TURN)
@@ -292,7 +293,7 @@ object QueueActions {
             facts = listOf(
                 "适用" to "需要离开现场一段时间。",
                 "轮到时" to "每次轮到都移至队尾，计一次轮空；离开期间不参与游玩组合。",
-                "结束" to "返回后手动取消暂时离开；第 4 次轮到时，登记会被自动移除。"
+                "结束" to "返回后，请手动取消暂时离开。累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。"
             ),
             reason = if (rules?.allowTemporaryLeave == false) "系统规则不允许暂时离开。" else unavailableReason(QueueActionMode.TEMPORARY_LEAVE)
         )
@@ -306,35 +307,40 @@ object QueueActions {
         val skippedTurns = registration.temporaryAwaySkippedTurns
         return when (mode) {
             QueueActionMode.DEFER -> PostponeConfirmation(
-                title = if (pair) "确认整组暂缓一次？" else "确认暂缓一次？",
+                title = if (pair) "整组暂缓一次？" else "暂缓一次？",
                 detail = if (pair) {
-                    "下一次轮到${subject}时，整组不会进入游玩位置。两份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+                    "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。两份登记的等待顺序不变。"
                 } else {
-                    "下一次轮到${subject}时不会进入游玩位置。这份登记保持当前顺序，并在跳过这次机会后自动解除暂缓。"
+                    "下一次轮到${subject}时，系统会跳过这次游玩机会，随后自动解除暂缓。这份登记的等待顺序不变。"
                 },
                 limitNotice = "",
-                note = "暂缓的登记在跳过的这一轮不占用共同游玩位置；系统会按照其余在场登记的游玩偏好重新组合。",
-                confirm = "确认暂缓一次",
+                note = "跳过的这一轮，系统会根据其余在场登记的游玩偏好安排共同游玩。",
+                confirm = if (pair) "确认整组暂缓一次" else "确认暂缓一次",
                 operation = QueueOperation.DEFER_ONE_ROUND
             )
             QueueActionMode.SKIP_ONE_TURN -> PostponeConfirmation(
-                title = if (pair) "确认整组轮空一次？" else "确认轮空一次？",
-                detail = if (pair) {
-                    "下一次轮到${subject}时，整组不会进入游玩位置，而会一起按一次轮空移至当前队尾；轮空一次随即自动解除。"
+                title = if (pair) "整组轮空一次？" else "轮空一次？",
+                detail = if (skippedTurns >= 3) {
+                    "轮空一次和暂时离开期间的轮空次数合并计算，游玩一轮后清零。"
+                } else if (pair) {
+                    "下一次轮到${subject}时，两份登记将一起移至队尾，各计一次轮空，轮空一次随即自动解除。"
                 } else {
-                    "下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；轮空一次随即自动解除。"
+                    "下一次轮到${subject}时，这份登记将移至队尾，计一次轮空，轮空一次随即自动解除。"
                 },
                 limitNotice = skipOneTurnLimitNotice(skippedTurns, subject),
-                note = "轮空的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。轮到之前，可以从登记菜单取消轮空一次。",
-                confirm = "确认轮空一次",
+                note = "轮到之前，可以取消轮空一次。轮空时，系统会根据其余在场登记的游玩偏好安排共同游玩。",
+                confirm = if (pair) "确认整组轮空一次" else "确认轮空一次",
                 operation = QueueOperation.SKIP_ONE_TURN
             )
             QueueActionMode.TEMPORARY_LEAVE -> PostponeConfirmation(
-                title = if (pair) "确认整组暂时离开？" else "确认暂时离开？",
-                detail = "下一次轮到${subject}时不会进入游玩位置，而会按一次轮空移至当前队尾；之后每次轮到时仍会移至队尾。",
+                title = if (pair) "整组暂时离开？" else "暂时离开？",
+                detail = if (skippedTurns >= 3) "下一次轮到${subject}时，如果仍未取消暂时离开，登记会自动移除。"
+                else "下一次轮到${subject}时，登记将移至队尾，计一次轮空。暂时离开期间，轮空次数会继续累计。",
                 limitNotice = temporaryLeaveRetainedTurnsNotice(skippedTurns, subject),
-                note = "暂时离开的登记不会占用共同游玩位置，系统会按照其余在场登记的游玩偏好重新组合。玩家返回后，需要从登记菜单手动取消暂时离开。累计轮空 3 次后，第 4 次轮到时仍未取消，登记会自动移除；已轮空次数会在游玩一轮后清零。",
-                confirm = "确认暂时离开",
+                note = "暂时离开期间，系统会根据其余在场登记的游玩偏好安排共同游玩。返回后，请手动取消暂时离开。" +
+                    (if (skippedTurns < 3) "累计轮空 3 次后，再次轮到时仍未取消，登记会自动移除。" else "") +
+                    "游玩一轮后，轮空次数会清零。",
+                confirm = if (pair) "确认整组暂时离开" else "确认暂时离开",
                 operation = QueueOperation.TEMPORARILY_LEAVE
             )
             else -> null
@@ -364,7 +370,7 @@ object QueueActions {
         if (machine.capacity == 1 && registration.fixedPair) {
             return "${machine.name} 仅能容纳一人游玩，请先解除固定组合再转入。"
         }
-        if (machine.registrationCount >= 20) return "${machine.name} 的登记将超过 20 份，无法接收这份登记。"
+        if (machine.registrationCount >= 20) return "${machine.name} 的登记将超过 20 份，暂不能转入。"
         return ""
     }
 
@@ -408,7 +414,7 @@ object QueueActions {
         registration.deferredOnce -> "两份登记的暂缓一次不会因解除固定组合而取消。"
         registration.skipsOneTurn -> "两份登记的轮空一次不会因解除固定组合而取消。"
         registration.temporarilyAway ->
-            "两份登记当前的暂时离开状态和已轮空 ${registration.temporaryAwaySkippedTurns} 次不会因解除组合而清除。"
+            "两份登记的暂时离开不会因解除固定组合而取消。共同轮空的次数计入两份登记，此前的轮空次数各自保留。"
         else -> ""
     }
 
@@ -417,7 +423,7 @@ object QueueActions {
         registration.deferredOnce -> "另一份登记仍将暂缓一次，并会在下一次轮到后自动解除。"
         registration.skipsOneTurn -> "另一份登记仍将轮空一次，并会在下一次轮到时移至队尾。"
         registration.temporarilyAway ->
-            "另一份登记仍保持暂时离开和已轮空 ${registration.temporaryAwaySkippedTurns} 次，返回后需要手动取消。"
+            "另一份登记仍为暂时离开，并保留此前的轮空次数和共同轮空的次数，返回后需要手动取消。"
         else -> ""
     }
 
@@ -435,18 +441,18 @@ object QueueActions {
         val own = registrationName(registration)
         val partner = if (!partnerName.isNullOrEmpty()) "“$partnerName”" else "另一份登记"
         val preferences = if (preference == PlayPreference.OPEN_TO_JOIN) {
-            "两份登记的游玩偏好都会改为允许他人加入"
+            "两份登记的本次游玩偏好都将改为“允许他人加入”"
         } else {
-            "${own}的游玩偏好会改为单人游玩，${partner}的游玩偏好会改为允许他人加入"
+            "${own}的本次游玩偏好将改为“单人游玩”，${partner}的本次游玩偏好将改为“允许他人加入”"
         }
         val effect = if (registration.position == RegistrationPlace.PLAYING) {
             "本轮游玩结束后生效"
         } else {
-            "系统会按照等待顺序重新组成等待位置"
+            "等待位置将重新划分"
         }
         return ReleaseFixedPairConfirmation(
             title = "解除固定组合？",
-            detail = "确认后，${own}和${partner}的固定组合会解除。$preferences，$effect。${fixedPairAbsenceRetention(registration)}",
+            detail = "确认后，${own}和${partner}的固定组合将解除，$preferences，$effect。${fixedPairAbsenceRetention(registration)}",
             confirm = "确认解除固定组合"
         )
     }
@@ -460,7 +466,7 @@ object QueueActions {
         intro = if (registration?.position == RegistrationPlace.PLAYING) {
             "新的选择只用于本次排队，本轮游玩结束后生效；玩家资料中的默认游玩偏好不会改变。"
         } else {
-            "新的选择只用于本次排队，并会用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
+            "新的选择只用于本次排队，并会立即用于重新划分等待位置；玩家资料中的默认游玩偏好不会改变。"
         },
         fixedPairNote = if (registration?.fixedPair == true) {
             "当前属于固定组合。改为单人游玩或允许他人加入时，双方的固定组合会同时解除。${fixedPairAbsenceRetention(registration)}"
@@ -553,10 +559,10 @@ object QueueActions {
     ): TransferConfirmation? {
         if (registration == null || target == null) return null
         val details = mutableListOf(
-            "确认后，${registrationName(registration)}会从 ${registration.machineName} 移出，并加入 ${target.name} 的队尾。"
+            "${registrationName(registration)}的登记将从 ${registration.machineName} 转至 ${target.name} 的队尾。"
         )
         if (registration.fixedPair) {
-            details += "这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记都会恢复为允许他人加入。"
+            details += "这份登记属于固定组合。只将其中一份转至 ${target.name} 会解除固定组合；转入的登记和留在原机台的登记，本次游玩偏好都将改为“允许他人加入”。"
         }
         if (target.capacity == 1) {
             details += "${target.name} 仅能容纳一人游玩。转入后，这份登记会使用“单人游玩”；玩家资料中的默认游玩偏好不会改变。之后转回支持共同游玩的机台时，这份登记仍会保持“单人游玩”；需要时，请手动更改本次游玩偏好。"
@@ -565,28 +571,28 @@ object QueueActions {
         if (registration.temporarilyAway) {
             val skipped = registration.temporaryAwaySkippedTurns
             details += if (registration.fixedPair) {
-                "两份登记的暂时离开状态和已轮空 $skipped 次都会保留；转入后仍需手动取消。"
+                "两份登记仍为暂时离开。共同轮空的次数计入两份登记，此前的轮空次数各自保留。返回后，请手动取消暂时离开。"
             } else {
                 "暂时离开状态和已轮空 $skipped 次会保留；转入后仍需手动取消。"
             }
         } else if (registration.skipsOneTurn) {
             // Arriving at the tail already does what 轮空一次 would.
             details += if (registration.fixedPair) {
-                "转入登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。"
+                "转入的登记已在队尾，不再轮空；留在原机台的登记仍将轮空一次。"
             } else {
-                "转入后已在队尾，不再轮空。"
+                "这份登记转入后已在队尾，不再轮空。"
             }
         } else if (registration.deferredOnce) {
             details += if (registration.fixedPair) {
-                "转入登记不再暂缓；留在原机台的登记仍将暂缓一次。"
+                "转入的登记不再暂缓；留在原机台的登记仍将暂缓一次。"
             } else {
-                "转入后不再暂缓。"
+                "这份登记转入后不再暂缓。"
             }
         }
         return TransferConfirmation(
             title = "转至 ${target.name}？",
             details = details,
-            warning = "原机台上的当前位置不会保留。即使之后再次转回 ${registration.machineName}，也只能加入转回时的队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。",
+            warning = "原来的排队位置不会保留。如果转回 ${registration.machineName}，登记将排在队尾。转入后，等待位置会按照 ${target.name} 的等待顺序和游玩偏好重新划分。",
             confirm = "确认转至 ${target.name}"
         )
     }
@@ -594,17 +600,17 @@ object QueueActions {
     fun leaveConfirmation(registration: AccountRegistration?): LeaveConfirmation? {
         if (registration == null) return null
         val name = registrationName(registration)
-        var detail = "${name}退出后，这份登记将立即失效。"
+        var detail = "${name}退出排队后，这份登记将立即失效。"
         if (registration.fixedPair) {
-            detail += "固定组合也会解除；另一份登记会保留在原位置，并恢复为允许他人加入。${remainingPartnerAbsence(registration)}"
+            detail += "固定组合也将解除，另一份登记将保留在原位置，本次游玩偏好将改为“允许他人加入”。${remainingPartnerAbsence(registration)}"
         }
-        detail += "如需继续游玩，需要重新加入队尾。"
+        detail += "仍需游玩时，请重新加入排队。"
         return LeaveConfirmation(
             title = "退出排队？",
             detail = detail,
             // Somebody away from the venue cannot see the playing position.
             note = if (registration.position == RegistrationPlace.PLAYING) {
-                "游玩位置中的空缺不会自动由等待顺序中的下一组登记补入。"
+                "系统不会自动补入其他登记。如果游玩位置空出，需要手动开始下一轮。"
             } else {
                 ""
             },

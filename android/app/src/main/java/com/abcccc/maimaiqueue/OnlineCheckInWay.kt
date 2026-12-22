@@ -40,5 +40,7 @@ internal data class ScanCheckInTarget(
     val profileId: String,
     val binding: Boolean,
     /** Opened by 立即为线上登记签到 of 结束本轮, which is asked again afterwards. */
-    val resumesRoundEnd: Boolean = false
+    val resumesRoundEnd: Boolean = false,
+    /** Opened by 扫码签到 of 进入游玩位置, which is asked again afterwards. */
+    val resumesEnterPlaying: Boolean = false
 )

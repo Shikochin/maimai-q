@@ -128,7 +128,7 @@ fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: 
     TabPageHeader("操作日志")
     TestNoticeBox()
     Text(
-        "仅显示与公开排队状态有关的变动，不包含联系方式或玩家资料。",
+        "操作日志记录加入排队、转至其他机台和结束本轮等操作，不显示联系方式或玩家资料。",
         color = SecondaryText,
         fontSize = 12.sp,
         lineHeight = 17.sp,
@@ -225,7 +225,7 @@ internal fun logRowContent(row: LogRow, machines: List<QueueMachine>, own: Set<S
         tiles = tiles(event),
         sentence = event.detail,
         outcomes = row.outcomes.map { LogOutcomeLine(it.title, tiles(it)) },
-        meta = listOf(logRowMachine(machines, event), QueueSnapshot.operationSourceRowLabel(event.operationSource)).joinToString("·"),
+        meta = listOf(logRowMachine(machines, event), QueueSnapshot.operationSourceRowLabel(event.operationSource)).joinToString("　"),
         mine = tag && (listOf(event) + row.outcomes).any { entry -> entry.registrationIds.any(own::contains) }
     )
 }
@@ -276,7 +276,7 @@ internal fun LogLayout.diagram(): List<LogDiagramMachine> = machines.map { machi
 }
 
 /**
- * One entry (P2, P3): the title with its operation's icon, 今天 22:42·机台·来源, the whole sentence,
+ * One entry (P2, P3): the title with its operation's icon, time, machine and source, the whole sentence,
  * then 这项操作刚完成时 (or, for an entry of an older terminal, why there is none) and [closeLabel].
  */
 @Composable
@@ -285,15 +285,10 @@ fun LogEntryContent(entry: OpenedLogEntry, machines: List<QueueMachine>, closeLa
     LaunchedEffect(entry) { entry.load() }
     val now = remember(entry) { System.currentTimeMillis() }
     SheetTitle(event.title, logEntryIcon(event))
-    Text(
-        listOfNotNull(
-            QueueSnapshot.logEntryTimeText(event.occurredAt, now).ifEmpty { null },
-            if (event.machineId.isNullOrEmpty()) null else QueueSnapshot.logMachineLabel(machines, event),
-            QueueSnapshot.operationSourceLabel(event.operationSource)
-        ).joinToString("·"),
-        color = SecondaryText,
-        fontSize = 14.sp,
-        lineHeight = (17f / 0.86f).sp,
+    LogEntryFacts(
+        QueueSnapshot.logEntryTimeText(event.occurredAt, now).ifEmpty { null },
+        if (event.machineId.isNullOrEmpty()) null else QueueSnapshot.logMachineLabel(machines, event),
+        QueueSnapshot.operationSourceLabel(event.operationSource),
         modifier = Modifier.padding(top = 3.dp)
     )
     if (event.detail.isNotEmpty()) {

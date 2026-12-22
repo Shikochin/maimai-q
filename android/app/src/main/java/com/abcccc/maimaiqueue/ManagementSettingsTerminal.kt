@@ -333,7 +333,7 @@ internal fun ManagementTerminalNamesPage(state: ManagementState, overview: Manag
     val supported = overview.capabilities.venueNamesEdit
     FullPage(
         title = "机厅与终端名称",
-        subtitle = "修改后点按“保存”，由现场终端执行。机厅名称显示在网页端、移动端和终端首页。",
+        subtitle = "修改后点按“保存”，由现场终端执行。机厅名称显示在移动设备和现场终端的首页。",
         onBack = { state.back() },
         bottom = {
             BarButton(

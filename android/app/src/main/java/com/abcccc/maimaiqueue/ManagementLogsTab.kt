@@ -257,7 +257,7 @@ internal fun ManagementLogsTab(state: ManagementState) {
                         // The server's queue log (read_queue_logs) plus, from this version, the
                         // terminal's own records (contract 八: settings, profile changes, system
                         // records, kept from public pages and stripped of contacts), so no longer
-                        // the website's “仅显示与公开排队状态有关的变动……” (2026-12-14).
+                        // the same scope as the public log (2026-12-14).
                         // R1 of management-rollback: the second sentence where entries can be rolled back.
                         val rollbackOffered = overview?.rollback?.availableSinceMillis != null
                         Text(
@@ -445,7 +445,7 @@ internal fun managementLogRowContent(row: ManagementLogRow): LogRowContent = Log
     tiles = row.entry.logTiles(),
     sentence = row.entry.detail,
     outcomes = row.outcomes.map { LogOutcomeLine(it.title, it.logTiles()) },
-    meta = "${managementLogMachine(row.entry) ?: "机厅"}·${logSourceRowWord(row.entry.operationSource)}"
+    meta = "${managementLogMachine(row.entry) ?: "机厅"}　${logSourceRowWord(row.entry.operationSource)}"
 )
 
 /**

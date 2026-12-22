@@ -49,8 +49,8 @@ class QueueHomeFeedbackTest {
         )
 
         assertEquals(HomeSidePanelFeedbackTone.SUCCESS, outcome.tone)
-        assertTrue(outcome.detailLines.single().contains("已跳过本次机会，暂缓状态随后自动解除"))
-        assertTrue(outcome.detailLines.single().contains("真实等待顺序未改变"))
+        assertTrue(outcome.detailLines.single().contains("的本次机会已跳过，暂缓已自动解除"))
+        assertTrue(outcome.detailLines.single().contains("等待顺序不变"))
     }
 
     @Test
@@ -99,7 +99,7 @@ class QueueHomeFeedbackTest {
 
         assertEquals(HomeSidePanelFeedbackTone.WARNING, outcome.tone)
         assertTrue(outcome.nonRestorableRegistrationKeys.isEmpty())
-        assertTrue(outcome.detailLines.single().contains("第 4 次轮到"))
+        assertTrue(outcome.detailLines.single().contains("再次轮到时仍为暂时离开"))
         assertTrue(outcome.detailLines.single().contains("撤销时会恢复"))
     }
 

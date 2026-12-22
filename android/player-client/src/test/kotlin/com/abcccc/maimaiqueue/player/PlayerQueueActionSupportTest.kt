@@ -126,6 +126,23 @@ class PlayerQueueActionSupportTest {
     private val body = JSONObject().put("request_id", "request-1").put("action", "FINISH_ROUND")
 
     @Test
+    fun noShowUsesTerminalResultInsteadOfRequestedRemoval() {
+        val action = PlayerQueueActions.MARK_NO_SHOW
+        val title = PlayerQueueCopy.successTitle(action)
+        val report = JSONObject().put("action", action).put("request_id", "r1").put("no_show_resolution", "REMOVE")
+        val detail = "“甲”的登记已回到 机台 B 原来的等待顺序，未到场记录未增加。"
+        val transport = Transport(
+            submit = { JSONObject().put("command_id", "r1").put("status", "PENDING") },
+            read = { JSONObject().put("status", "APPLIED").put("result_detail", detail) }
+        )
+        val result = PlayerQueueActionSender(transport, Waiter()).send(report, title)
+        assertEquals("已记录未到场", result.title)
+        assertEquals(detail, result.detail)
+        val older = Transport(submit = { JSONObject().put("status", "APPLIED") })
+        assertEquals("现场终端已完成这次操作。", PlayerQueueActionSender(older, Waiter()).send(report, title).detail)
+    }
+
+    @Test
     fun anAppliedOperationEndsGreenWithItsOwnTitle() {
         val transport = Transport(submit = { JSONObject().put("command_id", "c1").put("status", "PENDING") })
         val outcome = PlayerQueueActionSender(transport, Waiter()).send(body, "本轮已结束，下一轮已开始")

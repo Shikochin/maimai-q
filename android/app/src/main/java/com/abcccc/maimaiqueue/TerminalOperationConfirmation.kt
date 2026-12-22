@@ -29,10 +29,32 @@ internal const val PROFILE_EDIT_OPERATION_LABEL = "编辑玩家资料"
 
 /** Why the profile editor does not open when the code cannot be made or answered. */
 internal const val PROFILE_EDIT_CONFIRMATION_UNAVAILABLE =
-    "暂时无法连接服务端，不能扫码认证。请稍后重试，或由玩家登录账户，允许现场终端编辑资料。"
+    "暂时无法连接服务端，无法完成扫码认证。请稍后重试。"
 
 /** Shown under the round buttons of a registration whose player asks for it (contract 十). */
-internal const val OPERATION_CONFIRMATION_NOTE = "玩家已设置：在终端上操作这份登记前，须由本人扫码认证。"
+internal const val OPERATION_CONFIRMATION_NOTE = "这名玩家已设置：在现场终端操作这份登记前，须由本人扫码认证。"
+
+/** The note when the setting is the fixed partner's, not this player's (copy consistency 2026-12-21). */
+internal fun partnerOperationConfirmationNote(partnerDisplayId: String): String =
+    "固定组合中的“$partnerDisplayId”已设置：在现场终端操作这组登记前，须扫码认证，两名玩家均可认证。"
+
+/**
+ * The note under the registration menu's operations, or null when nobody asks for a confirmation:
+ * the setting is told as whose it is, the partner's not put on this player.
+ */
+internal fun operationConfirmationNoteFor(
+    queue: MachineQueue,
+    key: Int,
+    profiles: List<PlayerProfile>
+): String? {
+    val asking = profilesAskingForConfirmation(queue, listOf(key), profiles)
+    if (asking.isEmpty()) return null
+    val registration = queue.allRegistrations.firstOrNull { it.key == key } ?: return null
+    if (asking.any { it.id == registration.playerProfileId }) return OPERATION_CONFIRMATION_NOTE
+    val partner = queue.allRegistrations.firstOrNull { it.key == registration.fixedPartnerKey }
+        ?: return OPERATION_CONFIRMATION_NOTE
+    return partnerOperationConfirmationNote(partner.displayId)
+}
 
 /** Why 转至其他机台 of a whole position is unavailable when one of its players asks for it. */
 internal const val OPERATION_CONFIRMATION_TRANSFER_REASON =
@@ -54,7 +76,7 @@ internal data class OperationConfirmationRequest(
     val operation: ConfirmedOperation,
     /** The registration as the player knows it: “Rin”, or “Rin”和“北川” for a fixed pair. */
     val displayName: String,
-    /** Where it is, such as 左侧·机台 A·位置 A2. */
+    /** Where it is, such as 左侧·机台 A 的位置 A2. */
     val positionLabel: String,
     /** The button that was pressed, such as 退出排队. */
     val operationLabel: String
@@ -182,10 +204,21 @@ internal fun operationConfirmationCountdown(expiresAtMillis: Long, nowMillis: Lo
     }
 }
 
-/** What the dialog says above the code, as the approved mockup does; [group] for a fixed pair. */
-internal fun operationConfirmationIntro(displayName: String, operationLabel: String, group: Boolean = false): String =
-    "${displayName}未允许现场终端直接操作${if (group) "这组登记" else "这份登记"}。" +
-        "请本人使用手机扫描二维码，确认后继续“$operationLabel”。"
+/**
+ * What the dialog says above the code, as the approved mockup does; [group] for a fixed pair.
+ * [confirmers] names both players of a pair, either of whom may confirm (contract 十): only the
+ * one who asked was named, and the partner did not know they could (copy consistency 2026-12-21).
+ */
+internal fun operationConfirmationIntro(
+    displayName: String,
+    operationLabel: String,
+    group: Boolean = false,
+    confirmers: String? = null
+): String = when {
+    // Either player of a fixed pair may confirm (mockup confirmations.html, 扫码认证).
+    group && confirmers != null -> "这组登记未允许现场终端直接操作。请其中任一名玩家本人使用手机扫描二维码确认。"
+    else -> "${displayName}未允许现场终端直接操作${if (group) "这组登记" else "这份登记"}。请本人使用手机扫描二维码确认。"
+}
 
 /** The code on the terminal's screen, and what the terminal does once the player has confirmed. */
 internal data class PendingOperationConfirmation(
@@ -195,6 +228,8 @@ internal data class PendingOperationConfirmation(
     val operationLabel: String,
     val group: Boolean,
     val proceed: () -> Unit,
+    /** Both players of a fixed pair, quoted and joined by 或; null for one player. */
+    val confirmers: String? = null,
     /**
      * A small 移除登记 in the dialog, for another player doing it instead (退出排队, maintainer
      * 2026-12-15: “如果弹出的是使用移动设备扫码认证，也加一个小小的移除登记按钮”); null where none.
@@ -208,12 +243,22 @@ internal data class PendingOperationConfirmation(
      * Whether the operation goes on when the server stops answering, as the queue's do; editing a
      * profile does not, and says why instead.
      */
-    val proceedWhenUnreachable: Boolean = true
+    val proceedWhenUnreachable: Boolean = true,
+    /** The rows of the form on the player's phone, in its order: 登记, 位置, 操作 (or 玩家资料, 终端, 操作). */
+    val facts: List<Pair<String, String>> = emptyList()
 )
+
+/** The rows the phone shows for [request] (OperationConfirmationPage), for the terminal's dialog too. */
+internal fun operationConfirmationFacts(request: OperationConfirmationRequest): List<Pair<String, String>> =
+    if (request.operation == ConfirmedOperation.EDIT_PROFILE) {
+        listOf("玩家资料" to request.displayName, "终端" to request.positionLabel, "操作" to request.operationLabel)
+    } else {
+        listOf("登记" to request.displayName, "位置" to request.positionLabel, "操作" to request.operationLabel)
+    }
 
 /** The dialog's line for 编辑玩家资料 of “[nickname]”. */
 internal fun profileEditConfirmationIntro(nickname: String): String =
-    "“${nickname}”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码，确认后继续编辑。"
+    "“${nickname}”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码确认。"
 
 /** What replaces the countdown of 编辑玩家资料 once expired: the button pressed has more than one name. */
 internal const val PROFILE_EDIT_CONFIRMATION_EXPIRED_LINE = "二维码已过期。请关闭后重试。"

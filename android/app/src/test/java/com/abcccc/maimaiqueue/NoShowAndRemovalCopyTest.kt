@@ -75,7 +75,7 @@ class NoShowAndRemovalCopyTest {
             noShowUnavailableReason(true, two, canReportNoShow = false)
         )
         assertEquals(
-            "这名玩家将暂缓一次，本次机会会被跳过，不能记录为未到场。",
+            "这份登记将暂缓一次，本次机会会被跳过，不能记录为未到场。",
             noShowUnavailableReason(
                 true,
                 listOf(registration(1, absence = QueueAbsenceStatus.DEFER_ONE_ROUND)),
@@ -83,7 +83,7 @@ class NoShowAndRemovalCopyTest {
             )
         )
         assertEquals(
-            "这名玩家尚未完成现场签到，不会进入游玩位置，不能记录为未到场。",
+            "这份线上登记尚未完成现场签到，不会进入游玩位置，不能记录为未到场。",
             noShowUnavailableReason(true, listOf(registration(1, checkIn = true)), canReportNoShow = false)
         )
     }

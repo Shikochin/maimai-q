@@ -85,7 +85,8 @@ class WebParityTest {
         "wait.waitExtendsPastClosing" ->
             WaitEstimateCopy.waitExtendsPastClosing(a.int("minutes"), a.long("closesAt"), a.getLong("now"))
         "wait.closingWarningText" -> WaitEstimateCopy.closingWarningText(
-            a.getString("machineName"), a.int("minutes"), a.string("closingTime"), a.getJSONArray("alternatives").strings()
+            a.getString("machineName"), a.int("minutes"), a.string("closingTime"),
+            a.getJSONArray("alternatives").strings(), submitting = a.getBoolean("submitting")
         )
 
         "paired.tickBoxLabel" -> PairedQueueCopy.tickBoxLabel(a.getString("name"))
@@ -285,7 +286,7 @@ class WebParityTest {
         )
         val friendPairText = json(
             "selectTitle" to QueueActions.FRIEND_PAIR_SELECT_TITLE, "selectIntro" to QueueActions.FRIEND_PAIR_SELECT_INTRO,
-            "confirmTitle" to QueueActions.FRIEND_PAIR_ENTRY_TITLE, "rule" to QueueActions.FRIEND_PAIR_RULE,
+            "confirmTitle" to QueueActions.FRIEND_PAIR_CONFIRM_TITLE, "rule" to QueueActions.FRIEND_PAIR_RULE,
             "note" to QueueActions.FRIEND_PAIR_NOTE, "consent" to QueueActions.FRIEND_PAIR_CONSENT,
             "consentMissing" to QueueActions.FRIEND_PAIR_CONSENT_MISSING, "confirm" to QueueActions.FRIEND_PAIR_CONFIRM,
             "changed" to QueueActions.FRIEND_PAIR_CHANGED
@@ -294,7 +295,6 @@ class WebParityTest {
             "wait.LONG_WAIT_MINUTES" to WaitEstimateCopy.LONG_WAIT_MINUTES,
             "wait.LONG_WAIT_TEXT" to WaitEstimateCopy.LONG_WAIT_TEXT,
             "wait.NEW_REGISTRATION_WAIT_LABEL" to WaitEstimateCopy.NEW_REGISTRATION_WAIT_LABEL,
-            "wait.NEW_REGISTRATION_WAIT_NOTE" to WaitEstimateCopy.NEW_REGISTRATION_WAIT_NOTE,
             "wait.CLOSING_WARNING_TITLE" to WaitEstimateCopy.CLOSING_WARNING_TITLE,
             "wait.CLOSING_WARNING_CONFIRM" to WaitEstimateCopy.CLOSING_WARNING_CONFIRM,
             "paired.TICK_BOX_NOTE" to PairedQueueCopy.TICK_BOX_NOTE,

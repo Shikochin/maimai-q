@@ -21,7 +21,8 @@ class PlayerNoticesTest {
         action: QueueAction? = null,
         source: AuditLogSource = AuditLogSource.ON_SITE_TERMINAL,
         eventType: PublicQueueEventType? = null,
-        actorKey: Int? = null
+        actorKey: Int? = null,
+        terminalActor: AuditLogActor? = null
     ) = queueChangeNotices(
         before,
         after,
@@ -32,6 +33,8 @@ class PlayerNoticesTest {
             action = action,
             eventType = eventType,
             actorKey = actorKey,
+            terminalActorName = terminalActor?.name,
+            terminalActorProfileId = terminalActor?.profileId,
             positionBefore = positions(before),
             positionAfter = positions(after),
             clockTime = { "19:45" }
@@ -94,8 +97,8 @@ class PlayerNoticesTest {
         val action = QueueAction.ReturnPlayingToWaitingFront("A", setOf(1))
         val told = notices(before, change(before, action), action)
         val notice = told.single { it.registrationKey == 1 }
-        assertEquals("登记已撤回至等待顺序／这份登记已由游玩位置 A 撤回，当前在位置 A1。", notice.line())
-        assertEquals("这份登记已由游玩位置 A 撤回至等待顺序。", notice.laterText)
+        assertEquals("登记已撤回至等待顺序／现场终端将这份登记从游玩位置 A 撤回，当前在位置 A1。", notice.line())
+        assertEquals("现场终端将这份登记从游玩位置 A 撤回至等待顺序。", notice.laterText)
     }
 
     @Test
@@ -108,7 +111,7 @@ class PlayerNoticesTest {
         val first = notices(before, skipped, QueueAction.FinishRound("A")).single { it.registrationKey == 2 }
         assertEquals(
             "未签到，已轮空一次／轮到进入游玩位置时尚未签到，这份登记已移至 左侧·机台 A 的队尾。" +
-                "请在 19:45 前签到，再次轮到时仍未签到，登记将自动移除。",
+                "请在 19:45 前签到，再次轮到时仍未签到，登记会自动移除。",
             first.line()
         )
         assertFalse(first.quiet)
@@ -133,12 +136,12 @@ class PlayerNoticesTest {
         val action = QueueAction.CheckIn("A", 2)
         val after = change(before, action)
         val notice = notices(before, after, action).single()
-        assertEquals("线上登记已完成签到／已在现场终端完成签到。这份登记保持当前顺序，并开始正常轮候。", notice.line())
+        assertEquals("线上登记已签到／已在现场终端完成签到。这份登记的等待顺序不变，轮到时可以进入游玩位置。", notice.line())
         assertTrue(notice.quiet)
         assertEquals(PlayerNoticeCategory.CHECK_IN, notice.kind.category)
         assertTrue(notices(before, after, action, AuditLogSource.MOBILE_APP, actorKey = 2).isEmpty())
         assertEquals(
-            "已由管理端完成签到。这份登记保持当前顺序，并开始正常轮候。",
+            "已由管理端完成签到。这份登记的等待顺序不变，轮到时可以进入游玩位置。",
             notices(before, after, action, AuditLogSource.MANAGEMENT_APP).single().text
         )
     }
@@ -153,16 +156,30 @@ class PlayerNoticesTest {
             return notices(before, change(before, action), action, eventType = type).single { it.registrationKey == 1 }
         }
         assertEquals(
-            "未到场，已移至队尾／轮到这份登记时，现场玩家报告未到场。这份登记已移至 左侧·机台 A 的队尾。",
+            "未到场，登记已移至队尾／轮到这份登记时，现场其他玩家报告未到场。这份登记已移至 左侧·机台 A 的队尾。",
             noShow(NoShowResolution.MOVE_TO_TAIL, PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL).line()
         )
         assertEquals(
-            "未到场，登记已移除／轮到这份登记时，现场玩家报告未到场，这份登记已移除。仍需游玩时，请重新加入排队。",
+            "未到场，登记已移除／轮到这份登记时，现场其他玩家报告未到场。这份登记已移除。仍需游玩时，请重新加入排队。",
             noShow(NoShowResolution.REMOVE, PublicQueueEventType.NO_SHOW_REMOVED).line()
         )
         val deferred = noShow(NoShowResolution.DEFER_ONE_ROUND, PublicQueueEventType.NO_SHOW_DEFERRED)
-        assertTrue(deferred.title, deferred.title in setOf("未到场，已暂缓一次", "未到场，本次机会已跳过"))
+        assertTrue(deferred.title, deferred.title in setOf("未到场，登记将暂缓一次", "未到场，本次机会已跳过"))
         assertFalse(deferred.quiet)
+    }
+
+    @Test
+    fun noShowDistinguishesPendingDeferralFromSkippedTurn() {
+        val player = registration(1)
+        val before = MachineQueue(playing = listOf(player), playingStartedAtMillis = 1L)
+        val action = QueueAction.MarkNoShow("A", setOf(1), NoShowResolution.DEFER_ONE_ROUND)
+        fun title(after: Registration) = notices(
+            before, MachineQueue(waiting = listOf(after)), action,
+            eventType = PublicQueueEventType.NO_SHOW_DEFERRED
+        ).single { it.registrationKey == player.key }.title
+
+        assertEquals("未到场，登记将暂缓一次", title(player.copy(absenceStatus = QueueAbsenceStatus.DEFER_ONE_ROUND)))
+        assertEquals("未到场，本次机会已跳过", title(player.copy(deferOneRoundUsed = true)))
     }
 
     @Test
@@ -171,7 +188,7 @@ class PlayerNoticesTest {
         val remove = QueueAction.RemoveRegistrations("A", setOf(2))
         val removed = change(before, remove)
         assertEquals(
-            "登记已被移除／这份登记已由现场终端移除。仍需游玩时，请重新加入排队。",
+            "登记已移除／这份登记已由现场终端移除。仍需游玩时，请重新加入排队。",
             notices(before, removed, remove).single().line()
         )
         assertEquals(
@@ -179,7 +196,7 @@ class PlayerNoticesTest {
             notices(before, removed, remove, AuditLogSource.MANAGEMENT_APP).single().text
         )
         val leave = QueueAction.LeaveQueue("A", 2)
-        assertEquals("登记已退出排队／这份登记已在现场终端退出排队。", notices(before, change(before, leave), leave).single().line())
+        assertEquals("已退出排队／在现场终端退出排队后，这份登记已失效。仍需游玩时，请重新加入排队。", notices(before, change(before, leave), leave).single().line())
         assertTrue(notices(before, removed, leave, AuditLogSource.WEBSITE_REMOTE, actorKey = 2).isEmpty())
     }
 
@@ -193,7 +210,7 @@ class PlayerNoticesTest {
         assertTrue(once.quiet)
         val third = kept(away.copy(temporaryAwaySkippedTurns = 2), away.copy(temporaryAwaySkippedTurns = 3))
         assertEquals(
-            "已轮空 3 次／这份登记已移至 左侧·机台 A 的队尾。下一次轮到时，如果仍设置了轮空一次或暂时离开，登记会被自动移除。",
+            "已轮空 3 次／这份登记已移至 左侧·机台 A 的队尾。下一次轮到时，如果仍设置了轮空一次或暂时离开，登记会自动移除。",
             third.line()
         )
         assertFalse(third.quiet)
@@ -204,12 +221,59 @@ class PlayerNoticesTest {
         )
         val defer = registration(2).copy(absenceStatus = QueueAbsenceStatus.DEFER_ONE_ROUND)
         assertEquals(
-            "暂缓一次已完成／这份登记已跳过一次机会，暂缓已解除，等待顺序不变。",
+            "本次机会已跳过／这份登记的本次机会已跳过，暂缓已自动解除，等待顺序不变。",
             kept(defer, defer.copy(absenceStatus = QueueAbsenceStatus.NONE, deferOneRoundUsed = true)).line()
         )
-        assertEquals("登记已取消暂缓一次／这份登记已在现场终端更改。", kept(defer, defer.copy(absenceStatus = QueueAbsenceStatus.NONE)).line())
+        assertEquals("登记已取消暂缓一次／这份登记已由现场终端更改。", kept(defer, defer.copy(absenceStatus = QueueAbsenceStatus.NONE)).line())
         assertEquals("登记将轮空一次", kept(registration(2), skip).title)
         assertEquals("登记已设为暂时离开", kept(registration(2), away).title)
+    }
+
+    @Test
+    fun aFixedPairsPartnerIsToldWhoPostponedBothFromAPhoneOrAComputer() {
+        // Both registrations of the pair change; the partner is told who did it and where, not
+        // 现场终端 (copy consistency 2026-12-21, decision on the partner's notice).
+        val pair = registration(2, "北川").copy(fixedPartnerKey = 3, preference = PlayPreference.OPEN_TO_JOIN)
+        val partner = registration(3, "小雨").copy(fixedPartnerKey = 2, preference = PlayPreference.OPEN_TO_JOIN)
+        val before = MachineQueue(
+            playing = listOf(registration(1)), waiting = listOf(registration(4), pair, partner), playingStartedAtMillis = 1L
+        )
+        val deferred = QueueAbsenceStatus.DEFER_ONE_ROUND
+        val after = before.copy(
+            waiting = listOf(registration(4), pair.copy(absenceStatus = deferred), partner.copy(absenceStatus = deferred))
+        )
+        for ((source, client) in listOf(AuditLogSource.MOBILE_APP to "移动端", AuditLogSource.WEBSITE_REMOTE to "网页端")) {
+            val told = notices(before, after, QueueAction.DeferOneRound("A", 2), source = source, actorKey = 2)
+            assertEquals(listOf(3), told.map { it.registrationKey })
+            assertEquals("登记将暂缓一次／这份登记已由“北川”在${client}更改。", told.single().line())
+        }
+        val byManagement = notices(before, after, QueueAction.DeferOneRound("A", 2), source = AuditLogSource.MANAGEMENT_APP)
+        assertEquals("这份登记已由管理端更改。", byManagement.first { it.registrationKey == 3 }.text)
+    }
+
+    @Test
+    fun theRoundsOnlyPlayerWhoRemovesThemselvesIsToldTheyLeft() {
+        // 移除本轮玩家的登记并开始下一轮 with the round's only player chosen in 由谁操作: logged as
+        // 退出排队 (maintainer 2026-12-21), and told the same as 退出排队 itself.
+        val alone = registration(1, "北川").copy(playerProfileId = "p-1")
+        val before = MachineQueue(playing = listOf(alone), waiting = listOf(registration(2)), playingStartedAtMillis = 1L)
+        val after = MachineQueue(playing = listOf(registration(2)), waiting = emptyList(), playingStartedAtMillis = 2L)
+        val action = QueueAction.RemoveCurrentRoundAndStartNext("A")
+        val own = notices(before, after, action, terminalActor = AuditLogActor("p-1", "北川"))
+        assertEquals(
+            "已退出排队／在现场终端退出排队后，这份登记已失效。仍需游玩时，请重新加入排队。",
+            own.first { it.registrationKey == 1 }.line()
+        )
+        val other = notices(before, after, action, terminalActor = AuditLogActor("p-9", "小雨"))
+        assertEquals(
+            "登记已移除／这份登记已由“小雨”在现场终端移除。仍需游玩时，请重新加入排队。",
+            other.first { it.registrationKey == 1 }.line()
+        )
+        // Two in the round: the other player's registration went too, so it stays 移除.
+        val partner = registration(3, "阿青").copy(playerProfileId = "p-3")
+        val two = MachineQueue(playing = listOf(alone, partner), waiting = listOf(registration(2)), playingStartedAtMillis = 1L)
+        val both = notices(two, after, action, terminalActor = AuditLogActor("p-1", "北川"))
+        assertEquals("登记已移除", both.first { it.registrationKey == 1 }.title)
     }
 
     @Test
@@ -217,7 +281,7 @@ class PlayerNoticesTest {
         val away = registration(2).copy(absenceStatus = QueueAbsenceStatus.TEMPORARILY_AWAY, temporaryAwaySkippedTurns = 3)
         val before = MachineQueue(waiting = listOf(away, registration(3)))
         val told = notices(before, MachineQueue(waiting = listOf(registration(3))), QueueAction.FinishRound("A"))
-        assertEquals("登记已自动移除／暂时离开期间第 4 次轮到，这份登记已自动移除。仍需游玩时，请重新加入排队。", told.single().line())
+        assertEquals("登记已自动移除／这份登记已轮空 3 次，再次轮到时仍为暂时离开，登记已自动移除。仍需游玩时，请重新加入排队。", told.single().line())
     }
 
     @Test
@@ -230,11 +294,11 @@ class PlayerNoticesTest {
         val action = QueueAction.ReplaceOrder("A", reordered, movedRegistrationKeys = setOf(4))
         val after = queue.copy(waiting = reordered.drop(1))
         val told = notices(queue, after, action).associateBy { it.registrationKey }
-        assertEquals("现场调整了等待顺序，这份登记由位置 A3 移至位置 A1。", told.getValue(4).text)
+        assertEquals("等待顺序已由现场终端调整，这份登记从位置 A3 移至位置 A1。", told.getValue(4).text)
         assertTrue("moved up", told.getValue(4).quiet)
-        assertEquals("现场调整了等待顺序，这份登记由位置 A1 移至位置 A2。", told.getValue(2).text)
+        assertEquals("等待顺序已由现场终端调整，这份登记从位置 A1 移至位置 A2。", told.getValue(2).text)
         assertFalse("moved back", told.getValue(2).quiet)
-        assertEquals("现场调整了等待顺序，这份登记已后移。", told.getValue(2).laterText)
+        assertEquals("等待顺序已由现场终端调整，这份登记已后移。", told.getValue(2).laterText)
         // 3 was passed by 4 as well; 1 plays.
         assertEquals(setOf(2, 3, 4), told.keys)
         val back = notices(after, queue, QueueAction.ReplaceOrder("A", queue.allRegistrations, setOf(4)))
@@ -254,7 +318,7 @@ class PlayerNoticesTest {
         assertEquals(listOf(3), notices(before, after, action, AuditLogSource.MOBILE_APP, actorKey = 2).map { it.registrationKey })
         val released = after.copy(waiting = after.waiting.filterNot { it.key == 3 }.map { it.copy(fixedPartnerKey = null) })
         assertEquals(
-            "固定组合已解除／这份登记的固定组合已解除，本次游玩偏好为“允许他人加入”。",
+            "固定组合已解除／这份登记的固定组合已解除，本次游玩偏好已改为“允许他人加入”。",
             notices(after, released, QueueAction.RemoveRegistrations("A", setOf(3))).single { it.registrationKey == 2 }.line()
         )
     }
@@ -264,8 +328,8 @@ class PlayerNoticesTest {
         val before = MachineQueue(playing = listOf(registration(2)))
         val after = MachineQueue(playing = listOf(registration(1)), waiting = listOf(registration(2)))
         val told = notices(before, after, eventType = PublicQueueEventType.QUEUE_RESTORED).associateBy { it.registrationKey }
-        assertEquals("登记已恢复／现场已撤销上一步操作，这份登记已恢复，当前在游玩位置 A。", told.getValue(1).line())
-        assertEquals("登记已撤回至等待顺序／这份登记已由游玩位置 A 撤回，当前在位置 A1。", told.getValue(2).line())
+        assertEquals("登记已恢复／已在现场终端撤销上一步操作，这份登记已恢复，当前在游玩位置 A。", told.getValue(1).line())
+        assertEquals("登记已撤回至等待顺序／这份登记已从游玩位置 A 撤回，当前在位置 A1。", told.getValue(2).line())
     }
 
     @Test
@@ -283,8 +347,8 @@ class PlayerNoticesTest {
         assertEquals(
             listOf(
                 "登记已转至 右侧·机台 B／这份登记已由现场终端从 左侧·机台 A 转至 右侧·机台 B 的队尾。" +
-                    "原固定组合已解除，本次游玩偏好恢复为“允许他人加入”。目标机台仅能容纳一人游玩，本次登记已改为“单人游玩”。",
-                "固定组合已解除／这份登记的固定组合已解除，本次游玩偏好为“允许他人加入”。"
+                    "原固定组合已解除，本次游玩偏好已改为“允许他人加入”。右侧·机台 B 仅能容纳一人游玩，这份登记的本次游玩偏好已改为“单人游玩”。",
+                "固定组合已解除／这份登记的固定组合已解除，本次游玩偏好已改为“允许他人加入”。"
             ),
             entry.playerNotices.map { it.line() }
         )
@@ -323,7 +387,7 @@ class PlayerNoticesTest {
         assertEquals(
             listOf(
                 "左侧·机台 A 已停止使用／原因：机台断网。这份登记及其顺序已保留，停止期间不会推进队列。",
-                "左侧·机台 A 已停止使用／原因：机台断网。这份登记及其顺序已保留，停止期间不会推进队列。签到计时已暂停，恢复正常使用后会从头开始。"
+                "左侧·机台 A 已停止使用／原因：机台断网。这份登记及其顺序已保留，停止期间不会推进队列。待签到计时已暂停，恢复正常使用后会从头开始。"
             ),
             machineStoppedNotices("左侧·机台 A", "机台断网", listOf(registration(1), pending)).map { it.line() }
         )

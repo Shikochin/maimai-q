@@ -49,7 +49,7 @@ internal fun queueUndoFeedbackOutcome(
     val detailLines = buildList {
         if (pendingCheckInRemoved.isNotEmpty()) {
             add(
-                "${quotedNames(pendingCheckInRemoved)}尚未完成现场签到，相关登记已自动移除；撤销本轮操作时不会恢复。"
+                "${quotedNames(pendingCheckInRemoved)}已轮空一次，再次轮到时仍未完成现场签到，登记已自动移除；撤销本轮操作时不会恢复。"
             )
         }
         if (pendingCheckInSkipped.isNotEmpty()) {
@@ -57,7 +57,7 @@ internal fun queueUndoFeedbackOutcome(
         }
         if (deferredCleared.isNotEmpty()) {
             add(
-                "${quotedNames(deferredCleared)}已跳过本次机会，暂缓状态随后自动解除；真实等待顺序未改变。"
+                "${quotedNames(deferredCleared)}的本次机会已跳过，暂缓已自动解除，等待顺序不变。"
             )
         }
         temporaryAwayAdvanced
@@ -70,7 +70,7 @@ internal fun queueUndoFeedbackOutcome(
             }
         if (temporaryAwayExpired.isNotEmpty()) {
             add(
-                "${quotedNames(temporaryAwayExpired)}在暂时离开期间第 4 次轮到，已自动移除；撤销时会恢复到操作前的状态。"
+                "${quotedNames(temporaryAwayExpired)}已轮空 3 次，再次轮到时仍为暂时离开，登记已自动移除；撤销时会恢复到操作前的状态。"
             )
         }
         skipCompleted
@@ -83,7 +83,7 @@ internal fun queueUndoFeedbackOutcome(
             }
         if (skipExpired.isNotEmpty()) {
             add(
-                "${quotedNames(skipExpired)}已轮空 3 次，再次轮到时已自动移除；撤销时会恢复到操作前的状态。"
+                "${quotedNames(skipExpired)}已轮空 3 次，再次轮到时仍设为轮空一次，登记已自动移除；撤销时会恢复到操作前的状态。"
             )
         }
     }

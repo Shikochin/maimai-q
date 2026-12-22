@@ -259,7 +259,7 @@ class TerminalRollbackTest {
         val log = plan.logEntry(AuditLogSource.MANAGEMENT_APP, 9_000L)
         val clock = noticeClockTime(1_000L)
         assertEquals("回溯排队状态", log.title)
-        assertEquals("已回溯到 $clock 的排队状态，撤回此后的 5 项操作。", log.detail)
+        assertEquals("已回溯到 $clock 的排队状态，此后 5 项操作对队列的改动已取消。", log.detail)
         assertEquals(PublicQueueEventType.QUEUE_RESTORED, log.publicEventType)
         assertEquals(AuditLogSource.MANAGEMENT_APP, log.source)
         val notice = log.playerNotices.single { it.registrationKey == 3 }
@@ -344,11 +344,11 @@ class TerminalRollbackTest {
         val plan = plan(input(current, logs), "p", "u1") { saved }
 
         assertEquals(listOf(3), plan.state.queue("A")!!.waiting.map { it.key })
-        assertEquals(listOf(RollbackNotRestored("小林", "这份登记因未签到已被自动移除，本次回溯不会将其恢复。")), plan.notRestored)
+        assertEquals(listOf(RollbackNotRestored("小林", "这份登记因未签到已自动移除，本次回溯不会将其恢复。")), plan.notRestored)
         assertEquals(listOf("阿明"), plan.changes.map { it.name })
         val payload = plan.previewPayload(QUEUE_ID) { null }
         assertEquals(
-            "这份登记因未签到已被自动移除，本次回溯不会将其恢复。",
+            "这份登记因未签到已自动移除，本次回溯不会将其恢复。",
             payload.getJSONArray("not_restored").getJSONObject(0).getString("reason")
         )
     }
@@ -605,7 +605,7 @@ class TerminalRollbackTest {
         val plan = plan(input(current, logs), "p", "u0") { saved }
         assertEquals(listOf(1, 2), plan.state.queue("A")!!.playing.map { it.key })
         assertEquals(listOf(4), plan.state.queue("A")!!.waiting.map { it.key })
-        assertEquals(listOf(RollbackNotRestored("线上", "这份登记因未签到已被自动移除，本次回溯不会将其恢复。")), plan.notRestored)
+        assertEquals(listOf(RollbackNotRestored("线上", "这份登记因未签到已自动移除，本次回溯不会将其恢复。")), plan.notRestored)
     }
 
     @Test

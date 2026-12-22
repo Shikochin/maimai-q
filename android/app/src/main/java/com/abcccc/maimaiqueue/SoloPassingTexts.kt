@@ -12,7 +12,7 @@ internal const val SOLO_PASSING_CHOICE =
 
 /** The small text under [SOLO_PASSING_CHOICE]. */
 internal const val SOLO_PASSING_HINT =
-    "后方的登记也允许他人加入时，可以越过这份登记与前方的登记组成共同游玩，使队列加速推进。" +
+    "后方的登记也允许他人加入时，可以越过这份登记，与前方的登记共同游玩。" +
         "越过不会推迟这份登记及其他登记的游玩轮次，但这份登记可能因前方一轮改为两人游玩而稍晚进入游玩位置。"
 
 private const val SOLO_PASSING_CANCEL = "可以在“更改游玩偏好”中取消。"
@@ -28,8 +28,17 @@ internal const val FIXED_PAIR_PASSING_CHOICE =
 
 /** The small text under [FIXED_PAIR_PASSING_CHOICE]. */
 internal const val FIXED_PAIR_PASSING_HINT =
-    "后方的登记也允许他人加入时，可以越过这组固定组合与前方的登记组成共同游玩，使队列加速推进。" +
+    "后方的登记也允许他人加入时，可以越过这组固定组合，与前方的登记共同游玩。" +
         "越过不会推迟这组固定组合及其他登记的游玩轮次，但这组固定组合可能因前方一轮改为两人游玩而稍晚进入游玩位置。"
+
+/*
+ * The short form under the round buttons of the position menu (mockup position-menu.html, new
+ * draft, adopted 2026-12-22): one sentence and one line of small text.
+ */
+internal const val FIXED_PAIR_PASSING_CHOICE_SHORT = "允许后方的登记越过这组固定组合，与前方的登记共同游玩。"
+internal const val FIXED_PAIR_PASSING_HINT_SHORT = "越过不会推迟这组固定组合的游玩轮次。"
+internal const val SOLO_PASSING_CHOICE_SHORT = "允许后方的登记越过这份登记，与前方的登记共同游玩。"
+internal const val SOLO_PASSING_HINT_SHORT = "越过不会推迟这份登记的游玩轮次。"
 
 private const val FIXED_PAIR_PASSING_CANCEL = "可以在位置菜单或“更改游玩偏好”中取消。"
 
@@ -43,7 +52,7 @@ internal const val PASSING_DETAILS_TITLE = "允许后方的登记越过"
 internal fun passingDetails(fixedPair: Boolean): List<String> {
     val subject = if (fixedPair) "这组固定组合" else "这份登记"
     return listOf(
-        "开启后，${subject}仍在原来的位置排队，真实的等待顺序不变。",
+        "开启后，${subject}真实的等待顺序不变。",
         "前方的登记允许他人加入，却因${subject}而独自占用一个等待位置时，" +
             "后方同样允许他人加入的登记可以越过${subject}，与前方的登记共同游玩。",
         "越过不会使${subject}晚一轮游玩；系统在每次越过前都会核对，会使任何登记晚一轮时不会越过。" +

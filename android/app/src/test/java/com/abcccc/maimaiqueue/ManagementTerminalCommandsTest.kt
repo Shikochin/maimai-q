@@ -146,9 +146,9 @@ class ManagementTerminalCommandsTest {
             TerminalCommandOutcome(true, "发现新版本 1.3.0。"),
             executeManagementTerminalCommand(CheckForUpdateCommand(id(1), null), found)
         )
-        val failed = FakeHost(update = false to "暂时无法连接服务器，请稍后重试。")
+        val failed = FakeHost(update = false to "暂时无法连接服务端，请稍后重试。")
         assertEquals(
-            TerminalCommandOutcome(false, "暂时无法连接服务器，请稍后重试。"),
+            TerminalCommandOutcome(false, "暂时无法连接服务端，请稍后重试。"),
             executeManagementTerminalCommand(CheckForUpdateCommand(id(1), null), failed)
         )
     }
@@ -201,11 +201,11 @@ class ManagementTerminalCommandsTest {
         assertEquals("请输入 QQ 号。", detail("阿杰"))
         assertEquals("请输入 QQ 号。", detail("阿杰", ""))
         assertEquals("请输入 QQ 号。", detail("阿杰", "   "))
-        assertEquals("请填写玩家昵称。", detail("  "))
-        assertEquals("昵称会显示在排队登记中，最多 18 个字符。", detail("名".repeat(19)))
-        assertEquals("这个昵称已经存在于玩家资料库或当前队列中。", detail("小林"))
+        assertEquals("请填写昵称。", detail("  "))
+        assertEquals("昵称最多 18 个字符。", detail("名".repeat(19)))
+        assertEquals("玩家资料库或排队登记中已有相同的昵称。", detail("小林"))
         host.queueNicknames = setOf("阿星")
-        assertEquals("这个昵称已经存在于玩家资料库或当前队列中。", detail("阿星"))
+        assertEquals("玩家资料库或排队登记中已有相同的昵称。", detail("阿星"))
         assertTrue(host.savedProfiles.isEmpty())
     }
 
@@ -239,7 +239,7 @@ class ManagementTerminalCommandsTest {
             update(id(901), "654321")
         )
         assertEquals(
-            PlayerProfileCommandDecision.Reject("这份资料已绑定玩家账户，QQ 只能在玩家账户中修改。"),
+            PlayerProfileCommandDecision.Reject("这份资料已绑定玩家账户，QQ 号只能由玩家在移动设备上登录玩家账户后修改。"),
             update(id(903), "888888")
         )
         val changed = update(id(901), "13579") as PlayerProfileCommandDecision.Apply
@@ -331,7 +331,7 @@ class ManagementTerminalCommandsTest {
         assertEquals(listOf(1, 2, 3, 4), waiting.map { it.key })
         assertTrue(waiting.drop(1).all { it.isTemporary && it.createdAtMillis == 5_000L })
         assertEquals(5, decision.state.nextRegistrationKey)
-        assertEquals("已在 机台 A 创建 3 份登记，并按创建顺序加入队列。", decision.detail)
+        assertEquals("已在 机台 A 创建 3 份临时登记，并按创建先后排列在队尾。", decision.detail)
         assertEquals("批量登记已创建", decision.logTitle)
     }
 

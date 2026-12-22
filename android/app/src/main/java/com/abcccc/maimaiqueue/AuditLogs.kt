@@ -256,10 +256,33 @@ fun createQueueAuditLog(
     source: AuditLogSource = AuditLogSource.ON_SITE_TERMINAL,
     timestampMillis: Long = System.currentTimeMillis(),
     /** The registrations that left were taken out by the player, not by someone else. */
-    removedByPlayer: Boolean = false
+    removedByPlayer: Boolean = false,
+    /**
+     * Who held the playing position before the operation, where [before] leaves some of them out
+     * because they have an entry of their own (a no-show): the playing position did not change
+     * “由空”.
+     */
+    playingBefore: List<Registration>? = null,
+    /** 推进至指定等待位置: the registrations whose rounds it recorded, now back at the tail. */
+    recordedRoundPlayers: List<Registration> = emptyList(),
+    /**
+     * Who holds the playing position now, where [after] leaves out a registration the system
+     * brought over from the other machine (its own entry, 自动转至): it still plays beside them.
+     */
+    playingAfter: List<Registration>? = null,
+    /**
+     * Registrations somebody named in the operation (removed by hand, for example): what happened to
+     * them is that operation, never an outcome of their turn (createQueueAuditLogs namedKeys).
+     */
+    namedKeys: Set<Int> = emptySet(),
+    /** The change applies to the round being played (补入至游玩位置), not from the next round. */
+    appliesToCurrentRound: Boolean = false
 ): AuditLogEntry? {
     if (before == after) return null
     val details = mutableListOf<String>()
+    // An undo puts back what was there; it records nothing anew (review 2026-12-21: undoing 结束本轮
+    // said a no-show had been recorded).
+    val restoring = publicEventTypeOverride == PublicQueueEventType.QUEUE_RESTORED
     val changeKinds = mutableSetOf<String>()
     // The title of each postponement change, so that one kind of change gets its own title
     // (登记将暂缓一次 and so on, as the management app writes them); "" when it has none.
@@ -274,8 +297,11 @@ fun createQueueAuditLog(
         publicEventTypeOverride == PublicQueueEventType.TEMPORARY_AWAY_EXPIRED ||
         publicEventTypeOverride == PublicQueueEventType.ONLINE_CHECK_IN_MISSED
     ) {
-        // 轮空一次 counts in the same three skipped turns as 暂时离开.
+        // 轮空一次 counts in the same three skipped turns as 暂时离开. One that somebody removed by
+        // name was removed by them, not by the rule (review 2026-12-21: a removal by 管理端 or a
+        // player read “登记已自动移除”).
         removed.filter {
+            it.key !in namedKeys &&
             (it.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY ||
                 it.absenceStatus == QueueAbsenceStatus.SKIP_ONE_TURN) &&
                 it.temporaryAwaySkippedTurns >= 3
@@ -296,10 +322,37 @@ fun createQueueAuditLog(
 
     if (added.isNotEmpty()) {
         changeKinds += "added"
+        // Chosen when joining (允许系统在当前机台和 … 之间安排登记): part of what was done, said
+        // as the line for the same choice made later (e2e 2026-12-21).
+        val arranged = if (restoring) emptyList() else added.filter(Registration::alsoQueuesAtPairedMachine)
+        val arrangedText = "已允许系统在两台机台之间安排登记" +
+            if (arranged.isNotEmpty() && arranged.all(Registration::skipsPairedMachineThisRound)) {
+                "，游玩一轮之后开始安排"
+            } else {
+                ""
+            }
         details += if (publicEventTypeOverride == PublicQueueEventType.QUEUE_RESTORED) {
             "撤销操作后恢复 ${quotedNames(added)}"
+        } else if (arranged.isNotEmpty() && arranged.size == added.size) {
+            "${quotedNames(added)}已加入排队，并${arrangedText.removePrefix("已")}"
         } else {
-            "${quotedNames(added)}的登记已创建"
+            "${quotedNames(added)}已加入排队"
+        }
+        if (arranged.isNotEmpty() && arranged.size != added.size) {
+            details += "${quotedNames(arranged)}$arrangedText"
+        }
+        // Two registrations that joined as a fixed pair (与朋友共同游玩, 为他人线上加入排队): the pair is
+        // part of what happened. A pair with a registration already there is said below.
+        if (!restoring) {
+            val addedKeys = added.mapTo(mutableSetOf(), Registration::key)
+            added.forEach { registration ->
+                val partner = registration.fixedPartnerKey?.takeIf { it in addedKeys }?.let(afterByKey::get)
+                if (partner != null && registration.key < partner.key) {
+                    changeKinds += "pair"
+                    val passing = if (registration.allowsPassing) "，并允许后方的登记越过" else ""
+                    details += "“${registration.displayId}”已与“${partner.displayId}”组成固定组合$passing"
+                }
+            }
         }
     }
     if (removed.isNotEmpty()) {
@@ -330,18 +383,34 @@ fun createQueueAuditLog(
         val awayExpired = temporaryAwayExpired.filter { it.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY }
         val skipExpired = temporaryAwayExpired.filter { it.absenceStatus == QueueAbsenceStatus.SKIP_ONE_TURN }
         if (awayExpired.isNotEmpty()) {
-            details += "${quotedNames(awayExpired)}在暂时离开期间第 4 次轮到，已自动移除"
+            details += "${quotedNames(awayExpired)}已轮空 3 次，再次轮到时仍为暂时离开，登记已自动移除"
         }
         if (skipExpired.isNotEmpty()) {
-            details += "${quotedNames(skipExpired)}已轮空 3 次，再次轮到时已自动移除"
+            details += "${quotedNames(skipExpired)}已轮空 3 次，再次轮到时仍设为轮空一次，登记已自动移除"
         }
     }
 
+    // 重新开始待签到计时 (and 重新开始全部计时) gives these a fresh check-in window; an undo puts an
+    // earlier start back. Said after the playing timer, as the operation names them.
+    val checkInTimerRestarted = mutableListOf<Registration>()
+    val checkInTimerPutBack = mutableListOf<Registration>()
     beforeByKey.keys.intersect(afterByKey.keys).forEach { key ->
         val old = beforeByKey.getValue(key)
         val new = afterByKey.getValue(key)
-        // Changed while it plays: this round stays as it is (maintainer, 2026-11-26).
-        val fromNextRound = if (before.playing.any { it.key == key } && after.playing.any { it.key == key }) {
+        val oldCheckInStart = old.onSiteCheckInStartedAtMillis
+        val newCheckInStart = new.onSiteCheckInStartedAtMillis
+        if (
+            old.requiresOnSiteCheckIn && new.requiresOnSiteCheckIn &&
+            oldCheckInStart != null && newCheckInStart != null && oldCheckInStart != newCheckInStart
+        ) {
+            if (newCheckInStart > oldCheckInStart) checkInTimerRestarted += new else checkInTimerPutBack += new
+        }
+        // Changed while it plays: this round stays as it is (maintainer, 2026-11-26). 补入至游玩位置
+        // changes the round itself: the player shares it with the registration moved in.
+        val fromNextRound = if (
+            !appliesToCurrentRound &&
+            before.playing.any { it.key == key } && after.playing.any { it.key == key }
+        ) {
             "，本轮游玩结束后生效"
         } else {
             ""
@@ -359,7 +428,10 @@ fun createQueueAuditLog(
         if (old.preference != new.preference) {
             affectedRegistrationKeys += key
             changeKinds += "preference"
-            details += "“${new.displayId}”的本次游玩偏好已改为“${queuePreferenceLabel(new)}”$fromNextRound"
+            // When the fixed pair ended with it, the line about the pair says the preference.
+            if (!(old.fixedPartnerKey != null && new.fixedPartnerKey == null)) {
+                details += "“${new.displayId}”的本次游玩偏好已改为“${queuePreferenceLabel(new)}”$fromNextRound"
+            }
         }
         if (old.alsoQueuesAtPairedMachine != new.alsoQueuesAtPairedMachine) {
             affectedRegistrationKeys += key
@@ -398,7 +470,17 @@ fun createQueueAuditLog(
                 }
             }
         }
-        if (old.fixedPartnerKey != new.fixedPartnerKey) {
+        // Two registrations that formed a pair with each other: said once, for both (it read
+        // “乙已与丙组成固定组合；丙已与乙组成固定组合”).
+        val newPartnerKey = new.fixedPartnerKey
+        val pairAlreadySaid = old.fixedPartnerKey == null && newPartnerKey != null &&
+            newPartnerKey < key &&
+            beforeByKey[newPartnerKey]?.let { it.fixedPartnerKey == null } == true &&
+            afterByKey[newPartnerKey]?.fixedPartnerKey == key
+        if (old.fixedPartnerKey != new.fixedPartnerKey && pairAlreadySaid) {
+            affectedRegistrationKeys += key
+            changeKinds += "pair"
+        } else if (old.fixedPartnerKey != new.fixedPartnerKey) {
             affectedRegistrationKeys += key
             changeKinds += "pair"
             details += when {
@@ -455,7 +537,7 @@ fun createQueueAuditLog(
                 QueueAbsenceStatus.NONE -> when (old.absenceStatus) {
                     QueueAbsenceStatus.DEFER_ONE_ROUND ->
                         if (new.deferOneRoundUsed && !old.deferOneRoundUsed) {
-                            "“${new.displayId}”已暂缓一次"
+                            "“${new.displayId}”的本次机会已跳过"
                         } else {
                             "“${new.displayId}”已取消暂缓一次"
                         }
@@ -477,7 +559,7 @@ fun createQueueAuditLog(
             affectedRegistrationKeys += key
             changeKinds += "absence"
             absenceTitles += "暂时离开，已轮空 ${new.temporaryAwaySkippedTurns} 次"
-            details += "“${new.displayId}”暂时离开期间已轮空 ${new.temporaryAwaySkippedTurns} 次"
+            details += "“${new.displayId}”已轮空 ${new.temporaryAwaySkippedTurns} 次"
         }
         if (new.skippedItsTurnUnsigned(old)) {
             affectedRegistrationKeys += key
@@ -499,12 +581,19 @@ fun createQueueAuditLog(
             changeKinds += "claimed"
             details += "“${new.displayId}”已关联玩家资料"
         }
-        if (new.noShowCount > old.noShowCount) {
+        if (restoring && new.noShowCount != old.noShowCount) {
+            affectedRegistrationKeys += key
+            details += if (new.noShowCount > 0) {
+                "“${new.displayId}”的未到场记录已恢复为 ${new.noShowCount} 次"
+            } else {
+                "“${new.displayId}”的未到场记录已清除"
+            }
+        } else if (new.noShowCount > old.noShowCount) {
             affectedRegistrationKeys += key
             changeKinds += "no_show"
             details += "“${new.displayId}”已记录第 ${new.noShowCount} 次未到场"
         }
-        if (old.noShowCount > 0 && new.noShowCount == 0) {
+        if (!restoring && old.noShowCount > 0 && new.noShowCount == 0) {
             affectedRegistrationKeys += key
             changeKinds += "no_show_cleared"
             details += "“${new.displayId}”正常完成游玩，未到场记录已清除"
@@ -513,19 +602,29 @@ fun createQueueAuditLog(
             affectedRegistrationKeys += key
             changeKinds += "check_in"
             if (!new.requiresOnSiteCheckIn) changeKinds += "check_in_completed"
-            details += if (new.requiresOnSiteCheckIn) {
+            details += if (new.requiresOnSiteCheckIn && restoring) {
+                "“${new.displayId}”已恢复为尚未签到的线上登记"
+            } else if (new.requiresOnSiteCheckIn) {
                 "“${new.displayId}”已标记为线上登记，需在现场签到"
+            } else if (source == AuditLogSource.MANAGEMENT_APP || source == AuditLogSource.MANAGEMENT_WEB) {
+                // 立即签到 needs nobody on site (copy consistency 2026-12-21).
+                "管理端已为“${new.displayId}”完成签到"
             } else {
                 "“${new.displayId}”已在现场完成签到"
             }
         }
     }
 
+    if (recordedRoundPlayers.isNotEmpty()) {
+        affectedRegistrationKeys += recordedRoundPlayers.map { it.key }
+        // In the words of its confirmation: 每补记一轮，该轮玩家的登记会回到队尾.
+        details += "已补记游玩轮次，${quotedNames(recordedRoundPlayers)}的登记已回到队尾"
+    }
     if (before.playing.map { it.key } != after.playing.map { it.key }) {
         affectedRegistrationKeys += before.playing.map { it.key }
         affectedRegistrationKeys += after.playing.map { it.key }
         changeKinds += "playing"
-        details += "游玩位置由${positionNames(before.playing)}变为${positionNames(after.playing)}"
+        details += "游玩位置由${positionNames(playingBefore ?: before.playing)}变为${positionNames(playingAfter ?: after.playing)}"
     }
     val beforeOrder = before.allRegistrations.map { it.key }
     val afterOrder = after.allRegistrations.map { it.key }
@@ -542,7 +641,28 @@ fun createQueueAuditLog(
         before.playing.map { it.key } == after.playing.map { it.key }
     ) {
         changeKinds += "timer"
-        details += "本轮计时已重置"
+        details += if (
+            !restoring && after.playing.isNotEmpty() &&
+            after.playing.all { new -> new.lastPlayedAtMillis != beforeByKey[new.key]?.lastPlayedAtMillis }
+        ) {
+            // A round ended with nobody to take the place: the same players play the next one
+            // (结束本轮 with an empty waiting order). Its timer was not just reset.
+            "${quotedNames(after.playing)}再次进入游玩位置"
+        } else if (
+            (after.playingStartedAtMillis ?: Long.MAX_VALUE) < (before.playingStartedAtMillis ?: Long.MIN_VALUE)
+        ) {
+            // An undo or a restore: the round's timer is back where it was, not started again.
+            "游玩计时已恢复为原来的开始时间"
+        } else {
+            // One timer, one name: 游玩计时 and 待签到计时, as the buttons say (maintainer 2026-12-21: “统一”).
+            "游玩计时已重新开始"
+        }
+    }
+    if (checkInTimerRestarted.isNotEmpty()) {
+        details += "${quotedNames(checkInTimerRestarted)}的待签到计时已重新开始"
+    }
+    if (checkInTimerPutBack.isNotEmpty()) {
+        details += "${quotedNames(checkInTimerPutBack)}的待签到计时已恢复为原来的开始时间"
     }
 
     val publicEventType = publicEventTypeOverride ?: when {
@@ -560,7 +680,7 @@ fun createQueueAuditLog(
         else -> PublicQueueEventType.OTHER
     }
     val generatedTitle = when (publicEventType) {
-        PublicQueueEventType.NO_SHOW_DEFERRED -> "未到场，已暂缓一次"
+        PublicQueueEventType.NO_SHOW_DEFERRED -> "记录未到场并暂缓一次"
         PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> "未到场，已移至队尾"
         PublicQueueEventType.NO_SHOW_REMOVED -> "未到场，已移除登记"
         PublicQueueEventType.TEMPORARY_AWAY_EXPIRED ->
@@ -673,7 +793,10 @@ internal fun semanticQueueLogTitle(action: QueueAction, before: MachineQueue? = 
         }
     is QueueAction.SetAllowsPassing -> "游玩偏好已更改"
     is QueueAction.SetPairedMachineQueueing -> "两台机台之间的安排已更改"
-    is QueueAction.CreateFixedPair, is QueueAction.CreateFixedPairWithRegistration -> "固定组合已建立"
+    is QueueAction.CreateFixedPair -> "固定组合已建立"
+    // A registration joins (为朋友加入排队, 与朋友共同游玩): 加入排队, the pair said in the detail
+    // (copy guide: 加入排队 is the one name of joining; review 2026-12-21).
+    is QueueAction.CreateFixedPairWithRegistration -> "登记已创建"
     is QueueAction.RenameRegistration -> "登记昵称已修改"
     is QueueAction.SyncPlayerProfileDetails -> "登记资料已更新"
     is QueueAction.ClaimRegistration, is QueueAction.ClaimWithPlayerProfile -> "登记已认领"
@@ -699,7 +822,7 @@ internal fun noShowPublicEventType(action: QueueAction): PublicQueueEventType? =
 
 /** The title of a no-show's own entry by its resolution, as the generated one ([noShowPublicEventType]). */
 internal fun noShowLogTitle(action: QueueAction): String? = when (noShowPublicEventType(action)) {
-    PublicQueueEventType.NO_SHOW_DEFERRED -> "未到场，已暂缓一次"
+    PublicQueueEventType.NO_SHOW_DEFERRED -> "记录未到场并暂缓一次"
     PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> "未到场，已移至队尾"
     PublicQueueEventType.NO_SHOW_REMOVED -> "未到场，已移除登记"
     else -> null
@@ -719,9 +842,41 @@ fun createQueueAuditLogs(
     source: AuditLogSource = AuditLogSource.ON_SITE_TERMINAL,
     timestampMillis: Long = System.currentTimeMillis(),
     classifyAvailabilityOutcomes: Boolean = false,
-    semanticAction: QueueAction? = null
+    semanticAction: QueueAction? = null,
+    /**
+     * Who held the playing position before, where [before] (a baseline across a pair of machines)
+     * leaves out a registration the system had brought over and that now went back (a no-show).
+     */
+    playingBefore: List<Registration>? = null,
+    /** Who holds the playing position now, where [after] leaves out a registration brought over. */
+    playingAfter: List<Registration>? = null
 ): List<AuditLogEntry> {
-    if (before == after) return emptyList()
+    if (before == after) {
+        // A no-show of the only registration playing, one the system had brought over from the
+        // other machine, with nobody to enter: it went back there (its own entry, 回到 …) and this
+        // machine's queue is as it was without it, but the operation was done here and emptied
+        // the playing position (review 2026-12-21).
+        if (
+            semanticAction is QueueAction.MarkNoShow && playingBefore != null &&
+            playingBefore.map(Registration::key) != after.playing.map(Registration::key)
+        ) {
+            return listOf(
+                createAuditLogEntry(
+                    category = category,
+                    title = auditLogTitleWithoutMachine(titleOverride ?: "未到场处理已完成", machineLabel),
+                    detail = "游玩位置由${positionNames(playingBefore)}变为${positionNames(after.playing)}。",
+                    source = source,
+                    timestampMillis = timestampMillis,
+                    publicEventType = PublicQueueEventType.PLAYING_CHANGED,
+                    notificationCategories = setOf(
+                        notificationCategoryForEventType(PublicQueueEventType.PLAYING_CHANGED)
+                    ),
+                    affectedRegistrationKeys = (playingBefore + after.playing).map(Registration::key).distinct()
+                )
+            )
+        }
+        return emptyList()
+    }
     // The entry of what was done names that operation (maintainer 2026-12-15: “每条日志都应该精准的
     // 是那一个操作”), not what the change looks like: 补入至游玩位置 also corrects preferences and was
     // read as 更改游玩偏好, 撤回至等待顺序 as 进入游玩位置.
@@ -854,6 +1009,31 @@ fun createQueueAuditLogs(
         addAll(skipCompleted.map(Registration::key))
         addAll(temporaryAwayAdvanced.map(Registration::key))
     }
+    // 退出排队 is the player's own decision, however it was carried out: the terminal writes 移除本轮
+    // 登记 so when the player of the round's only registration chose it (2026-12-21), and its detail
+    // said “的登记已移除” under the title 退出排队.
+    val removedByPlayer = semanticAction is QueueAction.LeaveQueue ||
+        titleOverride?.let { shownAuditLogTitle(it, machineLabel) } == "退出排队"
+    // 推进至指定等待位置 records the rounds before the chosen position, and whoever played them is
+    // back at the tail, as its confirmation says (每补记一轮，该轮玩家的登记会回到队尾); the log said only
+    // who plays now. Registrations that did not play have entries of their own.
+    val recordedRoundPlayers = if (semanticAction is QueueAction.AdvanceToWaitingPosition) {
+        after.waiting.filter { registration ->
+            val old = beforeByKey[registration.key]
+            registration.key !in splitKeys && old != null &&
+                registration.lastPlayedAtMillis != null &&
+                registration.lastPlayedAtMillis != old.lastPlayedAtMillis
+        }
+    } else {
+        emptyList()
+    }
+    val appliesToCurrentRound = semanticAction is QueueAction.MoveWaitingRegistrationIntoCurrentRound
+    // A no-show of a registration the system had brought over from the other machine sends it back
+    // there (its own entry, 回到 …) and records nothing: this machine's entry is still the operation,
+    // 记录未到场, and not 进入游玩位置 “由空” of whoever entered next (review 2026-12-21).
+    val returnedNoShow = semanticAction is QueueAction.MarkNoShow && noShowKeys.isEmpty()
+    val entryTitle = titleOverride ?: "未到场处理已完成".takeIf { returnedNoShow }
+    val entryPlayingBefore = playingBefore.takeIf { returnedNoShow }
     if (splitKeys.isEmpty() && noShowRecordsCleared.isEmpty()) {
         return listOfNotNull(
             createQueueAuditLog(
@@ -861,12 +1041,17 @@ fun createQueueAuditLogs(
                 machineLabel = machineLabel,
                 before = before,
                 after = after,
-                titleOverride = titleOverride,
+                titleOverride = entryTitle,
                 publicEventTypeOverride = publicEventTypeOverride,
                 affectedRegistrationKeysOverride = affectedRegistrationKeysOverride,
                 source = source,
                 timestampMillis = timestampMillis,
-                removedByPlayer = semanticAction is QueueAction.LeaveQueue
+                removedByPlayer = removedByPlayer,
+                playingBefore = entryPlayingBefore,
+                playingAfter = playingAfter,
+                recordedRoundPlayers = recordedRoundPlayers,
+                namedKeys = namedKeys,
+                appliesToCurrentRound = appliesToCurrentRound
             )
         )
     }
@@ -900,26 +1085,51 @@ fun createQueueAuditLogs(
         val detail = when (publicEventTypeOverride) {
             PublicQueueEventType.NO_SHOW_DEFERRED -> {
                 if (stillDeferred) {
-                    "${names(registrations)}本次未到场，未到场记录已更新并暂缓一次；跳过本次机会后，暂缓状态会自动解除。"
+                    "${names(registrations)}未到场，将暂缓一次。跳过本次机会后，自动解除暂缓。"
                 } else {
-                    "${names(registrations)}本次未到场，记录已更新；本次机会已跳过，暂缓状态已自动解除。"
+                    "${names(registrations)}本次未到场，本次机会已跳过，暂缓已自动解除。"
                 }
             }
-            PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL ->
-                if (
-                    semanticAction is QueueAction.MarkNoShow &&
+            PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> {
+                // As the engine did it (review 2026-12-21): “本次不会重新进入游玩位置” only when the
+                // same operation started the next round without them; while a round is still being
+                // played they may well enter at its end.
+                val startNext = semanticAction is QueueAction.MarkNoShow &&
                     semanticAction.startNextWhenPlayingBecomesEmpty
-                ) {
-                    "${names(registrations)}本次未到场，记录已更新并移至队尾；本次自动安排不会再次选中相关登记。"
-                } else {
-                    "${names(registrations)}本次未到场，记录已更新并移至队尾；游玩位置保持当前状态。"
+                val wasPlaying = registrations.any { registration ->
+                    before.playing.any { it.key == registration.key }
                 }
-            else -> "${names(registrations)}本次未到场，相关登记已移除。"
+                // Someone entered the playing position: the absent one leaving a round of two
+                // changes the list too, while the other player simply plays on (e2e 2026-12-21).
+                val playingBeforeKeys = before.playing.mapTo(mutableSetOf(), Registration::key)
+                val roundStarted = after.playing.any { it.key !in playingBeforeKeys }
+                when {
+                    startNext && roundStarted ->
+                        "${names(registrations)}本次未到场，登记已移至队尾，本次不会重新进入游玩位置。"
+                    !startNext && wasPlaying ->
+                        "${names(registrations)}本次未到场，登记已离开游玩位置并移至队尾，游玩位置不会自动补入其他登记。"
+                    wasPlaying -> "${names(registrations)}本次未到场，登记已离开游玩位置并移至队尾。"
+                    else -> "${names(registrations)}本次未到场，登记已移至队尾。"
+                }
+            }
+            else -> "${names(registrations)}本次未到场，登记已移除。"
+        }
+        // A fixed partner who stays loses the pair with the absent one; the split below leaves the
+        // partner's own change out of every entry (independent review 2026-12-21).
+        val pairsEnded = registrations.mapNotNull { absent ->
+            val partnerKey = beforeByKey[absent.key]?.fixedPartnerKey
+                ?.takeIf { it !in noShowKeys } ?: return@mapNotNull null
+            val partner = afterByKey[partnerKey]?.takeIf { it.fixedPartnerKey != absent.key }
+                ?: return@mapNotNull null
+            partner.key to ("“${absent.displayId}”与“${partner.displayId}”的固定组合已解除，" +
+                "“${partner.displayId}”的本次游玩偏好已改为“${queuePreferenceLabel(partner)}”。")
         }
         entries += event(
             type = publicEventTypeOverride ?: PublicQueueEventType.REGISTRATION_UPDATED,
             title = when (publicEventTypeOverride) {
                 PublicQueueEventType.NO_SHOW_DEFERRED -> if (stillDeferred) {
+                    // The older name: createAuditLogEntry stores its 1.4.0 name, 记录未到场并暂缓一次
+                    // (shownAuditLogTitle), as for every other title.
                     "未到场，已暂缓一次"
                 } else {
                     "未到场，本次机会已跳过"
@@ -927,8 +1137,16 @@ fun createQueueAuditLogs(
                 PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> "未到场，已移至队尾"
                 else -> "未到场，已移除登记"
             },
-            detail = detail,
-            keys = noShowKeys
+            detail = detail + pairsEnded.joinToString("") { it.second },
+            keys = noShowKeys + pairsEnded.map { it.first }
+        ).copy(
+            // The words of the result on the screen, the same on every client; the stored titles above stay.
+            feedbackTitle = when (publicEventTypeOverride) {
+                PublicQueueEventType.NO_SHOW_DEFERRED ->
+                    if (stillDeferred) "未到场，登记将暂缓一次" else "未到场，本次机会已跳过"
+                PublicQueueEventType.NO_SHOW_MOVED_TO_TAIL -> "未到场，登记已移至队尾"
+                else -> "未到场，登记已移除"
+            }
         )
     }
     if (pendingCheckInRemoved.isNotEmpty()) {
@@ -954,7 +1172,7 @@ fun createQueueAuditLogs(
         entries += event(
             PublicQueueEventType.TEMPORARY_AWAY_EXPIRED,
             "暂时离开已达轮空上限",
-            "${names(temporaryAwayExpired)}在暂时离开期间第 4 次轮到，已自动移除。",
+            "${names(temporaryAwayExpired)}已轮空 3 次，再次轮到时仍为暂时离开，登记已自动移除。",
             temporaryAwayExpired.map(Registration::key)
         )
     }
@@ -962,7 +1180,7 @@ fun createQueueAuditLogs(
         entries += event(
             PublicQueueEventType.TEMPORARY_AWAY_EXPIRED,
             "已达轮空上限，登记已移除",
-            "${names(skipExpired)}已轮空 3 次，再次轮到时已自动移除。",
+            "${names(skipExpired)}已轮空 3 次，再次轮到时仍设为轮空一次，登记已自动移除。",
             skipExpired.map(Registration::key)
         )
     }
@@ -980,7 +1198,7 @@ fun createQueueAuditLogs(
         entries += event(
             PublicQueueEventType.ABSENCE_CHANGED,
             "暂缓一次已完成",
-            "${names(deferredCompleted)}已跳过本次机会，暂缓状态随后自动解除；真实等待顺序未改变。",
+            "${names(deferredCompleted)}的本次机会已跳过，暂缓已自动解除，等待顺序不变。",
             deferredCompleted.map(Registration::key)
         )
     }
@@ -1028,7 +1246,7 @@ fun createQueueAuditLogs(
         machineLabel = machineLabel,
         before = remainingBefore,
         after = remainingAfter,
-        titleOverride = titleOverride,
+        titleOverride = entryTitle,
         publicEventTypeOverride = publicEventTypeOverride
             ?.takeUnless { it in noShowEventTypes || it == PublicQueueEventType.ONLINE_CHECK_IN_MISSED },
         affectedRegistrationKeysOverride = affectedRegistrationKeysOverride.filterNot {
@@ -1036,9 +1254,59 @@ fun createQueueAuditLogs(
         },
         source = source,
         timestampMillis = timestampMillis,
-        removedByPlayer = semanticAction is QueueAction.LeaveQueue
+        removedByPlayer = removedByPlayer,
+        // The no-show registrations are left out of remainingBefore, but they held the place, and
+        // so did one the system had brought over that the same no-show sent back (left out of the
+        // caller's baseline): the caller's list names it (review 2026-12-21).
+        playingBefore = if (noShowKeys.isNotEmpty()) playingBefore ?: before.playing else entryPlayingBefore,
+        playingAfter = playingAfter,
+        recordedRoundPlayers = recordedRoundPlayers,
+        namedKeys = namedKeys,
+        appliesToCurrentRound = appliesToCurrentRound
     )
+    if (noShowKeys.isNotEmpty() && remainingEntry != null) {
+        // A no-show is the operation itself, and what came of it in the playing position (the
+        // next registrations entering it) is part of its entry, as the next round is of 结束本轮.
+        // As an entry of its own the rest was titled 进入游玩位置, an operation nobody did, it was
+        // the main entry with the no-show under it, and the operator's note went on it (review
+        // 2026-12-21).
+        val noShowEntry = entries.first()
+        val merged = noShowEntry.copy(
+            detail = noShowEntry.detail + remainingEntry.detail,
+            affectedRegistrationKeys =
+                (noShowEntry.affectedRegistrationKeys + remainingEntry.affectedRegistrationKeys).distinct(),
+            notificationCategories = noShowEntry.notificationCategories + remainingEntry.notificationCategories
+        )
+        entries[0] = merged
+        return linkOutcomeEntries(entries, merged)
+    }
     remainingEntry?.let(entries::add)
+    if (remainingEntry == null && noShowKeys.isEmpty() && entryTitle != null && entries.isNotEmpty()) {
+        // Everything the operation changed was an outcome of the turns it reached (进入游玩位置
+        // when every registration it reached was postponed): the operation still has its entry,
+        // and the outcomes go under it, not the first outcome in its place (review 2026-12-21).
+        val main = createAuditLogEntry(
+            category = category,
+            title = auditLogTitleWithoutMachine(entryTitle, machineLabel),
+            // What became of the playing position, which the outcomes under it do not say.
+            detail = run {
+                val held = entryPlayingBefore ?: before.playing
+                val holds = playingAfter ?: after.playing
+                when {
+                    holds.isEmpty() -> "没有登记进入游玩位置。"
+                    holds.map(Registration::key) == held.map(Registration::key) ->
+                        "游玩位置仍为${positionNames(holds)}。"
+                    else -> "游玩位置由${positionNames(held)}变为${positionNames(holds)}。"
+                }
+            },
+            source = source,
+            timestampMillis = timestampMillis,
+            publicEventType = PublicQueueEventType.OTHER,
+            notificationCategories = emptySet(),
+            affectedRegistrationKeys = emptyList()
+        )
+        return linkOutcomeEntries(listOf(main) + entries, main)
+    }
     // The outcomes go under the entry of what was done (plan 二.4): the remaining change, or
     // else the no-show, which is always the first.
     return linkOutcomeEntries(entries, remainingEntry ?: entries.firstOrNull())
@@ -1129,9 +1397,16 @@ fun createMachineTransferAuditLog(
     source: AuditLogSource = AuditLogSource.ON_SITE_TERMINAL,
     timestampMillis: Long = System.currentTimeMillis(),
     /** The registration whose own player asked for the transfer; that player is not told of it. */
-    actorKey: Int? = null
+    actorKey: Int? = null,
+    /**
+     * [registrations] as they are at the destination: a member of a fixed pair moved alone keeps
+     * only its own skipped turns, and one moved outside the pair of machines is no longer arranged
+     * between them (review 2026-12-21). Null: as they were.
+     */
+    arrivedRegistrations: List<Registration>? = null
 ): AuditLogEntry? {
     if (registrations.isEmpty()) return null
+    val arrivedByKey = arrivedRegistrations.orEmpty().associateBy(Registration::key)
     val affectedRegistrationKeys = (registrations + releasedPartnerRegistrations)
         .map { it.key }
         .distinct()
@@ -1143,28 +1418,68 @@ fun createMachineTransferAuditLog(
             if (releasedPartnerRegistrations.any {
                     it.absenceStatus == QueueAbsenceStatus.DEFER_ONE_ROUND
                 }) {
-                add("转入登记不再暂缓，留在原机台的登记仍将暂缓一次")
+                add("转入的登记不再暂缓，留在原机台的登记仍将暂缓一次")
             } else {
                 add("转入后不再暂缓")
             }
         }
         registrations.filter {
             it.absenceStatus == QueueAbsenceStatus.TEMPORARILY_AWAY
-        }.maxOfOrNull(Registration::temporaryAwaySkippedTurns)?.let { skippedTurns ->
-            add("暂时离开状态和已轮空 $skippedTurns 次会在转入后保留")
+        }.groupBy { registration ->
+            val arrived = arrivedByKey[registration.key] ?: registration
+            arrived.temporaryAwaySkippedTurns.takeIf { it != registration.temporaryAwaySkippedTurns }
+        }.forEach { (changedTurns, away) ->
+            when {
+                changedTurns == null -> away.maxOf(Registration::temporaryAwaySkippedTurns).let { skippedTurns ->
+                    add(if (skippedTurns > 0) "暂时离开状态和已轮空 $skippedTurns 次已保留" else "暂时离开状态已保留")
+                }
+                // The count a fixed pair shared stays with the pair; the registration keeps its own.
+                changedTurns > 0 -> add("${quotedNames(away)}的暂时离开状态已保留，已轮空 $changedTurns 次")
+                else -> add("${quotedNames(away)}的暂时离开状态已保留，尚未轮空")
+            }
         }
         if (registrations.any { it.absenceStatus == QueueAbsenceStatus.SKIP_ONE_TURN }) {
             // Arriving at the tail already does what 轮空一次 would.
             if (releasedPartnerRegistrations.any {
                     it.absenceStatus == QueueAbsenceStatus.SKIP_ONE_TURN
                 }) {
-                add("转入登记已在队尾，不再轮空，留在原机台的登记仍将轮空一次")
+                add("转入的登记已在队尾，不再轮空，留在原机台的登记仍将轮空一次")
             } else {
                 add("转入后已在队尾，不再轮空")
             }
         }
         if (releasedPartnerRegistrations.isNotEmpty()) {
-            add("原固定组合已解除，双方均恢复为允许他人加入")
+            // Who stays behind is named (review 2026-12-21).
+            val pairs = registrations.mapNotNull { moved ->
+                releasedPartnerRegistrations.firstOrNull {
+                    it.fixedPartnerKey == moved.key || moved.fixedPartnerKey == it.key
+                }?.let { stayed -> "“${moved.displayId}”与“${stayed.displayId}”" }
+            }
+            // At a machine for one player the moved one plays alone (said below with that
+            // machine); only who stays behind is open to others (review 2026-12-21).
+            val movedOpenToJoin = registrations.filter { moved ->
+                releasedPartnerRegistrations.any { it.fixedPartnerKey == moved.key || moved.fixedPartnerKey == it.key }
+            }.all { moved ->
+                (arrivedByKey[moved.key]?.preference ?: moved.preference) == PlayPreference.OPEN_TO_JOIN ||
+                    (arrivedByKey[moved.key] == null && destinationMachineCapacity != 1)
+            }
+            add(
+                when {
+                    !movedOpenToJoin ->
+                        "${pairs.joinToString("、")}的固定组合已解除，" +
+                            "${quotedNames(releasedPartnerRegistrations)}的本次游玩偏好已改为“允许他人加入”"
+                    pairs.size == 1 ->
+                        "${pairs.single()}的固定组合已解除，两份登记的本次游玩偏好均已改为“允许他人加入”"
+                    else ->
+                        "${pairs.joinToString("、")}的固定组合已解除，这些登记的本次游玩偏好均已改为“允许他人加入”"
+                }
+            )
+        }
+        // The arrangement between the two machines of a pair ends outside the pair.
+        registrations.filter { moved ->
+            moved.alsoQueuesAtPairedMachine && arrivedByKey[moved.key]?.alsoQueuesAtPairedMachine == false
+        }.takeIf { it.isNotEmpty() }?.let { ended ->
+            add("${quotedNames(ended)}不再由系统在两台机台之间安排")
         }
         if (destinationMachineCapacity == 1) {
             val preferenceChangedRegistrations = registrations.filter {
@@ -1173,12 +1488,12 @@ fun createMachineTransferAuditLog(
             val unchangedSoloRegistrations = registrations.filter {
                 it.preference == PlayPreference.SOLO
             }
-            add("目标机台仅能容纳一人游玩")
+            add("$destinationMachineLabel 仅能容纳一人游玩")
             if (preferenceChangedRegistrations.isNotEmpty()) {
-                add("${quotedNames(preferenceChangedRegistrations)}的本次登记已改为“单人游玩”")
+                add("${quotedNames(preferenceChangedRegistrations)}的本次游玩偏好已改为“单人游玩”")
             }
             if (unchangedSoloRegistrations.isNotEmpty()) {
-                add("${quotedNames(unchangedSoloRegistrations)}的本次登记继续使用“单人游玩”")
+                add("${quotedNames(unchangedSoloRegistrations)}继续使用“单人游玩”")
             }
             add("玩家资料中的默认游玩偏好不会改变")
             add(
@@ -1229,7 +1544,7 @@ fun createPairedPlaceArrivalAuditLog(
     return createAuditLogEntry(
         category = category,
         title = "登记已自动转至 $destinationMachineLabel",
-        detail = "${quotedNames(registrations)}已由 $sourceMachineLabel 自动转至 $destinationMachineLabel " +
+        detail = "${quotedNames(registrations)}已从 $sourceMachineLabel 自动转至 $destinationMachineLabel，" +
             "并进入游玩位置。",
         source = source,
         timestampMillis = timestampMillis,
@@ -1307,8 +1622,8 @@ fun createPairedArrangementNoticeAuditLog(
 ): AuditLogEntry = createAuditLogEntry(
     category = category,
     title = "登记可能自动转至 $pairedMachineLabel",
-    detail = "$pairedMachineLabel 预计能够更早安排${quotedNames(listOf(registration))}游玩，" +
-        "其等待顺序中已显示预览。最早 $earliestArrangementClockTime 之后，这份登记可能由" +
+    detail = "$pairedMachineLabel 能够更早安排${quotedNames(listOf(registration))}游玩，" +
+        "其等待顺序中已显示预览。最早 $earliestArrangementClockTime 之后，这份登记可能从 " +
         "$homeMachineLabel 自动转至 ${pairedMachineLabel}，请合理安排时间。" +
         "可以在“更改游玩偏好”中取消。",
     source = AuditLogSource.SYSTEM_AUTOMATIC,
@@ -1358,8 +1673,8 @@ internal fun pairedArrivalReturnedDetail(
     originMachineLabel: String,
     arrangedMachineLabel: String
 ): String = "${names}自动转至 $arrangedMachineLabel 后未到场，已回到 $originMachineLabel " +
-    "原来的等待顺序，未到场记录不会增加。已取消系统在 $originMachineLabel 和 $arrangedMachineLabel " +
-    "之间的安排，可以在“更改游玩偏好”中重新开启。"
+    "原来的等待顺序，未到场记录未增加。系统在 $originMachineLabel 和 $arrangedMachineLabel " +
+    "之间的安排已取消，可以在“更改游玩偏好”中重新开启。"
 
 private fun quotedNames(registrations: List<Registration>): String =
     registrations.joinToString("、") { "“${it.displayId}”" }.ifEmpty { "空" }

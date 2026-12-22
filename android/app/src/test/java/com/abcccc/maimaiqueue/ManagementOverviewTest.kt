@@ -23,7 +23,7 @@ class ManagementOverviewTest {
         assertNull(parseOverview("""{"venue": {}}""").testSession)
         assertNull(parseOverview("""{"venue": {}, "test_session": null}""").testSession)
         val other = parseOverview("""{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false}}""").testSession
-        assertEquals("测试同步中。这里显示正式数据，网页端和移动端正在显示测试数据。", other?.notice)
+        assertEquals("测试同步中。这里显示正式数据，移动设备正在显示测试数据。", other?.notice)
         val own = parseOverview("""{"venue": {}, "test_session": {"started_at": 1, "this_terminal": true}}""").testSession
         assertEquals(true, own?.notice?.endsWith("现场终端正在测试，测试结束后才能处理这里的操作。"))
     }
@@ -43,7 +43,7 @@ class ManagementOverviewTest {
         ).testSession
         assertEquals("t1", ready?.sessionId)
         assertEquals(true, ready?.canView)
-        assertEquals("测试同步中。这里显示正式数据，网页端和移动端正在显示测试数据。", ready?.notice)
+        assertEquals("测试同步中。这里显示正式数据，移动设备正在显示测试数据。", ready?.notice)
         val viewing = parseOverview(
             """{"venue": {}, "test_session": {"started_at": 1, "this_terminal": false, "session_id": "t1", "ready": true, "viewing": true}}"""
         ).testSession
@@ -55,8 +55,8 @@ class ManagementOverviewTest {
         val ended = ManagementApiException(409, "测试同步已经结束，这次操作没有执行。", MANAGEMENT_TEST_SESSION_ENDED)
         assertEquals(true, ended.isTestEnded())
         assertEquals("测试同步已经结束，这次操作没有执行，已返回正式数据。", managementFailureText(ended, "未能完成。"))
-        val other = ManagementApiException(409, "新的登记顺序与当前队列不一致。", "QUEUE_CHANGED")
+        val other = ManagementApiException(409, "新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。", "QUEUE_CHANGED")
         assertEquals(false, other.isTestEnded())
-        assertEquals("新的登记顺序与当前队列不一致。", managementFailureText(other, "未能完成。"))
+        assertEquals("新的登记顺序必须保留所有登记，且不能更改游玩位置中的登记。", managementFailureText(other, "未能完成。"))
     }
 }

@@ -275,9 +275,9 @@ internal fun ManagementSettingsTab(state: ManagementState) {
                 SwitchRow(
                     "开启登记排队",
                     if (registrationOpen) {
-                        "关闭登记会清空当前全部登记，需要再次确认。"
+                        "关闭登记排队时，所有机台的登记都将移除。"
                     } else {
-                        "登记排队已关闭；重新开启后，现场终端会开始新的空队列。"
+                        "登记排队已关闭，开启后将开始新的空队列。"
                     },
                     registrationOpen,
                     enabled = access.can(capabilities.registrationControl) && !registrationPending
@@ -363,8 +363,12 @@ internal fun ManagementSettingsTab(state: ManagementState) {
     if (confirmingClose) {
         AppSheet(onDismiss = { confirmingClose = false }) {
             SheetTitle("关闭登记排队？")
-            SheetText("确认后，现场终端会清空所有机台的全部登记；重新开启登记排队时会开始新的空队列。此操作需要现场终端在线。")
-            SheetPrimary("确认关闭", danger = true, onClick = {
+            val hasRegistrations = overview?.machines?.any { it.registrationCount > 0 } != false
+            SheetText(
+                if (hasRegistrations) "现场终端将移除所有机台的登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。"
+                else "当前没有登记。之后开启登记排队时，将开始新的空队列。此操作需要现场终端在线。"
+            )
+            SheetPrimary(if (hasRegistrations) "清空并关闭登记排队" else "关闭登记排队", danger = true, onClick = {
                 confirmingClose = false
                 registrationTarget = false
                 state.sendRegistrationOpen(false)
@@ -380,7 +384,7 @@ private fun ManagementState.sendRegistrationOpen(open: Boolean) {
         ManagementOperationLabel(
             if (open) "开启登记排队" else "关闭登记排队",
             current.venueName,
-            if (open) "登记排队已开启，并开始新的空队列。" else "登记排队已关闭，所有机台的登记已全部清空。"
+            if (open) "登记排队已开启，并开始新的空队列。" else "登记排队已关闭，所有机台的登记已移除。"
         ),
         setOf(REGISTRATION_KEY)
     ) { api ->
@@ -518,7 +522,7 @@ internal fun ManagementSettingsSectionPage(state: ManagementState, section: Stri
     if (overview == null && section != "versions") {
         FullPage(title = "", onBack = { state.back() }) {
             Box(Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) {
-                if (state.loading) CircularProgressIndicator(color = SystemBlue) else PageNote("暂时无法连接服务器。", centred = true)
+                if (state.loading) CircularProgressIndicator(color = SystemBlue) else PageNote("暂时无法连接服务端。", centred = true)
             }
         }
         return
@@ -601,7 +605,7 @@ private fun BusinessHoursPage(state: ManagementState, overview: ManagementOvervi
             SwitchRow(
                 "设置营业时间",
                 if (hours.enabled) {
-                    "营业时间属于当前机厅，并与服务端同步。闭店后停止接收新登记，并为现有队列保留最多 20 分钟的收尾时间；到开店时间时，登记排队不会自动重新开启。"
+                    "营业时间属于当前机厅，并与服务端同步。闭店后停止接收新登记。所有机台均无登记时，登记排队会自动关闭。如果闭店 20 分钟后仍有登记，剩余的登记会自动移除，登记排队随之关闭。开店时不会自动开启登记排队。"
                 } else {
                     "营业时间属于当前机厅，并与服务端同步。不开启时，登记排队不会受到营业时间影响。"
                 },
@@ -746,21 +750,21 @@ private fun PolicyPage(state: ManagementState, overview: ManagementOverview) {
             SwitchRow(
                 "允许线上登记",
                 if (draft.allowOnlineRegistration) {
-                    "允许玩家通过网页端和 QQ Bot 创建线上登记；到场后仍需在终端完成签到。"
+                    "允许玩家在移动设备上创建线上登记，到场后须完成签到。"
                 } else {
-                    "网页端和 QQ Bot 仍可查询队列、管理已有登记；不能创建新的线上登记。"
+                    "玩家仍可在移动设备上查看队列和管理已有登记，但不能创建线上登记。"
                 },
                 draft.allowOnlineRegistration,
                 enabled = editable && !pending
             ) { draft = draft.copy(allowOnlineRegistration = it) }
             RowDivider()
-            SwitchRow("允许暂缓一次", "允许玩家跳过一次游玩机会，并保留当前等待顺序。", draft.allowDeferOneRound, enabled = editable && !pending) {
+            SwitchRow("允许暂缓一次", "开启后，玩家可以跳过一次游玩机会，并保留当前等待顺序。", draft.allowDeferOneRound, enabled = editable && !pending) {
                 draft = draft.copy(allowDeferOneRound = it)
             }
             RowDivider()
             SwitchRow(
                 "允许暂时离开",
-                "允许玩家暂时离开现场。暂时离开的登记每次轮到时移至队尾，直到玩家手动取消暂时离开；第 4 次轮到时，系统会将其移除。",
+                "开启后，玩家可以暂时离开现场。暂时离开期间，每次轮到时登记会移至队尾，直到玩家手动取消。累计轮空 3 次后，再次轮到时仍为暂时离开，登记会自动移除。",
                 draft.allowTemporaryLeave,
                 enabled = editable && !pending
             ) { draft = draft.copy(allowTemporaryLeave = it) }
@@ -905,10 +909,10 @@ private fun VersionsPage(state: ManagementState) {
     }
 }
 
-// 连接服务器 --------------------------------------------------------------------------------------
+// 连接服务端 --------------------------------------------------------------------------------------
 
 /**
- * 连接服务器 (mockup m_connect): the first page before anything is connected ([firstTime], no
+ * 连接服务端 (mockup m_connect): the first page before anything is connected ([firstTime], no
  * 返回), or the page of 设置 → 连接. The address is completed when saved, not while typing.
  */
 @Composable
@@ -916,7 +920,7 @@ internal fun ManagementConnectPage(state: ManagementState, firstTime: Boolean) {
     var endpoint by remember { mutableStateOf(state.endpoint) }
     var token by remember { mutableStateOf(state.token) }
     val corrected = correctServerAddressInput(endpoint).trimEnd('/')
-    val title = "连接服务器"
+    val title = "连接服务端"
     val subtitle = "输入机厅实例服务端的地址和管理令牌。"
     FullPage(
         // The first page draws its title itself, lower and centred.
@@ -950,7 +954,7 @@ internal fun ManagementConnectPage(state: ManagementState, firstTime: Boolean) {
                 modifier = Modifier.padding(top = 6.dp).fillMaxWidth()
             )
         }
-        SectionLabel("服务器地址")
+        SectionLabel("服务端地址")
         InputField(
             value = endpoint,
             onValueChange = { endpoint = it },

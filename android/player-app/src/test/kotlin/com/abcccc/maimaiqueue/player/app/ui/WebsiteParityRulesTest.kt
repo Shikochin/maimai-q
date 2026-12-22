@@ -32,6 +32,8 @@ class WebsiteParityRulesTest {
         val rollback = restore.copy(title = "排队状态已回溯")
         assertTrue(rollback.concernsRegistration("r1"))
         assertFalse(rollback.concernsRegistration("r2"))
+        // As the server gives it since 1.4.0 (review 2026-12-21: it was left out).
+        assertTrue(restore.copy(title = "回溯排队状态").concernsRegistration("r1"))
     }
 
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -129,8 +131,13 @@ class WebsiteParityRulesTest {
     fun theNoticeNamesItsCause() {
         assertEquals("队列数据已过期", staleNoticeTitle(loadError = false))
         assertEquals("连接已中断", staleNoticeTitle(loadError = true))
-        assertEquals("更新于 今天 20:10:05。以下内容仅供辨认，时间估算已暂停显示。", staleNoticeText("更新于 今天 20:10:05", loadError = false))
-        assertEquals("20:30。以下内容仅供辨认，时间估算已暂停显示；恢复连接后会自动刷新。", staleNoticeText("20:30", loadError = true))
+        assertEquals("队列状态更新于今天 20:10:05，暂不显示预计等待时间。",
+            staleNoticeText("今天 20:10:05", stale = true, loadError = false))
+        assertEquals("队列状态更新于 20:30，恢复连接后会自动刷新。",
+            staleNoticeText("20:30", stale = false, loadError = true))
+        assertEquals("队列状态更新于 12 月 1 日 10:00:00，暂不显示预计等待时间。恢复连接后会自动刷新。",
+            staleNoticeText("12 月 1 日 10:00:00", stale = true, loadError = true))
+        assertEquals("暂不显示预计等待时间。", staleNoticeText("", stale = true, loadError = false))
     }
 
     @Test
@@ -138,12 +145,12 @@ class WebsiteParityRulesTest {
         fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) =
             ZonedDateTime.of(year, month, day, hour, minute, second, 0, zone).toInstant().toEpochMilli()
         assertEquals("20:29", capturedTimeText(at(2026, 12, 15, 20, 29, 50), stale = false, nowMillis = now, zone = zone))
-        assertEquals("更新于 今天 08:05:09", capturedTimeText(at(2026, 12, 15, 8, 5, 9), stale = true, nowMillis = now, zone = zone))
-        assertEquals("更新于 昨天 23:59:59", capturedTimeText(at(2026, 12, 14, 23, 59, 59), stale = true, nowMillis = now, zone = zone))
-        assertEquals("更新于 前天 00:00:00", capturedTimeText(at(2026, 12, 13, 0, 0, 0), stale = true, nowMillis = now, zone = zone))
-        assertEquals("更新于 12 月 1 日 10:00:00", capturedTimeText(at(2026, 12, 1, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
-        assertEquals("更新于 2025 年 12 月 31 日 10:00:00", capturedTimeText(at(2025, 12, 31, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
-        assertEquals("--:--", capturedTimeText(null, stale = true, nowMillis = now, zone = zone))
+        assertEquals("今天 08:05:09", capturedTimeText(at(2026, 12, 15, 8, 5, 9), stale = true, nowMillis = now, zone = zone))
+        assertEquals("昨天 23:59:59", capturedTimeText(at(2026, 12, 14, 23, 59, 59), stale = true, nowMillis = now, zone = zone))
+        assertEquals("前天 00:00:00", capturedTimeText(at(2026, 12, 13, 0, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("12 月 1 日 10:00:00", capturedTimeText(at(2026, 12, 1, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("2025 年 12 月 31 日 10:00:00", capturedTimeText(at(2025, 12, 31, 10, 0, 0), stale = true, nowMillis = now, zone = zone))
+        assertEquals("", capturedTimeText(null, stale = true, nowMillis = now, zone = zone))
     }
 
     // A machine's card (QueueMachineCard.vue)
@@ -215,19 +222,19 @@ class WebsiteParityRulesTest {
     @Test
     fun alreadyQueuedSaysTheRegistrationsStatusAsTheWebsiteDoes() {
         assertEquals(
-            AlreadyQueuedStatus("约 25 分钟后游玩", "机台 A·位置 A2"),
+            AlreadyQueuedStatus("约 25 分钟后游玩", "机台 A 的位置 A2"),
             alreadyQueuedStatus(registration("position_index" to 2, "estimated_wait_minutes" to 25))
         )
-        assertEquals(AlreadyQueuedStatus("很快可以游玩", "机台 A·位置 A1"), alreadyQueuedStatus(registration("position_index" to 1, "estimated_wait_minutes" to 0)))
-        assertEquals(AlreadyQueuedStatus("正在排队", "机台 A·位置 A3"), alreadyQueuedStatus(registration("position_index" to 3)))
-        assertEquals(AlreadyQueuedStatus("现在轮到本人游玩", "机台 A·游玩位置 A"), alreadyQueuedStatus(registration("position" to "PLAYING")))
+        assertEquals(AlreadyQueuedStatus("很快可以游玩", "机台 A 的位置 A1"), alreadyQueuedStatus(registration("position_index" to 1, "estimated_wait_minutes" to 0)))
+        assertEquals(AlreadyQueuedStatus("正在排队", "机台 A 的位置 A3"), alreadyQueuedStatus(registration("position_index" to 3)))
+        assertEquals(AlreadyQueuedStatus("现在轮到本人游玩", "机台 A 的游玩位置 A"), alreadyQueuedStatus(registration("position" to "PLAYING")))
         // The others of the same position, from partner_display_ids (review 2026-12-16).
         assertEquals(
-            AlreadyQueuedStatus("现在轮到本人游玩", "机台 A·游玩位置 A·正在与“小雨”共同游玩"),
+            AlreadyQueuedStatus("现在轮到本人游玩", "机台 A 的游玩位置 A\n正在与“小雨”共同游玩"),
             alreadyQueuedStatus(registration("position" to "PLAYING", "partner_display_ids" to org.json.JSONArray(listOf("小雨"))))
         )
         assertEquals(
-            "机台 A·位置 A2·将与“小雨”、“阿青”共同游玩",
+            "机台 A 的位置 A2\n将与“小雨”、“阿青”共同游玩",
             alreadyQueuedStatus(registration("position_index" to 2, "partner_display_ids" to org.json.JSONArray(listOf("小雨", "阿青")))).line
         )
         assertEquals(

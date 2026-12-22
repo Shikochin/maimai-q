@@ -33,7 +33,7 @@ object PairedQueueCopy {
     const val LEAD_MINUTES = 12
     const val PAUSED_REASON = "其中一台机台本轮游玩时间较长，系统暂停在两台机台之间安排登记"
     const val PREVIEW_PAUSED_TILE_STATE = "暂停安排"
-    const val PREVIEW_HOME_LABEL = "目前排队"
+    const val PREVIEW_HOME_LABEL = "当前排队"
     const val PREVIEW_DESTINATION_LABEL = "可能转至"
     const val PREVIEW_MOVE_SECTION = "自动转至"
     const val PREVIEW_OPEN_REGISTRATION = "查看这份登记"

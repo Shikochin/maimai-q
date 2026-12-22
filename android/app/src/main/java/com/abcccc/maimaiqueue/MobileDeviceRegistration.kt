@@ -101,35 +101,35 @@ internal fun decideMobileDeviceRegistration(
         )
     }
     if (command.queueId != state.queueId) {
-        return reject("现场已开始新的队列，请重新扫描终端上正在显示的二维码。")
+        return reject("现场已开始新的队列，请重新扫描现场终端上正在显示的二维码。")
     }
     if (
         command.machineConfigurationRevision != null &&
         command.machineConfigurationRevision != state.machineConfigurationRevision
     ) {
-        return reject("机台配置已经更新，请重新扫描终端上正在显示的二维码。")
+        return reject("机台配置已经更新，请重新扫描现场终端上正在显示的二维码。")
     }
     if (
         command.machineStableId != null &&
         state.machineStableIds[command.machineId] != command.machineStableId
     ) {
-        return reject("目标机台已经变化，请重新扫描终端上正在显示的二维码。")
+        return reject("目标机台已经变化，请重新扫描现场终端上正在显示的二维码。")
     }
     if (!state.websiteRemoteEnabled) {
-        return reject("与服务端同步已关闭，暂不能使用移动设备登记。")
+        return reject("与服务端同步已关闭，暂不能使用移动设备扫码。")
     }
     if (!state.allowOnlineRegistration) {
-        return reject("系统规则不允许线上登记，暂不能使用移动设备登记。")
+        return reject("系统规则不允许线上登记，暂不能使用移动设备扫码。")
     }
     if (!state.acceptingNewRegistrations) {
         return reject("现场当前未使用登记排队。")
     }
     val queue = state.queues[command.machineId] ?: return reject("目标机台不存在。")
     if (state.machineStatuses[command.machineId]?.isOperational != true) {
-        return reject("目标机台已停止使用，暂不能加入。")
+        return reject("${state.machineLabel(command.machineId)} 已停止使用，暂不能加入排队。")
     }
     if (queue.registrationCount >= MAX_MOBILE_REGISTRATIONS_PER_MACHINE) {
-        return reject("目标机台的登记已满。")
+        return reject("${state.machineLabel(command.machineId)} 的登记已满，请选择其他机台。")
     }
 
     val existingProfile = state.playerProfiles.firstOrNull { it.id == command.profileId }
@@ -222,7 +222,7 @@ internal fun decideMobileDeviceRegistration(
             )
     }
     if (duplicateProfile) {
-        return reject("昵称或 QQ 已用于其他玩家资料。")
+        return reject("昵称或 QQ 号已用于其他玩家资料。")
     }
     val alreadyRegistered = state.queues.values.any { currentQueue ->
         currentQueue.allRegistrations.any { registration ->
@@ -231,7 +231,7 @@ internal fun decideMobileDeviceRegistration(
         }
     }
     if (alreadyRegistered) {
-        return reject("这名玩家已经有一份正在排队的登记。")
+        return reject("这名玩家已经有一份有效登记，不能重复加入。")
     }
     val singlePlayerMachine = state.machineCapacity(command.machineId) == 1
     val expectedPreference = if (singlePlayerMachine) {
@@ -296,7 +296,7 @@ internal fun decideMobileDeviceRegistration(
     ) as? QueueActionExecution.Applied
     // The registration may already be on the other machine of the pair, which took it at once.
     val holdingMachineId = execution?.state?.machineHolding(registration.key)
-        ?: return reject("终端未能创建登记，请重新扫码后再试。")
+        ?: return reject("现场终端未能创建登记，请重新扫码后再试。")
     return MobileDeviceRegistrationDecision.Apply(
         state = state.copy(
             queues = execution.state.queues,
@@ -309,11 +309,11 @@ internal fun decideMobileDeviceRegistration(
         needsAvailabilityConfirmation = execution.impact.requiresAvailabilityConfirmation,
         detail = buildString {
             append("已通过移动设备加入排队。")
-            if (singlePlayerMachine) append("机台 ${command.machineId} 仅能容纳一人游玩，本次已使用“单人游玩”。")
+            if (singlePlayerMachine) append("${state.machineLabel(command.machineId)} 仅能容纳一人游玩，这份登记的本次游玩偏好为“单人游玩”。")
             if (holdingMachineId != command.machineId) {
                 append(
-                    "机台 $holdingMachineId 当前可以游玩，" +
-                        "登记已自动转至 机台 $holdingMachineId 并进入游玩位置。"
+                    "${state.machineLabel(holdingMachineId)} 当前可以游玩，" +
+                        "登记已自动转至 ${state.machineLabel(holdingMachineId)}，并进入游玩位置。"
                 )
             }
         }

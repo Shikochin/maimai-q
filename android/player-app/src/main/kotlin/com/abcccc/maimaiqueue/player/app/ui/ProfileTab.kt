@@ -147,7 +147,7 @@ fun ProfileTab(
             callbacks.onPrivacyChange("visited_venues_public", it)
         }
         RowDivider()
-        SwitchRow("允许现场终端编辑资料", "关闭后，在终端上编辑资料前，须由本人扫码认证；QQ 始终只能在网页端或移动端修改。", profile.terminalEditingAllowed) {
+        SwitchRow("允许现场终端编辑资料", "关闭后，在现场终端编辑资料前，须由本人扫码认证。如需修改 QQ 号，请在移动设备上登录玩家账户。", profile.terminalEditingAllowed) {
             callbacks.onPrivacyChange("terminal_editing_allowed", it)
         }
         // 终端操作前扫码认证 (1.4.0): shown where the server knows the switch.
@@ -155,7 +155,7 @@ fun ProfileTab(
             RowDivider()
             SwitchRow(
                 "允许现场终端操作登记",
-                "关闭后，在终端上更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证。",
+                "关闭后，在现场终端更改游玩偏好、转至其他机台、延后游玩或退出排队前，须由本人扫码认证，固定组合中的任一名玩家均可认证。现场终端无法连接服务端时，仍可直接操作登记。",
                 allowed
             ) {
                 callbacks.onPrivacyChange("terminal_operation_allowed", it)
@@ -208,8 +208,8 @@ fun preferenceWord(preference: String?): String = when (preference) {
 
 /** The website's two choices of QQ visibility. */
 fun qqVisibilityWord(visibility: String?): String? = when (visibility) {
-    "PUBLIC_WEBSITE" -> "允许网页端显示"
-    "TERMINAL_ONLY" -> "仅终端显示"
+    "PUBLIC_WEBSITE" -> "在所有设备上显示"
+    "TERMINAL_ONLY" -> "仅现场终端显示"
     else -> null
 }
 
@@ -272,10 +272,10 @@ const val KEPT_PROFILE_NOTE = "此设备已记住这份玩家资料。修改资�
 const val FORGET_KEPT = "取消记住"
 
 /** Under the notification settings of a kept profile, which are shown and not changed. */
-const val KEPT_NOTIFICATIONS_NOTE = "绑定玩家账户后，可以在这里更改排队通知的设置。"
+const val KEPT_NOTIFICATIONS_NOTE = "绑定玩家账户后，可以在这里修改排队通知设置。"
 
 /** Under 设置排队通知, as on the terminal and the website. */
-const val NOTIFICATIONS_SUBTITLE = "排队通知显示在移动端上；QQ Bot 恢复后，也会以私信发送。"
+const val NOTIFICATIONS_SUBTITLE = "排队通知会显示在移动端。开启网页推送后，也可以在网页端接收部分通知。"
 const val NOTIFICATIONS_OFF_LINE = "关闭后，不会向这名玩家发送下列通知。"
 
 /** 排队通知 on the row (design 4.6): “已开启：全部 4 项”, “已开启：N 项”, or “已关闭”. */

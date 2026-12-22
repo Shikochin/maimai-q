@@ -173,11 +173,11 @@ class AccountAndUpdateTest {
             MobileUpdates.checkFailure(error)
         }
         assertEquals("服务端尚未提供更新清单（HTTP 404），请联系管理员。", failure(404, ""))
-        assertEquals("服务器返回 HTTP 502。", failure(502, ""))
+        assertEquals("服务端返回 HTTP 502。", failure(502, ""))
         assertEquals("更新地址返回了网页，请联系管理员核对更新地址。", failure(200, "<html></html>"))
         assertEquals("更新清单格式有误，请联系管理员。", failure(200, manifest(12) { put("asset", "../x.apk") }))
         assertEquals("更新清单格式有误，请联系管理员。", failure(200, "{}"))
-        assertEquals("暂时无法连接服务器，请稍后重试。", MobileUpdates.checkFailure(ConnectionLostException()))
+        assertEquals("暂时无法连接服务端，请稍后重试。", MobileUpdates.checkFailure(ConnectionLostException()))
         assertEquals(99, MobileUpdates.downloadPercent(999, 1000))
         assertEquals(100, MobileUpdates.downloadPercent(1000, 1000))
         assertEquals(0, MobileUpdates.downloadPercent(5, 0))

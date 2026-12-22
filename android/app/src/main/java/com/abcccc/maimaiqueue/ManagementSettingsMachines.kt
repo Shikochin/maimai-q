@@ -197,7 +197,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
             DetailRow("游戏类型", gameTypeValue(configuration)) { if (editable) sheet = MachineSheet.GAME_TYPE }
             if (configuration.gameType.supportsServerConfiguration) {
                 RowDivider()
-                DetailRow("服务器", serverValue(configuration)) { if (editable) sheet = MachineSheet.SERVER }
+                DetailRow("游戏服务器", serverValue(configuration)) { if (editable) sheet = MachineSheet.SERVER }
             }
             RowDivider()
             DetailRow("游戏版本", managementGameVersionValue(configuration)) { if (editable) sheet = MachineSheet.VERSION }
@@ -225,14 +225,14 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
                 } else {
                     SettingsKeyValueRow("停止原因", stopReasonText(live.stopReason, live.stopReasonDetail), MachineStoppedColor)
                     RowDivider()
-                    SettingsActionRow("恢复使用", enabled = statusEditable) { sheet = MachineSheet.RESUME }
+                    SettingsActionRow("恢复正常使用", enabled = statusEditable) { sheet = MachineSheet.RESUME }
                 }
             }
             // Only the last machine can go: the letters stay continuous from A.
             if (overview.machines.size > 1 && overview.machines.lastOrNull()?.id == live.id) {
                 val deleteReason = when {
                     overview.registrationOpen -> CLOSE_REGISTRATION_FIRST
-                    !live.operational -> "请先恢复使用这台机台，再删除。"
+                    !live.operational -> "请先恢复正常使用这台机台，再删除。"
                     else -> null
                 }
                 RowGroup(top = 18.dp) {
@@ -276,7 +276,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
             SheetTextButton("关闭") { sheet = null }
         }
         MachineSheet.SERVER -> AppSheet(onDismiss = { sheet = null }) {
-            SheetTitle("服务器")
+            SheetTitle("游戏服务器")
             RowGroup(top = 14.dp) {
                 MachineServer.entries.forEachIndexed { index, server ->
                     if (index > 0) RowDivider(48.dp)
@@ -286,7 +286,7 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
                 }
             }
             if (configuration.server == MachineServer.OTHER) {
-                SectionLabel("自定义服务器")
+                SectionLabel("自定义游戏服务器")
                 InputField(
                     value = configuration.customServer,
                     onValueChange = { configuration = configuration.copy(customServer = limitSettingsCodePoints(it, MAX_MACHINE_SERVER_CHARACTERS)) },
@@ -320,9 +320,9 @@ internal fun ManagementMachinePage(state: ManagementState, overview: ManagementO
         }
         MachineSheet.STOP -> if (live != null) StopMachineSheet(state, live) { sheet = null }
         MachineSheet.RESUME -> if (live != null) AppSheet(onDismiss = { sheet = null }) {
-            SheetTitle("恢复使用 ${live.name}")
-            SheetText("恢复后，现场终端会保留当前队列；该机台的本轮游玩计时和线上登记的签到计时会从头开始。")
-            SheetPrimary("确认恢复使用", onClick = {
+            SheetTitle("恢复正常使用 ${live.name}？")
+            SheetText("恢复后，现场终端会保留这台机台的排队登记。该机台的游玩计时和待签到计时会从头开始。")
+            SheetPrimary("确认恢复正常使用", onClick = {
                 sheet = null
                 state.sendMachineStatus(live, operational = true, reason = null, detail = null)
             })
@@ -501,10 +501,10 @@ private fun StopMachineSheet(state: ManagementState, machine: ManagementMachine,
     var reason by remember(machine.id) { mutableStateOf("MAINTENANCE") }
     var detail by remember(machine.id) { mutableStateOf("") }
     AppSheet(onDismiss = onDismiss) {
-        SheetTitle("停止使用 ${machine.name}")
+        SheetTitle("停止使用 ${machine.name}？")
         SheetText(
             if (machine.registrationCount > 0) {
-                "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，本轮计时从头开始。"
+                "现有 ${machine.registrationCount} 份登记、游玩位置和等待顺序会被保留；恢复正常使用后，将按原顺序继续，游玩计时从头开始。"
             } else {
                 "恢复正常使用前，这台机台不能接收新的登记。"
             }
@@ -517,7 +517,7 @@ private fun StopMachineSheet(state: ManagementState, machine: ManagementMachine,
             }
         }
         if (reason == "OTHER") {
-            SectionLabel("补充说明")
+            SectionLabel("原因说明（选填）")
             InputField(
                 value = detail,
                 onValueChange = { detail = limitSettingsCodePoints(it.filterNot(Char::isISOControl), MAX_MACHINE_STOP_REASON_DETAIL_CHARACTERS) },
@@ -527,10 +527,10 @@ private fun StopMachineSheet(state: ManagementState, machine: ManagementMachine,
         SheetPrimary(
             "确认停止使用",
             danger = true,
-            enabled = reason != "OTHER" || detail.isNotBlank(),
             onClick = {
                 onDismiss()
-                state.sendMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim() else null)
+                // An empty note sends 其他原因 itself (see StopMachineContent of the queue tab).
+                state.sendMachineStatus(machine, operational = false, reason = reason, detail = if (reason == "OTHER") detail.trim().ifEmpty { "其他原因" } else null)
             }
         )
         SheetTextButton("取消", onDismiss)
@@ -541,7 +541,7 @@ private fun ManagementState.sendMachineStatus(machine: ManagementMachine, operat
     val current = overview ?: return
     track(
         ManagementOperationLabel(
-            if (operational) "恢复使用" else "停止使用",
+            if (operational) "恢复正常使用" else "停止使用",
             machine.name,
             if (operational) "${machine.name} 已恢复正常使用。" else "${machine.name} 已停止使用。"
         ),
@@ -659,7 +659,7 @@ internal fun ManagementGroupsPage(state: ManagementState, overview: ManagementOv
             pairsAcrossGroups(overview, ::groupOf).forEach { (first, second) ->
                 NoticeBox(
                     null,
-                    "机台 ${first.id} 和机台 ${second.id} 是一对机台，但分在不同分组。玩家在一个分组的页面上看不到另一台机台的队列，建议放在同一分组。",
+                    "机台 ${first.id} 和机台 ${second.id} 是一对机台，但分在不同分组。玩家在一个分组的页面上看不到另一机台的队列，建议放在同一分组。",
                     NoticeTone.ABSENCE
                 )
             }
@@ -824,7 +824,7 @@ private fun AddPairSheet(machines: List<ManagementMachine>, onDismiss: () -> Uni
         if (confirmingDifference && selected.size == 2) {
             SheetTitle("将 ${selected[0].name} 与 ${selected[1].name} 设为一对机台？")
             SheetText(
-                "两台机台的游戏类型或服务器不同：${selected[0].name} 为 ${pairedMachineKindLabel(selected[0].configuration)}，" +
+                "两台机台的游戏类型或游戏服务器不同：${selected[0].name} 为 ${pairedMachineKindLabel(selected[0].configuration)}，" +
                     "${selected[1].name} 为 ${pairedMachineKindLabel(selected[1].configuration)}。确认后，登记可能自动转至另一机台。" +
                     "请仅在玩家可以在两台机台游玩时继续。"
             )

@@ -98,7 +98,7 @@ class PlayerQueueActionNoticesTest {
         )
         val action = QueueAction.ReturnPlayingToWaitingFront("A", setOf(1))
         val notice = notices(before, change(before, action), action).single { it.kind == PlayerNoticeKind.WITHDRAWN }
-        assertEquals("“北川”在移动端将这份登记由游玩位置 A 撤回，当前在位置 A1。", notice.text)
+        assertEquals("“北川”在移动端将这份登记从游玩位置 A 撤回，当前在位置 A1。", notice.text)
     }
 
     @Test
@@ -115,7 +115,7 @@ class PlayerQueueActionNoticesTest {
         val told = notices(before, change(before, action), action)
         val recorded = told.filter { it.kind == PlayerNoticeKind.ROUND_RECORDED }
         assertEquals(setOf(3, 4), recorded.mapNotNull { it.registrationKey }.toSet().intersect(setOf(3, 4)))
-        assertTrue(recorded.all { it.text == "“北川”在移动端将队列推进至位置 A2，这份登记已按已经完成游玩处理，回到队尾。" })
+        assertTrue(recorded.all { it.text == "“北川”在移动端将队列推进至位置 A2，系统已补记这份登记的游玩轮次。这份登记已回到队尾。" })
     }
 
     @Test
@@ -169,7 +169,7 @@ class PlayerQueueActionNoticesTest {
         assertEquals("59 秒", operationConfirmationCountdown(expiresAtMillis = 60_000L, nowMillis = 1_000L))
         assertEquals("0 秒", operationConfirmationCountdown(expiresAtMillis = 120_000L, nowMillis = 200_000L))
         assertEquals(
-            "“Rin”未允许现场终端直接操作这份登记。请本人使用手机扫描二维码，确认后继续“退出排队”。",
+            "“Rin”未允许现场终端直接操作这份登记。请本人使用手机扫描二维码确认。",
             operationConfirmationIntro("“Rin”", "退出排队")
         )
         assertEquals("二维码已过期。请关闭后重新点按“退出排队”。", operationConfirmationExpiredLine("退出排队"))
@@ -202,7 +202,7 @@ class PlayerQueueActionNoticesTest {
         assertEquals("EDIT_PROFILE", json.getString("operation"))
         assertEquals("编辑玩家资料", json.getString("operation_label"))
         assertEquals(
-            "“Rin”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码，确认后继续编辑。",
+            "“Rin”未允许现场终端编辑这份玩家资料。请本人使用手机扫描二维码确认。",
             profileEditConfirmationIntro("Rin")
         )
     }
@@ -253,6 +253,8 @@ class PlayerQueueActionNoticesTest {
         )
         // A temporary registration has no profile to open.
         assertEquals("由“临时玩家”操作。" to null, removalOperatorNote(RemovalOperator.OwnRegistration(2), listOf(kai, guest)))
+        // 玩家本人 of two registrations: which of the two is not known, so no profile to open.
+        assertEquals("由玩家本人操作。" to null, removalOperatorNote(RemovalOperator.OwnPlayers, listOf(kai, guest)))
 
         val entry = AuditLogEntry(
             id = "e2",

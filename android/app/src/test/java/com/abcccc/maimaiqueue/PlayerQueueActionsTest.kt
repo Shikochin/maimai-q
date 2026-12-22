@@ -314,7 +314,7 @@ class PlayerQueueActionsTest {
         )
         val finished = MachineQueue(playing = listOf(registration(2, "公开昵称")), waiting = listOf(registration(1, "机台甲玩家")))
         val mobile = playerCommand(ManagementQueueAction.FINISH_ROUND, operationClient = PLAYER_APP_OPERATION_CLIENT)
-        val finish = playerQueueActionFeedback(mobile, QueueAction.FinishRound("A"), before, finished)
+        val finish = playerQueueActionFeedback(mobile, QueueAction.FinishRound("A"), before, state(finished))
         assertEquals("本轮已结束，下一轮已开始", finish.title)
         assertEquals("“北川”在移动端结束了本轮，现在由“公开昵称”进入游玩位置 A。", finish.detail)
 
@@ -323,16 +323,16 @@ class PlayerQueueActionsTest {
             web,
             QueueAction.ReturnPlayingToWaitingFront("A", setOf(1)),
             before,
-            MachineQueue(waiting = listOf(registration(1, "机台甲玩家"), registration(2, "公开昵称")))
+            state(MachineQueue(waiting = listOf(registration(1, "机台甲玩家"), registration(2, "公开昵称"))))
         )
         assertEquals("登记已撤回至等待顺序", returned.title)
-        assertEquals("“北川”在网页端将“机台甲玩家”撤回至等待顺序，游玩位置 A 保持空缺。", returned.detail)
+        assertEquals("“北川”在网页端将“机台甲玩家”的登记撤回至等待顺序，游玩位置 A 保持空缺。", returned.detail)
 
         val removed = playerQueueActionFeedback(
             mobile,
             QueueAction.RemoveRegistrations("A", setOf(2)),
             before,
-            MachineQueue(playing = listOf(registration(1, "机台甲玩家")))
+            state(MachineQueue(playing = listOf(registration(1, "机台甲玩家"))))
         )
         assertEquals("登记已移除", removed.title)
         assertEquals("“北川”在移动端移除了“公开昵称”的登记。", removed.detail)
@@ -342,7 +342,7 @@ class PlayerQueueActionsTest {
             web,
             QueueAction.MarkNoShow("A", setOf(2), NoShowResolution.MOVE_TO_TAIL),
             before,
-            before
+            state(before)
         )
         assertEquals("“北川”在网页端报告“公开昵称”未到场，这份登记已移至队尾。", noShow.detail)
 
@@ -350,11 +350,11 @@ class PlayerQueueActionsTest {
             mobile,
             QueueAction.AdvanceToWaitingPosition("A", setOf(2)),
             before,
-            finished,
+            state(finished),
             targetPositionLabel = "A2"
         )
-        assertEquals("游玩位置已校正", advanced.title)
-        assertEquals("“北川”在移动端将队列推进至位置 A2，之前的登记已按实际进度处理。", advanced.detail)
+        assertEquals("游玩轮次已补记", advanced.title)
+        assertEquals("“北川”在移动端将队列推进至位置 A2，现在由“公开昵称”进入游玩位置 A。", advanced.detail)
     }
 
     @Test
@@ -505,10 +505,10 @@ class PlayerQueueActionsTest {
             command(ManagementQueueAction.MOVE_WAITING_REGISTRATION_INTO_CURRENT_ROUND, current, keys = listOf(2), actorKey = 3),
             moved.action,
             current.queues.getValue("A"),
-            after
+            moved.state
         )
         assertEquals(
-            PlayerQueueActionFeedback("登记已加入本轮", "“北川”在网页端将“乙”补入至游玩位置 A，与“甲”共同游玩。", warning = false),
+            PlayerQueueActionFeedback("登记已补入至游玩位置", "“北川”在网页端将“乙”的登记补入至游玩位置 A。“甲”和“乙”共同游玩。", warning = false),
             feedback
         )
 
@@ -554,6 +554,107 @@ class PlayerQueueActionsTest {
         assertEquals(setOf(2), QueueAction.MarkNoShow("A", setOf(2), NoShowResolution.REMOVE).namedRemovals(before))
         assertTrue(QueueAction.MarkNoShow("A", setOf(2), NoShowResolution.MOVE_TO_TAIL).namedRemovals(before).isEmpty())
         assertNotNull(QueueAction.FinishRound("A").namedRemovals(before))
+    }
+
+    private fun reportOnPairedMachine(
+        mixed: Boolean = false,
+        full: Boolean = false,
+        waiting: List<Registration> = emptyList(),
+        resolution: NoShowResolution = NoShowResolution.REMOVE
+    ): Pair<ManagementQueueActionDecision.Apply, PlayerQueueActionFeedback> {
+        val arrival = profiled(1, "甲", OTHER_PROFILE_ID).copy(alsoQueuesAtPairedMachine = true)
+        val playing = if (mixed) listOf(arrival, registration(2, "乙")) else listOf(arrival)
+        val machine = MachineQueue(playing = playing, waiting = waiting, playingStartedAtMillis = 1_000L)
+        val origin = MachineQueue(
+            playing = listOf(profiled(3, "北川", ACTOR_PROFILE_ID)),
+            waiting = if (full) (4..22).map { registration(it, "玩家$it") } else emptyList()
+        )
+        val current = state(machine).copy(
+            queues = mapOf("A" to machine, "B" to origin),
+            machinePartners = mapOf("A" to "B", "B" to "A"),
+            machineNames = mapOf("B" to "右侧·机台 B"),
+            pairedArrangements = mapOf(1 to PairedArrangementRecord(arrangedFromMachineId = "B")),
+            nextRegistrationKey = 23
+        )
+        val request = command(ManagementQueueAction.MARK_NO_SHOW, current, keys = playing.map { it.key }, actorKey = 3)
+        val report = request.copy(action = request.action.copy(noShowResolution = resolution))
+        val decision = decidePlayerQueueAction(report, current, appliedAtMillis = 360_000L)
+        assertTrue(decision.toString(), decision is ManagementQueueActionDecision.Apply)
+        val result = decision as ManagementQueueActionDecision.Apply
+        return result to playerQueueActionFeedback(report, result.action, machine, result.state)
+    }
+
+    @Test
+    fun absentArrivalReturnsInsteadOfBeingRemoved() {
+        val (result, banner) = reportOnPairedMachine()
+        val returned = result.state.queues.getValue("B").waiting.single()
+        assertEquals(1, returned.key)
+        assertEquals(0, returned.noShowCount)
+        assertTrue(!returned.alsoQueuesAtPairedMachine)
+        assertEquals("登记已回到 右侧·机台 B", banner.title)
+        assertTrue(banner.detail, banner.detail.contains("右侧·机台 B"))
+        assertTrue(banner.detail, banner.detail.contains("未到场记录未增加"))
+        assertTrue(result.detail, result.detail.contains("右侧·机台 B"))
+        assertTrue(!banner.detail.contains("移除"))
+    }
+
+    @Test
+    fun mixedNoShowNamesOnlyTheRegistrationActuallyRemoved() {
+        val (result, banner) = reportOnPairedMachine(mixed = true)
+        assertEquals(listOf(1), result.state.queues.getValue("B").waiting.map { it.key })
+        assertTrue(result.state.queues.values.none { queue -> queue.allRegistrations.any { it.key == 2 } })
+        assertEquals("已记录未到场", banner.title)
+        for (text in listOf(banner.detail, result.detail)) {
+            assertTrue(text, text.contains("“甲”自动转至 机台 A 后未到场，已回到 右侧·机台 B 原来的等待顺序"))
+            assertTrue(text, text.contains("“乙”的登记已移除"))
+        }
+    }
+
+    @Test
+    fun pairedArrivalIsNotSentToTheTailOrDeferredWhenItReturns() {
+        for (resolution in listOf(NoShowResolution.MOVE_TO_TAIL, NoShowResolution.DEFER_ONE_ROUND)) {
+            val (result, banner) = reportOnPairedMachine(resolution = resolution)
+            assertEquals("登记已回到 右侧·机台 B", banner.title)
+            assertEquals(0, result.state.queues.getValue("B").waiting.single().noShowCount)
+            assertTrue(result.detail, result.detail.contains("未到场记录未增加"))
+            assertTrue(!result.detail.contains("队尾") && !result.detail.contains("暂缓"))
+        }
+    }
+
+    @Test
+    fun mixedNoShowReportsImmediateReentryAfterMovingToTheTail() {
+        val (result, banner) = reportOnPairedMachine(mixed = true, resolution = NoShowResolution.MOVE_TO_TAIL)
+        val local = result.state.queues.getValue("A").playing.single()
+        assertEquals(2, local.key)
+        assertEquals(1, local.noShowCount)
+        assertEquals(0, result.state.queues.getValue("B").waiting.single().noShowCount)
+        for (text in listOf(banner.detail, result.detail)) {
+            assertTrue(text, text.contains("“甲”自动转至 机台 A 后未到场，已回到 右侧·机台 B 原来的等待顺序"))
+            assertTrue(text, text.contains("“乙”的登记已移至队尾，随后重新进入游玩位置。"))
+        }
+    }
+
+    @Test
+    fun mixedNoShowMovesOnlyTheLocalRegistrationToTheTail() {
+        val (result, banner) = reportOnPairedMachine(
+            mixed = true,
+            waiting = listOf(registration(4, "丙"), registration(5, "丁")),
+            resolution = NoShowResolution.MOVE_TO_TAIL
+        )
+        assertTrue(!banner.detail.contains("重新进入"))
+        val local = result.state.queues.getValue("A").waiting.single()
+        assertEquals(2, local.key)
+        assertEquals(1, local.noShowCount)
+        assertTrue(banner.detail, banner.detail.contains("“乙”的登记已移至队尾"))
+        assertTrue(result.detail, result.detail.contains("“甲”自动转至 机台 A 后未到场，已回到 右侧·机台 B 原来的等待顺序"))
+    }
+
+    @Test
+    fun fullOriginDoesNotTriggerReturnFeedback() {
+        val (result, banner) = reportOnPairedMachine(full = true)
+        assertTrue(result.state.queues.values.none { queue -> queue.allRegistrations.any { it.key == 1 } })
+        assertEquals("未到场，登记已移除", banner.title)
+        assertTrue(!result.detail.contains("回到"))
     }
 
     private fun playerCommand(action: ManagementQueueAction, operationClient: String? = null) = PlayerQueueActionCommand(

@@ -187,12 +187,12 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
     }
     androidx.activity.compose.BackHandler { goBack() }
     val (title, subtitle) = when (state.step) {
-        CreationStep.IDENTITY -> "填写昵称和性别" to "昵称应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。"
-        CreationStep.CONTACT -> "填写 QQ 号" to "QQ 号会与玩家资料绑定，用于 QQ Bot 识别玩家和发送排队通知，也会显示在登记菜单中，供现场联系。"
+        CreationStep.IDENTITY -> "填写昵称和性别" to "昵称会显示在排队登记中，应便于现场辨认。性别以符号显示在登记详情中；选择“不愿透露”时不显示符号。"
+        CreationStep.CONTACT -> "填写 QQ 号" to "QQ 号会与这份玩家资料绑定，并显示在登记详情中，供现场联系。"
         CreationStep.PREFERENCE -> "选择默认游玩偏好" to "使用这份资料创建登记时，默认采用这里的选择。"
         CreationStep.NOTIFICATIONS -> "设置排队通知" to NOTIFICATIONS_SUBTITLE
         CreationStep.PASSWORD -> "设置账户密码" to "请设置本人能够记住的密码；忘记密码时，需要联系管理员重置。"
-        CreationStep.SUMMARY -> "确认玩家资料" to "玩家账户包含玩家资料和登录密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 和密码登录账户，自行修改资料。"
+        CreationStep.SUMMARY -> "确认玩家资料" to "玩家账户包含玩家资料和账户密码。创建后，玩家资料会保存到当前机厅的玩家资料库；之后可以使用 QQ 和密码登录账户，自行修改资料。"
     }
     val canGoOn = when (state.step) {
         CreationStep.IDENTITY -> draft.nicknameValid
@@ -220,7 +220,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
         when (state.step) {
             CreationStep.IDENTITY -> {
                 switchingNotice(signedInNickname, keptNickname)?.let { NoticeBox(null, it, NoticeTone.INFO) }
-                SectionLabel("玩家昵称")
+                SectionLabel("昵称")
                 InputField(
                     value = draft.nickname,
                     onValueChange = {
@@ -231,7 +231,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
                     error = state.error.isNotEmpty(),
                     autoFocus = true
                 )
-                FieldHelp(state.error.ifEmpty { "昵称会显示在排队登记中，最多 18 个字符。" }, error = state.error.isNotEmpty())
+                FieldHelp(state.error.ifEmpty { "最多 18 个字符。" }, error = state.error.isNotEmpty())
                 SectionLabel("性别")
                 GenderCells(draft.gender) { state.draft = draft.copy(gender = it) }
             }
@@ -248,7 +248,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
                     keyboardType = KeyboardType.Number,
                     autoFocus = true
                 )
-                FieldHelp(state.error.ifEmpty { "QQ 号为 5 至 12 位数字。" }, error = state.error.isNotEmpty())
+                FieldHelp(state.error.ifEmpty { "5 至 12 位数字。" }, error = state.error.isNotEmpty())
             }
             CreationStep.PREFERENCE -> RowGroup(top = 16.dp) {
                 RadioRow(draft.defaultPreference == "SOLO", "单人游玩", "创建的登记将独自占用一个等待位置。") {
@@ -312,7 +312,7 @@ fun CreationScreen(state: CreationState, signedInNickname: String?, callbacks: C
                     RowDivider()
                     DetailRow("排队通知", notificationSummary(draft.notifications)) { edit(CreationStep.NOTIFICATIONS) }
                 }
-                PageNote("创建玩家账户后，QQ 号会显示在网页端的登记详情中，现场终端默认不能编辑这份玩家资料；之后可以登录账户更改这两项设置。")
+                PageNote("创建玩家账户后，QQ 显示范围默认为“在所有设备上显示”。在现场终端编辑玩家资料前，默认须由玩家本人扫码认证。登录后可以修改这两项设置。")
                 if (state.error.isNotEmpty()) FieldHelp(state.error, error = true)
             }
         }

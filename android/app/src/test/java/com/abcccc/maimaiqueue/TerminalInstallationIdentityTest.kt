@@ -83,7 +83,7 @@ class TerminalInstallationIdentityTest {
         assertNull(migrated.verifiedServerEndpoint)
         assertFalse(migrated.allowsOnlineAccess(endpoint))
         assertEquals(
-            "正在核对服务器所属机厅，完成前不会上传队列或处理远程操作。",
+            "正在核对服务端所属机厅，完成前不会上传队列或处理远程操作。",
             migrated.lastError
         )
         assertEquals(100L, migrated.lastUpdatedAtMillis)

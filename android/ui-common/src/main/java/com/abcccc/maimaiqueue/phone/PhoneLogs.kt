@@ -89,7 +89,7 @@ data class LogRowContent(
     val tiles: List<LogTile>,
     val sentence: String,
     val outcomes: List<LogOutcomeLine>,
-    /** 机台·来源. */
+    /** machine and source. */
     val meta: String,
     /** 与我有关. */
     val mine: Boolean = false
@@ -126,7 +126,7 @@ class LogPartSizes(
     val clockWidth: Dp, val clockSize: TextUnit, val clockLine: TextUnit,
     val iconWidth: Dp, val iconHeight: Dp, val iconSize: Dp,
     val titleSize: TextUnit, val titleLine: TextUnit,
-    /** The terminal is wide enough for 机台·来源 at the end of the title line. */
+    /** The terminal is wide enough for machine and source at the end of the title line. */
     val metaInline: Boolean, val metaSize: TextUnit, val metaLine: TextUnit, val metaTop: Dp,
     val sentenceSize: TextUnit, val sentenceLine: TextUnit, val sentenceTop: Dp,
     val tilesTop: Dp, val tilesGap: Dp,
@@ -204,7 +204,7 @@ fun LogDayHeading(text: String, top: Dp = 14.dp, phone: Boolean = true) {
 
 /**
  * A row of a log list (.ev): time and icon on the left; title, name tiles (or the sentence), the
- * entries it caused, and 机台·来源. [divider]: the hairline above it, as every row but the first has.
+ * entries it caused, and machine and source. [divider]: the hairline above it, as every row but the first has.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -289,6 +289,33 @@ fun LogListRow(
         }
         if (divider) {
             Box(Modifier.padding(start = sizes.dividerStart).fillMaxWidth().height(1.dp).background(Hairline))
+        }
+    }
+}
+
+fun registrationLogTitle(displayId: String): String = "“$displayId”的登记日志"
+
+/** The machine name may already include a middle dot. Keep the time on its own line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LogEntryFacts(
+    time: String?,
+    machine: String?,
+    source: String?,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 14.sp,
+    lineHeight: TextUnit = (17f / 0.86f).sp
+) {
+    Column(modifier) {
+        if (!time.isNullOrBlank()) {
+            Text(time, color = SecondaryText, fontSize = fontSize, lineHeight = lineHeight)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (value in listOfNotNull(machine, source)) {
+                if (value.isNotBlank()) {
+                    Text(value, color = SecondaryText, fontSize = fontSize, lineHeight = lineHeight)
+                }
+            }
         }
     }
 }

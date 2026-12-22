@@ -367,7 +367,7 @@ class PlayerApi(
 
     // OnlineJoinTransport: 线上登记, with the website's sentence for an answer without one.
 
-    private val onlineFallback = { status: Int -> "服务器暂时无法处理请求（HTTP $status），请稍后重试。" }
+    private val onlineFallback = { status: Int -> "服务端暂时无法处理请求（HTTP $status），请稍后重试。" }
 
     override fun lookupOnlineProfile(qqNumber: String): JSONObject =
         requestJson("POST", "/queue-online/profile", JSONObject().put("qq", qqNumber), onlineFallback)
@@ -568,7 +568,7 @@ class PlayerApi(
 
     /** GET /api/queue-status as it came; read it with QueueSnapshot.read, off the main thread. */
     fun readQueueStatus(): JSONObject = requestJson("GET", "/queue-status", null) { status ->
-        "服务器暂时无法处理请求（HTTP $status），请稍后重试。"
+        "服务端暂时无法处理请求（HTTP $status），请稍后重试。"
     }
 
     /**
@@ -591,7 +591,7 @@ class PlayerApi(
             if (!registrationId.isNullOrEmpty()) add("registration_id=${encode(registrationId)}")
         }
         return requestJson("GET", "/queue-logs?${query.joinToString("&")}", null) { status ->
-            "服务器暂时无法处理请求（HTTP $status），请稍后重试。"
+            "服务端暂时无法处理请求（HTTP $status），请稍后重试。"
         }
     }
 
@@ -599,7 +599,7 @@ class PlayerApi(
     fun readQueueLog(queueId: String?, eventId: String): JSONObject {
         val query = if (queueId.isNullOrEmpty()) "" else "?queue_id=${encode(queueId)}"
         return requestJson("GET", "/queue-logs/${encode(eventId)}$query", null) { status ->
-            "服务器暂时无法处理请求（HTTP $status），请稍后重试。"
+            "服务端暂时无法处理请求（HTTP $status），请稍后重试。"
         }
     }
 
@@ -612,7 +612,7 @@ class PlayerApi(
         val directory = MobileUpdates.directory(originBase)
         val response = http.execute(PlayerHttpRequest("GET", directory + MobileUpdates.MANIFEST, mapOf("Accept" to "application/json")))
         if (response.status == 404) throw MobileUpdates.UpdateSiteProblem(MobileUpdates.NOT_PUBLISHED)
-        if (response.status !in 200..299) throw PlayerApiException("服务器返回 HTTP ${response.status}。", status = response.status)
+        if (response.status !in 200..299) throw PlayerApiException("服务端返回 HTTP ${response.status}。", status = response.status)
         return MobileUpdates.parseManifest(response.body, currentVersionCode, directory)
     }
 

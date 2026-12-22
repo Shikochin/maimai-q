@@ -67,12 +67,17 @@ internal fun combinedQueueCloudSyncStatus(
     ) {
         return publicStatus.copy(lastErrorAtMillis = combinedLastErrorAtMillis)
     }
-    val combinedDetail = listOfNotNull(
-        publicStatus.retryDetail?.takeIf {
-            publicStatus.phase == QueueCloudSyncPhase.WAITING_TO_RETRY
-        },
-        "资料与命令同步：$privateDetail"
-    ).distinct().joinToString("；")
+    val publicDetail = publicStatus.retryDetail?.trim()?.takeIf {
+        publicStatus.phase == QueueCloudSyncPhase.WAITING_TO_RETRY && it.isNotEmpty()
+    }
+    val privateMessage = "资料与命令同步：$privateDetail"
+    val combinedDetail = buildString {
+        if (publicDetail != null && publicDetail != privateMessage) {
+            append(publicDetail)
+            if (publicDetail.last() !in "。！？") append('。')
+        }
+        append(privateMessage)
+    }
     return publicStatus.copy(
         phase = QueueCloudSyncPhase.WAITING_TO_RETRY,
         retryStartedAtMillis = listOfNotNull(
@@ -347,7 +352,7 @@ internal fun decidePlayerProfileUpdate(
         return PlayerProfileCommandDecision.Reject("这个昵称已经用于其他玩家资料。")
     }
     if (nicknameConflictsWithQueue(command.nickname, profile.id)) {
-        return PlayerProfileCommandDecision.Reject("这个昵称已经用于当前队列中的其他登记。")
+        return PlayerProfileCommandDecision.Reject("这个昵称已有一份有效登记。")
     }
     if (qqChanged) {
         managementQqChangeRejection(profile, requestedQq, profiles)?.let { detail ->
@@ -2554,11 +2559,11 @@ internal fun shouldRetryMobileSessionWithoutStableMachineId(
 
 internal fun queuePublishFailureDetail(error: Throwable): String = when (error) {
     is QueueEndpointException -> error.serverMessage
-        ?: "服务器返回 HTTP ${error.statusCode}。"
-    is SocketTimeoutException -> "连接服务器超时。"
-    is UnknownHostException -> "无法解析服务器地址。"
-    is SSLException -> "无法建立安全连接，请检查设备时间或服务器证书。"
-    is ConnectException -> "无法连接服务器。"
+        ?: "服务端返回 HTTP ${error.statusCode}。"
+    is SocketTimeoutException -> "连接服务端超时。"
+    is UnknownHostException -> "无法解析服务端地址。"
+    is SSLException -> "无法建立安全连接，请检查设备时间或服务端证书。"
+    is ConnectException -> "无法连接服务端。"
     is SocketException -> if (error.message?.contains("EPERM") == true) {
         "设备系统拒绝了应用联网，请检查应用联网权限。"
     } else {

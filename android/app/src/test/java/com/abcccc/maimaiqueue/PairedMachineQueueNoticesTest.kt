@@ -187,9 +187,9 @@ class PairedMachineQueueNoticesTest {
             "这份登记在 左侧·机台 A 排队。右侧·机台 B 能够更早安排这份登记游玩，因此在此显示预览。",
             pairedPreviewIntro("左侧·机台 A", "右侧·机台 B")
         )
-        assertEquals("目前排队", PAIRED_PREVIEW_HOME_LABEL)
-        assertEquals("可能转至", PAIRED_PREVIEW_DESTINATION_LABEL)
-        assertEquals("自动转至", PAIRED_PREVIEW_MOVE_SECTION)
+        assertEquals("当前位置", PAIRED_PREVIEW_HOME_LABEL)
+        assertEquals("预览位置", PAIRED_PREVIEW_DESTINATION_LABEL)
+        assertEquals("自动转至的时间", PAIRED_PREVIEW_MOVE_SECTION)
         assertEquals("查看这份登记", PAIRED_PREVIEW_OPEN_REGISTRATION)
         assertEquals("预计与“幸运的星星”共同游玩", pairedPreviewPartnerLine("幸运的星星"))
         assertEquals(
@@ -279,7 +279,7 @@ class PairedMachineQueueNoticesTest {
 
     @Test
     fun noShowOfAnArrangedRegistrationHasOneOutcome() {
-        assertEquals("确认未到场？", PAIRED_MACHINE_ARRIVAL_NO_SHOW_TITLE)
+        assertEquals("回到 右侧·机台 A？", pairedMachineArrivalNoShowTitle("右侧·机台 A"))
         assertEquals("确认回到 机台 A", pairedMachineArrivalNoShowConfirmLabel("机台 A"))
         assertEquals(
             "“小明”已自动转至 机台 B。确认后，这份登记将回到 机台 A 原来的等待顺序，" +

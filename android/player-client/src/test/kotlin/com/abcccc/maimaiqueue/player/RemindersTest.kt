@@ -216,7 +216,7 @@ class RemindersTest {
         val reminder = told.reminders.single()
         assertEquals("请在 18:51 前签到", reminder.title)
         assertEquals(
-            "这份线上登记尚未签到，超过时限将自动移除。请到现场扫描终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。",
+            "这份线上登记尚未签到，超过时限会自动移除。请到现场扫描现场终端首页的二维码，或在现场终端点按本人的登记并选择“已到场”。",
             reminder.text
         )
         assertEquals(ReminderButton.SCAN_TO_CHECK_IN, reminder.button)
@@ -237,14 +237,14 @@ class RemindersTest {
         assertTrue(decide(started, listOf(pending(34))).reminders.isEmpty())
         val late = decide(started, listOf(pending(36))).reminders.single()
         assertEquals("请在 18:51 前签到", late.title)
-        assertEquals("这份线上登记尚未签到，超过时限将自动移除。请到现场扫描终端首页的二维码完成签到。", late.text)
+        assertEquals("这份线上登记尚未签到，超过时限会自动移除。请到现场扫描现场终端首页的二维码完成签到。", late.text)
         val next = decide(started, listOf(pending(5) { put("next_group", true) })).reminders.single()
         assertEquals(NotificationKind.CHECK_IN, next.kind)
         assertEquals("r1:check_in", next.tag)
         assertEquals("即将轮到，请尽快签到", next.title)
-        assertEquals("这份线上登记尚未签到。轮到进入游玩位置时仍未签到，这份登记将轮空一次并移至队尾。", next.text)
+        assertEquals("这份线上登记尚未签到。轮到进入游玩位置时仍未签到，这份登记会轮空一次并移至队尾。", next.text)
         val again = decide(started, listOf(pending(5) { put("next_group", true).put("temporary_away_skipped_turns", 1) })).reminders.single()
-        assertEquals("这份线上登记尚未签到。轮到进入游玩位置时仍未签到，这份登记将自动移除。", again.text)
+        assertEquals("这份线上登记尚未签到。轮到进入游玩位置时仍未签到，这份登记会自动移除。", again.text)
 
         val ongoing = Reminders.ongoing(pending(9), true, now, zone)
         assertEquals("请在 19:18 前签到", ongoing.title)
@@ -275,7 +275,7 @@ class RemindersTest {
         val soon = ongoing { put("estimated_wait_minutes", 0) }
         assertEquals("预计很快可以游玩·位置 A3／左侧·机台 A", "${soon.title}／${soon.text}")
         val stopped = ongoing { put("machine_operational", false) }
-        assertEquals("机台已停止使用·位置 A3／机台恢复使用后重新估算", "${stopped.title}／${stopped.text}")
+        assertEquals("机台已停止使用·位置 A3／机台恢复正常使用后重新估算", "${stopped.title}／${stopped.text}")
         assertEquals(
             OngoingNotification("将暂缓一次·位置 A3", Reminders.DEFERRED_TEXT, action = QueueActionMode.CANCEL_DEFER, actionLabel = "取消暂缓一次"),
             ongoing { put("deferred_once", true) }
@@ -297,7 +297,7 @@ class RemindersTest {
             put("position", "PLAYING").put("playing_started_at", now - 7 * 60_000).put("partner_display_ids", JSONArray().put("小雨"))
         }
         assertEquals(OngoingNotification("游玩位置 A·已游玩 7 分钟", "左侧·机台 A·与“小雨”共同游玩"), playing)
-        assertEquals(OngoingNotification("现场终端暂时离线", "暂时无法确认这份登记的当前状态。"), ongoing(online = false))
+        assertEquals(OngoingNotification("现场终端暂时离线", "暂时无法确认这份登记的排队状态。"), ongoing(online = false))
         val unknown = ongoing { put("estimated_wait_minutes", JSONObject.NULL) }
         assertEquals("暂时无法估算·位置 A3／左侧·机台 A", "${unknown.title}／${unknown.text}")
         assertNull(unknown.progress)

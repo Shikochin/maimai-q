@@ -13,9 +13,9 @@ package com.abcccc.maimaiqueue
  */
 enum class AuditLogGroup(val label: String, val description: String) {
     JOIN_LEAVE("加入和离开", "包括加入排队、签到、退出排队和移除登记。"),
-    PLAYING("游玩位置", "包括结束本轮、进入游玩位置、撤回至等待顺序和补入至游玩位置。"),
+    PLAYING("游玩位置", "包括结束本轮、进入游玩位置、推进至指定等待位置、撤回至等待顺序和补入至游玩位置。"),
     POSTPONE_NO_SHOW("延后游玩和未到场", "包括暂缓一次、轮空一次、暂时离开和记录未到场。"),
-    TRANSFER_ADJUST("转至和调整", "包括转至、调整等待顺序、组成固定组合和更改游玩偏好。"),
+    TRANSFER_ADJUST("转至和调整", "包括转至其他机台、调整等待顺序、组成固定组合和更改游玩偏好。"),
     VENUE("机厅", "包括开启和关闭登记排队，以及机台停止使用和恢复正常使用。"),
     PLAYER_PROFILE("玩家资料", "包括创建、修改和删除玩家资料。");
 
@@ -40,11 +40,11 @@ const val LOG_FILTER_ALL = "ALL"
  * QQ Bot is not among them while the Bot is paused (maintainer 2026-12-15).
  */
 val LOG_SOURCE_FILTER_OPTIONS = listOf(
-    LogFilterOption("ON_SITE_TERMINAL", "现场终端", "在现场终端上操作。"),
+    LogFilterOption("ON_SITE_TERMINAL", "现场终端", "在现场终端执行的操作。"),
     // 网页端 and 移动端 as one (1.4.1, maintainer 2026-12-15: “区分这两者并没有必要”).
-    LogFilterOption("MOBILE_DEVICE", "移动设备", "在网页端或移动端上操作，包括扫描现场终端上的二维码加入排队。"),
-    LogFilterOption("MANAGEMENT_APP", "管理端", "机厅管理员在管理端或网页端管理端上操作。"),
-    LogFilterOption("SYSTEM_AUTOMATIC", "系统", "系统按排队规则自动完成。")
+    LogFilterOption("MOBILE_DEVICE", "移动设备", "在移动设备上执行的操作，包括扫码加入排队。"),
+    LogFilterOption("MANAGEMENT_APP", "管理端", "管理员在管理端执行的操作。"),
+    LogFilterOption("SYSTEM_AUTOMATIC", "系统", "系统按排队规则自动执行的操作。")
 )
 
 /** The 来源 of an entry as rows write it, by the server's operation_source. */

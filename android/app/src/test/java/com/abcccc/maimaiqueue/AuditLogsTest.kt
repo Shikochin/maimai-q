@@ -30,8 +30,8 @@ class AuditLogsTest {
         )
         assertEquals("可能自动转至 机台 B", entry.title)
         assertEquals(
-            "机台 B 预计能够更早安排“小明”游玩，其等待顺序中已显示预览。" +
-                "最早 14:32 之后，这份登记可能由机台 A 自动转至 机台 B，请合理安排时间。" +
+            "机台 B 能够更早安排“小明”游玩，其等待顺序中已显示预览。" +
+                "最早 14:32 之后，这份登记可能从 机台 A 自动转至 机台 B，请合理安排时间。" +
                 "可以在“更改游玩偏好”中取消。",
             entry.detail
         )
@@ -49,7 +49,7 @@ class AuditLogsTest {
         val waiting = registration(9, "小明")
         val ticked = waiting.copy(alsoQueuesAtPairedMachine = true, skipsPairedMachineThisRound = true)
         val turnedOn = queueLog(MachineQueue(waiting = listOf(waiting)), MachineQueue(waiting = listOf(ticked)))!!
-        assertEquals("更改两台机台之间的安排", turnedOn.title)
+        assertEquals("更改游玩偏好", turnedOn.title)
         assertEquals("“小明”已允许系统在两台机台之间安排登记，游玩一轮之后开始安排。", turnedOn.detail)
         assertEquals(listOf(9), turnedOn.affectedRegistrationKeys)
 
@@ -136,7 +136,7 @@ class AuditLogsTest {
         assertEquals("回到 机台 A", entry.title)
         assertEquals(
             "“小明”自动转至 机台 B 后未到场，已回到 机台 A 原来的等待顺序，" +
-                "未到场记录不会增加。已取消系统在 机台 A 和 机台 B 之间的安排，" +
+                "未到场记录未增加。系统在 机台 A 和 机台 B 之间的安排已取消，" +
                 "可以在“更改游玩偏好”中重新开启。",
             entry.detail
         )
@@ -229,7 +229,7 @@ class AuditLogsTest {
         )!!
 
         assertEquals("加入排队", log.title)
-        assertTrue(log.detail.contains("“小明”的登记已创建"))
+        assertTrue(log.detail.contains("“小明”已加入排队"))
         assertEquals(1_000L, log.timestampMillis)
     }
 
@@ -432,9 +432,10 @@ class AuditLogsTest {
         assertEquals(PublicQueueEventType.REGISTRATION_UPDATED, log.publicEventType)
         assertEquals(listOf(1, 2), log.affectedRegistrationKeys)
         assertTrue(log.detail.contains("从 左侧·机台 A 转至 右侧·机台 B"))
-        assertTrue(log.detail.contains("转入登记不再暂缓"))
+        assertTrue(log.detail.contains("转入的登记不再暂缓"))
         assertTrue(log.detail.contains("留在原机台的登记仍将暂缓一次"))
-        assertTrue(log.detail.contains("原固定组合已解除"))
+        // Who stays behind is named (review 2026-12-21).
+        assertTrue(log.detail, log.detail.contains("“小雨”与“青空”的固定组合已解除"))
 
         val temporarilyAwayLog = requireNotNull(
             createMachineTransferAuditLog(
@@ -449,7 +450,7 @@ class AuditLogsTest {
                 )
             )
         )
-        assertTrue(temporarilyAwayLog.detail.contains("暂时离开状态和已轮空 2 次会在转入后保留"))
+        assertTrue(temporarilyAwayLog.detail.contains("暂时离开状态和已轮空 2 次已保留"))
 
         val singlePlayerMachineLog = requireNotNull(
             createMachineTransferAuditLog(
@@ -460,8 +461,8 @@ class AuditLogsTest {
                 destinationMachineCapacity = 1
             )
         )
-        assertTrue(singlePlayerMachineLog.detail.contains("目标机台仅能容纳一人游玩"))
-        assertTrue(singlePlayerMachineLog.detail.contains("“北川”的本次登记已改为“单人游玩”"))
+        assertTrue(singlePlayerMachineLog.detail.contains("仅能容纳一人游玩"))
+        assertTrue(singlePlayerMachineLog.detail.contains("“北川”的本次游玩偏好已改为“单人游玩”"))
         assertTrue(singlePlayerMachineLog.detail.contains("默认游玩偏好不会改变"))
         assertTrue(singlePlayerMachineLog.detail.contains("转回支持共同游玩的机台时"))
 
@@ -476,9 +477,9 @@ class AuditLogsTest {
                 destinationMachineCapacity = 1
             )
         )
-        assertTrue(unchangedSoloLog.detail.contains("目标机台仅能容纳一人游玩"))
-        assertTrue(unchangedSoloLog.detail.contains("“南风”的本次登记继续使用“单人游玩”"))
-        assertFalse(unchangedSoloLog.detail.contains("本次登记已改为"))
+        assertTrue(unchangedSoloLog.detail.contains("仅能容纳一人游玩"))
+        assertTrue(unchangedSoloLog.detail.contains("“南风”继续使用“单人游玩”"))
+        assertFalse(unchangedSoloLog.detail.contains("本次游玩偏好已改为"))
         assertTrue(unchangedSoloLog.detail.contains("默认游玩偏好不会改变"))
         assertTrue(unchangedSoloLog.detail.contains("仍会保持“单人游玩”"))
 
@@ -514,7 +515,7 @@ class AuditLogsTest {
         )!!
 
         assertTrue(skippedLog.detail.contains("已轮空 3 次"))
-        assertTrue(removedLog.detail.contains("第 4 次轮到"))
+        assertTrue(removedLog.detail.contains("再次轮到时仍为暂时离开"))
         assertTrue(removedLog.detail.contains("已自动移除"))
         assertEquals(PublicQueueEventType.TEMPORARY_AWAY_EXPIRED, removedLog.publicEventType)
         assertEquals("自动移除登记", removedLog.title)
@@ -535,7 +536,7 @@ class AuditLogsTest {
         assertEquals(PublicQueueEventType.REGISTRATION_REMOVED, log.publicEventType)
         assertEquals("移除登记", log.title)
         assertTrue(log.detail.contains("“主动退出玩家”的登记已移除"))
-        assertFalse(log.detail.contains("第 4 次轮到"))
+        assertFalse(log.detail.contains("再次轮到时仍为暂时离开"))
         assertFalse(log.detail.contains("自动退出"))
     }
 
@@ -592,7 +593,7 @@ class AuditLogsTest {
         )!!
 
         assertTrue(log.detail.contains("“线上玩家”再次轮到进入游玩位置时仍未完成现场签到"))
-        assertTrue(log.detail.contains("“暂离玩家”在暂时离开期间第 4 次轮到"))
+        assertTrue(log.detail.contains("“暂离玩家”已轮空 3 次，再次轮到时仍为暂时离开"))
         assertFalse(log.detail.contains("“暂离玩家”的登记已移除"))
         assertEquals(
             setOf(
@@ -789,7 +790,7 @@ class AuditLogsTest {
         assertEquals(listOf(pending.key), skipped.affectedRegistrationKeys)
         assertEquals(setOf(PublicQueueNotificationCategory.ONLINE_CHECK_IN), skipped.notificationCategories)
         assertEquals(
-            "“未签到玩家”尚未完成现场签到，本次已轮空并移至队尾；再次轮到时仍未签到，登记将自动移除。",
+            "“未签到玩家”尚未完成现场签到，本次已轮空并移至队尾；再次轮到时仍未签到，登记会自动移除。",
             skipped.detail
         )
         assertTrue(logs.none { it.publicEventType == PublicQueueEventType.ONLINE_CHECK_IN_MISSED })
@@ -836,7 +837,7 @@ class AuditLogsTest {
         // Shown as the 暂缓一次 it was (review 2026-12-16); the detail says the chance was used up.
         assertEquals("记录未到场并暂缓一次", noShowLog.title)
         assertTrue(noShowLog.detail.contains("本次机会已跳过"))
-        assertTrue(noShowLog.detail.contains("暂缓状态已自动解除"))
+        assertTrue(noShowLog.detail.contains("暂缓已自动解除"))
     }
 
     @Test
@@ -884,7 +885,7 @@ class AuditLogsTest {
             )
         ).single()
 
-        assertTrue(manualLog.detail.contains("游玩位置保持当前状态"))
+        assertTrue(manualLog.detail.contains("游玩位置不会自动补入其他登记"))
         assertFalse(manualLog.detail.contains("本次自动安排"))
     }
 
@@ -926,7 +927,10 @@ class AuditLogsTest {
         val pendingLog = logs.single {
             it.publicEventType == PublicQueueEventType.ONLINE_CHECK_IN_MISSED
         }
-        assertEquals(listOf(absent.key), noShowLog.affectedRegistrationKeys)
+        // The no-show entry also says who entered the playing position after it (review
+        // 2026-12-21); the pending registration's outcome stays apart.
+        assertEquals(listOf(absent.key, next.key), noShowLog.affectedRegistrationKeys)
+        assertTrue(noShowLog.detail, noShowLog.detail.contains("游玩位置由空变为“下一位玩家”"))
         assertEquals(listOf(pending.key), pendingLog.affectedRegistrationKeys)
         assertTrue(noShowLog.detail.contains("未到场玩家"))
         assertFalse(noShowLog.detail.contains("未签到玩家"))
@@ -1033,7 +1037,7 @@ class AuditLogsTest {
         )
         assertEquals(1, cancelled.size)
         assertFalse(cancelled.single().title, cancelled.single().title.contains("自动解除暂缓一次"))
-        assertFalse(cancelled.single().detail, cancelled.single().detail.contains("已跳过本次机会"))
+        assertFalse(cancelled.single().detail, cancelled.single().detail.contains("本次机会已跳过"))
     }
 
     @Test
