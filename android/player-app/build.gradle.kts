@@ -4,8 +4,8 @@ plugins {
 }
 
 // The player app (移动端), docs/plans/player-app-plan.md.
-val playerAppVersionName = "1.6.0"
-val playerAppVersionCode = 20
+val playerAppVersionName = "1.7.0"
+val playerAppVersionCode = 21
 
 // Compile the shared controls with player-only colour getters. Keep shared dimensions,
 // timing constants and behaviour in one place without changing the other applications.
