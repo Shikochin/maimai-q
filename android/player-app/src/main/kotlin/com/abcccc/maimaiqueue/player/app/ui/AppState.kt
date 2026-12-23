@@ -58,8 +58,11 @@ sealed interface Screen {
     /** S1: no venue saved yet. */
     data object Welcome : Screen
 
-    /** S2. */
-    data object VenueAddress : Screen
+    /**
+     * S2, 输入机厅地址; [fromVenueSystem] when 添加机厅 opened it from 当前机厅, so 返回 goes back
+     * there with its page still on the stack.
+     */
+    data class VenueAddress(val fromVenueSystem: Boolean = false) : Screen
 
     /** S3, S3-b, S3-c. */
     data object Login : Screen
@@ -84,6 +87,8 @@ sealed interface Screen {
 
     /** S5 (AppState.creation). */
     data object ProfileCreation : Screen
+
+    data object Theme : Screen
 
     /** P2–P6, P8 (AppState.profilePage). */
     data object Profile : Screen
@@ -217,7 +222,10 @@ class AppState(private val context: Context) {
     private val graph: AppGraph = context.appGraph
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    var screen by mutableStateOf<Screen>(Screen.Welcome)
+    internal val navigation = PlayerNavigation()
+    var screen: Screen
+        get() = navigation.top.screen
+        set(value) = navigation.show(value, venue != null)
     var tab by mutableStateOf(AppTab.QUEUE)
     var venue by mutableStateOf<SavedVenue?>(null)
         private set
@@ -244,9 +252,9 @@ class AppState(private val context: Context) {
         val current = screen
         val leavable = current == Screen.Main || current == Screen.VenueSystem || current is Screen.Scan
         if (!leavable) return
-        tab = AppTab.QUEUE
-        // 扫码签到 of the notification: the camera, and 返回 goes to 排队状态.
-        screen = if (scan) Screen.Scan(Screen.Main) else Screen.Main
+        // 扫码签到 of the notification opens the 扫码 tab, as tapping the tab does.
+        tab = if (scan) AppTab.SCAN else AppTab.QUEUE
+        screen = Screen.Main
         notificationAction = action
     }
 
@@ -330,7 +338,7 @@ class AppState(private val context: Context) {
     fun switchToVenue(saved: SavedVenue) {
         useVenue(saved)
         venueSystem.versions = null
-        venueSystem.expanded = null
+        venueSystem.selectedVersion = null
         screen = Screen.Main
         tab = AppTab.QUEUE
         scope.launch { repository?.refresh() }
@@ -341,7 +349,7 @@ class AppState(private val context: Context) {
         private set
     var notificationsError by mutableStateOf("")
     /** The result banner of P1 (design 1.5), after a page saved. */
-    var profileBanner by mutableStateOf<ResultBanner?>(null)
+    var profileSaveMessage by mutableStateOf<String?>(null)
 
     /** The tab a page goes back to: 玩家资料, whose rows open them, unless opened from elsewhere. */
     private var profileReturnTab = AppTab.PROFILE
@@ -451,8 +459,7 @@ class AppState(private val context: Context) {
                 repository?.markAccountStale()
                 repository?.refresh()
                 leaveProfilePage()
-                // The website's sentence after saving, as a banner's title and text.
-                profileBanner = ResultBanner(BannerKind.SUCCESS, "资料已保存", "现场终端会在下一次与服务端同步后更新。")
+                profileSaveMessage = "资料已保存。现场终端会在下一次与服务端同步后更新。"
             } catch (error: Exception) {
                 state.error = messageOf(error)
             } finally {
@@ -643,7 +650,7 @@ class AppState(private val context: Context) {
                 val pending = linkAfterSignIn
                 linkAfterSignIn = null
                 if (pending != null && pending.serverOrigin == saved.origin) {
-                    screen = Screen.Scan(Screen.Main)
+                    tab = AppTab.SCAN
                     readScan {
                         repository?.refresh()
                         continueWith(pending)
@@ -685,7 +692,7 @@ class AppState(private val context: Context) {
                 val pending = linkAfterSignIn
                 linkAfterSignIn = null
                 if (pending != null && pending.serverOrigin == saved.origin) {
-                    screen = Screen.Scan(Screen.Main)
+                    tab = AppTab.SCAN
                     readScan {
                         repository?.refresh()
                         continueWith(pending)
@@ -720,7 +727,8 @@ class AppState(private val context: Context) {
     /** 扫描二维码 of A5: the camera, for the terminal's code of 绑定玩家账户. */
     fun scanForKeptBinding() {
         keptBindingVisible = false
-        screen = Screen.Scan(Screen.Main)
+        screen = Screen.Main
+        tab = AppTab.SCAN
     }
 
     /**
@@ -742,7 +750,11 @@ class AppState(private val context: Context) {
      */
     private fun forgetKeptProfileOnServer(api: PlayerApi, saved: SavedVenue) {
         if (graph.tokens.read(saved.origin) != null && graph.tokens.kind(saved.origin) == SecureTokens.MEMORY) {
-            runCatching { api.forgetProfile() }
+            try {
+                api.forgetProfile()
+            } catch (_: Exception) {
+                // Best effort. The server expires the saved profile if it cannot be reached.
+            }
         }
     }
 
@@ -886,6 +898,12 @@ class AppState(private val context: Context) {
         screen = to
     }
 
+    /** 扫码 as a root tab, as maimaid's Scanner: switching to it is a tab change, not a page push. */
+    fun openScanTab() {
+        screen = Screen.Main
+        tab = AppTab.SCAN
+    }
+
     /**
      * 切换到这个机厅 of C2. A code for joining only picks the venue and ends on 排队状态 (maintainer
      * 2026-11-30, as at the first use); the codes of 绑定玩家账户 and 创建玩家账户 go on.
@@ -904,7 +922,9 @@ class AppState(private val context: Context) {
 
     /** The sheets are drawn over the camera only, so the camera is shown when one is not. */
     private fun showScanSheet(sheet: ScanSheet) {
-        if (screen !is Screen.Scan) screen = Screen.Scan(Screen.Main)
+        // Over the 扫码 tab the sheet stays on that tab; elsewhere the camera is shown as a page.
+        val onScanTab = screen == Screen.Main && tab == AppTab.SCAN
+        if (screen !is Screen.Scan && !onScanTab) screen = Screen.Scan(Screen.Main)
         scanSheet = sheet
     }
 
@@ -1741,9 +1761,9 @@ class AppState(private val context: Context) {
      * Asks whether the app may post notifications, once, when it sees a registration that was not
      * made by a join from the app: J3 has asked the others.
      */
-    fun askToNotify(allowed: Boolean, canAsk: Boolean, ask: () -> Unit) {
+    fun askToNotify(allowed: Boolean, ask: () -> Unit) {
         val hasRegistration = !repository?.state?.value?.accountQueue?.registrations.isNullOrEmpty()
-        if (askingToNotify || !ReminderPermission.shouldAsk(hasRegistration, remindersEnabled, allowed, graph.preferences.reminderAsked, canAsk)) return
+        if (askingToNotify || !ReminderPermission.shouldAsk(hasRegistration, remindersEnabled, allowed, graph.preferences.reminderAsked, canAsk = true)) return
         askingToNotify = true
         ask()
     }
