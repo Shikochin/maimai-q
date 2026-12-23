@@ -1,35 +1,27 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
-import com.abcccc.maimaiqueue.player.EstimateState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import com.abcccc.maimaiqueue.phone.SheetSideMargin
 import com.abcccc.maimaiqueue.phone.SheetFullWidth
 import com.abcccc.maimaiqueue.dashedUnderline
-import com.abcccc.maimaiqueue.MenuLogBox
 import com.abcccc.maimaiqueue.MenuNote
 import com.abcccc.maimaiqueue.MenuSecondLine
 import com.abcccc.maimaiqueue.MenuHeadline
 import com.abcccc.maimaiqueue.phone.*
-import com.abcccc.maimaiqueue.phone.SheetTopLine
-import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -42,20 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.abcccc.maimaiqueue.CardBackground
-import com.abcccc.maimaiqueue.FaintMarkColor
 import com.abcccc.maimaiqueue.GenderMark
 import com.abcccc.maimaiqueue.MenuAction
-import com.abcccc.maimaiqueue.NeutralBadgeBackground
-import androidx.compose.material3.HorizontalDivider
 import com.abcccc.maimaiqueue.OperationIcon
-import com.abcccc.maimaiqueue.PageBackground
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
-import com.abcccc.maimaiqueue.Separator
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.Text
@@ -414,7 +399,7 @@ fun OwnActionSheets(
             }
         }
         when (sheet) {
-            OwnSheet.Menu -> MenuContent(actions, view, operations, onLog, onProfile, close)
+            OwnSheet.Menu -> MenuContent(actions, view, operations, onLog, onProfile)
             OwnSheet.Preference -> PreferenceContent(actions, view, registration, close)
             OwnSheet.ReleasePair -> ReleasePairContent(actions, view, registration)
             is OwnSheet.Transfer -> TransferContent(actions, view, registration, sheet.targetId, close)
@@ -424,7 +409,6 @@ fun OwnActionSheets(
             is OwnSheet.Explain -> {
                 SheetTitle(sheet.title, sheet.icon)
                 SheetText(sheet.reason)
-                SheetPrimary("我知道了", onClick = close)
             }
             is OwnSheet.Waiting -> {
                 SheetTitle(sheet.title)
@@ -439,14 +423,13 @@ fun OwnActionSheets(
                 view.ownRegistrationIds,
                 onRetry = { actions.loadLog(view, reset = true) },
                 onMore = { actions.loadLog(view, reset = false) },
-                onBack = { actions.sheet = OwnSheet.Menu }
             )
             OwnSheet.Rename -> RenameContent(actions, view, registration)
             is OwnSheet.FriendPair -> FriendPairContent(actions, view, registration, sheet.selectedId)
             is OwnSheet.Failed -> {
+                SheetDismissAction { actions.sheet = OwnSheet.Menu }
                 SheetTitle(sheet.title)
                 SheetNotice(sheet.text, danger = sheet.danger, title = sheet.heading)
-                SheetPrimary("返回", onClick = { actions.sheet = OwnSheet.Menu })
             }
         }
     }
@@ -472,8 +455,8 @@ private fun MenuContent(
     operations: QueueOperations?,
     onLog: () -> Unit,
     onProfile: () -> Unit,
-    close: () -> Unit
 ) {
+    ClearSheetHeader()
     val location = view.resolution.location ?: return
     val registration = location.registration
     val name = registration.displayId
@@ -491,9 +474,9 @@ private fun MenuContent(
     val head = registrationHead(view, location)
 
     SheetFullWidth {
-        com.abcccc.maimaiqueue.DialogTopArea(head.tone) {
+        PlayerSheetHeading(head.tone) {
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "玩家资料", onClick = onProfile),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "玩家资料", onClick = onProfile).padding(end = 44.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (avatarUrl != null) {
@@ -550,7 +533,7 @@ private fun MenuContent(
             PairedArrangementNote(view, registration)
             PassingSentence(view, registration, tellsHowToCancel = true)
             RegistrationEstimateNotes(view, location)
-            MenuLogBox(logRows, view.nowMillis, onLog)
+            MiuixMenuLogBox(logRows, view.nowMillis, onLog)
         }
         Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 18.dp)) {
             MenuCircleRow(ownMenuActions(actions, view)) { action ->
@@ -561,7 +544,6 @@ private fun MenuContent(
         }
         if (operations != null) OwnBand(view, registration, operations)
         Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 13.dp)) {
-            com.abcccc.maimaiqueue.CancelAction("取消", close)
         }
     }
 }

@@ -1,8 +1,6 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
-import com.abcccc.maimaiqueue.phone.SheetTopLine
-import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.DisabledBackground
@@ -55,7 +52,6 @@ import com.abcccc.maimaiqueue.player.PlayerQueueActionSender
 import com.abcccc.maimaiqueue.player.PlayerQueueActions
 import com.abcccc.maimaiqueue.player.PlayerQueueCopy
 import com.abcccc.maimaiqueue.player.PositionActions
-import com.abcccc.maimaiqueue.player.RegistrationActions
 import com.abcccc.maimaiqueue.player.QueueCommandOutcome
 import com.abcccc.maimaiqueue.player.QueueMachine
 import com.abcccc.maimaiqueue.player.QueueRegistration
@@ -354,7 +350,6 @@ fun QueueOperationSheets(operations: QueueOperations, view: QueueView, closeDeta
                 SheetTitle(PlayerQueueCopy.ON_SITE_CONFIRMATION_TITLE)
                 SheetText(PlayerQueueCopy.ON_SITE_CONFIRMATION_TEXT)
                 SheetPrimary("扫码", onClick = onScan)
-                SheetTextButton("关闭", operations::close)
             }
             is OperationSheet.Waiting -> {
                 SheetTitle(sheet.title)
@@ -372,14 +367,13 @@ fun QueueOperationSheets(operations: QueueOperations, view: QueueView, closeDeta
             is OperationSheet.Failed -> {
                 SheetTitle(sheet.title)
                 SheetNotice(sheet.text, danger = true, title = sheet.heading)
-                SheetPrimary("返回", onClick = operations::close)
             }
             is OperationSheet.Confirm -> {
                 val flowView = operations.viewOf(sheet.flow, view)
                 if (flowView == null) {
                     // The machine has gone from the queue since the confirmation opened.
+                    SheetDismissAction { operations.close() }
                     SheetText(PlayerQueueCopy.QUEUE_CHANGED_TEXT)
-                    SheetTextButton("关闭", operations::close)
                 } else {
                     ConfirmContent(operations, view, sheet.flow, flowView, closeDetail)
                 }
@@ -504,7 +498,6 @@ private fun EndRoundContent(
     if (closingGrace && !removeCurrent) {
         // The only way to end the round here; 结束本轮 is grey for it, unless closing grace began meanwhile.
         DialogNote(PlayerQueueCopy.OWN_REMOVAL_TEXT, top = 10.dp)
-        SheetTextButton("取消", operations::back)
         return
     }
     if (!closingGrace) {
@@ -640,6 +633,7 @@ private fun NoShowContent(
     operatorLine: String,
     onConfirm: (String) -> Unit
 ) {
+    ClearSheetHeader()
     val machine = flowView.machine
     val registrations = flowView.registrations
     val group = registrations.size > 1
@@ -662,7 +656,7 @@ private fun NoShowContent(
             if (removalOnly) PlayerQueueCopy.ONLINE_REGISTRATION_NO_SHOW_REMOVAL_ONLY else "请根据玩家是否仍会回来，选择处理方式。"
     }
     SheetFullWidth {
-        com.abcccc.maimaiqueue.DialogTopArea(com.abcccc.maimaiqueue.DialogToneRed) {
+        PlayerSheetHeading(com.abcccc.maimaiqueue.DialogToneRed) {
             com.abcccc.maimaiqueue.DialogTitle(if (group) "记录这组玩家未到场" else "记录这名玩家未到场", OperationIcon.NO_SHOW)
             com.abcccc.maimaiqueue.DialogLead(lead)
             if (choices.pairedNotice.isNotEmpty()) com.abcccc.maimaiqueue.DialogLead(choices.pairedNotice)
@@ -975,7 +969,7 @@ fun positionOperations(
     onScan: () -> Unit
 ): PositionOperationsCallbacks {
     val playing = index == null
-    val registrations = if (playing) machine.playing else machine.waitingPositions.getOrNull(index!!)?.registrations.orEmpty()
+    val registrations = if (playing) machine.playing else machine.waitingPositions.getOrNull(index)?.registrations.orEmpty()
     val actions = operationActions(view, machine, registrations, playing, operations.running)
         ?: return PositionOperationsCallbacks(null)
     fun start(step: OperationStep, chosen: List<QueueRegistration>) =

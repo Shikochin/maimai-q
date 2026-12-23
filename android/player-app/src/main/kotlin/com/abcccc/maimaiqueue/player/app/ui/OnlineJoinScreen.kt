@@ -2,10 +2,8 @@ package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.ButtonIconAndText
 import com.abcccc.maimaiqueue.phone.*
-import com.abcccc.maimaiqueue.phone.SheetActions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,23 +15,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.abcccc.maimaiqueue.CardBackground
-import com.abcccc.maimaiqueue.InputBorder
 import com.abcccc.maimaiqueue.OperationIcon
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
@@ -51,7 +44,6 @@ import com.abcccc.maimaiqueue.player.OnlineJoinContext
 import com.abcccc.maimaiqueue.player.OnlineJoinFlow
 import com.abcccc.maimaiqueue.player.OnlineJoinMachine
 import com.abcccc.maimaiqueue.player.OnlineJoinRules
-import com.abcccc.maimaiqueue.player.OnlineJoinState
 import com.abcccc.maimaiqueue.player.OnlineJoinStep
 import com.abcccc.maimaiqueue.player.PairedQueueCopy
 import com.abcccc.maimaiqueue.player.PlayPreference
@@ -352,7 +344,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
             val tick = join.reminderTick
             if (tick != null) {
                 RowGroup(top = 16.dp) {
-                    TickRow(tick, "排队期间在这台手机上提醒", "通知栏常驻显示位置和预计时间，并按“排队通知”中的选择提醒。", named = true) {
+                    TickRow(tick, "排队期间在这台手机上提醒", "通知栏常驻显示位置和预计时间，并按“排队通知”中的选择提醒。") {
                         join.reminderTick = !tick
                         join.reminderError = ""
                     }
@@ -385,7 +377,7 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
 private fun LookupPage(join: OnlineJoinController, callbacks: OnlineJoinCallbacks) {
     val context = join.context()
     FullPage(
-        title = "加入排队",
+        title = "线上加入排队",
         icon = OperationIcon.JOIN_QUEUE,
         subtitle = "使用已在现场终端创建的玩家资料",
         onBack = callbacks.onBack,
@@ -423,7 +415,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
     val choices = join.choices
     val self = join.audience == OnlineJoinAudience.SELF
     FullPage(
-        title = "加入排队",
+        title = "线上加入排队",
         icon = OperationIcon.JOIN_QUEUE,
         subtitle = OnlineJoinRules.confirmSubtitle(machine),
         onBack = callbacks.onBack,
@@ -446,7 +438,6 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
             profile.nickname,
             profile.gender,
             profile.publicPlayerId,
-            profile.qqNumber,
             view.ownAvatarUrl(profile.profileId, profile.publicPlayerId)
         )
         MachineChoices(join, context, "机台")
@@ -577,7 +568,7 @@ internal fun MachineRadioRow(
             .padding(horizontal = com.abcccc.maimaiqueue.QueueSpacing.L, vertical = com.abcccc.maimaiqueue.QueueSpacing.M),
         verticalAlignment = if (description.isEmpty()) Alignment.CenterVertically else Alignment.Top
     ) {
-        com.abcccc.maimaiqueue.DialogRadio(selected, enabled, Modifier.padding(top = if (description.isEmpty()) 0.dp else 1.dp))
+        com.abcccc.maimaiqueue.DialogRadio(selected, modifier = Modifier.padding(top = if (description.isEmpty()) 0.dp else 1.dp), enabled = enabled)
         Spacer(Modifier.width(com.abcccc.maimaiqueue.QueueSpacing.L))
         Column(Modifier.weight(1f)) {
             Text(name, color = if (enabled) PrimaryText else TertiaryText, fontSize = com.abcccc.maimaiqueue.QueueTextSize.Control, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
