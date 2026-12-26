@@ -1,6 +1,9 @@
 package com.abcccc.maimaiqueue.player.app.ui
 
 import androidx.compose.runtime.remember
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.window.WindowDialog
 import androidx.compose.runtime.LaunchedEffect
 import com.abcccc.maimaiqueue.phone.SheetSideMargin
 import com.abcccc.maimaiqueue.phone.SheetFullWidth
@@ -142,7 +145,6 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
     var renameError by mutableStateOf("")
 
     // 与朋友共同游玩
-    var friendConsent by mutableStateOf(false)
     var friendPairPassing by mutableStateOf(false)
 
     /** 查看日志 of the menu (A7). */
@@ -167,7 +169,6 @@ class OwnActions(private val apiOf: () -> PlayerApi?, private val repositoryOf: 
     }
 
     fun openFriendPair(selectedId: String?) {
-        friendConsent = false
         sheet = OwnSheet.FriendPair(selectedId)
     }
     /** The explanation of a tick box over 更改游玩偏好; [explained] keeps each first-time opening to once. */
@@ -1133,7 +1134,7 @@ private fun RenameContent(actions: OwnActions, view: QueueView, registration: Ac
 /**
  * A2 与朋友共同游玩, as the terminal's 选择现有登记 (FriendPairStep.SELECT_EXISTING): the friends'
  * registrations as one choice, each with its place and preference or why it cannot be chosen; then,
- * for the chosen one, what happens and that both have agreed; 取消 beside 确认. All on one page.
+ * show the effect of pairing before asking for consent in a separate dialog.
  */
 @Composable
 private fun FriendPairContent(actions: OwnActions, view: QueueView, registration: AccountRegistration?, selectedId: String?) {
@@ -1146,49 +1147,43 @@ private fun FriendPairContent(actions: OwnActions, view: QueueView, registration
     // A friend who becomes unavailable while the sheet is open is no longer chosen.
     val friend = rows.firstOrNull { it.id == selectedId && it.reason.isEmpty() }
     SheetTitle(QueueActions.FRIEND_PAIR_SELECT_TITLE, OperationIcon.FORM_PAIR)
-    SheetText("选择朋友在 ${registration.machineName} 的登记，与“${registration.displayId}”组成固定组合。")
-    SheetTopLine()
-    Spacer(Modifier.height(12.dp))
-    com.abcccc.maimaiqueue.DialogHeading("朋友的登记", first = true)
+    TipCard(
+        "选择朋友在 ${registration.machineName} 的登记，与“${registration.displayId}”组成固定组合。",
+        Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+    )
+    FormTitle("朋友的登记")
     if (rows.isEmpty()) {
-        com.abcccc.maimaiqueue.DialogNote("当前没有可用于组成固定组合的其他等待登记。", top = 0.dp)
+        FormHelp("当前没有可用于组成固定组合的其他等待登记。")
     } else {
-        com.abcccc.maimaiqueue.DialogChoiceList(
-            rows.map { row ->
-                com.abcccc.maimaiqueue.DialogChoice(
-                    row.id,
-                    row.name,
-                    row.description.removeSuffix("。").takeIf { row.reason.isEmpty() } ?: row.description,
+        FormCard {
+            rows.forEach { row ->
+                RadioRow(
+                    selected = row.id == friend?.id,
+                    title = row.name,
+                    description = if (row.reason.isEmpty()) row.description.removeSuffix("。") else row.description,
                     enabled = row.reason.isEmpty(),
-                    disabledReason = row.reason.ifEmpty { null }
-                )
-            },
-            selected = friend?.id,
-            onSelect = { actions.openFriendPair(it.key) }
-        )
+                    disabledReason = row.reason.ifEmpty { null },
+                ) { actions.openFriendPair(row.id) }
+            }
+        }
     }
     if (friend != null) {
         if (passingOffered) {
-            RowGroup(top = 14.dp) {
-                // The terminal's short wording on this page (FIXED_PAIR_PASSING_CHOICE_SHORT).
-                TickRow(
-                    actions.friendPairPassing,
-                    "允许后方的登记越过这组固定组合，与前方的登记共同游玩。",
-                    "越过不会推迟这组固定组合的游玩轮次。"
-                ) {
-                    actions.friendPairPassing = !actions.friendPairPassing
-                }
+            FormCard {
+                FormSwitchRow(
+                    title = "允许后方的登记越过这组固定组合，与前方的登记共同游玩。",
+                    description = "越过不会推迟这组固定组合的游玩轮次。",
+                    checked = actions.friendPairPassing,
+                ) { actions.friendPairPassing = it }
             }
         }
-        com.abcccc.maimaiqueue.DialogHeading("确认后的变化")
+        FormTitle("确认后的变化")
         // The earlier of the two goes back to the later one's round; nobody else plays later for it.
         val positions = view.resolution.location?.machine?.let(com.abcccc.maimaiqueue.player.PlayerQueueActions::ownWaitingPositions).orEmpty()
         fun placeOf(id: String) = positions.indexOfFirst { position -> position.registrations.any { it.registrationId == id } }
         val ownPlace = placeOf(registration.registrationId)
         val friendPlace = placeOf(friend.id)
-        if (ownPlace == friendPlace) {
-            com.abcccc.maimaiqueue.DialogNote("两份登记的游玩轮次不变。其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。", top = 0.dp)
-        } else {
+        if (ownPlace != friendPlace) {
             val (earlier, later) = if (ownPlace < friendPlace) registration.displayId to friend.name else friend.name to registration.displayId
             val from = minOf(ownPlace, friendPlace).takeIf { it >= 0 }?.let { "从位置 ${registration.machineId}${it + 1} 后移，" } ?: "后移，"
             com.abcccc.maimaiqueue.DialogResultList(
@@ -1199,25 +1194,57 @@ private fun FriendPairContent(actions: OwnActions, view: QueueView, registration
                     )
                 )
             )
-            com.abcccc.maimaiqueue.DialogNote("其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。", top = 10.dp)
         }
-        com.abcccc.maimaiqueue.DialogConsent(actions.friendConsent, QueueActions.FRIEND_PAIR_CONSENT, { actions.friendConsent = !actions.friendConsent })
+        TipCard(
+            (if (ownPlace == friendPlace) "两份登记的游玩轮次不变。" else "") +
+                "其他允许他人加入的登记可能重新组合，游玩轮次不会推迟。",
+            Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        )
     }
     RefusalLine(actions)
-    SheetActions(
-        confirmText = "确认",
-        onConfirm = {
-            val chosen = friend ?: return@SheetActions
-            val extra = buildMap<String, Any?> {
-                put("partner_registration_id", chosen.id)
-                // Sent, ticked or not, wherever the box was offered.
-                if (passingOffered) put("allows_passing", actions.friendPairPassing)
-            }
-            actions.submit(view, listOf(QueueCommand(QueueOperation.CREATE_FIXED_PAIR, extra = extra)), QueueActions.FRIEND_PAIR_ENTRY_TITLE, "")
-        },
-        onCancel = { actions.sheet = OwnSheet.Preference },
-        icon = OperationIcon.FORM_PAIR,
-        enabled = friend != null && actions.friendConsent && !actions.running,
-        disabledReason = if (friend == null) "请先选择朋友的登记。" else "请先确认双方都同意组成固定组合。"
+    var showConsent by remember(registration.registrationId, friend?.id) { mutableStateOf(false) }
+    SheetDismissAction { actions.sheet = OwnSheet.Preference }
+    Spacer(Modifier.height(20.dp))
+    BarButton(
+        text = "确认",
+        enabled = friend != null && !actions.running,
+        onClick = { showConsent = true },
     )
+    if (friend != null) {
+        WindowDialog(
+            show = showConsent,
+            title = "确认组成固定组合",
+            summary = "“${registration.displayId}”和“${friend.name}”是否都已同意组成固定组合？",
+            onDismissRequest = { showConsent = false },
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    text = "取消",
+                    modifier = Modifier.weight(1f),
+                    onClick = { showConsent = false },
+                )
+                Spacer(Modifier.width(12.dp))
+                TextButton(
+                    text = "双方已同意",
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        if (showConsent && !actions.running) {
+                            showConsent = false
+                            val extra = buildMap<String, Any?> {
+                                put("partner_registration_id", friend.id)
+                                if (passingOffered) put("allows_passing", actions.friendPairPassing)
+                            }
+                            actions.submit(
+                                view,
+                                listOf(QueueCommand(QueueOperation.CREATE_FIXED_PAIR, extra = extra)),
+                                QueueActions.FRIEND_PAIR_ENTRY_TITLE,
+                                "",
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
