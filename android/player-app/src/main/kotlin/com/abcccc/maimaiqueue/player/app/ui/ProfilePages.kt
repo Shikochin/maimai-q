@@ -264,23 +264,15 @@ fun ProfilePageScreen(
             title = "应用详情",
             onBack = callbacks.onBack,
         ) {
-            TipCard(
-                "安装包校验通过后才能安装。确认安装后，应用将关闭。",
-                Modifier.padding(horizontal = 4.dp).padding(top = 12.dp),
-            )
             FormCard(Modifier.padding(top = 12.dp)) {
                 FormInfoRow("当前版本", "${BuildConfig.VERSION_NAME}（构建 ${BuildConfig.VERSION_CODE}）")
                 FormInfoRow("安装包来源", venueName.ifEmpty { "当前机厅" })
             }
-            val status = AppUpdater.shownStatus
-            if (status.isNotEmpty()) {
-                TipCard(status, Modifier.padding(horizontal = 4.dp).padding(top = 12.dp))
-                AppUpdater.progress?.let { percent ->
-                    LinearProgressIndicator(
-                        progress = { percent / 100f },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 8.dp),
-                    )
-                }
+            AppUpdater.progress?.let { percent ->
+                LinearProgressIndicator(
+                    progress = { percent / 100f },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 8.dp),
+                )
             }
             BarButton(
                 AppUpdater.action,

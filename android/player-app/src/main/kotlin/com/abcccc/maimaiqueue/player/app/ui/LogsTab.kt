@@ -124,7 +124,7 @@ class LogsState {
 fun LogsTab(state: LogsState, machines: List<QueueMachine>, ownRegistrationIds: Set<String>, onRetry: () -> Unit, onMore: () -> Unit) {
     TestNoticeBox()
     TipCard(
-        "操作日志记录加入排队、转至其他机台和结束本轮等操作，不显示联系方式或玩家资料。",
+        "操作日志记录加入排队、转至其他机台和结束本轮等操作。",
         Modifier.padding(horizontal = 4.dp).padding(top = 12.dp),
     )
     // A machine the venue no longer has takes its filter back to 全部 (not an empty list under a

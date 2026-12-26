@@ -90,7 +90,6 @@ fun VenueSystemScreen(
     onRetry: () -> Unit
 ) {
     FullPage(title = "当前机厅", onBack = onBack) {
-        TipCard("当前机厅、现场终端和版本信息", Modifier.padding(horizontal = 4.dp).padding(top = 12.dp))
         val snapshot = data.snapshot
         val fields = snapshot?.fields
         FormTitle("当前机厅")
