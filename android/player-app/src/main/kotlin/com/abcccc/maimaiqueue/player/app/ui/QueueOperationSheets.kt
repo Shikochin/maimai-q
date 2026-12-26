@@ -2,15 +2,12 @@ package com.abcccc.maimaiqueue.player.app.ui
 
 import com.abcccc.maimaiqueue.phone.*
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.DisabledBackground
@@ -22,7 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -322,13 +319,13 @@ fun OnSiteConfirmNotice(result: ResultBanner) {
 @Composable
 fun MachineRoundButtonView(enabled: Boolean, onClick: () -> Unit) {
     val color = if (enabled) SystemBlue else TertiaryText
-    Row(
-        Modifier.padding(start = 8.dp).height(38.dp).clip(RoundedCornerShape(11.dp))
-            .background(if (enabled) SoftBlue else DisabledBackground)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+    // Keep unavailable actions tappable so the user can see the reason.
+    Button(
+        onClick = onClick,
+        modifier = Modifier.padding(start = 8.dp),
+        minHeight = 38.dp,
+        insideMargin = PaddingValues(horizontal = 13.dp),
+        colors = ButtonDefaults.buttonColors(color = if (enabled) SoftBlue else DisabledBackground),
     ) {
         OperationIconImage(OperationIcon.END_ROUND, color, 16.dp)
         Spacer(Modifier.width(6.dp))
@@ -355,7 +352,7 @@ fun QueueOperationSheets(operations: QueueOperations, view: QueueView, closeDeta
                 SheetTitle(sheet.title)
                 SheetTopLine()
                 Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = SystemBlue, trackColor = SoftBlue, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                    InfiniteProgressIndicator(color = SystemBlue, strokeWidth = 3.dp, size = 34.dp)
                 }
                 PageNote(
                     if (operations.confirming) CommandDelivery.CONFIRMING_OPERATION_NOTICE else PlayerQueueCopy.SUBMITTED_NOTICE,

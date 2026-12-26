@@ -7,13 +7,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -102,12 +100,7 @@ internal fun PlayerScaffold(
                                         })
                                     }
                                 } else if (onBack != null)
-                                    Box(
-                                        Modifier.size(48.dp)
-                                            .clip(CircleShape)
-                                            .clickable(onClick = onBack),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                                         Icon(
                                             Icons.AutoMirrored.Filled.ArrowBack,
                                             "返回",

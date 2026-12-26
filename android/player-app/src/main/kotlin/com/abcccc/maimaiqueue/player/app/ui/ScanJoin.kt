@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +39,6 @@ import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.strokeIcon
 import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
-import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.TickIcon
@@ -475,7 +474,7 @@ internal fun WaitingLayout(
     ) {
         Spacer(Modifier.height(220.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = SystemBlue, trackColor = SoftBlue, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+            InfiniteProgressIndicator(color = SystemBlue, strokeWidth = 3.dp, size = 44.dp)
         }
         CentredTitle(title, top = 20.dp)
         if (text != null) CentredText(text, top = ResultTextTop, horizontal = 12.dp)

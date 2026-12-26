@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
-import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.Text
 import com.abcccc.maimaiqueue.player.TestNotice
@@ -80,7 +79,7 @@ fun ExplanationSheet(explanation: Explanation, onClose: () -> Unit) {
 @Composable
 fun WaitingContent(onBackground: () -> Unit, confirming: Boolean = false) {
     Box(Modifier.fillMaxWidth().padding(top = 22.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = SystemBlue, trackColor = SoftBlue, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+        InfiniteProgressIndicator(color = SystemBlue, strokeWidth = 3.dp, size = 34.dp)
     }
     PageNote(
         if (confirming) {

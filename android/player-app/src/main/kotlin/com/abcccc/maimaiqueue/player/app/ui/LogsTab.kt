@@ -370,7 +370,7 @@ private fun LogDetailSentence(event: LogEvent, modifier: Modifier = Modifier) {
         }
         if (cursor < detail.length) append(detail.substring(cursor))
     }
-    androidx.compose.material3.Text(
+    top.yukonga.miuix.kmp.basic.Text(
         text = sentence,
         modifier = modifier.fillMaxWidth(),
         color = PrimaryText,

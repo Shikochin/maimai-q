@@ -10,9 +10,19 @@ val playerAppVersionCode = 21
 // Compile the shared controls with player-only colour getters. Keep shared dimensions,
 // timing constants and behaviour in one place without changing the other applications.
 val playerControls = tasks.register<Sync>("preparePlayerControls") {
+    inputs.file(project.buildFile)
     from("../ui-common/src/main/java")
     exclude("**/LogFilterChip.kt")
     into(layout.buildDirectory.dir("generated/playerControls"))
+    // Preserve shared punctuation spacing while using the player's typography.
+    filesMatching("**/PanguText.kt") {
+        filter { line: String ->
+            line.replace("androidx.compose.material3.LocalTextStyle", "top.yukonga.miuix.kmp.theme.MiuixTheme")
+                .replace("LocalTextStyle.current", "MiuixTheme.textStyles.main")
+                .replace("androidx.compose.material3.Text as MaterialText", "top.yukonga.miuix.kmp.basic.Text as MiuixText")
+                .replace("MaterialText(", "MiuixText(")
+        }
+    }
     filesMatching("**/PhoneSheets.kt") {
         filter { line: String -> line.replace("val SheetGround = PageBackground", "val SheetGround get() = PageBackground") }
     }

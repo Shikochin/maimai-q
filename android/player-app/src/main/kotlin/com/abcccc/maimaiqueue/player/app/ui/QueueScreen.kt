@@ -26,7 +26,7 @@ import com.abcccc.maimaiqueue.MenuAction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -368,14 +368,14 @@ internal fun PendingCheckInCard(
 ) {
     val showRules = remember { mutableStateOf(false) }
     CardShell(SystemBlue, 1.dp, CardBackground) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(name, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(position, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = FaintMarkColor, modifier = Modifier.size(20.dp))
-        }
+        BasicComponent(
+            title = name,
+            onClick = onOpen,
+            endActions = {
+                Text(position, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = FaintMarkColor, modifier = Modifier.size(20.dp))
+            },
+        )
         RowDivider(16.dp)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -487,25 +487,24 @@ private fun MyQueueCard(
         else -> "${location.label}·${QueueSnapshot.preferenceLabel(location.registration)}"
     }
     CardShell(border = border, borderWidth = borderWidth, background = background) {
-        Row(
-            Modifier.fillMaxWidth().clickable(enabled = location != null, onClick = onOpenOwn)
-                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        BasicComponent(
+            onClick = if (location != null) onOpenOwn else null,
+            insideMargin = PaddingValues(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+            endActions = {
+                if (location != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FaintMarkColor, modifier = Modifier.size(22.dp))
+            },
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    registration?.displayId ?: view.data.account?.profile?.nickname ?: view.data.keptProfile?.profile?.nickname.orEmpty(),
-                    color = PrimaryText,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 22.sp,
-                )
-                Text(title, color = statusColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, modifier = Modifier.padding(top = 2.dp))
-                if (!facts.isNullOrEmpty()) {
-                    Text(facts, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
-                }
+            Text(
+                registration?.displayId ?: view.data.account?.profile?.nickname ?: view.data.keptProfile?.profile?.nickname.orEmpty(),
+                color = PrimaryText,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 22.sp,
+            )
+            Text(title, color = statusColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp, modifier = Modifier.padding(top = 2.dp))
+            if (!facts.isNullOrEmpty()) {
+                Text(facts, color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
             }
-            if (location != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FaintMarkColor, modifier = Modifier.size(22.dp))
         }
         if (registration?.onlineRegistrationPendingCheckIn == true && self.terminalOnline) {
             Text(

@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -262,6 +267,17 @@ fun ProfilePageScreen(
         // P8
         ProfilePage.APP_DETAILS -> FullPage(
             title = "应用详情",
+            bottom = {
+                val host = remember { SnackbarHostState() }
+                val message = AppUpdater.status
+                SnackbarHost(state = host)
+                LaunchedEffect(message) {
+                    if (message.isNotEmpty()) {
+                        host.showSnackbar(message, duration = SnackbarDuration.Long)
+                        AppUpdater.dismissStatus(message)
+                    }
+                }
+            },
             onBack = callbacks.onBack,
         ) {
             FormCard(Modifier.padding(top = 12.dp)) {

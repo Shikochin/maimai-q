@@ -42,7 +42,8 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -186,10 +187,9 @@ private fun ScanCamera(onBack: (() -> Unit)?, onText: (String) -> Boolean, resca
             }
         }
         if (onBack != null) {
-            Box(
-                Modifier.statusBarsPadding().padding(start = 12.dp, top = 4.dp)
-                    .size(48.dp).clip(CircleShape).clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.statusBarsPadding().padding(start = 12.dp, top = 4.dp).size(48.dp),
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = if (granted) Color.White else PrimaryText)
             }

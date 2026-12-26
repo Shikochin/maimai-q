@@ -92,7 +92,6 @@ object AppUpdater {
                 (known == null || found.versionCode > known.versionCode)
             ) {
                 update = found
-                status = "发现新版本 ${found.versionName}。"
             }
         }
     }
@@ -114,11 +113,13 @@ object AppUpdater {
             else -> "安装更新"
         }
 
-    /** What the page shows under the button. */
-    val shownStatus: String get() = progress?.let { "正在下载安装包，已完成 $it%。" } ?: status
+    fun dismissStatus(message: String) {
+        if (status == message) status = ""
+    }
 
     fun act(context: Context, api: PlayerApi) {
         if (origin == null || busy) return
+        status = ""
         val appContext = context.applicationContext
         val candidate = update
         val ready = apk
