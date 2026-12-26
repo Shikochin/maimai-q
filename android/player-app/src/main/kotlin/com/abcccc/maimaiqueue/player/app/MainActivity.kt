@@ -21,7 +21,6 @@ import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -890,25 +889,33 @@ private fun MainTabs(state: AppState) {
                     )
                 }
             }
-            // Over the page, so that it comes and goes without moving the page under the finger (U80).
+            val host = remember { SnackbarHostState() }
+            SnackbarHost(
+                state = host,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarSpace.current),
+            )
             when (state.tab) {
                 AppTab.QUEUE -> {
-                    // While an operation on other players waits for the terminal, its blue banner
-                    // stands in place of the others, without 关闭 (the website's playerQueueRunBanner).
-                    val runBanner = com.abcccc.maimaiqueue.player.app.ui.playerQueueRunBanner(state.queueOperations.running, state.queueOperations.confirming)
-                    FloatingResultBanner(
-                        runBanner ?: state.ownActions.banner,
-                        keepWhileRunning = runBanner != null,
-                        onClose = { if (runBanner == null) state.ownActions.banner = null },
-                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    )
+                    val running = playerQueueRunBanner(state.queueOperations.running, state.queueOperations.confirming)
+                    val result = running ?: state.ownActions.banner
+                    // Confirmation changes the message while keeping the same operation ID.
+                    LaunchedEffect(result) {
+                        if (result == null) return@LaunchedEffect
+                        val message = when {
+                            result.detail.isBlank() -> result.title
+                            result.detail.startsWith(result.title) -> result.detail
+                            else -> "${result.title}\n${result.detail}"
+                        }
+                        host.showSnackbar(
+                            message,
+                            duration = if (running != null) SnackbarDuration.Indefinite else SnackbarDuration.Long,
+                        )
+                        if (running == null && state.ownActions.banner?.id == result.id) {
+                            state.ownActions.banner = null
+                        }
+                    }
                 }
                 AppTab.PROFILE -> {
-                    val host = remember { SnackbarHostState() }
-                    SnackbarHost(
-                        state = host,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarSpace.current),
-                    )
                     val message = state.profileSaveMessage
                     LaunchedEffect(message) {
                         if (message != null) {
