@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -381,8 +378,6 @@ fun OwnActionSheets(
     actions: OwnActions,
     view: QueueView,
     onLog: () -> Unit,
-    /** 玩家资料, which the heading of the menu opens (›), as on the terminal and the website. */
-    onProfile: () -> Unit,
     /** 玩家操作现场队列, for what the menu offers while the registration plays; null offers none. */
     operations: QueueOperations? = null
 ) {
@@ -392,14 +387,14 @@ fun OwnActionSheets(
     val waiting = sheet is OwnSheet.Waiting
     AppSheet(onDismiss = close, dismissible = !waiting) {
         when (sheet) {
-            OwnSheet.Log, is OwnSheet.Explain, is OwnSheet.Waiting, is OwnSheet.Failed -> Unit
+            OwnSheet.Menu, OwnSheet.Log, is OwnSheet.FriendPair, is OwnSheet.Explain, is OwnSheet.Waiting, is OwnSheet.Failed -> Unit
             else -> if (LocalTesting.current) {
                 TestSheetNotice()
                 Spacer(Modifier.height(12.dp))
             }
         }
         when (sheet) {
-            OwnSheet.Menu -> MenuContent(actions, view, operations, onLog, onProfile)
+            OwnSheet.Menu -> MenuContent(actions, view, operations, onLog)
             OwnSheet.Preference -> PreferenceContent(actions, view, registration, close)
             OwnSheet.ReleasePair -> ReleasePairContent(actions, view, registration)
             is OwnSheet.Transfer -> TransferContent(actions, view, registration, sheet.targetId, close)
@@ -446,7 +441,7 @@ private fun RefusalLine(actions: OwnActions) {
  * Q5: the registration as the terminal's registration menu shows it (step 2 of
  * docs/plans/ui-review-implementation-2026-12.md): a left-aligned top with the avatar and the
  * nickname (dashed when it can be renamed), a bold line of its state and counts in their colours,
- * who it plays with, its notes and the last few log entries; then the round buttons and 取消.
+ * who it plays with, its notes and the last few log entries; followed by the available actions.
  */
 @Composable
 private fun MenuContent(
@@ -454,7 +449,6 @@ private fun MenuContent(
     view: QueueView,
     operations: QueueOperations?,
     onLog: () -> Unit,
-    onProfile: () -> Unit,
 ) {
     ClearSheetHeader()
     val location = view.resolution.location ?: return
@@ -474,9 +468,9 @@ private fun MenuContent(
     val head = registrationHead(view, location)
 
     SheetFullWidth {
-        PlayerSheetHeading(head.tone) {
+        PlayerSheetHeading(head.tone, line = false) {
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "玩家资料", onClick = onProfile).padding(end = 44.dp),
+                Modifier.fillMaxWidth().padding(end = 44.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (avatarUrl != null) {
@@ -508,12 +502,6 @@ private fun MenuContent(
                     }
                     RegistrationIdentityLine(registration)
                 }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = com.abcccc.maimaiqueue.TertiaryText.copy(alpha = .6f),
-                    modifier = Modifier.size(24.dp)
-                )
             }
             Spacer(Modifier.height(18.dp))
             if (head.headline.isNotEmpty()) MenuHeadline(head.headline)
@@ -535,16 +523,18 @@ private fun MenuContent(
             RegistrationEstimateNotes(view, location)
             MiuixMenuLogBox(logRows, view.nowMillis, onLog)
         }
-        Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 18.dp)) {
-            MenuCircleRow(ownMenuActions(actions, view)) { action ->
-                action.icon?.let { actions.explain(action.title, action.description, it) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = SheetSideMargin)) {
+            val items = ownMenuActions(actions, view)
+            if (items.size == 1) {
+                SingleQueueAction(items.single())
+            } else {
+                MenuCircleRow(items) { it.onClick() }
             }
             // While a command on this registration runs, the website's progress line under the operations.
             actions.runNotice.takeIf(String::isNotEmpty)?.let { PageNote(it, centred = true, top = 10.dp) }
         }
         if (operations != null) OwnBand(view, registration, operations)
-        Column(Modifier.fillMaxWidth().padding(start = SheetSideMargin, end = SheetSideMargin, top = 13.dp)) {
-        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -576,7 +566,7 @@ private fun PairedArrangementNote(view: QueueView, registration: com.abcccc.maim
     )
 }
 
-/** The round buttons of the menu, with the same rules as the card's (design 2.3). */
+/** The actions of the menu, with the same rules as the card's (design 2.3). */
 fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
     val location = view.resolution.location ?: return emptyList()
     val registration = view.ownRegistration
@@ -613,13 +603,13 @@ fun ownMenuActions(actions: OwnActions, view: QueueView): List<MenuAction> {
         MenuAction(
             title = title,
             description = why,
-            onClick = { if (why.isEmpty()) actions.open(mode, view) },
+            onClick = {
+                if (why.isEmpty()) actions.open(mode, view) else actions.explain(title, why, icon)
+            },
             destructive = mode == QueueActionMode.LEAVE,
             enabled = why.isEmpty(),
             icon = icon,
-            // The current preference under 更改游玩偏好, as on the terminal and the website
-            // (maintainer, 2026-12-05); the card's round buttons without names have none.
-            subtitle = if (mode == QueueActionMode.PREFERENCE) QueueSnapshot.preferenceLabel(location.registration) else ""
+            subtitle = if (mode == QueueActionMode.PREFERENCE) QueueSnapshot.preferenceLabel(location.registration) else "",
         )
     }
 }

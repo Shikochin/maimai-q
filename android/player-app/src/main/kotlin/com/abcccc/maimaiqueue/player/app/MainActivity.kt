@@ -742,10 +742,6 @@ private fun MainTabs(state: AppState) {
                             own,
                             view,
                             onLog = { own.openLog(view) },
-                            onProfile = {
-                                own.sheet = null
-                                state.tab = AppTab.PROFILE
-                            },
                             operations = operations
                         )
                         // A confirmation of 玩家操作现场队列 stands in place of the position's sheet,

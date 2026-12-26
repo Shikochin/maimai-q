@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import com.abcccc.maimaiqueue.SoftBlue
+import com.abcccc.maimaiqueue.MenuAction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -55,7 +57,6 @@ import com.abcccc.maimaiqueue.PlayingPositionBorderColor
 import com.abcccc.maimaiqueue.PrimaryText
 import com.abcccc.maimaiqueue.SecondaryText
 import com.abcccc.maimaiqueue.Separator
-import com.abcccc.maimaiqueue.SoftBlue
 import com.abcccc.maimaiqueue.SystemBlue
 import com.abcccc.maimaiqueue.TertiaryText
 import com.abcccc.maimaiqueue.Text
@@ -89,7 +90,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MineAbsenceBorder = Color(0xFFF2C98F)
 private val MinePlayingBackground get() = com.abcccc.maimaiqueue.PlayingRegistrationBackground
-private val RedSoftBackground = Color(0x13FF3B30)
 
 /** What the tab shows, worked out from one reading (off the main thread in the caller). */
 class QueueView(
@@ -535,14 +535,14 @@ private fun MyQueueCard(
                 }
             }
         } else if (location != null && view.profileKept) {
-            // A2 (1.4.0): instead of the round buttons, what binding gives and the way to it.
+            // A2 (1.4.0): instead of the actions, what binding gives and the way to it.
             ArrowPreference(
                 title = BIND_ACCOUNT,
                 summary = KEPT_CARD_FOOT,
                 onClick = onKeptBinding,
             )
         } else if (location != null) {
-            OwnActionCircles(view, onOwnAction, onExplain, ownEndRound, ownRunNotice)
+            OwnQueueActions(view, onOwnAction, onExplain, ownEndRound, ownRunNotice)
         }
     }
 }
@@ -581,7 +581,7 @@ fun keptEndedCard(ended: com.abcccc.maimaiqueue.player.app.data.KeptProfileEnd):
     else -> KEPT_ENDED_TITLE to ""
 }
 
-/** Why [mode] cannot be used on the player's registration now, or "" when it can (the round buttons, the notification's button). */
+/** Why [mode] cannot be used on the player's registration now, or "" when it can (the actions, the notification's button). */
 fun ownActionUnavailableReason(view: QueueView, mode: QueueActionMode): String {
     val state = view.state ?: return ""
     val context = view.data.accountQueue?.queue
@@ -600,14 +600,14 @@ fun ownActionUnavailableReason(view: QueueView, mode: QueueActionMode): String {
 }
 
 /**
- * 结束本轮 among the round buttons of 我的排队 (P1): [reason] non-empty greys it and says why;
+ * 结束本轮 among the actions of 我的排队 (P1): [reason] non-empty greys it and says why;
  * [onGate], under 在现场扫码后可以操作, opens its dialog with 扫码 in place of the reason (1.4.1).
  */
 class OwnEndRound(val reason: String, val onGate: (() -> Unit)? = null, val onClick: () -> Unit)
 
-/** The four round buttons of 我的排队 (design 2.3), as the registration menu's. */
+/** The actions of 我的排队 (design 2.3), as the registration menu's. */
 @Composable
-private fun OwnActionCircles(
+private fun OwnQueueActions(
     view: QueueView,
     onOwnAction: (QueueActionMode) -> Unit,
     onExplain: (String, String, OperationIcon) -> Unit,
@@ -638,35 +638,42 @@ private fun OwnActionCircles(
         if (playing && ownEndRound != null) add(Triple(null, "结束本轮", OperationIcon.END_ROUND))
         add(Triple(QueueActionMode.LEAVE, "退出排队", OperationIcon.LEAVE_QUEUE))
     }
-    // Each button a quarter of the card wide; fewer than four stay centred at that width (mockup Q1-c).
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 12.dp)) {
-        val buttonWidth = maxWidth / 4
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            actions.forEach { (mode, label, icon) ->
-                // While a command on the registration runs, every button waits for it (the website disables them).
-                val why = if (runNotice.isNotEmpty()) {
-                    runNotice
-                } else if (mode == null) {
-                    ownEndRound?.reason.orEmpty()
-                } else {
-                    reason(mode).ifEmpty {
-                        if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, otherMachines) else ""
-                    }
+    val items = actions.map { (mode, label, icon) ->
+        val why = when {
+            runNotice.isNotEmpty() -> runNotice
+            mode == null -> ownEndRound?.reason.orEmpty()
+            else -> reason(mode).ifEmpty {
+                if (mode == QueueActionMode.TRANSFER) QueueActions.transferEntryUnavailableReason(registration, otherMachines) else ""
+            }
+        }
+        MenuAction(
+            title = label,
+            icon = icon,
+            description = why,
+            destructive = mode == QueueActionMode.LEAVE,
+            enabled = why.isEmpty(),
+            onClick = {
+                val gate = ownEndRound?.onGate
+                when {
+                    runNotice.isEmpty() && why.isNotEmpty() && mode == null && gate != null -> gate()
+                    why.isNotEmpty() -> onExplain(label, why, icon)
+                    mode == null -> ownEndRound?.onClick?.invoke()
+                    else -> onOwnAction(mode)
                 }
-                CardCircle(
-                    label = label,
-                    icon = icon,
-                    enabled = why.isEmpty(),
-                    red = mode == QueueActionMode.LEAVE,
-                    modifier = Modifier.width(buttonWidth)
-                ) {
-                    val gate = ownEndRound?.onGate
-                    when {
-                        runNotice.isEmpty() && why.isNotEmpty() && mode == null && gate != null -> gate()
-                        why.isNotEmpty() -> onExplain(label, why, icon)
-                        mode == null -> ownEndRound?.onClick?.invoke()
-                        else -> onOwnAction(mode)
-                    }
+            },
+        )
+    }
+    if (items.size == 1) {
+        SingleQueueAction(items.single(), Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+    } else {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 12.dp)
+        ) {
+            val buttonWidth = maxWidth / 4
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                items.forEach { item ->
+                    CardCircle(item.title, requireNotNull(item.icon), item.enabled, item.destructive,
+                        Modifier.width(buttonWidth), item.onClick)
                 }
             }
         }
@@ -683,6 +690,8 @@ private fun OwnActionCircles(
         )
     }
 }
+
+private val RedSoftBackground = Color(0x13FF3B30)
 
 /** A round button of the card: a 48 circle with a 22 icon and its name (design 4.1). */
 @Composable
@@ -714,6 +723,16 @@ private fun CardCircle(label: String, icon: OperationIcon, enabled: Boolean, red
             Icon(icon.imageVector, contentDescription = label, tint = if (enabled) contentColor else FaintMarkColor, modifier = Modifier.size(22.dp))
         }
     }
+}
+
+@Composable
+internal fun SingleQueueAction(action: MenuAction, modifier: Modifier = Modifier) {
+    val color = when {
+        !action.enabled -> TertiaryText
+        action.destructive -> Destructive
+        else -> SystemBlue
+    }
+    QueueQuietButton(action.title, requireNotNull(action.icon).imageVector, color, modifier, action.onClick)
 }
 
 /** A quiet action on a card, in the same native button shape as [BarButton]. */
