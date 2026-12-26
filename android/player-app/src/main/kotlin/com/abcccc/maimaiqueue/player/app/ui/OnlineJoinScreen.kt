@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.OperationIcon
@@ -237,32 +238,78 @@ class OnlineJoinCallbacks(
 )
 
 /** The website's notice about the check-in, before the registration is created and after. */
-private fun checkInText(rule: OnlineCheckInRule, created: Boolean, self: Boolean, kept: Boolean): String =
-    (if (created) "" else "创建后，这份登记会显示为“线上登记·待签到”。") +
+private fun checkInText(rule: OnlineCheckInRule, self: Boolean, kept: Boolean): String =
+    "创建后，这份登记会显示为“线上登记·待签到”。" +
         OnlineCheckInCopy.limitText(restarted = false, tellsHowToCheckIn = false, rule = rule) +
         OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept) +
         "已签到的线上登记在游玩一轮之前不能延后；第一次轮到时未到场，只能移除登记，不能暂缓一次或移至队尾。"
 
 @Composable
-private fun CheckInNotice(
+internal fun OnlineJoinSuccess(
+    player: String?,
+    machine: String?,
     rule: OnlineCheckInRule,
-    created: Boolean,
     self: Boolean,
-    top: Dp = 12.dp,
-    end: String = "",
-    // The player's own profile is only kept on this phone (1.4.0): the check-in binds first.
-    kept: Boolean = false,
-    centred: Boolean = false
+    kept: Boolean,
+    incomplete: Boolean,
+    onLeave: () -> Unit,
+    reminders: @Composable () -> Unit = {},
 ) {
-    val turn = OnlineCheckInCopy.turnNotice(rule)
-    ColouredNote(
-        OnlineCheckInCopy.noticeTitle(rule),
-        checkInText(rule, created, self, kept) + end,
-        com.abcccc.maimaiqueue.OnlineRegistrationStatusColor,
-        top = top,
-        emphasized = turn,
-        centred = centred
-    )
+    ResultPage(
+        mark = ResultMark.DONE,
+        top = 72.dp,
+        title = "已加入排队",
+        text = listOfNotNull(player, machine).joinToString("  ·  "),
+        primary = "查看排队状态" to onLeave,
+    ) {
+        FormCard(Modifier.padding(top = 24.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(top = 18.dp, bottom = 14.dp)) {
+                Text(
+                    "请在 ${rule.minutes} 分钟内签到",
+                    color = SystemBlue, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                    lineHeight = 28.sp,
+                )
+                if (incomplete) {
+                    Text("请先在现场终端补全玩家资料。", color = PrimaryText, fontSize = 15.sp)
+                }
+                Text(
+                    if (self && !kept && rule.scan) "轮到你之前，请扫描现场终端首页的二维码。"
+                    else OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept),
+                    color = PrimaryText, fontSize = 15.sp, lineHeight = 22.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(
+                    if (rule.skippedTurns > 0) "首次轮到未签到将移至队尾。再次轮到仍未签到，或超过签到时限，登记将自动移除。"
+                    else "轮到时或超过签到时限仍未签到，登记将自动移除。",
+                    color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+            RowDivider(16.dp)
+            var showRules by remember { mutableStateOf(false) }
+            FormValueRow("查看签到规则", "") { showRules = true }
+            OverlayDialog(
+                show = showRules,
+                title = "签到规则",
+                onDismissRequest = { showRules = false },
+            ) {
+                Text(
+                    listOf(
+                        "签到时限　登记后 ${rule.minutes} 分钟内，且须在轮到游玩前签到。超时未签到将自动移除登记。",
+                        "签到方式　" + OnlineCheckInCopy.how(rule, signedIn = self, profileKept = self && kept),
+                        "轮到时未签到　" + if (rule.skippedTurns > 0)
+                            "首次移至队尾，再次轮到仍未签到将自动移除登记。"
+                        else "即使还没超时，也会自动移除登记。",
+                        "签到后　游玩一轮前不能延后。首次轮到时未到场，只能移除登记，不能暂缓或移至队尾。",
+                    ).joinToString("\n\n"),
+                    color = PrimaryText,
+                    fontSize = 15.sp,
+                    lineHeight = 23.sp,
+                )
+            }
+        }
+        reminders()
+    }
 }
 
 private fun QueueView?.checkInRule(): OnlineCheckInRule =
@@ -330,22 +377,15 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
             primary = (if (self) "重新读取本人资料" else "重新查询") to callbacks.onRetry,
             secondary = "返回排队状态" to callbacks.onLeave
         )
-        OnlineJoinStep.SUCCESS -> ResultPage(
-            mark = ResultMark.DONE,
-            top = 96.dp,
-            title = "已加入排队",
-            text = state.resultDetail,
-            primary = "查看排队状态" to callbacks.onLeave
+        OnlineJoinStep.SUCCESS -> OnlineJoinSuccess(
+            player = state.lookup?.profile?.nickname,
+            machine = join.machine()?.name,
+            rule = view.checkInRule(),
+            self = self,
+            kept = view?.profileKept == true,
+            incomplete = state.lookup?.profile?.setupComplete == false,
+            onLeave = callbacks.onLeave,
         ) {
-            CheckInNotice(
-                view.checkInRule(),
-                created = true,
-                self = self,
-                top = 18.dp,
-                kept = view?.profileKept == true,
-                centred = true,
-                end = if (state.lookup?.profile?.setupComplete == false) "到场后须先在现场终端补全玩家资料，才能签到。" else ""
-            )
             val tick = join.reminderTick
             if (tick != null) {
                 RowGroup(top = 16.dp) {
@@ -504,7 +544,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
                 add("${machine.name} 仅能容纳一人游玩。本次将使用“单人游玩”，玩家资料中的默认游玩偏好不会改变。")
             }
             add(OnlineCheckInCopy.noticeTitle(rule))
-            add(checkInText(rule, created = false, self = self, kept = view?.profileKept == true))
+            add(checkInText(rule, self = self, kept = view?.profileKept == true))
             if (!profile.setupComplete) {
                 add("这份玩家资料尚未补全排队通知设置和 QQ 显示范围。线上登记可以先创建；到场后须先在现场终端补全资料，才能签到。")
             }

@@ -47,7 +47,7 @@ internal fun PlayerPositionRow(
     onClick: (() -> Unit)? = null,
     top: Dp = 8.dp,
     shape: Shape = RoundedCornerShape(14.dp),
-    /** False on a connected stack's non-last card, so the next card's top border is the one divider. */
+    /** Connected rows share a divider, except overtime rows which always keep their full outline. */
     bottomBorder: Boolean = true,
     tiles: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
 ) {
@@ -59,7 +59,7 @@ internal fun PlayerPositionRow(
             // Before the border in the chain so it draws after it: the border draws its own
             // content first, then the border stroke; this strip hides only the bottom stroke.
             .then(
-                if (bottomBorder) Modifier else Modifier.drawWithContent {
+                if (bottomBorder || overtime) Modifier else Modifier.drawWithContent {
                     drawContent()
                     val px = stroke.toPx()
                     drawRect(background, topLeft = Offset(0f, size.height - px), size = Size(size.width, px))
