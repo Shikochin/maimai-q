@@ -709,7 +709,7 @@ private fun GroupSwitcher(groups: List<MachineGroup>, selectedId: String?, view:
  */
 @Composable
 private fun MachineNotice(title: String, text: String) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
         Text(title, color = WarningText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp)
         Text(text, color = WarningText, fontSize = 13.sp, lineHeight = 18.sp)
     }
@@ -760,7 +760,6 @@ private fun MachineCard(
     val state = view.state
     val online = state?.terminalOnline == true
     val wait = machineNewWaitText(state, machine, view.newRegistrationWaits[machine.id])
-    // A notice takes room between the machine and its positions; only the plain stack is connected.
     val notice = when {
         !machine.operational -> "机台已停止使用" to "玩家仍可退出排队或将登记转至其他机台。未签到的线上登记暂不能转至其他机台。"
         state != null -> when {
@@ -770,25 +769,16 @@ private fun MachineCard(
         }
         else -> null
     }
-    val connected = notice == null
-    val arrow: @Composable () -> Unit = {
+    QueueTopCard {
         ArrowPreference(
             title = machine.name,
             summary = QueueSnapshot.machineSummary(machine),
             endActions = { MachineWaitOrRound(wait, round) },
             onClick = { onMachine(machine) },
         )
-    }
-    if (connected) QueueTopCard { arrow() } else FormCard { arrow() }
-    if (notice != null) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            MachineNotice(notice.first, notice.second)
-        }
+        if (notice != null) MachineNotice(notice.first, notice.second)
     }
     val count = 1 + machine.waitingPositions.size
-    fun shapeOf(index: Int): Shape = if (connected) queuePositionShape(index, count) else RoundedCornerShape(14.dp)
-    // Position cards stand outside the machine card but take its exact width (both add 4 dp
-    // inside the page's 12 dp gutters); with no notice they touch it and each other.
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 4.dp)) {
         PlayerPositionRow(
             label = "游玩位置 ${machine.id}",
@@ -796,9 +786,9 @@ private fun MachineCard(
             playing = true,
             overtime = QueueSnapshot.playingOvertime(machine, online, view.nowMillis),
             onClick = { onPosition(machine, null) },
-            top = if (connected) 0.dp else 8.dp,
-            shape = shapeOf(0),
-            bottomBorder = !connected || count == 1,
+            top = 0.dp,
+            shape = queuePositionShape(0, count),
+            bottomBorder = count == 1,
         ) {
             if (machine.playing.isEmpty()) {
                 Text("暂无登记", color = TertiaryText, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
@@ -818,9 +808,9 @@ private fun MachineCard(
                 playing = false,
                 overtime = false,
                 onClick = { onPosition(machine, index) },
-                top = if (connected) 0.dp else 8.dp,
-                shape = shapeOf(index + 1),
-                bottomBorder = !connected || index + 1 == count - 1,
+                top = 0.dp,
+                shape = queuePositionShape(index + 1, count),
+                bottomBorder = index + 1 == count - 1,
             ) {
                 val alone = position.registrations.size + position.pairedPreviews.orEmpty().size == 1
                 position.registrations.forEach { registration ->
