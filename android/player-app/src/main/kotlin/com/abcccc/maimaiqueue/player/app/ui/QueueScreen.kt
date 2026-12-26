@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import top.yukonga.miuix.kmp.window.WindowDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -85,7 +88,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // through QueueSnapshot (queueSnapshot.js) or QueueActions (queueActionAvailability.js).
 
 private val MineAbsenceBorder = Color(0xFFF2C98F)
-private val MineOnlineBorder = Color(0xFF9ED8CF)
 private val MinePlayingBackground get() = com.abcccc.maimaiqueue.PlayingRegistrationBackground
 private val RedSoftBackground = Color(0x13FF3B30)
 
@@ -197,7 +199,9 @@ fun QueueStatusTab(
         }
         return
     }
-    TestNoticeBox()
+    if (LocalTesting.current) {
+        Box(Modifier.padding(horizontal = 4.dp)) { TestNoticeBox() }
+    }
     if (state != null && (state.snapshotStale || view.data.loadError)) {
         StatusNoticeCard(
             staleNoticeTitle(view.data.loadError),
@@ -350,7 +354,62 @@ private fun StatusNoticeCard(title: String, text: String, titleColor: Color) {
     }
 }
 
-/** 我的排队 (design 4.1): what the website's card says, and the four round buttons. */
+@Composable
+internal fun PendingCheckInCard(
+    name: String,
+    position: String,
+    deadline: String?,
+    notice: String,
+    rules: String,
+    onOpen: () -> Unit,
+    onCheckIn: () -> Unit,
+    onLeave: (() -> Unit)?,
+    leaveEnabled: Boolean,
+) {
+    val showRules = remember { mutableStateOf(false) }
+    CardShell(SystemBlue, 1.dp, CardBackground) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(position, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = FaintMarkColor, modifier = Modifier.size(20.dp))
+        }
+        RowDivider(16.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                deadline?.let { "$it 前签到" } ?: "待现场签到",
+                color = SystemBlue, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text("签到规则", color = SystemBlue, fontSize = 14.sp,
+                modifier = Modifier.clickable { showRules.value = true }.padding(vertical = 14.dp))
+        }
+        Text(notice, color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onLeave != null) {
+                QueueQuietButton("退出排队", OperationIcon.LEAVE_QUEUE.imageVector,
+                    if (leaveEnabled) Destructive else TertiaryText, Modifier.weight(1f), onLeave)
+                BarButton("扫码签到", onCheckIn, Modifier.weight(1.15f), icon = OperationIcon.CHECK_IN.imageVector)
+            } else {
+                BarButton(BIND_ACCOUNT, onCheckIn)
+            }
+        }
+        WindowDialog(show = showRules.value, title = "签到规则", onDismissRequest = { showRules.value = false }) {
+            Text(rules, color = PrimaryText, fontSize = 15.sp, lineHeight = 23.sp)
+        }
+    }
+}
+
+/** 我的排队 (design 4.1): what the website's card says, and the available actions. */
 @Composable
 private fun MyQueueCard(
     view: QueueView,
@@ -383,31 +442,48 @@ private fun MyQueueCard(
     val self = view.selfState ?: return
     val location = view.resolution.location
     val registration = location?.registration
+    if (registration?.onlineRegistrationPendingCheckIn == true && self.terminalOnline && location.machine.operational) {
+        val deadline = view.ownRegistration?.let { com.abcccc.maimaiqueue.player.Reminders.checkInDeadline(it) }
+        val why = if (view.profileKept) "" else ownRunNotice.ifEmpty { ownActionUnavailableReason(view, QueueActionMode.LEAVE) }
+        PendingCheckInCard(
+            name = registration.displayId,
+            position = location.label,
+            deadline = deadline?.let { com.abcccc.maimaiqueue.player.PairedQueueCopy.clockTime(it) },
+            notice = when {
+                view.profileKept -> com.abcccc.maimaiqueue.player.OnlineCheckInCopy.KEPT_PROFILE_CHECK_IN_TITLE
+                registration.temporaryAwaySkippedTurns > 0 -> "已轮空一次，再次轮到仍未签到将自动移除。"
+                self.onlineCheckIn.skippedTurns > 0 -> "轮到时未签到将移至队尾，再次错过将自动移除。"
+                else -> "轮到时仍未签到，登记将自动移除。"
+            },
+            rules = QueueSnapshot.selfStatusDetail(self).orEmpty(),
+            onOpen = onOpenOwn,
+            onCheckIn = if (view.profileKept) onKeptBinding else onScanCheckIn,
+            onLeave = if (view.profileKept) null else ({
+                if (why.isEmpty()) onOwnAction(QueueActionMode.LEAVE) else onExplain("退出排队", why, OperationIcon.LEAVE_QUEUE)
+            }),
+            leaveEnabled = why.isEmpty(),
+        )
+        return
+    }
     val title = QueueSnapshot.selfStatusTitle(self)
     val tone = QueueSnapshot.selfTone(self)
     val (border, borderWidth, background) = when {
         location == null -> Triple(Separator, 1.dp, CardBackground)
-        registration?.onlineRegistrationPendingCheckIn == true -> Triple(MineOnlineBorder, 1.5.dp, CardBackground)
+        registration?.onlineRegistrationPendingCheckIn == true -> Triple(SystemBlue, 1.5.dp, CardBackground)
         location.kind == RegistrationPlace.PLAYING && self.terminalOnline -> Triple(PlayingPositionBorderColor, 1.5.dp, MinePlayingBackground)
         tone == "warning" && self.terminalOnline && location.machine.operational -> Triple(MineAbsenceBorder, 1.5.dp, CardBackground)
         else -> Triple(Separator, 1.dp, CardBackground)
     }
     val statusColor = when {
         location == null || !self.terminalOnline -> PrimaryText
-        registration?.onlineRegistrationPendingCheckIn == true -> OnlineRegistrationStatusColor
+        registration?.onlineRegistrationPendingCheckIn == true -> SystemBlue
         tone == "warning" || tone == "danger" -> AbsenceStatusColor
         else -> SystemBlue
     }
     val facts = when {
         location == null || !self.terminalOnline -> QueueSnapshot.selfStatusDetail(self)
         location.kind == RegistrationPlace.PLAYING -> self.partnerText
-        // A stopped machine pauses the check-in's time (the line under says so): only the place, as on the website.
-        registration?.onlineRegistrationPendingCheckIn == true && !location.machine.operational -> location.label
-        registration?.onlineRegistrationPendingCheckIn == true -> view.ownRegistration?.let { own ->
-            com.abcccc.maimaiqueue.player.Reminders.checkInDeadline(own)?.let { deadline ->
-                "须在 ${com.abcccc.maimaiqueue.player.PairedQueueCopy.clockTime(deadline)} 前完成签到·${location.label}"
-            }
-        } ?: location.label
+        registration?.onlineRegistrationPendingCheckIn == true -> location.label
         else -> "${location.label}·${QueueSnapshot.preferenceLabel(location.registration)}"
     }
     CardShell(border = border, borderWidth = borderWidth, background = background) {
@@ -448,25 +524,12 @@ private fun MyQueueCard(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 )
             } else {
-                // Q1-b (1.1.0, maintainer 2026-11-30): scanning the code on the terminal's home page
-                // checks this registration in, as 已到场 on the terminal does. It is what the player
-                // came for, so it is the card's main button; 退出排队, the only other operation left,
-                // is a text button under it (U45). On a stopped machine the terminal refuses the
-                // check-in: as on the website, the line above tells the stop reason instead.
-                if (location.machine.operational) {
-                    BarButton(
-                        "扫码签到",
-                        onClick = onScanCheckIn,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        icon = OperationIcon.CHECK_IN.imageVector,
-                    )
-                }
                 val why = ownRunNotice.ifEmpty { ownActionUnavailableReason(view, QueueActionMode.LEAVE) }
                 QueueQuietButton(
                     "退出排队",
                     OperationIcon.LEAVE_QUEUE.imageVector,
                     if (why.isEmpty()) Destructive else TertiaryText,
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = if (location.machine.operational) 8.dp else 12.dp, bottom = 12.dp),
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 ) {
                     if (why.isEmpty()) onOwnAction(QueueActionMode.LEAVE) else onExplain("退出排队", why, OperationIcon.LEAVE_QUEUE)
                 }
@@ -665,7 +728,7 @@ private fun QueueQuietButton(
     Button(
         onClick,
         modifier.fillMaxWidth().heightIn(min = 52.dp),
-        colors = ButtonDefaults.buttonColors(color = CardBackground, contentColor = color),
+        colors = ButtonDefaults.buttonColors(color = color.copy(alpha = 0.12f), contentColor = color),
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
