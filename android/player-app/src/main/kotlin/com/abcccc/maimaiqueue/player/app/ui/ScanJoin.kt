@@ -579,7 +579,7 @@ private fun ResultMarkIcon(mark: ResultMark, top: Dp) {
 }
 
 @Composable
-private fun CentredTitle(text: String, top: Dp) {
+internal fun CentredTitle(text: String, top: Dp) {
     Text(
         text,
         color = PrimaryText,
@@ -592,7 +592,7 @@ private fun CentredTitle(text: String, top: Dp) {
 }
 
 @Composable
-private fun CentredText(text: String, top: Dp, horizontal: Dp = 0.dp) {
+internal fun CentredText(text: String, top: Dp, horizontal: Dp = 0.dp) {
     Text(
         text,
         color = SecondaryText,

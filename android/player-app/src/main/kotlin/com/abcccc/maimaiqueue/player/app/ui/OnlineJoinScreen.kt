@@ -335,25 +335,52 @@ fun OnlineJoinScreen(join: OnlineJoinController, view: QueueView?, callbacks: On
         OnlineJoinStep.EXISTING -> {
             val existing = state.lookup?.existingRegistration
             val pending = existing?.optBoolean("online_registration_pending_check_in") == true
-            val text = "当前在${join.existingText()}。" +
-                if (pending) {
-                    val rule = view.checkInRule()
-                    OnlineCheckInCopy.existingText(rule) +
-                        OnlineCheckInCopy.turnNotice(rule, existing.optInt("temporary_away_skipped_turns"))
-                } else {
-                    ""
+            FullPage(
+                title = "",
+                onBack = null,
+                bottom = {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (self) {
+                            BarButton("为他人排队", callbacks.onOther, Modifier.weight(1f), secondary = true)
+                        }
+                        BarButton(
+                            if (self) "查看我的排队" else "查看这份登记",
+                            callbacks.onLeave,
+                            Modifier.weight(1.15f),
+                        )
+                    }
+                },
+            ) {
+                CentredTitle("已在排队", top = 112.dp)
+                CentredText(if (self) "你已有一份有效登记，不能重复加入。" else "这名玩家已有一份有效登记，不能重复加入。", top = 8.dp)
+                FormCard(Modifier.padding(top = 24.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            join.existingText(),
+                            color = SystemBlue, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        if (pending) {
+                            val rule = view.checkInRule()
+                            val skipped = existing.optInt("temporary_away_skipped_turns")
+                            Text(
+                                "请在登记后 ${rule.minutes} 分钟内到场签到，超时将自动移除登记。",
+                                color = PrimaryText, fontSize = 15.sp, lineHeight = 22.sp,
+                            )
+                            if (state.lookup?.profile?.setupComplete == false) {
+                                Text("签到前，请先在现场终端补全玩家资料。", color = PrimaryText, fontSize = 15.sp)
+                            }
+                            Text(
+                                when {
+                                    skipped > 0 -> "已轮空一次，再次轮到仍未签到将自动移除登记。"
+                                    rule.skippedTurns > 0 -> "首次轮到时未签到，将移至队尾。再次轮到仍未签到，将自动移除登记。"
+                                    else -> "即使未超时，轮到时仍未签到也会自动移除登记。"
+                                },
+                                color = SecondaryText, fontSize = 14.sp, lineHeight = 20.sp,
+                            )
+                        }
+                    }
                 }
-            ResultPage(
-                mark = null,
-                top = 180.dp,
-                title = "已在排队",
-                text = "这名玩家已经有一份有效登记，不能重复加入。",
-                note = text + if (pending && state.lookup?.profile?.setupComplete == false) "这份玩家资料尚未补全。到场后须先在现场终端补全资料，才能签到。" else "",
-                primary = (if (self) "查看我的排队" else "查看这份登记") to callbacks.onLeave,
-                // U34 (maintainer 2026-11-29): a player already in the queue can still register a friend.
-                secondary = if (self) "为他人线上加入排队" to callbacks.onOther else null,
-                secondaryIcon = OperationIcon.JOIN_QUEUE
-            )
+            }
         }
         OnlineJoinStep.PENDING -> WaitingLayout(
             if (state.confirming) CommandDelivery.CONFIRMING_RESULT_TITLE else "正在等待现场终端确认",
