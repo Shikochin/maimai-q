@@ -5,6 +5,18 @@ import org.junit.Test
 
 class PlayerNavigationTest {
     @Test
+    fun otherPlayerLookupKeepsPersonalJoinEntry() {
+        val nav = PlayerNavigation()
+        nav.show(Screen.OnlineJoin, true)
+        val personal = nav.top
+        nav.show(Screen.OtherOnlineJoin, true)
+        assertEquals(3, nav.stack.size)
+        assertSame(personal, nav.stack[1])
+        nav.show(Screen.OnlineJoin, true)
+        assertSame(personal, nav.top)
+    }
+
+    @Test
     fun scanReturnsToItsActualCaller() {
         val scan = Screen.Scan(Screen.Login)
         assertEquals(listOf(Screen.Welcome, Screen.Login, scan), destinations(scan, false))

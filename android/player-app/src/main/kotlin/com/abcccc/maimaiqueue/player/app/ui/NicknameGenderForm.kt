@@ -3,7 +3,7 @@ package com.abcccc.maimaiqueue.player.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
 import com.abcccc.maimaiqueue.GenderMark
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 
 /** What 昵称 and 性别 are shown for, in the [TipCard] at the top of 昵称和性别. */
 internal const val NICKNAME_GENDER_TIP =
@@ -14,9 +14,8 @@ internal val genderOptions = listOf("MALE" to "男", "FEMALE" to "女", "UNDISCL
 
 /**
  * The form of 昵称和性别, shared by the profile row's page (P2) and the creation flow's first
- * step: Miuix section titles, a Miuix text field for the nickname and [CheckboxPreference] rows
- * for the gender. Only one gender stays checked: checking another unchecks the previous one, and
- * the checked row is not unchecked by tapping it again.
+ * step: Miuix section titles, a Miuix text field for the nickname and [RadioButtonPreference] rows
+ * for the gender.
  *
  * @param error the save or field error, shown in place of the nickname rule when not empty.
  * @param autoFocus whether the page's first job is typing the nickname (creation flow).
@@ -42,10 +41,10 @@ internal fun NicknameGenderForm(
     FormTitle("性别")
     FormCard {
         genderOptions.forEach { (value, label) ->
-            CheckboxPreference(
+            RadioButtonPreference(
                 title = label,
-                checked = gender == value,
-                onCheckedChange = { checked -> if (checked) onGenderChange(value) },
+                selected = gender == value,
+                onClick = { onGenderChange(value) },
                 endActions = if (value == "UNDISCLOSED") null else ({ GenderMark(value, 15.sp) }),
             )
         }

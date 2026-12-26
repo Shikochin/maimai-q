@@ -233,7 +233,7 @@ private fun PlayerDestination(state: AppState, screen: Screen) {
             )
         }
         Screen.ScanJoin -> ScanJoinRoute(state)
-        Screen.OnlineJoin -> OnlineJoinRoute(state)
+        Screen.OnlineJoin, Screen.OtherOnlineJoin -> OnlineJoinRoute(state, screen)
         Screen.AccountBinding -> {
             val binding = remember { state.binding }
             if (binding == null) {
@@ -392,11 +392,13 @@ private fun ProfileRoute(state: AppState) {
 
 /** J4 and J4-a over the current venue's data. */
 @Composable
-private fun OnlineJoinRoute(state: AppState) {
-    val initial = remember { state.onlineJoin }
-    val join = state.onlineJoin ?: initial
+private fun OnlineJoinRoute(state: AppState, route: Screen) {
+    // During a push or pop both entries render. Keep each bound to its own form.
+    val active = if (state.screen == route) state.onlineJoin else if (route == Screen.OnlineJoin) state.ownJoinParent else null
+    val initial = remember { active }
+    val join = active ?: initial
     if (join == null) {
-        LaunchedEffect(Unit) { if (state.screen == Screen.OnlineJoin) state.screen = Screen.Main }
+        LaunchedEffect(Unit) { if (state.screen == route) state.screen = Screen.Main }
         return
     }
     val context = LocalContext.current

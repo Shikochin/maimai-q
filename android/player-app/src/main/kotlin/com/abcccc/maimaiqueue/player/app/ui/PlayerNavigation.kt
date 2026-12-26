@@ -66,6 +66,7 @@ internal fun destinations(target: Screen, hasVenue: Boolean): List<Screen> {
     return when (target) {
         Screen.Main,
         Screen.Welcome -> listOf(target)
+        Screen.OtherOnlineJoin -> listOf(Screen.Main, Screen.OnlineJoin, target)
         is Screen.Scan -> destinations(target.returnTo, hasVenue) + target
         is Screen.VenueAddress ->
             if (target.fromVenueSystem) listOf(home, Screen.VenueSystem, target) else listOf(home, target)
@@ -93,7 +94,7 @@ private fun AppState.backStaysInForm() =
     when (screen) {
         Screen.ProfileCreation ->
             creation?.let { it.reviewing || it.step != CreationStep.IDENTITY } == true
-        Screen.OnlineJoin ->
+        Screen.OnlineJoin, Screen.OtherOnlineJoin ->
             onlineJoin?.let {
                 it.audience == OnlineJoinAudience.OTHER && it.state.step == OnlineJoinStep.CONFIRM
             } == true

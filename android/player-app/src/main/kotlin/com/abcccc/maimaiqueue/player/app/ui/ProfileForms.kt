@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.input.KeyboardType
 import com.abcccc.maimaiqueue.player.NotificationKind
 import com.abcccc.maimaiqueue.player.NotificationSettings
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 
 // The shared forms of QQ 号, 默认游玩偏好 and 排队通知 (profile pages P3, P4 and the creation
 // flow's same steps), drawn with Miuix's own controls.
@@ -49,17 +49,17 @@ private val playPreferenceOptions = listOf(
     Triple("ASK_EVERY_TIME", "每次询问", "每次创建登记时，再选择本次游玩偏好。"),
 )
 
-/** 默认游玩偏好: Miuix checkbox rows in a card, one of the three checked at a time. */
+/** 默认游玩偏好: Miuix radio buttons for the three play preferences. */
 @Composable
 internal fun PlayPreferenceChoices(selected: String, onSelect: (String) -> Unit) {
     FormTitle("默认游玩偏好")
     FormCard {
         playPreferenceOptions.forEach { (value, title, summary) ->
-            CheckboxPreference(
+            RadioButtonPreference(
                 title = title,
                 summary = summary,
-                checked = selected == value,
-                onCheckedChange = { checked -> if (checked) onSelect(value) },
+                selected = selected == value,
+                onClick = { onSelect(value) },
             )
         }
     }

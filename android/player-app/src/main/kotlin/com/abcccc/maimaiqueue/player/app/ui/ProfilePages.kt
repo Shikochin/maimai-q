@@ -18,7 +18,7 @@ import com.abcccc.maimaiqueue.player.PlayerProfile
 import com.abcccc.maimaiqueue.player.app.BuildConfig
 import com.abcccc.maimaiqueue.player.app.update.AppUpdater
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 
 // 玩家资料 → the pages of its rows (design 4.6, mockup P2–P8). P2, P3 and 默认游玩偏好 are the
 // terminal's profile steps of the same names with 保存玩家资料; the rules of saving are the
@@ -124,15 +124,15 @@ fun ProfilePageScreen(
             }
             FormTitle("QQ 显示范围")
             FormCard {
-                CheckboxPreference(
+                RadioButtonPreference(
                     title = "仅现场终端显示",
-                    checked = state.qqVisibility == "TERMINAL_ONLY",
-                    onCheckedChange = { checked -> if (checked) state.qqVisibility = "TERMINAL_ONLY" },
+                    selected = state.qqVisibility == "TERMINAL_ONLY",
+                    onClick = { state.qqVisibility = "TERMINAL_ONLY" },
                 )
-                CheckboxPreference(
+                RadioButtonPreference(
                     title = "在所有设备上显示",
-                    checked = state.qqVisibility == "PUBLIC_WEBSITE",
-                    onCheckedChange = { checked -> if (checked) state.qqVisibility = "PUBLIC_WEBSITE" },
+                    selected = state.qqVisibility == "PUBLIC_WEBSITE",
+                    onClick = { state.qqVisibility = "PUBLIC_WEBSITE" },
                 )
             }
             if (state.error.isNotEmpty()) FormHelp(state.error, error = true)

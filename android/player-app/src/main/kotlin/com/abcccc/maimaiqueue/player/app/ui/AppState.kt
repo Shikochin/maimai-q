@@ -81,6 +81,7 @@ sealed interface Screen {
 
     /** J4, J4-a: 线上登记 (AppState.onlineJoin). */
     data object OnlineJoin : Screen
+    data object OtherOnlineJoin : Screen
 
     /** S4 (AppState.binding). */
     data object AccountBinding : Screen
@@ -223,9 +224,16 @@ class AppState(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     internal val navigation = PlayerNavigation()
+    // The init block sets screen, whose setter clears the parent form.
+    var ownJoinParent by mutableStateOf<OnlineJoinController?>(null)
+        private set
+
     var screen: Screen
         get() = navigation.top.screen
-        set(value) = navigation.show(value, venue != null)
+        set(value) {
+            navigation.show(value, venue != null)
+            if (value != Screen.OtherOnlineJoin) ownJoinParent = null
+        }
     var tab by mutableStateOf(AppTab.QUEUE)
     var venue by mutableStateOf<SavedVenue?>(null)
         private set
@@ -976,8 +984,11 @@ class AppState(private val context: Context) {
             }
         )
         controller.qq = qq
+        if (screen == Screen.OnlineJoin && chosen == OnlineJoinAudience.OTHER) {
+            ownJoinParent = previous?.takeIf { it.audience == OnlineJoinAudience.SELF }
+        }
         onlineJoin = controller
-        screen = Screen.OnlineJoin
+        screen = if (ownJoinParent != null) Screen.OtherOnlineJoin else Screen.OnlineJoin
         controller.start(if (chosen == OnlineJoinAudience.SELF) ownQq else null)
     }
 
@@ -996,11 +1007,16 @@ class AppState(private val context: Context) {
         )
     }
 
-    /** 返回 of J4 and J4-a: someone else's confirmation goes back to the lookup, the rest to 排队状态. */
+    /** Return through confirmation, lookup and the original personal form when present. */
     fun backFromOnlineJoin() {
         val join = onlineJoin ?: return
         if (join.audience == OnlineJoinAudience.OTHER && join.state.step == OnlineJoinStep.CONFIRM) {
             openOnlineJoin(OnlineJoinAudience.OTHER, join.qq)
+            return
+        }
+        ownJoinParent?.let {
+            onlineJoin = it
+            screen = Screen.OnlineJoin
             return
         }
         onlineJoin = null
@@ -1701,7 +1717,7 @@ class AppState(private val context: Context) {
     /** The join page on screen (J1–J3-a or J4), which may ask the first-time reminder question. */
     private fun currentJoin(): JoinReminderQuestion? = when (screen) {
         Screen.ScanJoin -> scanJoin
-        Screen.OnlineJoin -> onlineJoin
+        Screen.OnlineJoin, Screen.OtherOnlineJoin -> onlineJoin
         else -> null
     }
 
@@ -1730,7 +1746,7 @@ class AppState(private val context: Context) {
             }
         }
         if (screen == Screen.ScanJoin) scanJoin = null
-        if (screen == Screen.OnlineJoin && onlineJoin?.state?.step != OnlineJoinStep.PENDING) onlineJoin = null
+        if ((screen == Screen.OnlineJoin || screen == Screen.OtherOnlineJoin) && onlineJoin?.state?.step != OnlineJoinStep.PENDING) onlineJoin = null
         screen = Screen.Main
         tab = AppTab.QUEUE
         scope.launch { repository?.refresh() }
