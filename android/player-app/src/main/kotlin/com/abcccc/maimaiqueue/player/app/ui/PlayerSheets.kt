@@ -74,6 +74,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreferenceDefaults
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -503,6 +504,29 @@ fun RadioRow(
                 summaryColor = BasicComponentDefaults.summaryColor(color = TertiaryText),
                 selectedSummaryColor = BasicComponentDefaults.summaryColor(color = TertiaryText),
             ),
+    )
+}
+
+@Composable
+internal fun PreferenceSwitch(
+    checked: Boolean,
+    title: String,
+    summary: String,
+    enabled: Boolean = true,
+    onHelp: () -> Unit,
+    onChange: (Boolean) -> Unit,
+) {
+    SwitchPreference(
+        checked = checked,
+        enabled = enabled,
+        onCheckedChange = onChange,
+        title = title,
+        summary = summary,
+        startAction = {
+            IconButton(onClick = onHelp) {
+                Text("?", color = SystemBlue, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
     )
 }
 

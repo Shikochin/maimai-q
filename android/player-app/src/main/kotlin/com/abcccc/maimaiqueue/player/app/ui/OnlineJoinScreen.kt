@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import com.abcccc.maimaiqueue.GenderMark
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.abcccc.maimaiqueue.phone.*
 
 import androidx.compose.foundation.background
@@ -507,7 +505,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
         val operations = context.queueOperations
         val passingAvailable = OnlineJoinRules.passingAvailable(machine, profile, operations)
         val passingSwitch: @Composable () -> Unit = {
-            JoinSwitch(
+            PreferenceSwitch(
                 OnlineJoinRules.passingTicked(machine, profile, choices, operations),
                 SoloPassCopy.SOLO_TICK_BOX_LABEL,
                 SoloPassCopy.SOLO_TICK_BOX_NOTE,
@@ -551,7 +549,7 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
         val paired = OnlineJoinRules.pairedMachine(machine, options)
         if (paired != null) {
             FormCard {
-                JoinSwitch(
+                PreferenceSwitch(
                     choices.queuesAtBoth,
                     PairedQueueCopy.tickBoxLabel(paired.name),
                     PairedQueueCopy.TICK_BOX_NOTE,
@@ -602,27 +600,6 @@ private fun ConfirmOnlinePage(join: OnlineJoinController, view: QueueView?, call
             )
         }
     }
-}
-
-@Composable
-private fun JoinSwitch(
-    checked: Boolean,
-    title: String,
-    summary: String,
-    onHelp: () -> Unit,
-    onChange: (Boolean) -> Unit,
-) {
-    SwitchPreference(
-        checked = checked,
-        onCheckedChange = onChange,
-        title = title,
-        summary = summary,
-        startAction = {
-            IconButton(onClick = onHelp) {
-                Text("?", color = SystemBlue, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            }
-        },
-    )
 }
 
 @Composable

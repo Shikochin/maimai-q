@@ -634,17 +634,16 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
     registration ?: return
     val text = QueueActions.preferenceChooserText(registration)
     SheetTitle(text.title, OperationIcon.CHANGE_PREFERENCE)
-    SheetText(text.intro)
-    // Explanations are grey words, as the terminal's DialogNote; the amber box is kept for reminders (2026-12-22).
-    if (text.fixedPairNote.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(text.fixedPairNote, top = 10.dp)
-    if (text.singleMachineNote.isNotEmpty()) com.abcccc.maimaiqueue.DialogNote(text.singleMachineNote, top = 10.dp)
-    SheetTopLine()
+    TipCard(
+        listOf(text.intro, text.fixedPairNote, text.singleMachineNote).filter { it.isNotBlank() }.joinToString("\n"),
+        Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+    )
     val operations = view.snapshot?.fields?.capabilities?.queueOperations
     val offers = preferenceOffers(view, registration)
     val passingOffered = offers.passing
     val pairPassingOffered = offers.pairPassing
     if (registration.machineCapacity > 1) {
-        RowGroup(top = 14.dp) {
+        FormCard {
             RadioRow(actions.preference == PlayPreference.SOLO, PlayPreference.SOLO.label, QueueActions.preferenceDescription(PlayPreference.SOLO)) {
                 actions.preference = PlayPreference.SOLO
             }
@@ -652,21 +651,18 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
                 val passingExplanation = { countdown: Int ->
                     Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks().map { com.abcccc.maimaiqueue.player.DetailBlock(it) }, countdown)
                 }
-                TickRow(
+                PreferenceSwitch(
                     actions.passing,
                     SoloPassCopy.SOLO_TICK_BOX_LABEL,
                     SoloPassCopy.SOLO_TICK_BOX_NOTE,
-                    nested = true,
                     onHelp = { actions.explanation = passingExplanation(0) }
                 ) {
-                    actions.passing = !actions.passing
-                    // As the website's SoloPassTickBox: the first time it is ticked, the explanation opens by itself.
+                    actions.passing = it
                     if (actions.passing && view.data.account?.profile?.passingIntroduced != true && actions.explained.add("passing")) {
                         actions.explanation = passingExplanation(5)
                     }
                 }
             }
-            RowDivider(0.dp)
             RadioRow(actions.preference == PlayPreference.OPEN_TO_JOIN, PlayPreference.OPEN_TO_JOIN.label, QueueActions.preferenceDescription(PlayPreference.OPEN_TO_JOIN)) {
                 actions.preference = PlayPreference.OPEN_TO_JOIN
             }
@@ -674,7 +670,7 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
     }
     val pairedName = offers.pairedName
     if (pairedName != null) {
-        RowGroup {
+        FormCard {
             // The website's PairedQueueTickBox: a fixed pair cannot turn it on (the note says why);
             // turned on while the registration already waits, it counts after a round.
             val blockedByFixedPair = registration.fixedPair && !actions.pairedTick
@@ -687,14 +683,14 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
             val pairedExplanation = { countdown: Int ->
                 Explanation(PairedQueueCopy.DETAILS_TITLE, PairedQueueCopy.detailsBlocks(pairedName), countdown)
             }
-            TickRow(
+            PreferenceSwitch(
                 actions.pairedTick,
                 PairedQueueCopy.tickBoxLabel(pairedName),
                 note,
                 enabled = !blockedByFixedPair,
                 onHelp = { actions.explanation = pairedExplanation(0) }
             ) {
-                actions.pairedTick = !actions.pairedTick
+                actions.pairedTick = it
                 if (actions.pairedTick && view.data.account?.profile?.pairedMachineQueueingIntroduced != true && actions.explained.add("paired")) {
                     actions.explanation = pairedExplanation(5)
                 }
@@ -722,14 +718,13 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
                 val pairExplanation = { countdown: Int ->
                     Explanation(SoloPassCopy.DETAILS_TITLE, SoloPassCopy.detailsBlocks(fixedPair = true).map { com.abcccc.maimaiqueue.player.DetailBlock(it) }, countdown)
                 }
-                TickRow(
+                PreferenceSwitch(
                     actions.pairPassing,
                     SoloPassCopy.FIXED_PAIR_TICK_BOX_LABEL,
                     SoloPassCopy.FIXED_PAIR_TICK_BOX_NOTE,
-                    nested = true,
                     onHelp = { actions.explanation = pairExplanation(0) }
                 ) {
-                    actions.pairPassing = !actions.pairPassing
+                    actions.pairPassing = it
                     if (actions.pairPassing && view.data.account?.profile?.passingIntroduced != true && actions.explained.add("pair-passing")) {
                         actions.explanation = pairExplanation(5)
                     }
@@ -768,7 +763,6 @@ private fun PreferenceContent(actions: OwnActions, view: QueueView, registration
             actions.submit(view, commands, text.title, "")
         }
     },
-        icon = OperationIcon.CHANGE_PREFERENCE,
         onCancel = close,
         enabled = commands.isNotEmpty() && !actions.running
     )
