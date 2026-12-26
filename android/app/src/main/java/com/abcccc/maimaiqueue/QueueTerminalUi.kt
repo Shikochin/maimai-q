@@ -25789,9 +25789,6 @@ internal fun ModalSurface(
 
     LaunchedEffect(Unit) { shown = true }
 
-    // While a part grows by itself (the folded band), the dialog takes its height in the same frame.
-    val sizeFollow = remember { DialogSizeFollow() }
-
     BoxWithConstraints(
         Modifier.fillMaxSize().imePadding()
             .background(Color.Black.copy(alpha = .28f * visibilityProgress))
@@ -25810,7 +25807,7 @@ internal fun ModalSurface(
                 }
                 .shadow(8.dp, dialogShape, clip = false)
                 .clip(dialogShape)
-                .then(if (sizeFollow.following) Modifier else Modifier.animateContentSize(tween(190)))
+                .animateContentSize(tween(190))
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = {})
             },
@@ -25821,10 +25818,7 @@ internal fun ModalSurface(
             Column(
                 Modifier.verticalScroll(rememberScrollState())
                     .padding(contentPadding)
-            ) {
-                val column = this
-                CompositionLocalProvider(LocalDialogSizeFollow provides sizeFollow) { column.content() }
-            }
+            ) { content() }
         }
     }
 }
